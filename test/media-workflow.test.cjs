@@ -173,6 +173,20 @@ test('a still animates and uses color settings', async (t) => {
   assert.equal(transformAt(animated, 1).scale, 0.375);
 });
 
+test('a WebM video with transparency shows the picture beneath it', async (t) => {
+  const media = await fixtures(t);
+  await media.create('a', 'png', ['-f', 'lavfi', '-i', `color=c=blue:s=${width}x${height}`, '-frames:v', '1']);
+  await media.create('b', 'webm', ['-f', 'lavfi', '-i', `color=c=red@0:s=${width}x${height}:r=24:d=1,format=rgba,drawbox=x=60:y=30:w=40:h=36:color=yellow@1:t=fill:replace=1`,
+    '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p']);
+  const over = { id: 'over', kind: 'video', clips: [{ ...clip('b', 0, 1), start: 0 }] };
+  const [file] = await media.exports([{ tracks: [over, main([clip('a', 0, 1)])] }]);
+  const picture = await frame(file, 0.5);
+  const [r, , b] = pixel(picture, 20, 48);
+  assert.ok(r < 40 && b > 200, `the clear part was ${r}, ${b}`);
+  const [r2, g2, b2] = pixel(picture, 80, 48);
+  assert.ok(r2 > 200 && g2 > 200 && b2 < 60);
+});
+
 const layerTrack = (id, kind, clips) => ({ id, kind, clips: clips.map((item, i) => ({ id: `${id}-${i}`, in: 0, intensity: 1, ...item })) });
 
 test('overlapping filter layers stack bottom to top over the clips beneath them', async (t) => {

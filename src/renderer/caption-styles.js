@@ -26,6 +26,9 @@ export const captionStyles = {
     shadow: 0.083, blur: 0.33, bold: true, weight: 800, accentWeight: 900, lineHeight: 1.35, animation: 'pop' },
   card: { label: 'Card', font: reelFont, size: 0.0611, color: '#17131f', outline: '#ffffff', stroke: 0, shadow: 0, bold: true,
     weight: 900, lineHeight: 1.45, box: { color: '#ffffff', opacity: 1, padding: 0.55, radius: 0.42, whole: true } },
+  bubble: { label: 'Chat bubble', font: reelFont, size: 0.0444, color: '#1f1d24', outline: '#ffffff', stroke: 0, shadow: 0, bold: true,
+    weight: 600, lineHeight: 1.4, animation: 'pop', box: { color: '#ffffff', opacity: 1, padding: 0.62, radius: 0.62, whole: true } },
+  plain: { label: 'Plain', font: reelFont, size: 0.0611, color: '#ffffff', outline: '#120e18', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35 },
   tag: { label: 'Name tag', font: reelFont, size: 0.0352, color: '#ffffff', outline: '#18141f', stroke: 0, shadow: 0, bold: true,
     weight: 700, lineHeight: 1.4, box: { color: '#181420', opacity: 0.86, padding: 0.72, radius: 0.58, whole: true } }
 };
@@ -40,6 +43,7 @@ export const titlePresets = Object.freeze({
   lower: { label: 'Lower Third', text: 'Name or location', appearance: { style: 'boxed', layout: { scale: 85, x: 10, y: 78, alignment: 4 } } },
   headline: { label: 'White card', text: 'Your headline', appearance: { style: 'card', layout: { scale: 100, x: 50, y: 18, alignment: 5 } } },
   name: { label: 'Name tag', text: 'Name', appearance: { style: 'tag', layout: { scale: 100, x: 50, y: 61, alignment: 5 } } },
+  bubble: { label: 'Chat bubble', text: 'Message', appearance: { style: 'bubble', layout: { scale: 100, x: 90, y: 64, alignment: 6 } } },
   reel: { label: 'Reel text', text: 'First line\nSecond line', appearance: { style: 'reel', layout: { scale: 100, x: 50, y: 64, alignment: 8 } } },
   end: { label: 'End Card', text: 'Thanks for watching', appearance: { style: 'gold', layout: { scale: 125, x: 50, y: 50, alignment: 5 } } }
 });

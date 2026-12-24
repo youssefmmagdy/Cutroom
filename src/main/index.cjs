@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, protocol, session, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
@@ -7,6 +7,9 @@ const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
 const { closePages, renderMovie, renderStill, serveRender } = require('./render.cjs');
+const { createActions } = require('./claude-actions.cjs');
+const { createLink } = require('./claude-link.cjs');
+const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { titlePresets, captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
@@ -20,7 +23,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'sound-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js',
+  'picture-painter.js', 'sound-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -138,6 +141,7 @@ function validatedProject(project, registry) {
   if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
   const used = new Set(items);
   const clipIds = new Set();
+  const maker = (item) => item.by === 'claude' ? { by: 'claude' } : {};
   function bounded(value, low, high, fallback) {
     if (value === undefined) return fallback;
     if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
@@ -154,7 +158,7 @@ function validatedProject(project, registry) {
         throw new Error(`This project has an invalid ${kind}.`);
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset,
-        intensity: bounded(clip.intensity, 0, 1, 1),
+        intensity: bounded(clip.intensity, 0, 1, 1), ...maker(clip),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
           .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
     }
@@ -167,7 +171,7 @@ function validatedProject(project, registry) {
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text,
         preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
-        ...reveal(clip, clip.out - clip.in),
+        ...reveal(clip, clip.out - clip.in), ...maker(clip),
         appearance: normalizeCaptionAppearance(clip.appearance) };
     }
     const asset = registry.get(clip?.assetId);
@@ -178,7 +182,7 @@ function validatedProject(project, registry) {
         isFrozen(clip) && (kind !== 'video' || !Number.isFinite(clip.freeze) || clip.freeze < 0 || clip.freeze > asset.duration + 0.002) ||
         !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > volumeLimit) throw new Error('This project has an invalid clip.');
     clipIds.add(clip.id);
-    const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted) };
+    const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted), ...maker(clip) };
     if (isFrozen(clip)) result.freeze = clip.freeze;
     if (clip.speed !== undefined) result.speed = bounded(clip.speed, 0.25, 4, 1);
     if (clip.fadeIn !== undefined || clip.fadeOut !== undefined) {
@@ -246,7 +250,7 @@ function validatedProject(project, registry) {
         typeof cue.text !== 'string' || cue.text.length > 1000 || !cue.text.trim()) throw new Error('This project has an invalid caption.');
     cueIds.add(cue.id);
     const words = captionWords(cue);
-    return { id: cue.id, start: cue.start, end: cue.end, text: cue.text,
+    return { id: cue.id, start: cue.start, end: cue.end, text: cue.text, ...maker(cue),
       ...reveal(cue, cue.end - cue.start), ...(words.length && { words }),
       ...(cue.appearance && { appearance: normalizeCaptionAppearance(cue.appearance) }) };
   }
@@ -299,6 +303,16 @@ function importPaths(files) {
   });
   routeQueue = work;
   return work;
+}
+
+async function soundAsset(key) {
+  if (!Object.hasOwn(sounds, key ?? '')) throw new Error('This sound is not in the library.');
+  const id = `sound-${key}`;
+  if (!assets.has(id) || assets.get(id).missing) {
+    const found = await media.inspect(path.join(soundDir, soundFile(key)), null, cache);
+    assets.set(id, { ...found, id, name: sounds[key].name, soundKey: key });
+  }
+  return media.publicAsset(assets.get(id));
 }
 
 function nameForFile(name) {
@@ -529,6 +543,92 @@ async function checkedSources(project, audioOnly = false) {
   return used;
 }
 
+const tell = (channel, data) => { if (window && !window.isDestroyed()) window.webContents.send(channel, data); };
+
+function busyCheck() {
+  if (captionJob || exportJob) throw new Error('Wait for the current caption generation or video export to finish.');
+}
+
+async function listen(project, language, controller, advance) {
+  busyCheck();
+  captionJob = controller;
+  try {
+    return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, signal: controller.signal, advance });
+  } finally { captionJob = null; }
+}
+
+async function writeMovie(project, used, destination, options, controller, advance) {
+  await renderMovie({
+    ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal: controller.signal,
+    size: ['source', '720', '1080'].includes(options?.size) ? options.size : 'source',
+    fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : 30,
+    quality: options?.quality, loudnessTarget: options?.loudness === false ? undefined : -14, advance
+  });
+  recentOutputs.add(destination);
+}
+
+// Everything Claude can reach. It is off until the user presses Connect in the Claude panel.
+function connectClaude() {
+  const switchFile = path.join(app.getPath('userData'), 'claude.json');
+  const setup = createSetup({ command: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), '--mcp'] });
+  const questions = new Map();
+  let count = 0;
+  function ask(action, args) {
+    if (!window || window.isDestroyed()) throw new Error('Cutroom is closing.');
+    const id = ++count;
+    return new Promise((resolve, reject) => {
+      questions.set(id, { resolve, reject });
+      window.webContents.send('claude:ask', { id, action, args });
+    });
+  }
+  async function current() {
+    const project = validatedProject((await ask('project', {})).project, assets);
+    return { project, assets: await checkedSources(project) };
+  }
+  const call = createActions({ ask, project: current, media: () => assets, importPaths, soundAsset, recentProjects: listRecent,
+    graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
+    transcribe: (project, language, advance) => listen(project, language, new AbortController(), ({ fraction }) => advance(fraction)),
+    async exportMovie(project, file, options, advance) {
+      busyCheck();
+      const controller = new AbortController();
+      exportJob = controller;
+      try { await writeMovie(project, await checkedSources(project), file, options, controller, advance); }
+      finally { exportJob = null; }
+    } });
+  const link = createLink({ name: pipeName(), call, changed: () => tell('claude:link', link.status()) });
+  handle('claude:answer', (id, answer) => {
+    const question = questions.get(id);
+    questions.delete(id);
+    if (answer?.error) question?.reject(new Error(String(answer.error)));
+    else question?.resolve(answer?.result);
+  });
+  // The window sends a new version of the project here before it accepts it.
+  handle('claude:check', (projectData) => validatedProject(projectData, assets));
+  handle('claude:status', async () => ({ ...await setup.status(), link: link.status() }));
+  handle('claude:connect', async () => {
+    const status = await setup.connect();
+    await writeText(switchFile, JSON.stringify({ on: true }));
+    await link.start();
+    return { ...status, link: link.status() };
+  });
+  // For people who add Cutroom to Claude by hand.
+  handle('claude:allow', async () => { await writeText(switchFile, JSON.stringify({ on: true })); await link.start(); return { ...await setup.status(), link: link.status() }; });
+  handle('claude:disconnect', async () => {
+    await writeText(switchFile, JSON.stringify({ on: false }));
+    link.stop();
+    return { ...await setup.disconnect(), link: link.status() };
+  });
+  handle('claude:copy', async (kind) => {
+    const { manual } = await setup.status();
+    if (Object.hasOwn(manual, kind ?? '')) clipboard.writeText(manual[kind]);
+  });
+  window.webContents.on('did-start-loading', () => {
+    for (const { reject } of questions.values()) reject(new Error('Cutroom restarted its window. Try again.'));
+    questions.clear();
+  });
+  fs.readFile(switchFile, 'utf8').then((data) => { if (JSON.parse(data).on === true) return link.start(); }).catch(() => {});
+}
+
 function connect() {
   function projectAction(channel, action) {
     handle(channel, (...args) => {
@@ -563,15 +663,7 @@ function connect() {
     return result.canceled ? { imported: [], errors: [] } : importPaths(result.filePaths);
   });
   handle('media:drop', importPaths);
-  handle('media:sound', async (key) => {
-    if (!Object.hasOwn(sounds, key ?? '')) throw new Error('This sound is not in the library.');
-    const id = `sound-${key}`;
-    if (!assets.has(id) || assets.get(id).missing) {
-      const found = await media.inspect(path.join(soundDir, soundFile(key)), null, cache);
-      assets.set(id, { ...found, id, name: sounds[key].name, soundKey: key });
-    }
-    return media.publicAsset(assets.get(id));
-  });
+  handle('media:sound', soundAsset);
   handle('media:relink', async (id, minimumDuration) => {
     const original = assets.get(id);
     if (!original?.missing || !Number.isFinite(minimumDuration) || minimumDuration < 0) return null;
@@ -607,19 +699,14 @@ function connect() {
   });
   projectAction('project:save', saveProject);
   handle('captions:run', async (projectData, language) => {
-    if (captionJob || exportJob) throw new Error('Wait for the current caption generation or video export to finish.');
-    const project = validatedProject(projectData, assets);
     const controller = new AbortController();
-    captionJob = controller;
     try {
-      const used = await checkedSources(project, true);
-      const captions = await captionEngine.generate({ project, assets: used, language, signal: controller.signal,
-        advance: (progress) => { if (!window?.isDestroyed()) window.webContents.send('captions:progress', progress); } });
+      const captions = await listen(validatedProject(projectData, assets), language, controller, (progress) => tell('captions:progress', progress));
       return controller.signal.aborted ? { canceled: true } : { captions };
     } catch (error) {
       if (controller.signal.aborted) return { canceled: true };
       throw error;
-    } finally { captionJob = null; }
+    }
   });
   handle('captions:cancel', () => captionJob?.abort());
   handle('captions:presets', captionPresets);
@@ -634,7 +721,7 @@ function connect() {
     return true;
   });
   handle('export:run', async (projectData, options) => {
-    if (captionJob || exportJob) throw new Error('Wait for the current caption generation or video export to finish.');
+    busyCheck();
     const project = validatedProject(projectData, assets);
     const controller = new AbortController();
     exportJob = controller;
@@ -649,15 +736,7 @@ function connect() {
         throw new Error('Choose a destination other than an imported source video.');
       }
       window.webContents.send('export:progress', { fraction: 0 });
-      await renderMovie({
-        ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal: controller.signal,
-        size: ['source', '720', '1080'].includes(options?.size) ? options.size : 'source',
-        fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : 30,
-        quality: options?.quality,
-        loudnessTarget: options?.loudness === false ? undefined : -14,
-        advance: (fraction) => { if (!window?.isDestroyed()) window.webContents.send('export:progress', { fraction }); }
-      });
-      recentOutputs.add(destination);
+      await writeMovie(project, used, destination, options, controller, (fraction) => tell('export:progress', { fraction }));
       return { file: destination, name: path.basename(destination) };
     } catch (error) {
       if (controller.signal.aborted) return { canceled: true };
@@ -727,6 +806,7 @@ app.whenReady().then(async () => {
     window.webContents.send('window:close-request');
   });
   window.once('ready-to-show', () => window.show());
+  connectClaude();
   await window.loadURL(appURL);
 }).catch((error) => {
   dialog.showErrorBox('Cutroom could not start', error.message);

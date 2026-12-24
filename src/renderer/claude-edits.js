@@ -1,0 +1,516 @@
+// What Claude sees of a project, and the edits it can make. Every edit becomes ordinary timeline items.
+// All times here are seconds on the finished timeline.
+import { captionAnimations, captionFonts, captionPositions, captionStyles, normalizeCaptionAppearance, projectCaptionAppearance, titlePresets } from './caption-styles.js';
+import { addTrack, adjustRipple, animatedProperties, canvasSize, clipLength, clipSpeed, clipStep, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
+  evaluate, freezeClip, isFrozen, isLayerKind, layerPresets, layerZoom, mainTrackId, neutralColor, picturePlaces, placePicture, roomFor, roundTime, sequence,
+  sourceLimit, splitClip, trackEntries, transitionKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+import { sounds, startingVolume } from './sound-library.js';
+
+const round = (value) => Number(value.toFixed(3));
+const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
+const anchorName = (alignment) => Object.keys(anchors).find((name) => anchors[name] === alignment);
+const lookFields = ['style', 'color', 'line2_color', 'animation', 'size', 'x', 'y', 'anchor', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight'];
+
+export const catalog = () => ({
+  text_styles: Object.fromEntries(Object.entries(captionStyles).map(([id, { label }]) => [id, label])),
+  text_animations: Object.keys(captionAnimations), fonts: captionFonts, anchors: Object.keys(anchors), title_presets: Object.keys(titlePresets),
+  filters: Object.fromEntries(Object.entries(layerPresets.filter).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
+  effects: Object.fromEntries(Object.entries(layerPresets.effect).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
+  transitions: Object.fromEntries(Object.entries(transitionKinds).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
+  places: Object.keys(picturePlaces),
+  sounds: Object.fromEntries(Object.entries(sounds).map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
+});
+
+function fail(message) { throw new Error(message); }
+
+function number(value, name, low = 0, high = 1e6) {
+  if (!Number.isFinite(value) || value < low || value > high) fail(`${name} must be a number from ${low} to ${high}.`);
+  return value;
+}
+
+function known(fields, object, where) {
+  for (const key of Object.keys(object)) if (!fields.includes(key)) fail(`${where} has no field "${key}". It takes: ${fields.join(', ')}.`);
+}
+
+// Text looks travel as one flat object.
+function readLook(look, base) {
+  if (!look) return base;
+  known(lookFields, look, 'look');
+  if (look.style !== undefined && !Object.hasOwn(captionStyles, look.style)) fail(`Unknown text style "${look.style}". Use ${Object.keys(captionStyles).join(', ')}.`);
+  if (look.animation !== undefined && !Object.hasOwn(captionAnimations, look.animation)) fail(`Unknown animation "${look.animation}". Use ${Object.keys(captionAnimations).join(', ')}.`);
+  if (look.anchor !== undefined && !Object.hasOwn(anchors, look.anchor)) fail(`Unknown anchor "${look.anchor}". Use ${Object.keys(anchors).join(', ')}.`);
+  if (look.font !== undefined && !captionFonts.includes(look.font)) fail(`Unknown font "${look.font}". Use ${captionFonts.join(', ')}.`);
+  for (const key of ['color', 'line2_color', 'outline', 'box']) {
+    if (look[key] != null && !/^#[a-f\d]{6}$/i.test(look[key])) fail(`${key} must look like #ffc83d.`);
+  }
+  // A new style starts from its own colors and keeps only the position.
+  const start = look.style && look.style !== base.style ? { style: look.style, layout: base.layout } : base;
+  const { layout } = start;
+  const rename = { line2_color: 'accent', line2_size: 'accentScale' };
+  const direct = Object.fromEntries(['color', 'line2_color', 'animation', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight']
+    .filter((key) => look[key] !== undefined).map((key) => [rename[key] ?? key, look[key]]));
+  return normalizeCaptionAppearance({ ...start, ...direct, layout: { ...layout,
+    ...(look.size !== undefined && { scale: look.size }), ...(look.x !== undefined && { x: look.x }), ...(look.y !== undefined && { y: look.y }),
+    ...(look.anchor !== undefined && { alignment: anchors[look.anchor] }) } });
+}
+
+function writeLook(appearance) {
+  const plain = normalizeCaptionAppearance({ style: appearance.style });
+  const { style, layout, accent, accentScale, ...rest } = appearance;
+  const { scale, x, y, alignment } = layout;
+  const extra = Object.fromEntries(Object.entries(rest).filter(([key, value]) => value !== plain[key]));
+  return { style, size: scale, x, y, anchor: anchorName(alignment), ...extra,
+    ...(accent !== plain.accent && { line2_color: accent }), ...(accentScale && { line2_size: accentScale }) };
+}
+
+const mark = (item) => item.by === 'claude' ? { by: 'claude' } : {};
+const shorten = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
+
+function describeClip({ clip, track, start, end }, assets) {
+  const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip) };
+  if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.reveal && { line2_at: round(start + clip.reveal) }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
+  if (isLayerKind(track.kind)) return { ...item, preset: clip.preset, ...((clip.intensity ?? 1) !== 1 && { intensity: clip.intensity }),
+    ...(clip.preset === 'zoom' && { zoom: layerZoom(clip) }) };
+  const asset = assets.get(clip.assetId);
+  const color = colorAdjustments(clip);
+  const transform = { ...defaultTransform, ...clip.transform };
+  const changed = Object.fromEntries(Object.entries(transform).filter(([key, value]) => value !== defaultTransform[key]));
+  return shorten({ ...item, asset: clip.assetId, name: asset?.name, ...(isFrozen(clip) ? { frozen_frame_of_source_at: round(clip.freeze) } : { source_in: round(clip.in), source_out: round(clip.out) }),
+    speed: clipSpeed(clip) === 1 ? undefined : clipSpeed(clip), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, muted: clip.muted || undefined,
+    fade_in: clip.fadeIn || undefined, fade_out: clip.fadeOut || undefined,
+    transform: Object.keys(changed).length ? changed : undefined,
+    animate: clip.keyframes?.map(({ time, ...values }) => ({ at: round(start + (time - clip.in) / clipSpeed(clip)), ...values })),
+    color: Object.entries(neutralColor).some(([key, value]) => color[key] !== value) ? color : undefined });
+}
+
+const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), text: cue.text,
+  ...(cue.reveal && { line2_at: round(cue.start + cue.reveal) }), ...(cue.words && { word_times: true }),
+  ...(cue.appearance && { look: writeLook(normalizeCaptionAppearance(cue.appearance)) }) });
+
+export function describeProject(project, assets, { from = 0, to = Infinity } = {}) {
+  const { duration, tracks } = evaluate(project);
+  const [width, height] = canvasSize(project, assets);
+  const inside = ({ start, end }) => end > from && start < to;
+  return {
+    name: project.name, duration: round(duration), canvas: { width, height, background: project.canvas.background },
+    tracks: tracks.map(({ track, entries }) => ({ track: track.id, name: track.name, kind: track.kind,
+      ...(track.locked && { locked: true }), ...(track.hidden && { hidden: true }), ...(track.muted && { muted: true }),
+      items: entries.filter(inside).map((entry) => describeClip(entry, assets)) })),
+    captions: { default_look: writeLook(projectCaptionAppearance(project)), items: project.captions.filter(inside).map(describeCaption) },
+    transitions: project.transitions.map(({ from: left, to: right, kind, duration: length }) => ({ after: left, before: right, kind, duration: length })),
+    media: project.items.map((id) => assets.get(id)).filter(Boolean).map(({ id, name, kind, duration: length, width: w, height: h, fps, hasAudio, missing, file }) =>
+      shorten({ asset: id, name, kind, file, duration: kind === 'image' ? undefined : round(length), size: kind === 'audio' ? undefined : `${w}x${h}`,
+        fps: kind === 'video' ? round(fps) : undefined, sound: kind === 'video' ? hasAudio : undefined, missing: missing || undefined }))
+  };
+}
+
+// The items that differ between two versions of a project, in a few words each.
+export function changesBetween(before, after) {
+  const list = (project) => new Map([...project.tracks.flatMap((track) => trackEntries(track).map(({ clip, start }) =>
+    [clip.id, { value: JSON.stringify([clip, track.id, round(start)]), label: `${track.kind} at ${round(start)}s${clip.text ? ` "${clip.text.replaceAll('\n', ' / ')}"` : ''}` }])),
+  ...project.captions.map((cue) => [cue.id, { value: JSON.stringify(cue), label: `caption at ${round(cue.start)}s "${cue.text.replaceAll('\n', ' / ')}"` }])]);
+  const [old, now] = [list(before), list(after)];
+  const changes = [];
+  for (const [id, item] of now) {
+    if (!old.has(id)) changes.push(`added ${item.label} (${id})`);
+    else if (old.get(id).value !== item.value) changes.push(`changed ${item.label} (${id})`);
+  }
+  for (const [id, item] of old) if (!now.has(id)) changes.push(`removed ${item.label}`);
+  if (JSON.stringify(before.canvas) !== JSON.stringify(after.canvas)) changes.push('changed the canvas');
+  if (JSON.stringify(before.transitions) !== JSON.stringify(after.transitions)) changes.push('changed the transitions');
+  return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
+}
+
+const clipFields = ['volume', 'muted', 'speed', 'preserve_pitch', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color'];
+const editFields = {
+  add_captions: ['captions'],
+  add_text: ['text', 'start', 'end', 'line2_at', 'preset', 'look', 'track'],
+  add_filter: ['preset', 'start', 'end', 'intensity', 'track'],
+  add_effect: ['preset', 'start', 'end', 'intensity', 'zoom', 'track'],
+  add_sound: ['sound', 'start', 'end', 'source_in', 'volume', 'fade_in', 'fade_out', 'track'],
+  add_clip: ['asset', 'start', 'end', 'source_in', 'track', 'before', 'move_others', ...clipFields],
+  change: ['id', 'text', 'start', 'end', 'line2_at', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
+  remove: ['ids', 'move_others'],
+  split: ['id', 'at'],
+  freeze: ['at', 'length', 'id'],
+  set_canvas: ['width', 'height', 'background'],
+  set_transition: ['after', 'kind', 'duration'],
+  set_caption_look: ['look', 'clear_own_looks'],
+  set_track: ['track', 'name', 'hidden', 'muted', 'below']
+};
+export const editNames = Object.keys(editFields);
+
+// Applies a list of edits in order. Nothing is kept unless all of them work.
+export function applyEdits(original, assets, edits) {
+  let project = original;
+  const created = [];
+  const id = () => crypto.randomUUID();
+  const entries = () => project.tracks.flatMap(trackEntries);
+  const find = (wanted) => entries().find(({ clip }) => clip.id === wanted) ?? fail(`There is no item with id "${wanted}".`);
+  const trackOf = (reference) => project.tracks.find((track) => track.id === reference || track.name === reference);
+  const open = (track) => track.locked ? fail(`The track "${track.name}" is locked by the user. Leave it alone or ask them to unlock it.`) : track;
+
+  function span({ start, end }, fallback) {
+    number(start, 'start');
+    const finish = end ?? (fallback === undefined ? fail('end is required.') : start + fallback);
+    number(finish, 'end');
+    if (finish - start < 0.03) fail('end must come after start.');
+    return { start: roundTime(start), length: roundTime(finish - start) };
+  }
+
+  // Finds a free track of the right kind, or makes one. A name that does not exist yet becomes a new track.
+  function placeOnTrack(kind, clip, reference) {
+    let track = reference === undefined ? undefined : trackOf(reference);
+    if (track && track.kind !== kind) fail(`The track "${track.name}" holds ${track.kind} items, not ${kind}.`);
+    if (track && track.id !== mainTrackId) open(track);
+    if (track && !roomFor(track.clips, clip)) {
+      const other = track.clips.map((item) => ({ item, end: item.start + clipLength(item) })).find(({ item, end }) => item.start < clip.start + clipLength(clip) && end > clip.start);
+      fail(`The track "${track.name}" already has something from ${round(other.item.start)} to ${round(other.end)}. Pick another time or track.`);
+    }
+    if (!track && reference === undefined) track = project.tracks.find((lane) => lane.id !== mainTrackId && lane.kind === kind && !lane.locked && !lane.hidden && roomFor(lane.clips, clip));
+    if (!track) {
+      const result = addTrack(project, kind);
+      track = result.track;
+      project = result.next;
+      if (reference !== undefined) {
+        track = { ...track, name: String(reference).slice(0, 60) };
+        project = { ...project, tracks: project.tracks.map((lane) => lane.id === track.id ? track : lane) };
+      }
+    }
+    project = withClips(project, track.id, [...track.clips, clip]);
+  }
+
+  // Keeps captions, text and sounds in step when the main track gets longer or shorter.
+  function ripple(next, boundary, delta, wanted = true) {
+    if (!wanted || !delta) return next;
+    const moved = adjustRipple({ ...next, rippleOthers: true }, boundary, delta);
+    if (!moved) fail('Something on another track is in the way of this change. Move it first, or pass move_others: false.');
+    // A look that runs over the change covers it too.
+    const tracks = moved.tracks.map((track) => track.kind !== 'filter' || track.locked ? track : { ...track, clips: track.clips.map((clip) => {
+      const end = clip.start + clipLength(clip);
+      const longer = { ...clip, out: roundTime(clip.out + delta) };
+      return clip.start < boundary - 0.000001 && end >= boundary - 0.000001 && longer.out > longer.in && roomFor(track.clips, longer) ? longer : clip;
+    }) });
+    return { ...moved, tracks, rippleOthers: next.rippleOthers };
+  }
+
+  function line2(at, start, end, text) {
+    if (at == null) return {};
+    if (!text.includes('\n')) fail('line2_at needs a text with two lines, split by a line break.');
+    number(at, 'line2_at');
+    if (at <= start) return {};
+    if (at >= end) fail('line2_at must fall before the end.');
+    return { reveal: roundTime(at - start) };
+  }
+
+  function text(value) {
+    if (typeof value !== 'string' || !value.trim() || value.length > 1000) fail('text must have 1 to 1000 characters.');
+    return value;
+  }
+
+  function preset(kind, value) {
+    if (!Object.hasOwn(layerPresets[kind], value ?? '')) fail(`Unknown ${kind} "${value}". Use ${Object.keys(layerPresets[kind]).join(', ')}.`);
+    return value;
+  }
+
+  function zoom(value, base) {
+    known(Object.keys(zoomProperties), value, 'zoom');
+    return Object.fromEntries(Object.entries(zoomProperties).map(([key, [low, high]]) => [key, value[key] === undefined ? base[key] : number(value[key], `zoom.${key}`, low, high)]));
+  }
+
+  // Settings that video, image and sound clips share.
+  function dress(clip, edit, asset, kind) {
+    const next = { ...clip };
+    if (edit.volume !== undefined) next.volume = number(edit.volume, 'volume', 0, volumeLimit);
+    if (edit.muted !== undefined) next.muted = Boolean(edit.muted);
+    if (edit.speed !== undefined) next.speed = number(edit.speed, 'speed', 0.25, 4);
+    if (edit.preserve_pitch !== undefined) next.preservePitch = Boolean(edit.preserve_pitch);
+    if (edit.fade_in !== undefined) next.fadeIn = number(edit.fade_in, 'fade_in');
+    if (edit.fade_out !== undefined) next.fadeOut = number(edit.fade_out, 'fade_out');
+    if (kind !== 'video') {
+      for (const key of ['place', 'transform', 'animate', 'color']) if (edit[key] !== undefined) fail(`${key} is only for video and images.`);
+      return next;
+    }
+    if (edit.place !== undefined) {
+      if (!Object.hasOwn(picturePlaces, edit.place)) fail(`Unknown place "${edit.place}". Use ${Object.keys(picturePlaces).join(', ')}.`);
+      const focus = edit.focus && { x: number(edit.focus.x, 'focus.x', 0, 1), y: number(edit.focus.y, 'focus.y', 0, 1) };
+      const { angle, opacity, flipX, flipY } = { ...defaultTransform, ...next.transform };
+      next.transform = { ...placePicture(edit.place, asset, ...canvasSize(project, assets), focus), angle, opacity, flipX, flipY };
+      delete next.keyframes;
+    }
+    if (edit.transform !== undefined) {
+      known(Object.keys(defaultTransform), edit.transform, 'transform');
+      next.transform = { ...defaultTransform, ...next.transform, ...edit.transform };
+    }
+    if (edit.color !== undefined) {
+      known(Object.keys(colorProperties), edit.color ?? {}, 'color');
+      next.color = edit.color === null ? undefined : { ...colorAdjustments(next), ...edit.color };
+    }
+    return next;
+  }
+
+  // Animation points arrive as timeline times and are kept as source times, so they follow the clip.
+  function animate(clip, points, start) {
+    if (points === undefined) return clip;
+    const { keyframes, ...still } = clip;
+    if (points === null || !points.length) return still;
+    const transform = { ...defaultTransform, ...clip.transform };
+    let last = Object.fromEntries(Object.keys(animatedProperties).map((key) => [key, transform[key]]));
+    return { ...clip, keyframes: points.map((point) => {
+      known(['at', ...Object.keys(animatedProperties)], point, 'animate');
+      const time = roundTime(clip.in + (number(point.at, 'animate.at') - start) * clipSpeed(clip));
+      if (time < clip.in - 0.001 || time > clip.out + 0.001) fail(`animate.at ${point.at} falls outside the clip.`);
+      const { at, ...values } = point;
+      last = { ...last, ...values };
+      return { time: Math.max(0, time), ...last };
+    }) };
+  }
+
+  const steps = {
+    add_captions({ captions }) {
+      if (!Array.isArray(captions) || !captions.length) fail('captions must be a list with at least one caption.');
+      const defaults = projectCaptionAppearance(project);
+      const added = captions.map((item) => {
+        known(['start', 'end', 'text', 'line2_at', 'look'], item, 'A caption');
+        const { start, length } = span(item);
+        const end = roundTime(start + length);
+        return { id: id(), start, end, text: text(item.text), by: 'claude', ...line2(item.line2_at, start, end, item.text),
+          ...(item.look && { appearance: readLook(item.look, defaults) }) };
+      });
+      const all = [...project.captions, ...added].sort((a, b) => a.start - b.start);
+      for (let index = 1; index < all.length; index++) {
+        const [left, right] = [all[index - 1], all[index]];
+        if (right.start < left.end - 0.002) fail(`Captions cannot overlap: "${left.text.replaceAll('\n', ' / ')}" ends at ${round(left.end)} but "${right.text.replaceAll('\n', ' / ')}" starts at ${round(right.start)}. Use add_text for a second language or a second speaker at the same time.`);
+      }
+      project = { ...project, captions: all };
+      return added.map((cue) => cue.id);
+    },
+    add_text(edit) {
+      const { start, length } = span(edit, 3);
+      if (edit.preset !== undefined && !Object.hasOwn(titlePresets, edit.preset)) fail(`Unknown preset "${edit.preset}". Use ${Object.keys(titlePresets).join(', ')}.`);
+      const base = normalizeCaptionAppearance(titlePresets[edit.preset ?? 'reel'].appearance);
+      const clip = { id: id(), start, in: 0, out: length, text: text(edit.text), preset: edit.preset ?? 'reel', by: 'claude',
+        ...line2(edit.line2_at, start, start + length, edit.text), appearance: readLook(edit.look, base) };
+      placeOnTrack('title', clip, edit.track);
+      return [clip.id];
+    },
+    add_filter(edit) { return addLayer('filter', edit); },
+    add_effect(edit) { return addLayer('effect', edit); },
+    add_sound(edit) {
+      const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". Use a library sound (${Object.keys(sounds).join(', ')}) or an asset id with sound.`);
+      if (!asset.hasAudio) fail(`${asset.name} has no sound.`);
+      const from = number(edit.source_in ?? 0, 'source_in', 0, asset.duration);
+      const { start, length } = span(edit, asset.duration - from);
+      if (from + length > asset.duration + 0.002) fail(`${asset.name} has only ${round(asset.duration - from)} seconds of sound from there.`);
+      const clip = dress({ id: id(), assetId: asset.id, start, in: from, out: Math.min(asset.duration, roundTime(from + length)), volume: startingVolume(asset), muted: false, by: 'claude' }, edit, asset, 'audio');
+      if (!project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };
+      placeOnTrack('audio', clip, edit.track);
+      return [clip.id];
+    },
+    add_clip(edit) {
+      const asset = assets.get(edit.asset) ?? fail(`There is no media with id "${edit.asset}". Import the file first.`);
+      if (asset.kind === 'audio') fail('Use add_sound for audio files.');
+      if (asset.missing) fail(`${asset.name} is missing on this computer.`);
+      const main = edit.start === undefined;
+      const from = number(edit.source_in ?? 0, 'source_in', 0, asset.kind === 'image' ? 0 : asset.duration);
+      const speed = edit.speed ?? 1;
+      const whole = asset.kind === 'image' ? 3 : (asset.duration - from) / speed;
+      if (main && edit.end !== undefined) fail('Leave end out when adding to the main track, or give a start to place the clip on its own track.');
+      const { start, length } = main ? { start: 0, length: whole } : span(edit, whole);
+      const out = roundTime(from + length * speed);
+      if (out > sourceLimit({}, asset) + 0.002 && asset.kind !== 'image') fail(`${asset.name} has only ${round(whole)} seconds from there.`);
+      let clip = dress({ id: id(), assetId: asset.id, in: from, out: asset.kind === 'image' ? out : Math.min(out, asset.duration), volume: 1, muted: false, by: 'claude' }, edit, asset, 'video');
+      if (!project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };
+      if (!main) {
+        const { start: placed, ...rest } = animate({ ...clip, start }, edit.animate, start);
+        placeOnTrack('video', { ...rest, start }, edit.track);
+        return [clip.id];
+      }
+      const track = open(trackOf(mainTrackId));
+      const index = edit.before === undefined ? track.clips.length : track.clips.findIndex((item) => item.id === edit.before);
+      if (index < 0) fail(`There is no main clip with id "${edit.before}".`);
+      const boundary = sequence(track.clips.slice(0, index)).at(-1)?.end ?? 0;
+      clip = animate(clip, edit.animate, boundary);
+      const next = withClips(project, mainTrackId, [...track.clips.slice(0, index), clip, ...track.clips.slice(index)]);
+      project = index === track.clips.length ? next : ripple(next, boundary, clipLength(clip), edit.move_others);
+      return [clip.id];
+    },
+    change(edit) {
+      const cue = project.captions.find((item) => item.id === edit.id);
+      if (cue) return changeCaption(cue, edit);
+      const { clip, track, start, end } = find(edit.id);
+      open(track);
+      let next = { ...clip };
+      const refuse = (keys, why) => { for (const key of keys) if (edit[key] !== undefined) fail(`${key} ${why}`); };
+      if (track.kind === 'title' || isLayerKind(track.kind)) {
+        refuse([...clipFields, 'source_in', 'source_out'], 'is only for clips.');
+        if (edit.start !== undefined || edit.end !== undefined) {
+          const moved = span({ start: edit.start ?? start, end: edit.end ?? (edit.start === undefined ? end : edit.start + end - start) });
+          Object.assign(next, { start: moved.start, in: 0, out: moved.length });
+        }
+        if (track.kind === 'title') {
+          refuse(['preset', 'intensity', 'zoom'], 'is not for text.');
+          if (edit.text !== undefined) next.text = text(edit.text);
+          const line2At = edit.line2_at === undefined ? clip.reveal && next.text.includes('\n') ? next.start + clip.reveal : null : edit.line2_at;
+          delete next.reveal;
+          Object.assign(next, line2(line2At, next.start, next.start + clipLength(next), next.text));
+          next.appearance = readLook(edit.look, normalizeCaptionAppearance(clip.appearance));
+        } else {
+          refuse(['text', 'line2_at', 'look'], 'is only for text.');
+          if (edit.preset !== undefined) next.preset = preset(track.kind, edit.preset);
+          if (edit.intensity !== undefined) next.intensity = number(edit.intensity, 'intensity', 0, 1);
+          if (edit.zoom !== undefined) next.zoom = zoom(edit.zoom, layerZoom({ ...next, preset: 'zoom' }));
+        }
+      } else {
+        refuse(['text', 'line2_at', 'look', 'preset', 'intensity', 'zoom'], 'is not for clips.');
+        const asset = assets.get(clip.assetId);
+        next = dress(next, edit, asset, track.kind);
+        const limit = sourceLimit(clip, asset);
+        if (edit.source_in !== undefined) next.in = number(edit.source_in, 'source_in', 0, limit);
+        if (edit.source_out !== undefined) next.out = Math.min(limit, number(edit.source_out, 'source_out', 0, limit + 0.002));
+        if (track.id === mainTrackId) {
+          refuse(['start'], 'does not apply to the main track, where clips follow each other.');
+          if (edit.end !== undefined) next.out = roundTime(next.in + (number(edit.end, 'end') - start) * clipSpeed(next));
+        } else {
+          if (edit.start !== undefined) next.start = roundTime(number(edit.start, 'start'));
+          if (edit.end !== undefined) next.out = roundTime(next.in + (number(edit.end, 'end') - next.start) * clipSpeed(next));
+        }
+        if (next.out - next.in < clipStep(asset) - 0.000001 || next.out > limit + 0.002) fail(`The clip must use between one frame and ${round(limit)} seconds of its source.`);
+        next = animate(next, edit.animate, next.start ?? start);
+      }
+      if (track.id === mainTrackId) {
+        refuse(['track'], 'cannot move a main clip. Add it again on another track.');
+        const changed = withClips(project, mainTrackId, track.clips.map((item) => item.id === clip.id ? next : item));
+        project = ripple(changed, end, clipLength(next) - clipLength(clip), edit.move_others);
+        return [];
+      }
+      project = withClips(project, track.id, track.clips.filter((item) => item.id !== clip.id));
+      placeOnTrack(track.kind, next, edit.track ?? track.id);
+      return [];
+    },
+    remove({ ids, move_others: moveOthers }) {
+      if (!Array.isArray(ids) || !ids.length) fail('ids must be a list of item ids.');
+      for (const wanted of ids) {
+        if (project.captions.some((cue) => cue.id === wanted)) {
+          project = { ...project, captions: project.captions.filter((cue) => cue.id !== wanted) };
+          continue;
+        }
+        const { clip, track, start, end } = find(wanted);
+        open(track);
+        const next = withClips(project, track.id, track.clips.filter((item) => item !== clip));
+        project = track.id === mainTrackId ? ripple(next, end, start - end, moveOthers) : next;
+      }
+      return [];
+    },
+    split({ id: wanted, at }) {
+      const entry = find(wanted);
+      open(entry.track);
+      const asset = assets.get(entry.clip.assetId);
+      const step = clipStep(asset) / clipSpeed(entry.clip);
+      if (number(at, 'at') - entry.start < step || entry.end - at < step) fail(`at must fall inside the item, between ${round(entry.start)} and ${round(entry.end)}.`);
+      const { next, right } = splitClip(project, entry, asset, at);
+      project = next;
+      return [right.id];
+    },
+    freeze({ at, length = 1, id: wanted }) {
+      number(at, 'at');
+      number(length, 'length', 0.03, 600);
+      const entry = wanted ? find(wanted) : entries().find(({ track, start, end }) => track.id === mainTrackId && at >= start && at <= end) ?? fail('There is no main clip at that time.');
+      const asset = assets.get(entry.clip.assetId);
+      open(entry.track);
+      if (entry.track.kind !== 'video' || asset?.kind !== 'video' || isFrozen(entry.clip) || at < entry.start || at > entry.end) fail('Choose a moment inside a video clip.');
+      const main = entry.track.id === mainTrackId;
+      const { next, still, cutTime } = freezeClip({ ...project, rippleOthers: false }, entry, asset, at, length);
+      for (const track of next.tracks) for (const clip of track.clips) if (clip.id === still.id) clip.by = 'claude';
+      project = main ? ripple({ ...next, rippleOthers: project.rippleOthers }, cutTime, length) : { ...next, rippleOthers: project.rippleOthers };
+      return [still.id];
+    },
+    set_canvas({ width, height, background }) {
+      const canvas = { ...defaultCanvas, ...project.canvas };
+      if (width !== undefined || height !== undefined) {
+        const [w, h] = canvasSize(project, assets);
+        const even = (value, name) => Math.round(number(value, name, 16, 4096) / 2) * 2;
+        const size = { width: even(width ?? w, 'width'), height: even(height ?? h, 'height') };
+        const ready = ['portrait', 'landscape', 'square', 'social'].find((mode) => {
+          const [a, b] = canvasSize({ ...project, canvas: { ...canvas, mode } }, assets);
+          return a === size.width && b === size.height;
+        });
+        Object.assign(canvas, size, { mode: ready ?? 'custom' });
+      }
+      if (background !== undefined) canvas.background = validBackground(background) ? background : fail('background must be a color such as #ffffff, or "blur".');
+      project = { ...project, canvas };
+      return [];
+    },
+    set_transition({ after, kind, duration = 0.5 }) {
+      const main = sequence(open(trackOf(mainTrackId)).clips);
+      const index = main.findIndex(({ clip }) => clip.id === after);
+      if (index < 0 || !main[index + 1]) fail('after must be the id of a main clip that has another clip after it.');
+      const transitions = project.transitions.filter(({ from }) => from !== after);
+      if (kind != null) {
+        if (!Object.hasOwn(transitionKinds, kind)) fail(`Unknown transition "${kind}". Use ${Object.keys(transitionKinds).join(', ')}, or null to remove it.`);
+        number(duration, 'duration', 0.08, 2);
+        const limit = transitionLimit(main[index], main[index + 1], kind, assets);
+        if (limit < 0.08) fail(`There is not enough spare footage at this cut for ${kind}. Try black or white.`);
+        transitions.push({ from: after, to: main[index + 1].clip.id, kind, duration: Math.min(duration, limit) });
+      }
+      project = { ...project, transitions };
+      return [];
+    },
+    set_caption_look({ look, clear_own_looks: clear }) {
+      const appearance = readLook(look, projectCaptionAppearance(project));
+      project = { ...project, captionAppearance: appearance, captionStyle: appearance.style, captionLayout: appearance.layout,
+        ...(clear && { captions: project.captions.map(({ appearance: own, ...cue }) => cue) }) };
+      return [];
+    },
+    set_track({ track: reference, name, hidden, muted, below }) {
+      const track = open(trackOf(reference) ?? fail(`There is no track "${reference}".`));
+      const next = { ...track, ...(name !== undefined && { name: String(name).trim().slice(0, 60) || track.name }),
+        ...(hidden !== undefined && { hidden: Boolean(hidden) }), ...(muted !== undefined && { muted: Boolean(muted) }) };
+      let tracks = project.tracks.map((lane) => lane === track ? next : lane);
+      if (below !== undefined) {
+        const other = trackOf(below) ?? fail(`There is no track "${below}".`);
+        if ([track, other].some(({ kind }) => kind === 'audio' || kind === 'title')) fail('Only video, filter and effect tracks can change places.');
+        tracks = tracks.filter((lane) => lane !== next);
+        tracks.splice(tracks.findIndex((lane) => lane.id === other.id) + 1, 0, next);
+      }
+      project = { ...project, tracks };
+      return [];
+    }
+  };
+
+  function addLayer(kind, edit) {
+    const { start, length } = span(edit, 3);
+    const clip = { id: id(), start, in: 0, out: length, preset: preset(kind, edit.preset), intensity: number(edit.intensity ?? 1, 'intensity', 0, 1), by: 'claude' };
+    if (clip.preset === 'zoom') clip.zoom = zoom(edit.zoom ?? {}, layerZoom(clip));
+    else if (edit.zoom) fail('zoom settings are only for the "zoom" effect.');
+    placeOnTrack(kind, clip, edit.track);
+    return [clip.id];
+  }
+
+  function changeCaption(cue, edit) {
+    known(['do', 'id', 'text', 'start', 'end', 'line2_at', 'look'], edit, 'A caption');
+    const { start, length } = span({ start: edit.start ?? cue.start, end: edit.end ?? (edit.start === undefined ? cue.end : edit.start + cue.end - cue.start) });
+    const end = roundTime(start + length);
+    const { reveal, words, ...rest } = cue;
+    const next = { ...rest, start, end, text: edit.text === undefined ? cue.text : text(edit.text) };
+    // Word times belong to the old wording and length.
+    if (words && next.text === cue.text && Math.abs(length - (cue.end - cue.start)) < 0.002) next.words = words;
+    const line2At = edit.line2_at === undefined ? reveal && next.text.includes('\n') ? start + reveal : null : edit.line2_at;
+    Object.assign(next, line2(line2At, start, end, next.text));
+    if (edit.look !== undefined) next.appearance = edit.look === null ? undefined : readLook(edit.look, cue.appearance ? normalizeCaptionAppearance(cue.appearance) : projectCaptionAppearance(project));
+    const clash = project.captions.find((other) => other.id !== cue.id && other.start < end - 0.002 && start < other.end - 0.002);
+    if (clash) fail(`This would overlap the caption "${clash.text.replaceAll('\n', ' / ')}" (${round(clash.start)} to ${round(clash.end)}).`);
+    project = { ...project, captions: project.captions.map((item) => item.id === cue.id ? next : item).sort((a, b) => a.start - b.start) };
+    return [];
+  }
+
+  if (!Array.isArray(edits) || !edits.length || edits.length > 300) fail('edits must be a list of 1 to 300 edits.');
+  for (const [index, edit] of edits.entries()) {
+    try {
+      if (!edit || !Object.hasOwn(editFields, edit.do ?? '')) fail(`"do" must be one of ${editNames.join(', ')}.`);
+      known(['do', ...editFields[edit.do]], edit, edit.do);
+      created.push(steps[edit.do](edit));
+    } catch (error) { throw new Error(`Edit ${index + 1}${edit?.do ? ` (${edit.do})` : ''}: ${error.message} Nothing was changed.`); }
+  }
+  return { project, created };
+}

@@ -345,3 +345,89 @@ export function placePicture(place, asset, width, height, focus = { x: 0.5, y: 0
     scale: roundTime(w * width / cropped.w / fit), left, top,
     right: roundTime(1 - keepX - left), bottom: roundTime(1 - keepY - top) };
 }
+
+export function clipStep(asset) {
+  return asset?.kind === 'audio' || asset?.kind === 'image' ? 0.01 : 1 / (asset?.fps || 30);
+}
+
+export function adjustRipple(next, boundary, delta) {
+  return adjustRipples(next, [{ boundary, delta }]);
+}
+
+export function adjustRipples(next, changes) {
+  if (!next.rippleOthers || !changes.length) return next;
+  const shift = (time) => roundTime(changes.reduce((sum, { boundary, delta }) => time >= boundary - 0.000001 ? sum + delta : sum, 0));
+  const tracks = next.tracks.map((track) => track.id === mainTrackId || track.locked ? track : {
+    ...track, clips: track.clips.map((clip) => {
+      const delta = shift(clip.start);
+      return delta ? { ...clip, start: roundTime(clip.start + delta) } : clip;
+    })
+  });
+  if (tracks.some((track) => track.id !== mainTrackId && track.clips.some((clip) => !roomFor(track.clips, clip)))) return null;
+  const shifts = next.captions.map((cue) => shift(cue.start));
+  const captions = next.captions.map((cue, index) => shifts[index]
+    ? { ...cue, start: roundTime(cue.start + shifts[index]), end: roundTime(cue.end + shifts[index]) } : cue);
+  const overlaps = (a, b) => a.start < b.end - 0.000002 && b.start < a.end - 0.000002;
+  if (captions.some((cue, index) => cue.start < 0 || cue !== next.captions[index] &&
+      captions.some((other, otherIndex) => shifts[index] !== shifts[otherIndex] &&
+        overlaps(cue, other) && !overlaps(next.captions[index], next.captions[otherIndex])))) return null;
+  return { ...next, tracks, captions };
+}
+
+export const withClips = (project, id, clips) =>
+  ({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, clips } : track) });
+
+export function addTrack(next, kind) {
+  const count = next.tracks.filter((track) => track.kind === kind && track.id !== mainTrackId).length;
+  const labels = { video: 'Video', audio: 'Audio', title: 'Titles', filter: 'Filters', effect: 'Effects' };
+  const plural = kind === 'title' || isLayerKind(kind);
+  const track = makeTrack(crypto.randomUUID(), kind, plural && !count ? labels[kind] : `${labels[kind]} ${count + 1}`);
+  const tracks = next.tracks.slice();
+  // Titles sit on top; new filter and effect tracks go just below them so they cover every video track.
+  const index = kind === 'audio' ? tracks.length : kind === 'title' ? 0 : tracks.findIndex((lane) => lane.kind !== 'title');
+  tracks.splice(index, 0, track);
+  return { next: { ...next, tracks }, track };
+}
+
+const between = (value, low, high) => Math.max(low, Math.min(value, high));
+
+// Cuts a clip in two at a timeline moment, on a whole frame of its source.
+export function splitClip(project, entry, asset, time) {
+  const { clip, start, track } = entry;
+  const minimum = clipStep(asset);
+  const source = roundTime(between(Math.round(sourceAt(entry, time) / minimum) * minimum, clip.in + minimum, clip.out - minimum));
+  const cutTime = start + (source - clip.in) / clipSpeed(clip);
+  const right = { ...clip, id: crypto.randomUUID(), in: source, ...(clip.fadeIn && { fadeIn: 0 }) };
+  if (right.start !== undefined) right.start = roundTime(cutTime);
+  const left = { ...clip, out: source, ...(clip.fadeOut && { fadeOut: 0 }) };
+  for (const piece of [left, right]) if (clip.fadeIn || clip.fadeOut) Object.assign(piece, clipFades(piece));
+  const next = withClips(project, track.id, track.clips.flatMap((item) => item.id === clip.id ? [left, right] : item));
+  if (track.id === mainTrackId) next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: right.id } : edit);
+  return { next, left, right, cutTime };
+}
+
+// Holds one frame of a clip for `length` seconds and moves the rest of the clip after it. `next` is null when other tracks have no room.
+export function freezeClip(project, entry, asset, time, length) {
+  const { clip, track, start } = entry;
+  const step = clipStep(asset);
+  const source = roundTime(between(Math.round(sourceAt(entry, time) / step) * step, clip.in, clip.out));
+  const cutTime = roundTime(start + (source - clip.in) / clipSpeed(clip));
+  const { speed, preservePitch, fadeIn, fadeOut, keyframes, start: placed, ...look } = clip;
+  const still = { ...look, id: crypto.randomUUID(), in: 0, out: length, muted: true,
+    freeze: roundTime(Math.min(source, asset.duration - step)), ...(keyframes && { transform: transformAt(clip, source) }) };
+  const left = source - clip.in >= step - 0.000001 ? { ...clip, out: source, ...(fadeOut && { fadeOut: 0 }) } : null;
+  const right = clip.out - source >= step - 0.000001
+    ? { ...clip, id: left ? crypto.randomUUID() : clip.id, in: source, ...(left && fadeIn && { fadeIn: 0 }) } : null;
+  const main = track.id === mainTrackId;
+  if (!main) {
+    still.start = cutTime;
+    if (right) right.start = roundTime(cutTime + length);
+  }
+  const pieces = [left, still, right].filter(Boolean);
+  for (const piece of pieces) if (piece.fadeIn || piece.fadeOut) Object.assign(piece, clipFades(piece));
+  let next = withClips(project, track.id, track.clips.flatMap((item) => item.id === clip.id ? pieces
+    : !main && item.start >= entry.end - 0.000002 ? { ...item, start: roundTime(item.start + length) } : item));
+  next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: pieces.at(-1).id } : edit);
+  if (main) next = adjustRipple(next, cutTime, length);
+  return { next, still, cutTime };
+}

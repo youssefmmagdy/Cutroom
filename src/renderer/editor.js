@@ -1,16 +1,19 @@
 import { fillIcons, icon } from './icons.js';
-import { clipStep, createTimeline, mediaDragType, retimeClip, swappable, timecode } from './timeline.js';
+import { createTimeline, mediaDragType, retimeClip, swappable, timecode } from './timeline.js';
 import { createAudioPreview } from './audio-preview.js';
 import { createPreviewZoom } from './preview-zoom.js';
 import { createCaptionPanel } from './caption-panel.js';
-import { defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
+import { captionPlacement, captionStyles, defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance, titlePresets } from './caption-styles.js';
 import { animatedProperties, audioStems, canvasSize, clipFades, clipLength, clipSpeed, colorAdjustments, colorProperties, defaultCanvas, isLayerKind, isTimedKind, layerPresets, retimeCaption, splitCaption,
   defaultTransform, evaluate, keyframeLimit, legacyTracks, mainTrackId, makeTrack, roomFor, roundTime as cleanTime,
-  sequence, sourceAt, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, isFrozen, layerZoom, placePicture, zoomProperties } from './project-model.js';
+  sequence, sourceAt, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, isFrozen, layerZoom, placePicture, zoomProperties,
+  addTrack, adjustRipple, adjustRipples, clipStep, freezeClip, splitClip, withClips } from './project-model.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview } from './picture-preview.js';
 import { createTitleEditor } from './title-editor.js';
 import { createEditingLibrary, stickers } from './editing-library.js';
+import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
+import { createClaudePanel } from './claude-panel.js';
 
 const $ = (id) => document.getElementById(id);
 const bridge = window.cutroom;
@@ -58,6 +61,9 @@ let toastTimer;
 let transitionCut;
 let keyframeOptions;
 let audioLibrary = false;
+// Counts every change to the project, whoever makes it, so Claude never edits a version it has not seen.
+let revision = Math.floor(Math.random() * 1e5) * 1000;
+let seenByClaude;
 
 fillIcons();
 
@@ -326,6 +332,7 @@ function renderInspector() {
     : 'Effect · changes every video track below it') : isFrozen(clip) ? `Frozen frame at ${trimTime(clip.freeze)}`
     : independent ? (asset.sampleRate ? `Audio · ${asset.sampleRate / 1000} kHz` : 'Audio')
     : `${asset.width} × ${asset.height}${asset.kind === 'image' ? '' : ` · ${Number(asset.fps.toFixed(2))} fps`}`;
+  if (clip.by === 'claude') $('clip-spec').textContent += ' · added by Claude';
   $('missing-source').hidden = !asset?.missing;
   $('start-row').hidden = track.id === mainTrackId;
   $('timed-start-label').textContent = timedOnly ? 'Move to' : 'Timeline start';
@@ -582,6 +589,7 @@ function commit(nextProject, selection = selected, nextTime = time,
   captionInputGroup = inputGroup;
   redo = [];
   project = nextProject;
+  revision++;
   selected = selection;
   selectedClips = group;
   selectedCaptions = captionGroup;
@@ -608,6 +616,7 @@ function history(source, destination) {
   const previous = source.pop();
   captionInputGroup = undefined;
   ({ project, selected, selectedClips, selectedCaptions, time } = previous);
+  revision++;
   refresh();
   scheduleSave();
 }
@@ -621,49 +630,11 @@ function blockedEdit() {
   flash('There is no room for this edit on the track. Move the clip or unlock the track first.', true);
 }
 
-function adjustRipple(next, boundary, delta) {
-  return adjustRipples(next, [{ boundary, delta }]);
-}
-
-function adjustRipples(next, changes) {
-  if (!next.rippleOthers || !changes.length) return next;
-  const shift = (time) => cleanTime(changes.reduce((sum, { boundary, delta }) => time >= boundary - 0.000001 ? sum + delta : sum, 0));
-  const tracks = next.tracks.map((track) => track.id === mainTrackId || track.locked ? track : {
-    ...track, clips: track.clips.map((clip) => {
-      const delta = shift(clip.start);
-      return delta ? { ...clip, start: cleanTime(clip.start + delta) } : clip;
-    })
-  });
-  if (tracks.some((track) => track.id !== mainTrackId && track.clips.some((clip) => !roomFor(track.clips, clip)))) return null;
-  const shifts = next.captions.map((cue) => shift(cue.start));
-  const captions = next.captions.map((cue, index) => shifts[index]
-    ? { ...cue, start: cleanTime(cue.start + shifts[index]), end: cleanTime(cue.end + shifts[index]) } : cue);
-  const overlaps = (a, b) => a.start < b.end - 0.000002 && b.start < a.end - 0.000002;
-  if (captions.some((cue, index) => cue.start < 0 || cue !== next.captions[index] &&
-      captions.some((other, otherIndex) => shifts[index] !== shifts[otherIndex] &&
-        overlaps(cue, other) && !overlaps(next.captions[index], next.captions[otherIndex])))) return null;
-  return { ...next, tracks, captions };
-}
-
-function changeTrack(id, clips, next = project) {
-  return { ...next, tracks: next.tracks.map((track) => track.id === id ? { ...track, clips } : track) };
-}
+const changeTrack = (id, clips, next = project) => withClips(next, id, clips);
 
 function applyEdit(next, id, at) {
   if (next) commit(next, id, at);
   else { blockedEdit(); seek(time); renderInspector(); }
-}
-
-function addTrack(next, kind) {
-  const count = next.tracks.filter((track) => track.kind === kind && track.id !== mainTrackId).length;
-  const labels = { video: 'Video', audio: 'Audio', title: 'Titles', filter: 'Filters', effect: 'Effects' };
-  const plural = kind === 'title' || isLayerKind(kind);
-  const track = makeTrack(crypto.randomUUID(), kind, plural && !count ? labels[kind] : `${labels[kind]} ${count + 1}`);
-  const tracks = next.tracks.slice();
-  // Titles sit on top; new filter and effect tracks go just below them so they cover every video track.
-  const index = kind === 'audio' ? tracks.length : kind === 'title' ? 0 : tracks.findIndex((lane) => lane.kind !== 'title');
-  tracks.splice(index, 0, track);
-  return { next: { ...next, tracks }, track };
 }
 
 function addTitle(preset = 'hook', sticker) {
@@ -763,28 +734,7 @@ function freezeFrame() {
     flash('Move the playhead over an unlocked video clip to freeze its frame.', true);
     return;
   }
-  const { clip, track, start } = entry;
-  const step = clipStep(asset);
-  const source = cleanTime(clamp(Math.round(sourceAt(entry, time) / step) * step, clip.in, clip.out));
-  const cutTime = cleanTime(start + (source - clip.in) / clipSpeed(clip));
-  const { speed, preservePitch, fadeIn, fadeOut, keyframes, start: placed, ...look } = clip;
-  const still = { ...look, id: crypto.randomUUID(), in: 0, out: freezeLength, muted: true,
-    freeze: cleanTime(Math.min(source, asset.duration - step)), ...(keyframes && { transform: transformAt(clip, source) }) };
-  const left = source - clip.in >= step - 0.000001 ? { ...clip, out: source, ...(fadeOut && { fadeOut: 0 }) } : null;
-  const right = clip.out - source >= step - 0.000001
-    ? { ...clip, id: left ? crypto.randomUUID() : clip.id, in: source, ...(left && fadeIn && { fadeIn: 0 }) } : null;
-  const main = track.id === mainTrackId;
-  if (!main) {
-    still.start = cutTime;
-    if (right) right.start = cleanTime(cutTime + freezeLength);
-  }
-  const pieces = [left, still, right].filter(Boolean);
-  for (const piece of pieces) if (piece.fadeIn || piece.fadeOut) Object.assign(piece, clipFades(piece));
-  const clips = track.clips.flatMap((item) => item.id === clip.id ? pieces
-    : !main && item.start >= entry.end - 0.000002 ? { ...item, start: cleanTime(item.start + freezeLength) } : item);
-  let next = changeTrack(track.id, clips);
-  next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: pieces.at(-1).id } : edit);
-  if (main) next = adjustRipple(next, cutTime, freezeLength);
+  const { next, still, cutTime } = freezeClip(project, entry, asset, time, freezeLength);
   applyEdit(next, still.id, cutTime);
 }
 
@@ -1309,19 +1259,7 @@ function split() {
   if (cue) { splitSelectedCaption(cue); return; }
   const entry = entryToSplit();
   if (!availableSplit(entry)) return;
-  const { clip, start } = entry;
-  const asset = assets.get(clip.assetId);
-  const minimum = clipStep(asset);
-  const source = cleanTime(clamp(Math.round(sourceAt(entry, time) / minimum) * minimum, clip.in + minimum, clip.out - minimum));
-  const cutTime = start + (source - clip.in) / clipSpeed(clip);
-  const right = { ...clip, id: crypto.randomUUID(), in: source, ...(clip.fadeIn && { fadeIn: 0 }) };
-  if (right.start !== undefined) right.start = cleanTime(cutTime);
-  const left = { ...clip, out: source, ...(clip.fadeOut && { fadeOut: 0 }) };
-  for (const piece of [left, right]) if (clip.fadeIn || clip.fadeOut) Object.assign(piece, clipFades(piece));
-  const clips = entry.track.clips.flatMap((item) => item.id === clip.id ? [left, right] : item);
-  const next = changeTrack(entry.track.id, clips);
-  if (entry.track.id === mainTrackId) next.transitions = next.transitions.map((edit) =>
-    edit.from === clip.id ? { ...edit, from: right.id } : edit);
+  const { next, right, cutTime } = splitClip(project, entry, assets.get(entry.clip.assetId), time);
   commit(next, right.id, cutTime);
 }
 
@@ -1457,6 +1395,8 @@ function setProject(result) {
   saveError = null;
   generation++;
   project = result?.project || emptyProject();
+  revision++;
+  seenByClaude = undefined;
   projectToken = result?.token ?? null;
   legacyProject = Boolean(result?.legacy);
   saved = JSON.stringify(project);
@@ -1617,6 +1557,128 @@ async function projectAction(action, id) {
   } catch (error) { flash(message(error), true); }
   finally { projectBusy = navigating = false; }
 }
+
+const claudePanel = createClaudePanel({ bridge, message, status });
+
+// Claude waits while the user is dragging or typing, so an edit never lands under their hands.
+const hands = { down: false, key: 0 };
+window.addEventListener('pointerdown', () => { hands.down = true; }, true);
+for (const type of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(type, () => { hands.down = false; }, true);
+window.addEventListener('keydown', () => { hands.key = performance.now(); }, true);
+
+async function handsFree() {
+  const until = performance.now() + 15000;
+  while (hands.down || performance.now() - hands.key < 1200 && document.activeElement?.matches(typingField)) {
+    if (performance.now() > until) throw new Error('The user is in the middle of a change. Try again in a moment.');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
+
+function claudeCanWork(changing) {
+  if (!ready || projectBusy || navigating) throw new Error('Cutroom is busy opening a project. Try again in a moment.');
+  if (atHome) throw new Error('No project is open. Ask the user to open one, or use list_projects and open_project if they asked for that.');
+  if (changing && document.querySelector('dialog[open]:not(#claude-dialog)')) throw new Error('The user has a window open in Cutroom. Ask them to finish it, or try again in a moment.');
+}
+
+function addAssets(list) {
+  for (const asset of list) if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
+}
+
+// Lines that are too long for their place wrap by themselves, which looks like a mistake.
+async function wrappedLines(ids) {
+  const [width, height] = canvasSize(project, assets);
+  const defaults = projectCaptionAppearance(project);
+  const context = document.createElement('canvas').getContext('2d');
+  const texts = [...project.captions.map((cue) => [cue.id, cue.text, cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults]),
+    ...allEntries.filter(({ track }) => track.kind === 'title').map(({ clip }) => [clip.id, clip.text, normalizeCaptionAppearance(clip.appearance)])].filter(([id]) => ids.has(id));
+  const found = [];
+  for (const [id, text, look] of texts) {
+    const style = captionStyles[look.style];
+    const size = style.size * look.layout.scale / 100 * Math.min(width, height);
+    const { left, right } = captionPlacement(look.layout);
+    const room = width * (100 - left - right) / 100 - (style.box?.padding ?? 0) * 2 * size;
+    const lines = text.split('\n');
+    for (const [index, line] of lines.entries()) {
+      const weight = !look.bold ? 400 : index ? style.accentWeight ?? style.weight ?? 700 : style.weight ?? 700;
+      const px = size * (index ? (look.accentScale ?? 100) / 100 : 1);
+      context.font = `${look.italic ? 'italic ' : ''}${weight} ${px}px "${look.font}", sans-serif`;
+      await document.fonts.load(context.font, line).catch(() => {});
+      if (context.measureText(line).width > room) found.push(`"${line}" is wider than its place and will wrap (${id}). Break it, shorten it or make it smaller.`);
+    }
+  }
+  return found;
+}
+
+const claudeRequests = {
+  read({ from, to }) {
+    claudeCanWork();
+    const changes = seenByClaude?.token === projectToken && seenByClaude.project !== project ? changesBetween(seenByClaude.project, project) : [];
+    seenByClaude = { token: projectToken, project };
+    return { revision, playhead: cleanTime(time), selected_by_user: [...selectedClips, ...selectedCaptions],
+      ...(changes.length && { user_changes_since_your_last_read: changes }), project: describeProject(project, assets, { from, to }) };
+  },
+  async edit({ revision: expected, summary, edits, assets: extra }) {
+    await handsFree();
+    claudeCanWork(true);
+    if (expected !== revision) {
+      const changes = seenByClaude?.token === projectToken ? changesBetween(seenByClaude.project, project) : [];
+      throw new Error(`Nothing was changed: the project is not the version you read (it is now revision ${revision}). ${changes.length ? `Since then the user ${changes.join('; ')}. ` : ''}Call get_project and work with what is there now.`);
+    }
+    addAssets(extra);
+    const before = project;
+    const { project: next, created } = applyEdits(project, assets, edits);
+    const checked = await bridge.claude('check', next);
+    if (project !== before || navigating) throw new Error('Nothing was changed: the user edited the project at the same moment. Call get_project and try again.');
+    commit(checked, selected, time, selectedClips, selectedCaptions);
+    if (project === before) return { revision, created, note: 'The project already looked like this, so nothing changed.' };
+    Object.assign(undo.at(-1), { claude: summary, after: project });
+    seenByClaude = { token: projectToken, project };
+    for (const { id } of extra) loadArt(assets.get(id));
+    const lost = next.transitions.length - project.transitions.length;
+    const warnings = [...await wrappedLines(new Set([...created.flat(), ...edits.map(({ id }) => id)])),
+      ...(lost > 0 ? [`${lost} transition${lost > 1 ? 's' : ''} did not fit and went away.`] : [])];
+    claudePanel.log(summary);
+    flash(`Claude: ${summary.replace(/[.\s]+$/, '')}. Press Ctrl+Z to undo it.`);
+    return { revision, created, duration: cleanTime(total), ...(warnings.length && { warnings }) };
+  },
+  async undo() {
+    await handsFree();
+    claudeCanWork(true);
+    const last = undo.at(-1);
+    if (!last?.claude || last.after !== project) throw new Error('Your last edit cannot be undone alone: something was changed after it, or there is none. Use edit_project to correct it.');
+    history(undo, redo);
+    seenByClaude = { token: projectToken, project };
+    claudePanel.log(`Undid: ${last.claude}`);
+    return { undone: last.claude, revision };
+  },
+  async media({ assets: extra }) {
+    await handsFree();
+    claudeCanWork(true);
+    addAssets(extra);
+    const known = seenByClaude?.project === project;
+    commit({ ...project, items: [...new Set([...project.items, ...extra.map(({ id }) => id)])] }, selected, time, selectedClips, selectedCaptions);
+    if (known) seenByClaude = { token: projectToken, project };
+    for (const { id } of extra) loadArt(assets.get(id));
+    return { revision };
+  },
+  ready() { claudeCanWork(true); return {}; },
+  project() { claudeCanWork(); return { project }; },
+  async open({ id, name }) {
+    await handsFree();
+    if (document.querySelector('dialog[open]:not(#claude-dialog)')) throw new Error('The user has a window open in Cutroom. Try again in a moment.');
+    const before = projectToken;
+    await projectAction(name ? 'new' : 'recent', id);
+    if (projectToken === before || atHome) throw new Error('Cutroom could not open this project now.');
+    if (name) commit({ ...project, name: String(name).trim().slice(0, 100) || project.name });
+    return { name: project.name, revision };
+  }
+};
+
+bridge?.onClaude('ask', async ({ id, action, args }) => {
+  let answer;
+  try { answer = { result: await claudeRequests[action](args) }; } catch (error) { answer = { error: message(error) }; }
+  bridge.claude('answer', id, answer);
+});
 
 function showExport() {
   if (!allEntries.length) return;

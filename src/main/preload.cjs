@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('cutroom', {
   cancelExport: () => ipcRenderer.invoke('export:cancel'),
   reveal: (file) => ipcRenderer.invoke('export:reveal', file),
   onProgress: (callback) => listen('export:progress', callback),
+  claude: (action, ...args) => ipcRenderer.invoke(`claude:${['status', 'connect', 'disconnect', 'allow', 'copy', 'answer', 'check'].includes(action) ? action : 'unknown'}`, ...args),
+  onClaude: (channel, callback) => listen(['ask', 'activity', 'link'].includes(channel) ? `claude:${channel}` : 'claude:none', callback),
   onClose: (callback) => listen('window:close-request', callback),
   close: () => ipcRenderer.invoke('window:close')
 });

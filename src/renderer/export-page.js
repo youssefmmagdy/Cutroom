@@ -247,7 +247,7 @@ window.renderPicture = async (settings) => {
   const scene = createScene(settings);
   try {
     const canvas = await scene.draw(settings.first);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, settings.type, 0.95));
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, settings.type, settings.quality));
     const body = new Uint8Array(await blob.arrayBuffer());
     await check(await fetch(`render/${settings.job}/out?frame=0`, { method: 'POST', body }));
   } finally { scene.close(); }

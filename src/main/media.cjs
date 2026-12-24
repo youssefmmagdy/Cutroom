@@ -79,6 +79,7 @@ async function inspect(file, sample, cache) {
   const sar = rate(video?.sample_aspect_ratio?.replace(':', '/')) || 1;
   const width = video ? Math.max(2, Math.round(video.width * sar)) : 0;
   const height = video?.height ?? 0;
+  const clearWebm = (video?.tags?.alpha_mode ?? video?.tags?.ALPHA_MODE) === '1';
   const id = sample ? `sample-${sample}` : createHash('sha256').update(absolute).digest('hex').slice(0, 32);
   const fingerprint = createHash('sha256').update(`${id}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 24);
   const publicInfo = {
@@ -92,7 +93,9 @@ async function inspect(file, sample, cache) {
   return { ...publicInfo, file: absolute, sampleKey: sample, fingerprint, proxy, videoIndex: video?.index,
     audioIndex: audio?.index, square: Math.abs(sar - 1) < 0.001,
     accelerated: ['h264', 'hevc'].includes(video?.codec_name) && video.pix_fmt === 'yuv420p' && !rotation && Math.abs(sar - 1) < 0.001,
-    transparent: /^(yuva|rgba|bgra|argb|abgr|gbrap)/.test(video?.pix_fmt ?? '') || video?.tags?.alpha_mode === '1',
+    transparent: /^(yuva|rgba|bgra|argb|abgr|gbrap)/.test(video?.pix_fmt ?? '') || clearWebm,
+    // FFmpeg's usual VP8 and VP9 decoders drop the transparency of a WebM file.
+    decoder: clearWebm ? { vp8: 'libvpx', vp9: 'libvpx-vp9' }[video.codec_name] : undefined,
     // Players assume these colors when a file does not say.
     matrix: image || (video?.color_space && video.color_space !== 'unknown') ? null : width * height > 1024 * 600 ? 'bt709' : 'smpte170m',
     revision: `${stat.size}:${stat.mtimeMs}`, proxyWork: null };

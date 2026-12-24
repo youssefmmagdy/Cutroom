@@ -1,0 +1,103 @@
+// The Model Context Protocol over newline-separated JSON: what Claude may call, and how answers are packed.
+// https://modelcontextprotocol.io/specification/2025-11-25
+const { catalog, editNames } = require('../renderer/claude-edits.js');
+const { guide, editHelp } = require('./claude-guide.cjs');
+
+const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const object = (properties, required = []) => ({ type: 'object', properties, ...(required.length && { required }), additionalProperties: false });
+const text = (description) => ({ type: 'string', description });
+const amount = (description) => ({ type: 'number', description });
+const flag = (description) => ({ type: 'boolean', description });
+const list = (items, description) => ({ type: 'array', items, description });
+const reads = { readOnlyHint: true, openWorldHint: false };
+const writes = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+
+const tools = [
+  { name: 'editing_guide', title: 'Read the editing guide', annotations: reads,
+    description: 'How to edit well in Cutroom: working order, caption, zoom, sound and color rules for short videos, and every style, effect, sound and edit you can use. Read it once before your first edit.',
+    inputSchema: object({}) },
+  { name: 'get_project', title: 'Read the open project', annotations: reads,
+    description: 'The project that is open in Cutroom right now, with everything the user changed by hand: tracks, clips, captions, text, effects, sounds and media, their ids and times. Items marked by: "claude" were added by you. Also lists what the user changed since your last read, and the revision that edit_project needs.',
+    inputSchema: object({ from: amount('Only items that end after this second.'), to: amount('Only items that start before this second.') }) },
+  { name: 'edit_project', title: 'Edit the project', annotations: writes,
+    description: `Makes a list of edits in the open project as one step the user can undo. All edits work or none do. Every item stays separate and editable by the user.\n\n${editHelp}`,
+    inputSchema: object({
+      revision: amount('The revision from your last get_project or edit_project. If the user changed something since, the edit is refused so you can look first.'),
+      summary: text('What you are doing, in a few words. The user sees it, so write it in their language.'),
+      edits: list({ type: 'object', properties: { do: { type: 'string', enum: editNames } }, required: ['do'], additionalProperties: true }, 'The edits, applied in order.')
+    }, ['revision', 'summary', 'edits']) },
+  { name: 'undo_last_edit', title: 'Undo your last edit', annotations: writes,
+    description: 'Takes back your last edit_project, as long as the user has not changed anything after it.', inputSchema: object({}) },
+  { name: 'look', title: 'Look at frames', annotations: reads,
+    description: 'Shows up to 12 frames: of the finished picture, exactly as it exports, or of one media file. Look before you edit, and again after. For a sheet of a whole video ask for small frames spread over it.',
+    inputSchema: object({ times: list({ type: 'number' }, 'Seconds on the finished timeline, or in the file when asset is given.'),
+      asset: text('Look at this media file and not at the timeline.'), size: amount('Longest side of each frame in pixels, 240 to 1280. The default is 720.') }, ['times']) },
+  { name: 'analyze', title: 'Measure speech and cuts', annotations: reads,
+    description: 'Measures where people speak (start and end of each run of speech) and where the picture cuts, plus loudness. Times are on the finished timeline, or in the file when asset is given. Use it to place captions, zooms and sounds on exact moments. You cannot hear: say so when you report about sound.',
+    inputSchema: object({ asset: text('Measure this media file and not the timeline.'), from: amount('Start of the part you need.'), to: amount('End of the part you need.') }) },
+  { name: 'transcribe', title: 'Get a rough transcript', annotations: reads,
+    description: 'Runs the offline speech recognition on the timeline and returns lines with word times. It takes a while: if it answers "running", call check_job. It mishears names, dialect and laughter, so show the wording to the user before you add captions from it.',
+    inputSchema: object({ language: { type: 'string', enum: ['auto', 'ar', 'en', 'de'], description: 'The spoken language.' } }) },
+  { name: 'import_media', title: 'Import files', annotations: writes,
+    description: 'Adds video, audio or image files from this computer to the project library.',
+    inputSchema: object({ files: list({ type: 'string' }, 'Full file paths.') }, ['files']) },
+  { name: 'add_graphic', title: 'Draw a graphic', annotations: writes,
+    description: 'Turns an SVG drawing into a transparent image in the project library: a card, a chat window, a logo plate, an arrow. Place it with add_clip. Keep words out of the drawing and add them with add_text, so the user can still change them. The drawing cannot load other files.',
+    inputSchema: object({ name: text('A short name for the library.'), svg: text('A complete <svg> element with a viewBox.'),
+      width: amount('Width in pixels, up to 4096.'), height: amount('Height in pixels, up to 4096.') }, ['name', 'svg', 'width', 'height']) },
+  { name: 'export_video', title: 'Export a video', annotations: { ...writes, idempotentHint: false },
+    description: 'Exports the project to a new MP4 file. It never replaces a file. It takes a while: if it answers "running", call check_job. Show the user still frames and get their yes before a full export.',
+    inputSchema: object({ file: text('Full path of the new .mp4 file.'), size: { type: 'string', enum: ['source', '1080', '720'], description: 'The default is source, the canvas size.' },
+      fps: { type: 'number', enum: [24, 25, 30, 50, 60] }, quality: { type: 'string', enum: ['high', 'standard', 'small'] },
+      captions: flag('Burn the captions in. The default is true.'), loudness: flag('Bring the sound to -14 LUFS for social media. The default is true.'),
+      hide_tracks: list({ type: 'string' }, 'Track names or ids to leave out of this file only, for example a second language.'),
+      show_tracks: list({ type: 'string' }, 'Hidden tracks to include in this file only.') }, ['file']) },
+  { name: 'save_cover', title: 'Save a cover image', annotations: writes,
+    description: 'Saves one finished frame as a new .jpg or .png file. It never replaces a file.',
+    inputSchema: object({ file: text('Full path of the new image.'), time: amount('Second on the timeline.'), captions: flag('Keep the captions. The default is true.') }, ['file', 'time']) },
+  { name: 'check_job', title: 'Check a long job', annotations: reads,
+    description: 'Waits up to 45 seconds for the running export or transcript and returns the result or its progress.', inputSchema: object({}) },
+  { name: 'list_projects', title: 'List projects', annotations: reads, description: 'Recent Cutroom projects with their ids.', inputSchema: object({}) },
+  { name: 'open_project', title: 'Open or start a project', annotations: writes,
+    description: 'Opens another project in the window, or starts a new one. The current one is saved first. This changes what the user sees, so do it only when they asked for it.',
+    inputSchema: object({ id: text('Id from list_projects.'), new_name: text('Start a new project with this name.') }) }
+];
+
+const instructions = 'Cutroom is a video editor that is open on the user\'s computer. You edit the same timeline they do. '
+  + 'Start with editing_guide, then get_project, then look. Everything you add stays a separate item the user can move, change or undo. '
+  + 'Never cut, trim or remove the user\'s footage unless they ask for exactly that, and leave their own changes as they are.';
+
+function createServer({ call, send, version, started }) {
+  const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
+  const refuse = (id, code, message) => send({ jsonrpc: '2.0', id, error: { code, message } });
+
+  async function runTool(id, { name, arguments: args = {} } = {}) {
+    if (!tools.some((tool) => tool.name === name)) return refuse(id, -32602, `Unknown tool: ${name}`);
+    try {
+      if (name === 'editing_guide') return reply(id, { content: [{ type: 'text', text: `${guide}\n\n## What you can use\n\n${JSON.stringify(catalog(), null, 1)}` }] });
+      const result = await call(name, args);
+      const { images = [], ...facts } = result ?? {};
+      reply(id, { content: [...(Object.keys(facts).length || !images.length ? [{ type: 'text', text: JSON.stringify(facts) }] : []),
+        ...images.flatMap(({ label, data }) => [{ type: 'text', text: label }, { type: 'image', data, mimeType: 'image/jpeg' }])] });
+    } catch (error) { reply(id, { content: [{ type: 'text', text: error.message }], isError: true }); }
+  }
+
+  return function receive(line) {
+    let message;
+    try { message = JSON.parse(line); } catch { return refuse(null, -32700, 'This is not JSON.'); }
+    const { id, method, params } = message ?? {};
+    if (id === undefined || id === null || !method) return undefined;
+    switch (method) {
+      case 'initialize':
+        started?.(String(params?.clientInfo?.title ?? params?.clientInfo?.name ?? 'Claude').slice(0, 60));
+        return reply(id, { protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
+          capabilities: { tools: {} }, serverInfo: { name: 'cutroom', title: 'Cutroom', version }, instructions });
+      case 'ping': return reply(id, {});
+      case 'tools/list': return reply(id, { tools });
+      case 'tools/call': return runTool(id, params);
+      default: return refuse(id, -32601, `Unknown method: ${method}`);
+    }
+  };
+}
+
+module.exports = { createServer, tools };

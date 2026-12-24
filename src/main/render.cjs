@@ -15,6 +15,8 @@ const jobs = new Map();
 
 function resolution([canvasWidth, canvasHeight], size) {
   const ratio = canvasWidth / canvasHeight;
+  // A number is the longest side.
+  if (Number.isFinite(size)) return [canvasWidth, canvasHeight].map((side) => even(side * size / Math.max(canvasWidth, canvasHeight)));
   if (size === 'source') return [even(canvasWidth), even(canvasHeight)];
   const height = size === '1080' ? 1080 : 720;
   return ratio >= 1 ? [Math.min(height * 4, even(height * ratio)), height] : [height, Math.min(height * 4, even(height / ratio))];
@@ -41,7 +43,7 @@ async function openTextPage() {
   return { window, size: '' };
 }
 
-function drawText(request) {
+function drawText(request, call = 'drawText') {
   const work = textQueue.then(async () => {
     textPage ??= openTextPage();
     const page = await textPage;
@@ -51,7 +53,7 @@ function drawText(request) {
       await tools.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
       page.size = `${width}x${height}`;
     }
-    const box = await ask(page.window, 'drawText', request);
+    const box = await ask(page.window, call, request);
     if (!box) return { box };
     const clip = { x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 };
     const { data } = await tools.sendCommand('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip });
@@ -79,7 +81,7 @@ async function* decode(job, asset, { w, h, count, fps, speed, time, format }) {
   const pixels = format === 'RGBA' ? 'format=rgba' : 'format=nv12';
   const scale = `scale=${w}:${h}:flags=bicubic:${format === 'RGBA' ? matrix.slice(0, -1) || 'eval=init' : `${matrix}out_color_matrix=bt709:out_range=tv`}`;
   const output = ['-an', '-frames:v', String(count), '-f', 'rawvideo', 'pipe:1'];
-  const software = [...inputs, '-ss', seek.toFixed(6), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
+  const software = [...inputs, ...(asset.decoder ? ['-c:v', asset.decoder] : []), '-ss', seek.toFixed(6), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
     '-vf', [...timing, scale, pixels].join(','), ...output];
   const hardware = ['-hwaccel', 'd3d11va', '-hwaccel_output_format', 'd3d11', ...software.slice(0, software.indexOf('-vf')),
     '-vf', ['hwmap=derive_device=qsv', 'format=qsv', `vpp_qsv=w=${w}:h=${h}:scale_mode=hq`, 'hwdownload', 'format=nv12', ...timing].join(','), ...output];
@@ -259,14 +261,17 @@ async function renderMovie({ assets, size, fps, quality, loudnessTarget, destina
 }
 
 // One frame of the finished picture, exactly as the export draws it.
-async function renderStill({ assets, time, size = 'source', fps = 30, destination, signal, ...project }) {
+async function renderStill({ assets, time, size = 'source', fps = 30, quality = 0.95, destination, signal, ...project }) {
   const scene = sceneOf(project, assets, size, fps);
   const first = Math.max(0, Math.min(scene.frames - 1, Math.floor(time * fps + 0.0001)));
   const temporary = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.tmp`);
   try {
-    await inPage('renderPicture', { ...scene, output: temporary, fps, first, signal, type: /\.png$/i.test(destination) ? 'image/png' : 'image/jpeg' });
+    await inPage('renderPicture', { ...scene, output: temporary, fps, first, signal, quality, type: /\.png$/i.test(destination) ? 'image/png' : 'image/jpeg' });
     await fs.rename(temporary, destination);
   } finally { await fs.rm(temporary, { force: true }).catch(() => {}); }
 }
 
-module.exports = { closePages, renderMovie, renderStill, serveRender };
+// Draws an SVG as a transparent PNG. As an image it can run no scripts and load no files.
+const renderGraphic = async (request) => (await drawText(request, 'drawGraphic')).png;
+
+module.exports = { closePages, renderGraphic, renderMovie, renderStill, serveRender };

@@ -4,7 +4,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.8.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.9.0-x64.exe**, then open Cutroom from the Start menu.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media and caption engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -27,11 +27,30 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 - Use **Ctrl + mouse wheel** over the timeline, the zoom slider, or **+** and **−** to zoom around the playhead. Click **Fit** to see the whole timeline.
 - Use a horizontal scroll gesture or **Alt + mouse wheel** over the timeline to move left and right.
 
+## Edit with Claude
+
+Claude can work on the project that is open in Cutroom: read it, look at frames, and add captions, sounds, zooms, color, text, graphics and cards. Everything it adds is a normal item on the timeline with a small orange dot. You can move, change, delete or undo it like your own.
+
+1. Install the Claude app and open it once.
+2. In Cutroom, click **Claude** at the top, then **Connect**. Cutroom adds itself to Claude's own list of local tools and changes nothing else there. It keeps a copy of the old settings file next to it.
+3. Close Claude completely, also from the icons next to the clock, and open it again. The dialog in Cutroom shows when Claude is linked.
+4. Ask Claude for an edit while your project is open, for example: "Look at my open Cutroom project and add captions."
+
+- Each request arrives as one undo step. If you changed something since Claude last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
+- Claude never replaces a file on disk. Exports and covers always go to new files.
+- The connection stays between Cutroom and the Claude apps of your Windows account, with no network port. What Claude reads from the project, including the frames it looks at, goes to Claude like anything else you share in a chat.
+- **Disconnect** in the same window removes the entry and closes the link. **Set it up by hand** shows the command and the settings for other setups.
+
 ## Titles, transitions, and adjustments
 
 - Click **Add title** at the playhead and choose **Hook**, **Lower Third**, or **End Card** in the Inspector. Edit the text and appearance, then drag it into position in the preview. Titles export with the video.
 - Click the transition marker between two main-track clips to choose **Dissolve** or **Fade through black**. Dissolves use available source footage beyond the cut. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
 - Select a picture clip to drag its position and resize it in the preview. Use **Transform keyframes** to animate position, scale, and opacity. Use **Color** to adjust a clip's brightness, contrast, saturation, and warmth.
+- Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
+- The **Zoom** effect moves in on a point you drag in the preview. Set how strong it is, how fast it starts, and how it ends.
+- **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
+- **Audio** has built-in sound effects and music. Click one to listen, then add it at the playhead.
+- The picture button under the preview saves the current frame as a cover image.
 - **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type and intensity in the inspector, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
 
 ## Automatic captions

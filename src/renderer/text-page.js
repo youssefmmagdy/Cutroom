@@ -25,3 +25,14 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   const box = motion.getBoundingClientRect();
   return { x, y, width: right - x, height: bottom - y, em, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2 };
 };
+
+window.drawGraphic = async ({ svg, width, height }) => {
+  stage.style.width = `${width}px`;
+  stage.style.height = `${height}px`;
+  const image = new Image(width, height);
+  image.style.display = 'block';
+  image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await image.decode().catch(() => { throw new Error('This drawing could not be read. Check that the SVG is complete.'); });
+  stage.replaceChildren(image);
+  return { x: 0, y: 0, width, height };
+};

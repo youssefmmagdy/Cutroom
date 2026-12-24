@@ -1,0 +1,207 @@
+// Carries out what Claude asks for. Edits go through the open window, so its undo, selection and autosave stay right.
+const { createHash } = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { analyzeFile } = require('./analyze.cjs');
+const { base, ffmpeg, inputs, run } = require('./media.cjs');
+const { renderGraphic, renderStill } = require('./render.cjs');
+const { evaluate, isFrozen, clipSpeed } = require('../renderer/project-model.js');
+const { sounds } = require('../renderer/sound-library.js');
+
+const round = (value) => Number(value.toFixed(3));
+const exists = (file) => fs.access(file).then(() => true, () => false);
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function finite(value, name, low, high) {
+  if (!Number.isFinite(value) || value < low || value > high) throw new Error(`${name} must be a number from ${low} to ${high}.`);
+  return value;
+}
+
+async function newFile(file, extensions) {
+  if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('file must be a full path.');
+  if (!extensions.includes(path.extname(file).toLowerCase())) throw new Error(`file must end in ${extensions.join(' or ')}.`);
+  if (!await exists(path.dirname(file))) throw new Error(`There is no folder ${path.dirname(file)}.`);
+  if (await exists(file)) throw new Error('A file with this name exists. Choose a new name: Cutroom does not replace files for you.');
+  return file;
+}
+
+// `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
+function createActions({ ask, project, media, importPaths, soundAsset, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
+  const measured = new Map();
+  let frames = Promise.resolve();
+  let job = null;
+
+  function measure(asset) {
+    if (asset.missing) throw new Error(`${asset.name} is missing on this computer.`);
+    if (!measured.has(asset.fingerprint)) {
+      const work = analyzeFile(asset);
+      work.catch(() => measured.delete(asset.fingerprint));
+      measured.set(asset.fingerprint, work);
+    }
+    return measured.get(asset.fingerprint);
+  }
+
+  // Long files take longer than Claude may wait. The work goes on, and the next call picks it up.
+  const soon = (work) => Promise.race([work, pause(40000).then(() => ({ status: 'running', next: 'This file is long. Call analyze again with the same values.' }))]);
+
+  const assetOf = (id) => media().get(id) ?? (() => { throw new Error(`There is no media with id "${id}".`); })();
+
+  async function shot(time, asset, size, current) {
+    const file = path.join(os.tmpdir(), `cutroom-look-${process.pid}-${Math.random().toString(36).slice(2)}.jpg`);
+    try {
+      if (asset) {
+        const at = asset.kind === 'image' ? [] : ['-ss', Math.min(time, Math.max(0, asset.duration - 1.5 / (asset.fps || 30))).toFixed(3)];
+        const fit = `scale='if(gt(iw,ih),min(${size},iw),-2)':'if(gt(iw,ih),-2,min(${size},ih))'`;
+        await run(ffmpeg, [...base, ...inputs, ...at, '-i', asset.file, '-an', '-vf', fit, '-frames:v', '1', '-q:v', '4', file]);
+      } else await renderStill({ ...current.project, assets: current.assets, time, size, quality: 0.82, destination: file });
+      return { label: `${round(time)} s`, data: (await fs.readFile(file)).toString('base64') };
+    } finally { await fs.rm(file, { force: true }).catch(() => {}); }
+  }
+
+  // Exports and transcripts take minutes, so Claude gets an answer early and asks again.
+  function begin(name, work) {
+    if (job?.running) throw new Error(`A ${job.name} is still running. Use check_job first.`);
+    const current = { name, running: true, progress: 0 };
+    job = current;
+    current.done = Promise.resolve().then(() => work((fraction) => { current.progress = fraction; }))
+      .then((result) => { current.result = result; }, (error) => { current.error = error.message; })
+      .finally(() => { current.running = false; announce({ running: null }); });
+    announce({ running: name });
+    return check(20000);
+  }
+
+  async function check(wait = 45000) {
+    if (!job) return { status: 'idle' };
+    const current = job;
+    await Promise.race([current.done, pause(wait)]);
+    if (current.running) return { status: 'running', job: current.name, progress: round(current.progress), next: 'Call check_job again.' };
+    if (current.error) throw new Error(current.error);
+    return { status: 'done', job: current.name, ...current.result };
+  }
+
+  const actions = {
+    async get_project({ from, to }) {
+      const answer = await ask('read', { from, to });
+      for (const item of answer.project.media) item.file = media().get(item.asset)?.file;
+      return answer;
+    },
+    async edit_project({ revision, summary, edits }) {
+      if (typeof summary !== 'string' || !summary.trim()) throw new Error('Say in summary what you are doing.');
+      const keys = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')).map((edit) => edit.sound));
+      const known = await Promise.all([...keys].map(soundAsset));
+      return ask('edit', { revision, summary: summary.trim().slice(0, 200), edits, assets: known });
+    },
+    undo_last_edit: () => ask('undo', {}),
+    async look({ times, asset: id, size = 720 }) {
+      if (!Array.isArray(times) || !times.length || times.length > 12) throw new Error('times must be a list of 1 to 12 moments.');
+      finite(size, 'size', 240, 1280);
+      const asset = id === undefined ? null : assetOf(id);
+      if (asset?.kind === 'audio' || asset?.missing) throw new Error(`${asset.name} has no picture to show.`);
+      const current = asset ? null : await project();
+      const length = asset ? asset.duration : evaluate(current.project).duration;
+      for (const time of times) finite(time, 'Each time', 0, asset?.kind === 'image' ? 1e6 : round(length) + 0.05);
+      const work = frames.catch(() => {}).then(async () => {
+        const images = [];
+        for (const time of times) images.push(await shot(time, asset, Math.round(size), current));
+        return { images };
+      });
+      frames = work;
+      return work;
+    },
+    analyze: (args) => soon(actions.measureAll(args)),
+    async measureAll({ asset: id, from = 0, to = 1e6 }) {
+      const inside = (start, end = start) => end > from && start < to;
+      if (id !== undefined) {
+        const { speech, cuts, loudness } = await measure(assetOf(id));
+        return { times: 'seconds in the file', loudness_lufs: loudness, speech: speech.filter(({ start, end }) => inside(start, end)).map(({ start, end, level }) => [round(start), round(end), level]),
+          speech_columns: ['start', 'end', 'level_db'], cuts: cuts.filter((time) => inside(time)).map(round) };
+      }
+      const { project: current, assets } = await project();
+      const speech = [];
+      const cuts = [];
+      const loudness = {};
+      for (const { clip, track, start, end } of evaluate(current).entries) {
+        const asset = assets.get(clip.assetId);
+        if (!asset || asset.kind === 'image' || asset.soundKey || asset.missing || !inside(start, end)) continue;
+        const found = await measure(asset);
+        const place = (time) => round(start + (time - clip.in) / clipSpeed(clip));
+        if (track.kind === 'video' && !track.hidden) {
+          cuts.push(round(start));
+          if (!isFrozen(clip)) cuts.push(...found.cuts.filter((time) => time > clip.in + 0.02 && time < clip.out - 0.02).map(place));
+        }
+        if (isFrozen(clip) || clip.muted || track.muted || !asset.hasAudio) continue;
+        loudness[asset.name] = found.loudness;
+        speech.push(...found.speech.filter((part) => part.end > clip.in && part.start < clip.out).map((part) =>
+          [place(Math.max(clip.in, part.start)), place(Math.min(clip.out, part.end)), part.level]));
+      }
+      return { times: 'seconds on the finished timeline', loudness_lufs_of_sources: loudness, speech_columns: ['start', 'end', 'level_db'],
+        speech: speech.filter(([start, end]) => inside(start, end)).sort((a, b) => a[0] - b[0]),
+        cuts: [...new Set(cuts)].filter((time) => time > 0 && inside(time)).sort((a, b) => a - b) };
+    },
+    transcribe({ language = 'auto' }) {
+      return begin('transcript', async (advance) => {
+        const { project: current } = await project();
+        const lines = await transcribe(current, language, advance);
+        return { note: 'A rough machine transcript. Check the wording with the user before using it.', lines: lines.map(({ start, end, text, words = [] }) =>
+          ({ start: round(start), end: round(end), text, words: words.map((word) => [text.slice(word.from, word.to), round(start + word.start), round(start + word.end)]) })) };
+      });
+    },
+    async import_media({ files }) {
+      if (!Array.isArray(files) || !files.length || !files.every((file) => typeof file === 'string' && path.isAbsolute(file))) throw new Error('files must be a list of full paths.');
+      const { imported, errors } = await importPaths(files);
+      if (imported.length) await ask('media', { assets: imported });
+      return { imported: imported.map(({ id, name, kind, duration, width, height }) => ({ asset: id, name, kind, duration: kind === 'image' ? undefined : round(duration), size: kind === 'audio' ? undefined : `${width}x${height}` })),
+        ...(errors.length && { problems: errors }) };
+    },
+    async add_graphic({ name, svg, width, height }) {
+      finite(width, 'width', 16, 4096);
+      finite(height, 'height', 16, 4096);
+      if (typeof svg !== 'string' || !/^\s*(<\?xml[^>]*>\s*)?<svg[\s>]/.test(svg) || svg.length > 2_000_000) throw new Error('svg must be a complete <svg> element.');
+      const label = String(name ?? '').replace(/[<>:"/\\|?*\u0000-\u001f.]/g, ' ').trim().slice(0, 60) || 'Graphic';
+      await ask('ready', {});
+      const folder = path.join(graphicFolder, createHash('sha256').update(`${Math.round(width)}x${Math.round(height)}${svg}`).digest('hex').slice(0, 16));
+      await fs.mkdir(folder, { recursive: true });
+      const file = path.join(folder, `${label}.png`);
+      if (!await exists(file)) await fs.writeFile(file, await renderGraphic({ svg, width: Math.round(width), height: Math.round(height) }));
+      return actions.import_media({ files: [file] });
+    },
+    async export_video({ file, size, fps, quality, captions, loudness, hide_tracks: hide = [], show_tracks: show = [] }) {
+      await newFile(file, ['.mp4']);
+      const { project: current } = await project();
+      const names = new Map(current.tracks.flatMap((track) => [[track.id, track.id], [track.name, track.id]]));
+      for (const name of [...hide, ...show]) if (!names.has(name)) throw new Error(`There is no track "${name}".`);
+      const [hidden, shown] = [hide, show].map((list) => new Set(list.map((name) => names.get(name))));
+      const tracks = current.tracks.map((track) => hidden.has(track.id) ? { ...track, hidden: true, muted: true } : shown.has(track.id) ? { ...track, hidden: false, muted: false } : track);
+      return begin('export', async (advance) => {
+        await exportMovie({ ...current, tracks }, file, { size, fps, quality, captions, loudness }, advance);
+        return { file };
+      });
+    },
+    async save_cover({ file, time, captions }) {
+      await newFile(file, ['.jpg', '.png']);
+      const { project: current, assets } = await project();
+      finite(time, 'time', 0, evaluate(current).duration);
+      await renderStill({ ...current, captions: captions === false ? [] : current.captions, assets, time, destination: file });
+      return { file };
+    },
+    check_job: () => check(),
+    async list_projects() {
+      return { projects: (await recentProjects()).slice(0, 40).map(({ id, name, edited, missing }) => ({ id, name, edited: new Date(edited).toISOString(), ...(missing && { missing }) })) };
+    },
+    open_project({ id, new_name: name }) {
+      if (Boolean(id) === Boolean(name)) throw new Error('Give either id or new_name.');
+      return ask('open', { id, name });
+    }
+  };
+
+  const quiet = new Set(['check_job', 'list_projects', 'get_project']);
+  return async (tool, args) => {
+    if (!Object.hasOwn(actions, tool) || tool === 'measureAll') throw new Error('This version of Cutroom does not know this request. Restart Claude to refresh the connection.');
+    if (!quiet.has(tool) && !job?.running) announce({ running: tool });
+    try { return await actions[tool](args); }
+    finally { if (!quiet.has(tool) && !job?.running) announce({ running: null }); }
+  };
+}
+
+module.exports = { createActions };

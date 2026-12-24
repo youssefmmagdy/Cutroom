@@ -53,9 +53,10 @@ button:enabled, a, [role=button] { -webkit-app-region: no-drag; }
 .project-status.save-error { color: #ffb291; }
 body.at-home { grid-template-rows: 54px minmax(0, 1fr); }
 .at-home :is(.header-actions, .project-control, .header-divider, .project-status, .workspace, .timeline, .status-bar) { display: none; }
+#canvas-custom input { flex: 1; width: 0; min-width: 0; }
 .canvas-settings { padding: 8px 13px; border-bottom: 1px solid var(--line); }
 .canvas-settings > label, #canvas-custom label { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-#canvas-custom { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+#canvas-custom { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
 .canvas-settings select, .canvas-settings input, .clip-fields :is(input:not([type=checkbox]), select) {
   min-width: 0; max-width: 100%; background: var(--stage); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 5px;
 }
@@ -491,3 +492,29 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 .effect-clip { background: #3c2433; border-color: #b0688e; }
 .effect-clip .timeline-label { color: #fbe1ee; background: #6a3253; }
 .layer-clip .layer-strength { position: absolute; left: 14px; bottom: 5px; color: rgb(255 255 255 / 62%); font: 9px var(--mono); pointer-events: none; }
+
+/* Claude: the button, its window, and the dot on items it added. */
+.claude-button { position: relative; }
+.claude-button.is-linked::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
+.by-claude::after { content: ""; position: absolute; z-index: 2; bottom: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: #f0a27e; pointer-events: none; }
+.caption-block.by-claude::after { bottom: 3px; right: 3px; }
+#claude-dialog { width: min(480px, 92vw); }
+#claude-dialog ul { margin: 0; padding: 0; list-style: none; }
+#claude-apps { display: grid; gap: 6px; }
+#claude-apps li { display: grid; grid-template-columns: 16px auto 1fr; gap: 9px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: #181d16; }
+#claude-apps i { width: 14px; height: 14px; color: var(--muted); }
+#claude-apps .is-on i { color: var(--lime); }
+#claude-apps span { color: var(--muted); font-size: 11px; text-align: right; }
+#claude-next { margin: 13px 0 0; line-height: 1.5; }
+#claude-next.is-linked { color: var(--lime); }
+#claude-next.is-problem { color: #f0baab; }
+#claude-history-section { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
+#claude-history-section h3 { margin-bottom: 7px; font-size: 12px; }
+#claude-history { max-height: 150px; overflow: auto; }
+#claude-history li { display: flex; gap: 10px; padding: 4px 0; font-size: 12px; line-height: 1.4; }
+#claude-history time { flex: 0 0 auto; color: var(--muted); font: 11px var(--mono); line-height: 1.6; }
+#claude-manual { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
+#claude-manual summary { cursor: pointer; }
+#claude-manual p { margin: 11px 0 5px; }
+.claude-copy { display: flex; gap: 8px; align-items: flex-start; }
+.claude-copy code { flex: 1; min-width: 0; max-height: 130px; overflow: auto; padding: 7px 9px; border-radius: 5px; background: #131612; color: var(--text); font: 10px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

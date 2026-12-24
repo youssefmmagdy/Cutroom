@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { clipFades, clipSpeed, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, sourceLimit, trackEntries } from './project-model.js';
+import { clipFades, clipSpeed, clipStep, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, sourceLimit, trackEntries } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
 
@@ -12,10 +12,6 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 // Tracks trade places only with their own kind; filter and effect tracks also trade with each other.
 export const swappable = (track, other) => Boolean(other) &&
   (other.kind === track.kind || isLayerKind(other.kind) && isLayerKind(track.kind));
-
-export function clipStep(asset) {
-  return asset?.kind === 'audio' || asset?.kind === 'image' ? 0.01 : 1 / (asset?.fps || 30);
-}
 
 export function retimeClip(clip, edge, value, asset) {
   const minimum = Math.min(clipStep(asset), clip.out - clip.in);
@@ -184,7 +180,8 @@ export function createTimeline(callbacks) {
     block.setAttribute('role', 'button');
     block.setAttribute('aria-pressed', String(selected));
     block.setAttribute('aria-label', name);
-    block.title = name;
+    block.title = clip.by === 'claude' ? `${name} · added by Claude` : name;
+    if (clip.by === 'claude') block.classList.add('by-claude');
     block.style.left = `${xAt(start)}px`;
     block.style.width = `${width}px`;
     const label = node('span', 'timeline-label');
@@ -338,7 +335,8 @@ export function createTimeline(callbacks) {
       block.dir = 'auto';
       block.dataset.caption = cue.id;
       block.textContent = cue.text;
-      block.title = cue.text;
+      block.title = cue.by === 'claude' ? `${cue.text} · added by Claude` : cue.text;
+      if (cue.by === 'claude') block.classList.add('by-claude');
       block.setAttribute('aria-pressed', String(selected));
       block.style.left = `${xAt(cue.start)}px`;
       block.style.width = `${Math.max(1, (Math.min(cue.end, duration) - cue.start) * pixels - 2)}px`;

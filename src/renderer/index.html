@@ -44,6 +44,7 @@
         <button id="redo" class="icon-button" title="Redo (Ctrl Shift Z)" aria-label="Redo"><i data-icon="redo"></i></button>
       </div>
       <span class="action-divider"></span>
+      <button class="button secondary claude-button" type="button"><i data-icon="sparkles"></i>Claude</button>
       <button id="export" class="button primary"><i data-icon="export"></i>Export video</button>
     </div>
   </header>
@@ -53,6 +54,7 @@
       <div class="home-heading">
         <h1>Recent projects</h1>
         <div class="home-actions">
+          <button class="button secondary claude-button" type="button"><i data-icon="sparkles"></i>Claude</button>
           <button class="button secondary" data-home="open"><i data-icon="folder"></i>Open project</button>
           <button class="button primary" data-home="new"><i data-icon="plus"></i>New project</button>
         </div>
@@ -539,6 +541,25 @@
       <div><dt>Save project</dt><dd><kbd>Ctrl S</kbd></dd></div>
       <div><dt>Undo / redo</dt><dd><kbd>Ctrl Z</kbd> <kbd>Ctrl Shift Z</kbd></dd></div>
     </dl>
+  </dialog>
+
+  <dialog id="claude-dialog">
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="sparkles"></i></span><h2>Edit with Claude</h2>
+      <button class="icon-button dialog-close" type="button" data-close="claude-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+    <p class="dialog-note">Ask Claude for captions, sounds, zooms, color or cards. It works on this timeline, and everything it adds is a normal item with a small dot that you can change, move or undo.</p>
+    <ul id="claude-apps"></ul>
+    <p id="claude-next" role="status"></p>
+    <div class="dialog-actions">
+      <button class="button secondary" id="claude-disconnect" type="button" hidden>Disconnect</button>
+      <button class="button primary" id="claude-connect" type="button">Connect</button>
+    </div>
+    <section id="claude-history-section" hidden><h3>What Claude did</h3><ul id="claude-history"></ul></section>
+    <details id="claude-manual"><summary>Set it up by hand</summary>
+      <p>In a terminal with Claude Code, run:</p>
+      <div class="claude-copy"><code id="claude-command"></code><button class="button secondary" type="button" data-copy="command">Copy</button></div>
+      <p>In the Claude app, open Settings, Developer, Edit Config, and add this to the file:</p>
+      <div class="claude-copy"><code id="claude-settings"></code><button class="button secondary" type="button" data-copy="settings">Copy</button></div>
+    </details>
   </dialog>
 
   <dialog id="rename-dialog">
