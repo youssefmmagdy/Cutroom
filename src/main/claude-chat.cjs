@@ -1,9 +1,10 @@
-// The chat inside Cutroom. It uses the person's own Claude API key and the same tools as the Claude app.
-// https://platform.claude.com/docs/en/api/messages
+// The chat inside Cutroom. It uses the person's own API key, from Anthropic or OpenAI, and the same tools as the Claude app and Codex.
 const path = require('node:path');
 const { catalog } = require('../renderer/claude-edits.js');
 const { guide } = require('./claude-guide.cjs');
 const { instructions, tools: allTools } = require('./claude-protocol.cjs');
+const { ChatError, converse, looksLikeKey, nameCard, parsed } = require('./chat-common.cjs');
+const { createOpenAI, models: openaiModels } = require('./openai-chat.cjs');
 
 // Dollars for a million tokens: read, written, read again from the cache. https://platform.claude.com/docs/en/about-claude/pricing
 const prices = { 'claude-opus-5-6': [4, 20, 0.2], 'claude-opus-5-5': [4, 20, 0.2], 'claude-opus-5': [5, 25, 0.5], 'claude-opus-4-8': [5, 25, 0.5],
@@ -11,14 +12,12 @@ const prices = { 'claude-opus-5-6': [4, 20, 0.2], 'claude-opus-5-5': [4, 20, 0.2
 const models = ['claude-opus-5-6', 'claude-sonnet-5-6'];
 const betas = 'thinking-display-updates-2026-08-18,server-side-fallback-2026-07-01';
 const stepLimit = 60;
-const silence = 120000;
 
 const elsewhere = new Set(['editing_guide', 'check_job', 'list_projects', 'open_project']);
 const place = 'Name of the new file. It lands in the user\'s Videos folder. Give a full path only if the user named a folder.';
 const tools = allTools.filter(({ name }) => !elsewhere.has(name)).map(({ name, description, inputSchema }) => ({ name,
   description: description.replace(/ It takes a while: if it answers "running", call check_job\./, ' It takes a while.'),
-  input_schema: name === 'export_video' || name === 'save_cover' ? { ...inputSchema, properties: { ...inputSchema.properties, file: { type: 'string', description: place } } } : inputSchema,
-  eager_input_streaming: true }));
+  schema: name === 'export_video' || name === 'save_cover' ? { ...inputSchema, properties: { ...inputSchema.properties, file: { type: 'string', description: place } } } : inputSchema }));
 
 const system = `${instructions.replace('Start with editing_guide, then get_project', 'Start with get_project')}
 
@@ -33,10 +32,6 @@ ${guide}
 
 ${JSON.stringify(catalog())}`;
 
-class ChatError extends Error {
-  constructor(message, { again = false, wait = 0 } = {}) { super(message); this.again = again; this.wait = wait; }
-}
-
 async function refusedRequest(response) {
   const { error = {} } = await response.json().catch(() => ({}));
   const spent = error.details?.error_code === 'enforced_spend_limit_reached';
@@ -46,20 +41,6 @@ async function refusedRequest(response) {
       : again ? 'Claude is busy right now. Try again in a moment.'
         : response.status === 413 ? 'This chat is too long. Start a new one.' : `Claude could not answer: ${error.message ?? `error ${response.status}`}`;
   return new ChatError(words, { again, wait: Number(response.headers.get('retry-after')) * 1000 || 0 });
-}
-
-async function* streamed(body) {
-  const decoder = new TextDecoder();
-  let pending = '';
-  for await (const chunk of body) {
-    pending += decoder.decode(chunk, { stream: true });
-    const parts = pending.split(/\r?\n\r?\n/);
-    pending = parts.pop();
-    for (const part of parts) {
-      const data = part.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5)).join('\n');
-      if (data) yield JSON.parse(data);
-    }
-  }
 }
 
 // What is wrong with a tool's input, or nothing.
@@ -95,41 +76,31 @@ function costOf(usage, model) {
   }, 0);
 }
 
-function createChat({ fetch, url = 'https://api.anthropic.com', key, call, tell, folder, pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
-  let messages = [];
-  let cost = 0;
-  let job = null;
-  let last = Promise.resolve();
-
+// Answers from Claude, with the person's own Claude API key. https://platform.claude.com/docs/en/api/messages
+function createClaude({ fetch, url = 'https://api.anthropic.com', key, tell }) {
   const headers = (value) => ({ 'x-api-key': value, 'anthropic-version': '2026-10-21' });
+  const functions = tools.map(({ schema, ...tool }) => ({ ...tool, input_schema: schema, eager_input_streaming: true }));
 
-  // Asks for the model's name card. It is free and shows whether the key works.
   async function checkKey(value) {
     if (/^sk-ant-(oat|admin)/.test(value)) throw new ChatError('This is not an API key for apps. Create one at platform.claude.com, under API keys.');
-    if (!/^[\x21-\x7e]{20,400}$/.test(value)) throw new ChatError('This does not look like an API key. Copy the whole key, it starts with sk-ant-.');
-    let response;
-    try { response = await fetch(`${url}/v1/models/${models[0]}`, { headers: headers(value), redirect: 'error', signal: AbortSignal.timeout(20000) }); }
-    catch { throw new ChatError('Cutroom cannot reach Claude. Check your internet connection.'); }
+    if (/^sk-(?!ant-)/.test(value)) throw new ChatError('This looks like an OpenAI key. Choose OpenAI above, then paste it again.');
+    if (!looksLikeKey(value)) throw new ChatError('This does not look like an API key. Copy the whole key, it starts with sk-ant-.');
+    const response = await nameCard({ fetch, name: 'Claude', url: `${url}/v1/models/${models[0]}`, headers: headers(value) });
     if (response.status === 401) throw new ChatError('Anthropic did not accept this key. Copy it again, or create a new one.');
     if (!response.ok) throw await refusedRequest(response);
   }
 
   async function answerOnce(list, model, signal) {
-    const quiet = new AbortController();
-    let timer = setTimeout(() => quiet.abort(), silence);
     const content = [];
     const inputs = new Map();
     let message;
-    try {
-      const response = await fetch(`${url}/v1/messages`, { method: 'POST', redirect: 'error', signal: AbortSignal.any([signal, quiet.signal]),
-        headers: { ...headers(await key()), 'content-type': 'application/json', 'anthropic-beta': betas },
+    const value = await key('claude');
+    return converse({ fetch, name: 'Claude', url: `${url}/v1/messages`, signal, refused: refusedRequest,
+      options: { headers: { ...headers(value), 'content-type': 'application/json', 'anthropic-beta': betas },
         body: JSON.stringify({ model, max_tokens: 64000, stream: true, fallbacks: 'default', cache_control: { type: 'ephemeral' },
-          thinking: { type: 'adaptive', display: 'updates' }, output_config: { effort: 'medium' }, tools,
-          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: list }) });
-      if (!response.ok) throw await refusedRequest(response);
-      for await (const event of streamed(response.body)) {
-        clearTimeout(timer);
-        timer = setTimeout(() => quiet.abort(), silence);
+          thinking: { type: 'adaptive', display: 'updates' }, output_config: { effort: 'medium' }, tools: functions,
+          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: list }) },
+      take(event) {
         const block = content[event.index];
         if (event.type === 'message_start') message = event.message;
         else if (event.type === 'content_block_start') {
@@ -143,28 +114,62 @@ function createChat({ fetch, url = 'https://api.anthropic.com', key, call, tell,
           else if (delta.type === 'input_json_delta') inputs.set(event.index, inputs.get(event.index) + delta.partial_json);
         } else if (event.type === 'message_delta') {
           Object.assign(message, event.delta);
-          for (const [name, value] of Object.entries(event.usage ?? {})) if (value !== null) message.usage = { ...message.usage, [name]: value };
-        } else if (event.type === 'message_stop') {
-          const broken = new Map();
-          for (const [index, json] of inputs) try { content[index].input = JSON.parse(json || '{}'); } catch { content[index].input = {}; broken.set(content[index].id, json); }
-          return { ...message, content, broken };
-        } else if (event.type === 'error') {
+          for (const [name, amount] of Object.entries(event.usage ?? {})) if (amount !== null) message.usage = { ...message.usage, [name]: amount };
+        } else if (event.type === 'message_stop') return finish(message, content, inputs);
+        else if (event.type === 'error') {
           throw new ChatError('Claude is busy right now. Try again in a moment.', { again: ['overloaded_error', 'api_error', 'rate_limit_error', 'timeout_error'].includes(event.error?.type) });
         }
-      }
-      throw new ChatError('The answer from Claude broke off. Try again.', { again: true });
-    } catch (error) {
-      if (signal.aborted || error instanceof ChatError) throw error;
-      throw new ChatError('Cutroom cannot reach Claude. Check your internet connection.', { again: true });
-    } finally { clearTimeout(timer); }
+      } });
   }
 
-  async function answer(list, model, signal) {
+  function finish({ stop_reason: reason, usage = {}, model }, blocks, inputs) {
+    const broken = new Map();
+    for (const [index, json] of inputs) {
+      const { input, broken: bad } = parsed(json);
+      blocks[index].input = input;
+      if (bad !== undefined) broken.set(blocks[index].id, bad);
+    }
+    const content = toSendBack(blocks);
+    const { input_tokens: fresh = 0, cache_creation_input_tokens: saved = 0, cache_read_input_tokens: known = 0 } = usage;
+    return { items: content.length ? [{ role: 'assistant', content }] : [], cost: costOf(usage, model), size: fresh + saved + known,
+      calls: content.filter(({ type }) => type === 'tool_use').map(({ id, name, input }) => ({ id, name, input, broken: broken.get(id) })),
+      text: content.filter(({ type }) => type === 'text').map(({ text }) => text).join('\n'),
+      end: { tool_use: 'tools', max_tokens: 'length', pause_turn: 'pause' }[reason] ?? 'done',
+      problem: reason === 'refusal' ? 'Claude\'s safety check stopped this answer. Try asking in another way.'
+        : reason === 'model_context_window_exceeded' ? 'This chat is too long. Start a new one.' : undefined };
+  }
+
+  const asked = (text) => ({ role: 'user', content: [{ type: 'text', text }] });
+  const answered = (answers) => [{ role: 'user', content: answers.map(({ id, parts, bad }) => ({ type: 'tool_result', tool_use_id: id,
+    content: typeof parts === 'string' ? parts : parts.map(({ text, image }) => image ? { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } } : { type: 'text', text }),
+    ...(bad && { is_error: true }) })) }];
+
+  return { name: 'Claude', models, checkKey, answerOnce, asked, answered };
+}
+
+const companies = { claude: models, openai: openaiModels };
+
+function createChat({ fetch, urls = {}, key, call, tell, folder, pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+  const answerers = { claude: createClaude({ fetch, url: urls.claude, key, tell }), openai: createOpenAI({ fetch, url: urls.openai, key, tell, tools, system }) };
+  let messages = [];
+  let current = null;
+  // What was said, in plain words. Claude and GPT cannot read each other's messages, so a switch between them passes this on.
+  let said = [];
+  let cost = 0;
+  let job = null;
+  let last = Promise.resolve();
+
+  async function checkKey(company, value) {
+    if (!Object.hasOwn(answerers, company)) throw new ChatError('Choose Claude or OpenAI.');
+    await answerers[company].checkKey(value);
+  }
+
+  async function answer(answerer, list, model, signal) {
     for (let attempt = 0; ; attempt++) {
-      try { return await answerOnce(list, model, signal); }
+      try { return await answerer.answerOnce(list, model, signal); }
       catch (error) {
         if (signal.aborted || !error.again || attempt === 3) throw error;
-        tell({ type: 'again' });
+        tell({ type: 'again', name: answerer.name });
         await Promise.race([pause(Math.min(60000, error.wait || 1500 * 2 ** attempt)), stopped(signal)]);
       }
     }
@@ -178,7 +183,7 @@ function createChat({ fetch, url = 'https://api.anthropic.com', key, call, tell,
   async function useTool({ name, input }, signal) {
     const tool = tools.find((item) => item.name === name);
     if (!tool) throw new Error(`There is no tool "${name}".`);
-    const wrong = mistake(tool.input_schema, input);
+    const wrong = mistake(tool.schema, input);
     if (wrong) throw new Error(wrong);
     const args = { ...input };
     if (typeof args.file === 'string' && !path.isAbsolute(args.file)) args.file = path.join(folder, path.basename(args.file));
@@ -194,44 +199,42 @@ function createChat({ fetch, url = 'https://api.anthropic.com', key, call, tell,
   }
 
   // Edits build on each other, so tools run in order. Every call gets an answer, also when the user presses Stop.
-  async function useTools({ content, stop_reason: reason, broken }, signal) {
+  async function useTools(calls, complete, signal) {
     const answers = [];
-    for (const block of content.filter(({ type }) => type === 'tool_use')) {
-      const reply = (text, bad) => answers.push({ type: 'tool_result', tool_use_id: block.id, content: text, ...(bad && { is_error: true }) });
+    for (const { id, name, input, broken } of calls) {
+      const reply = (parts, bad) => answers.push({ id, parts, bad });
       if (signal.aborted) { reply('Not done: the user pressed Stop.', true); continue; }
-      if (reason !== 'tool_use') { reply('Not done: your answer ended before this call was complete.', true); continue; }
-      if (broken.has(block.id)) { reply(JSON.stringify({ INVALID_JSON: broken.get(block.id) }), true); continue; }
-      tell({ type: 'tool', id: block.id, name: block.name, detail: typeof block.input.summary === 'string' ? block.input.summary : '', file: block.input.asset !== undefined });
+      if (!complete) { reply('Not done: your answer ended before this call was complete.', true); continue; }
+      if (broken !== undefined) { reply(JSON.stringify({ INVALID_JSON: broken }), true); continue; }
+      tell({ type: 'tool', id, name, detail: typeof input?.summary === 'string' ? input.summary : '', file: input?.asset !== undefined });
       try {
-        const { images = [], ...facts } = await useTool(block, signal) ?? {};
-        reply([...(Object.keys(facts).length || !images.length ? [{ type: 'text', text: JSON.stringify(facts) }] : []),
-          ...images.flatMap(({ label, data }) => [{ type: 'text', text: label }, { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } }])]);
-        tell({ type: 'tool-done', id: block.id, images });
+        const { images = [], ...facts } = await useTool({ name, input }, signal) ?? {};
+        reply([...(Object.keys(facts).length || !images.length ? [{ text: JSON.stringify(facts) }] : []),
+          ...images.flatMap(({ label, data }) => [{ text: label }, { image: data }])]);
+        tell({ type: 'tool-done', id, images });
       } catch (error) {
         reply(signal.aborted ? 'Not finished: the user pressed Stop.' : error.message, true);
-        tell({ type: 'tool-done', id: block.id, problem: signal.aborted ? 'Stopped' : error.message });
+        tell({ type: 'tool-done', id, problem: signal.aborted ? 'Stopped' : error.message });
       }
     }
     return answers;
   }
 
-  async function work(list, model, signal) {
+  async function work(answerer, list, model, signal) {
     for (let step = 0; step < stepLimit; step++) {
-      const reply = await answer(list, model, signal);
-      if (list === messages) cost += costOf(reply.usage ?? {}, reply.model);
-      const { input_tokens: fresh = 0, cache_creation_input_tokens: saved = 0, cache_read_input_tokens: known = 0 } = reply.usage ?? {};
-      tell({ type: 'cost', cost, long: fresh + saved + known > 250000 });
-      if (reply.stop_reason === 'refusal') throw new ChatError('Claude\'s safety check stopped this answer. Try asking in another way.');
-      if (reply.stop_reason === 'model_context_window_exceeded') throw new ChatError('This chat is too long. Start a new one.');
-      const content = toSendBack(reply.content);
-      if (content.length) list.push({ role: 'assistant', content });
-      const answers = await useTools({ ...reply, content }, signal);
-      if (answers.length) list.push({ role: 'user', content: answers });
+      const reply = await answer(answerer, list, model, signal);
+      if (list === messages) cost += reply.cost;
+      tell({ type: 'cost', cost, long: reply.size > 250000 });
+      if (reply.problem) throw new ChatError(reply.problem);
+      list.push(...reply.items);
+      if (reply.text && list === messages) said.push(`You: ${reply.text}`);
+      const answers = await useTools(reply.calls, reply.end === 'tools', signal);
+      if (answers.length) list.push(...answerer.answered(answers));
       signal.throwIfAborted();
-      if (reply.stop_reason === 'max_tokens' && !answers.length) throw new ChatError('The answer was too long and broke off. Write "go on" to continue.');
-      if (!['tool_use', 'max_tokens', 'pause_turn'].includes(reply.stop_reason)) return;
+      if (reply.end === 'length' && !answers.length) throw new ChatError('The answer was too long and broke off. Write "go on" to continue.');
+      if (reply.end === 'done') return;
     }
-    throw new ChatError('Claude took many steps, so Cutroom paused it. Write "go on" to continue.');
+    throw new ChatError(`${answerer.name} took many steps, so Cutroom paused it. Write "go on" to continue.`);
   }
 
   // `quiet` waits until a stopped message has said its last word.
@@ -242,21 +245,29 @@ function createChat({ fetch, url = 'https://api.anthropic.com', key, call, tell,
   }
 
   async function run(text, model) {
-    if (job) throw new ChatError('Claude is still working. Press Stop first.');
-    if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw new ChatError('Write what you want Claude to do.');
-    if (!models.includes(model)) throw new ChatError('Choose a model.');
+    if (job) throw new ChatError('The last request is still running. Press Stop first.');
+    if (typeof text !== 'string' || !text.trim() || text.length > 100000) throw new ChatError('Write what you want done.');
+    const company = Object.keys(companies).find((id) => companies[id].includes(model));
+    if (!company) throw new ChatError('Choose a model.');
+    const answerer = answerers[company];
     const controller = new AbortController();
-    const asked = { role: 'user', content: [{ type: 'text', text: text.trim() }] };
+    if (current !== company) { messages = []; current = company; }
+    const before = !messages.length && said.length
+      ? `This chat began with another assistant. What was said so far, "You" being the assistant:\n\n${said.join('\n\n').slice(-20000)}\n\nThe project may have changed, so read it again. The user now writes:\n\n` : '';
+    const asked = answerer.asked(before + text.trim());
     const list = messages;
+    const mine = said;
+    const spoken = `User: ${text.trim()}`;
     job = controller;
     list.push(asked);
+    mine.push(spoken);
     try {
-      await work(list, model, controller.signal);
+      await work(answerer, list, model, controller.signal);
       return {};
     } catch (error) {
       // A question without any answer goes back into the box.
       const unanswered = list.at(-1) === asked;
-      if (unanswered) list.pop();
+      if (unanswered) { list.pop(); mine.pop(); }
       if (!controller.signal.aborted && !(error instanceof ChatError)) throw error;
       return { ...(controller.signal.aborted ? { stopped: true } : { problem: error.message }), ...(unanswered && { text }) };
     } finally { if (job === controller) job = null; }
@@ -268,7 +279,7 @@ function createChat({ fetch, url = 'https://api.anthropic.com', key, call, tell,
     call.stop?.();
   }
 
-  return { send, stop, quiet: () => last, checkKey, models, fresh() { stop(); job = null; messages = []; cost = 0; }, history: () => messages };
+  return { send, stop, quiet: () => last, checkKey, fresh() { stop(); job = null; messages = []; said = []; current = null; cost = 0; }, history: () => messages };
 }
 
-module.exports = { createChat, models };
+module.exports = { companies, createChat };

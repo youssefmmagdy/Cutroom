@@ -537,10 +537,12 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 #claude-dialog { width: min(480px, 92vw); }
 #claude-dialog ul { margin: 0; padding: 0; list-style: none; }
 #claude-apps { display: grid; gap: 6px; }
-#claude-apps li { display: grid; grid-template-columns: 16px auto 1fr; gap: 9px; align-items: center; padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: #181d16; }
+#claude-apps li { display: grid; grid-template-columns: 16px 1fr auto; gap: 9px; align-items: center; min-height: 44px; padding: 6px 7px 6px 11px; border: 1px solid var(--line); border-radius: 7px; background: #181d16; }
 #claude-apps i { width: 14px; height: 14px; color: var(--muted); }
 #claude-apps .is-on i { color: var(--lime); }
-#claude-apps span { color: var(--muted); font-size: 11px; text-align: right; }
+#claude-apps span { padding-right: 4px; color: var(--muted); font-size: 11px; text-align: right; }
+#claude-apps .button { height: 28px; font-size: 12px; }
+#claude-off { margin-top: 11px; }
 #claude-next { margin: 13px 0 0; line-height: 1.5; }
 #claude-next.is-linked { color: var(--lime); }
 #claude-next.is-problem { color: #f0baab; }
@@ -565,7 +567,12 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .chat .panel-heading h2 { flex: 1; }
 .chat .panel-heading .icon-button { width: 26px; height: 26px; }
 #chat-options { display: flex; flex-wrap: wrap; gap: 7px; padding: 11px 13px; border-bottom: 1px solid var(--line); }
-#chat-options p { flex: 1 0 100%; color: var(--muted); font-size: 12px; }
+#chat-keys { flex: 1 0 100%; display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+#chat-keys li { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+#chat-keys span { flex: 1; min-width: 0; }
+#chat-company { display: flex; gap: 3px; margin-top: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 8px; background: #131612; }
+#chat-company button { flex: 1; height: 27px; border-radius: 5px; color: var(--muted); }
+#chat-company [aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; }
 #chat-setup { display: flex; flex-direction: column; gap: 9px; padding: 15px; overflow: auto; line-height: 1.5; }
 #chat-setup h3 { font-size: 13px; }
 #chat-setup p { color: var(--muted); font-size: 12px; }

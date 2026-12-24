@@ -1,9 +1,10 @@
-// Finds the Claude apps on this computer and adds or removes Cutroom in their own list of local tools.
+// Finds the Claude apps and Codex on this computer and adds or removes Cutroom in their own list of local tools.
 const { execFile } = require('node:child_process');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { createCodexSetup } = require('./codex-setup.cjs');
 
 const serverName = 'cutroom';
 // Every Windows account gets its own name, so accounts on one computer stay apart.
@@ -69,8 +70,9 @@ function runCode(program, args) {
 
 const addArguments = ({ command, args }) => ['mcp', 'add', '--scope', 'user', '--transport', 'stdio', serverName, '--', command, ...args];
 
-// `command` starts this Cutroom as Claude's helper.
+// `command` starts this Cutroom as the helper of the app that asks for edits.
 function createSetup(command, env = process.env) {
+  const codex = createCodexSetup(command, env);
   async function status() {
     const folders = await desktopFolders(env);
     const entries = await Promise.all(folders.map((folder) => readSettings(path.join(folder, 'claude_desktop_config.json')).then((data) => data.mcpServers?.[serverName], () => null)));
@@ -79,25 +81,36 @@ function createSetup(command, env = process.env) {
     return {
       app: { found: folders.length > 0, connected: folders.length > 0 && entries.every((entry) => same(entry, command)) },
       code: { found: Boolean(program), connected: Boolean(program) && same(code, command) },
+      codex: await codex.status(),
       manual: { command: `claude ${addArguments(command).map((part) => /[\s\\]/.test(part) ? `"${part}"` : part).join(' ')}`,
-        settings: JSON.stringify({ mcpServers: { [serverName]: command } }, null, 2) }
+        settings: JSON.stringify({ mcpServers: { [serverName]: command } }, null, 2), codex: codex.manual }
     };
   }
 
-  async function change(connected) {
-    const folders = await desktopFolders(env);
-    const program = await codeProgram(env);
-    if (connected && !folders.length && !program) throw new Error('No Claude app was found on this computer. Install Claude from claude.ai/download, open it once, then press Connect again.');
-    for (const folder of folders) await changeSettings(folder, connected ? command : null);
-    if (program) {
+  const changes = {
+    async app(connected) {
+      const folders = await desktopFolders(env);
+      if (connected && !folders.length) throw new Error('The Claude app was not found on this computer. Install it from claude.ai/download, open it once, then press Connect again.');
+      for (const folder of folders) await changeSettings(folder, connected ? command : null);
+    },
+    async code(connected) {
+      const program = await codeProgram(env);
+      if (!program) throw new Error('Claude Code was not found on this computer.');
       const current = await readSettings(path.join(env.USERPROFILE, '.claude.json')).then((data) => data.mcpServers?.[serverName], () => null);
       if (current && !(connected && same(current, command))) await runCode(program, ['mcp', 'remove', '--scope', 'user', serverName]);
       if (connected && !same(current, command)) await runCode(program, addArguments(command));
-    }
+    },
+    codex: codex.change
+  };
+
+  // Each app is connected on its own: `which` is app, code or codex.
+  async function change(which, connected) {
+    if (!Object.hasOwn(changes, which ?? '')) throw new Error('Choose an app to connect.');
+    await changes[which](connected);
     return status();
   }
 
-  return { status, connect: () => change(true), disconnect: () => change(false) };
+  return { status, connect: (which) => change(which, true), disconnect: (which) => change(which, false) };
 }
 
 module.exports = { createSetup, pipeName };

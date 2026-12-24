@@ -8,7 +8,7 @@ const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
 const { closePages, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createActions } = require('./claude-actions.cjs');
-const { createChat, models: chatModels } = require('./claude-chat.cjs');
+const { companies, createChat } = require('./claude-chat.cjs');
 const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
@@ -613,27 +613,32 @@ async function writeMovie(project, used, destination, options, controller, advan
   recentOutputs.add(destination);
 }
 
-// The chat uses a Claude API key that the user adds. Windows encrypts it for this account, and the window never gets it back.
+// The chat uses a Claude or OpenAI API key that the user adds. Windows encrypts it for this account, and the window never gets it back.
 function connectChat(call) {
-  const file = path.join(app.getPath('userData'), 'claude-key.bin');
-  const key = async () => safeStorage.decryptString(await fs.readFile(file));
-  const url = app.isPackaged ? undefined : process.env.CUTROOM_CLAUDE_URL;
+  const fileOf = (company) => {
+    if (!Object.hasOwn(companies, company ?? '')) throw new Error('Choose Claude or OpenAI.');
+    return path.join(app.getPath('userData'), `${company}-key.bin`);
+  };
+  const key = async (company) => safeStorage.decryptString(await fs.readFile(fileOf(company)));
+  const urls = app.isPackaged ? {} : { claude: process.env.CUTROOM_CLAUDE_URL, openai: process.env.CUTROOM_OPENAI_URL };
   // Each message has a number, so the window can tell late news of an old chat from this one.
   let round = 0;
   // Windows has no Videos folder on some computers.
   let folder = app.getPath('home');
   try { folder = app.getPath('videos'); } catch {}
-  const chat = createChat({ fetch: net.fetch, url, key, call, folder, tell: (event) => tell('claude:chat', { ...event, round }) });
-  const status = async () => ({ models: chatModels, ending: await key().then((value) => value.slice(-4), () => null) });
+  const chat = createChat({ fetch: net.fetch, urls, key, call, folder, tell: (event) => tell('claude:chat', { ...event, round }) });
+  const status = async () => Object.fromEntries(await Promise.all(Object.entries(companies).map(async ([company, models]) =>
+    [company, { models, ending: await key(company).then((value) => value.slice(-4), () => null) }])));
   handle('claude:chat-status', status);
-  handle('claude:chat-key', async (value) => {
+  handle('claude:chat-key', async (company, value) => {
+    const file = fileOf(company);
     const next = String(value ?? '').trim();
-    await chat.checkKey(next);
+    await chat.checkKey(company, next);
     if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows cannot encrypt the key on this computer, so Cutroom did not save it.');
     await fs.writeFile(file, safeStorage.encryptString(next));
     return status();
   });
-  handle('claude:chat-forget', async () => { chat.fresh(); await fs.rm(file, { force: true }); return status(); });
+  handle('claude:chat-forget', async (company) => { chat.fresh(); await fs.rm(fileOf(company), { force: true }); return status(); });
   // The end travels with the other events. An answer to this call could overtake the last words.
   handle('claude:chat-send', async (text, model, next) => {
     await chat.quiet();
@@ -644,13 +649,13 @@ function connectChat(call) {
   handle('claude:chat-stop', () => chat.stop());
   handle('claude:chat-new', () => chat.fresh());
   handle('claude:chat-page', (page) => {
-    const pages = { keys: 'https://platform.claude.com/keys/api-keys', credits: 'https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers' };
+    const pages = { 'openai-keys': 'https://platform.openai.com/api-keys', 'claude-keys': 'https://platform.claude.com/keys/api-keys', credits: 'https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers' };
     if (Object.hasOwn(pages, page ?? '')) return shell.openExternal(pages[page]);
   });
   window.webContents.on('did-start-loading', () => chat.fresh());
 }
 
-// Everything Claude can reach. It is off until the user presses Connect in the Claude panel.
+// Everything Claude and Codex can reach. It is off until the user presses Connect.
 function connectClaude() {
   const switchFile = path.join(app.getPath('userData'), 'claude.json');
   const setup = createSetup({ command: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), '--mcp'] });
@@ -687,18 +692,22 @@ function connectClaude() {
   // The window sends a new version of the project here before it accepts it.
   handle('claude:check', (projectData) => validatedProject(projectData, assets));
   handle('claude:status', async () => ({ ...await setup.status(), link: link.status() }));
-  handle('claude:connect', async () => {
-    const status = await setup.connect();
+  handle('claude:connect', async (which) => {
+    const status = await setup.connect(which);
     await writeText(switchFile, JSON.stringify({ on: true }));
     await link.start();
     return { ...status, link: link.status() };
   });
-  // For people who add Cutroom to Claude by hand.
+  // For people who add Cutroom to another app by hand.
   handle('claude:allow', async () => { await writeText(switchFile, JSON.stringify({ on: true })); await link.start(); return { ...await setup.status(), link: link.status() }; });
-  handle('claude:disconnect', async () => {
-    await writeText(switchFile, JSON.stringify({ on: false }));
-    link.stop();
-    return { ...await setup.disconnect(), link: link.status() };
+  // The link stays open while another app still uses it. Without a name, it closes for all.
+  handle('claude:disconnect', async (which) => {
+    const status = which ? await setup.disconnect(which) : await setup.status();
+    if (!which || !status.app.connected && !status.code.connected && !status.codex.connected) {
+      await writeText(switchFile, JSON.stringify({ on: false }));
+      link.stop();
+    }
+    return { ...status, link: link.status() };
   });
   handle('claude:copy', async (kind) => {
     const { manual } = await setup.status();

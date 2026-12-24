@@ -129,9 +129,9 @@ test('long jobs are waited for, and files land in the Videos folder', async () =
 
 test('only a working API key is accepted', async () => {
   const { chat, asked } = setup([refuse(401, 'authentication_error'), new Response('{}')]);
-  await assert.rejects(chat.checkKey('sk-ant-oat01-aaaaaaaaaaaaaaaaaaaaaaaa'), /not an API key/);
-  await assert.rejects(chat.checkKey('hello'), /does not look like/);
+  await assert.rejects(chat.checkKey('claude', 'sk-ant-oat01-aaaaaaaaaaaaaaaaaaaaaaaa'), /not an API key/);
+  await assert.rejects(chat.checkKey('claude', 'hello'), /does not look like/);
   assert.equal(asked.length, 0);
-  await assert.rejects(chat.checkKey('sk-ant-api03-aaaaaaaaaaaaaaaaaaaa'), /did not accept/);
-  await chat.checkKey('sk-ant-api03-aaaaaaaaaaaaaaaaaaaa');
+  await assert.rejects(chat.checkKey('claude', 'sk-ant-api03-aaaaaaaaaaaaaaaaaaaa'), /did not accept/);
+  await chat.checkKey('claude', 'sk-ant-api03-aaaaaaaaaaaaaaaaaaaa');
 });

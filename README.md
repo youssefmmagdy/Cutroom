@@ -4,7 +4,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.10.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.11.0-x64.exe**, then open Cutroom from the Start menu.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media and caption engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -47,35 +47,38 @@ Click an item on the timeline and its settings open at the top right, sorted int
 - Use **Ctrl + mouse wheel** over the timeline, the zoom slider, or **+** and **−** to zoom around the playhead. Click **Fit** to see the whole timeline.
 - Use a horizontal scroll gesture or **Alt + mouse wheel** over the timeline to move left and right.
 
-## Edit with Claude
+## Edit with AI
 
-Claude can work on the project that is open in Cutroom: read it, look at frames, and add captions, sounds, zooms, color, text, graphics and cards. Everything it adds is a normal item on the timeline with a small orange dot. You can move, change, delete or undo it like your own. Both ways below are optional. Cutroom works fully without them.
+Claude or GPT can work on the project that is open in Cutroom: read it, look at frames, and add captions, sounds, zooms, color, text, graphics and cards. Everything they add is a normal item on the timeline with a small orange dot. You can move, change, delete or undo it like your own. Both ways below are optional. Cutroom works fully without them.
 
 ### Chat inside Cutroom
 
-1. Click **Claude** at the top. A chat opens beside the timeline.
-2. Paste your own Claude API key and click **Turn on the chat**. **Get a key from Anthropic** opens the page where you create one.
+1. Click **AI chat** at the top. A chat opens beside the timeline.
+2. Choose **Claude** or **OpenAI**, paste your own API key from that company and click **Turn on the chat**. **Get a key** opens the page where you create one.
 3. Type what you want, for example "Add a soft zoom on my face at second 4". **Enter** sends, **Shift+Enter** starts a new line, and **Stop** ends the work.
 
-- The chat shows each step and the frames Claude looked at. Click a frame to go to that moment, or **Undo** next to an edit to take it back.
-- Anthropic charges your API account for what you use. The chat shows an estimate. Start a **New chat** for a new topic, because long chats cost more per message. **Sonnet 5.6** costs half as much as **Opus 5.6**.
-- Claude Max, Ultra and Team plans include monthly API credits that you claim on claude.ai. A normal Claude sign-in does not work inside other apps.
-- Your messages, the project's text and the small frames go to Anthropic. Video files stay on your computer. Opus 5.6 needs an API account that keeps data for 30 days, which is the normal setting. If its safety check declines a request, Anthropic can answer with another Claude model.
-- Windows encrypts the key for your account. Cutroom never writes it into a project. **Remove key** in the chat settings deletes it.
+- The chat shows each step and the frames the AI looked at. Click a frame to go to that moment, or **Undo** next to an edit to take it back.
+- Choose the model below the message box: **Opus 5.6** or **Sonnet 5.6** from Claude, **GPT-6.2 Sol**, **GPT-6.3 Astra** or **GPT-6.1 Terra** from OpenAI. Add the second company's key in the chat settings to have all of them. You can change the model in the middle of a chat. Between companies, the next model gets the text of what was said and reads the project again.
+- The company charges your API account for what you use. The chat shows an estimate. Start a **New chat** for a new topic, because long chats cost more per message.
+- Claude Max, Ultra and Team plans include monthly API credits that you claim on claude.ai. A ChatGPT plan does not pay for an OpenAI key. To use a normal plan, connect its app as described below.
+- Your messages, the project's text and the small frames go to the company whose model you chose, and each key goes only to its own company. Video files stay on your computer. Both companies can keep what they receive for up to 30 days. If Claude's safety check declines a request, Anthropic can answer with another Claude model.
+- Windows encrypts the keys for your account. Cutroom never writes them into a project. **Remove key** in the chat settings deletes one.
 
-### From the Claude app
+### From the Claude app or Codex
 
-1. Install the Claude app and open it once.
-2. In Cutroom, click **Claude** at the top, then **Use the Claude app** and **Connect**. Cutroom adds itself to Claude's own list of local tools and changes nothing else there. It keeps a copy of the old settings file next to it.
-3. Close Claude completely, also from the icons next to the clock, and open it again. The dialog in Cutroom shows when Claude is linked.
-4. Ask Claude for an edit while your project is open, for example: "Look at my open Cutroom project and add captions."
+1. Install the Claude app or Codex and open it once.
+2. In Cutroom, click **AI chat** at the top, then **Use the Claude app or Codex**, and **Connect** next to the app you use. Cutroom adds itself to that app's own list of local tools and changes nothing else there. It keeps a copy of the old settings file next to it.
+3. Close that app completely, also from the icons next to the clock, and open it again. The window in Cutroom shows when it is linked.
+4. Ask there for an edit while your project is open, for example: "Look at my open Cutroom project and add captions."
+
+The Codex app, its command line and its editor plugin share one list, so one **Connect** covers all three.
 
 ### What to expect
 
-- Each edit arrives as one undo step. If you changed something since Claude last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
-- Claude never replaces a file on disk. Exports and covers always go to new files.
-- The connection to the Claude app stays between Cutroom and the Claude apps of your Windows account, with no network port. What Claude reads from the project, including the frames it looks at, goes to Claude like anything else you share in a chat.
-- **Disconnect** in the same window removes the entry and closes the link. **Set it up by hand** shows the command and the settings for other setups.
+- Each edit arrives as one undo step. If you changed something since the AI last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
+- The AI never replaces a file on disk. Exports and covers always go to new files.
+- The connection stays between Cutroom and the Claude and Codex apps of your Windows account, with no network port. What they read from the project, including the frames they look at, goes to Anthropic or OpenAI like anything else you share in a chat.
+- **Disconnect** in the same window removes the entry. **Set it up by hand** shows the command and the settings for other setups.
 
 ## Text, transitions, and adjustments
 

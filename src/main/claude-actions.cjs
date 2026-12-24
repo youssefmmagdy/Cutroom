@@ -197,7 +197,7 @@ function createActions({ ask, project, media, importPaths, soundAsset, publicAss
 
   const quiet = new Set(['check_job', 'list_projects', 'get_project']);
   const act = async (tool, args) => {
-    if (!Object.hasOwn(actions, tool) || tool === 'measureAll') throw new Error('This version of Cutroom does not know this request. Restart Claude to refresh the connection.');
+    if (!Object.hasOwn(actions, tool) || tool === 'measureAll') throw new Error('This version of Cutroom does not know this request. Restart the Claude or Codex app to refresh the connection.');
     if (!quiet.has(tool) && !job?.running) announce({ running: tool });
     try { return await actions[tool](args); }
     finally { if (!quiet.has(tool) && !job?.running) announce({ running: null }); }

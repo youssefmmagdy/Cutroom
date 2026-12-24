@@ -107,18 +107,18 @@ test('connecting changes only Cutroom\'s own entry in Claude\'s settings', async
   const command = { command: 'C:\\Apps\\Cutroom.exe', args: ['--mcp'] };
   const setup = createSetup(command, env);
   assert.equal((await setup.status()).app.found, false);
-  await assert.rejects(setup.connect(), /No Claude app was found/);
+  await assert.rejects(setup.connect('app'), /Claude app was not found/);
   const original = { mcpServers: { other: { command: 'x' } }, preferences: { theme: 'dark' } };
   await fs.mkdir(folder, { recursive: true });
   await fs.writeFile(file, JSON.stringify(original));
   assert.deepEqual((await setup.status()).app, { found: true, connected: false });
-  assert.equal((await setup.connect()).app.connected, true);
+  assert.equal((await setup.connect('app')).app.connected, true);
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { ...original, mcpServers: { ...original.mcpServers, cutroom: command } });
   // A Cutroom that moved to another folder shows as not connected, and Connect repairs it.
   const moved = createSetup({ ...command, command: 'D:\\Cutroom.exe' }, env);
   assert.equal((await moved.status()).app.connected, false);
-  assert.equal((await moved.connect()).app.connected, true);
-  assert.equal((await moved.disconnect()).app.connected, false);
+  assert.equal((await moved.connect('app')).app.connected, true);
+  assert.equal((await moved.disconnect('app')).app.connected, false);
   assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), original);
   assert.deepEqual((await fs.readdir(folder)).filter((name) => name.endsWith('.tmp')), []);
 });
@@ -127,8 +127,48 @@ test('a Claude settings file that cannot be read is left alone', async (t) => {
   const { env, folder, file } = await claudeFolders(t);
   await fs.mkdir(folder, { recursive: true });
   await fs.writeFile(file, '{ "mcpServers": { // a note\n } }');
-  await assert.rejects(createSetup({ command: 'x', args: [] }, env).connect(), /left alone/);
+  await assert.rejects(createSetup({ command: 'x', args: [] }, env).connect('app'), /left alone/);
   assert.equal(await fs.readFile(file, 'utf8'), '{ "mcpServers": { // a note\n } }');
+});
+
+test('connecting Codex changes only Cutroom\'s own part of its settings', async (t) => {
+  const { env, folder } = await claudeFolders(t);
+  const codex = path.join(env.USERPROFILE, '.codex');
+  const file = path.join(codex, 'config.toml');
+  const command = { command: 'C:\\Users\\Ünal\\Cutroom.exe', args: ['--mcp'] };
+  const setup = createSetup(command, env);
+  assert.deepEqual((await setup.status()).codex, { found: false, connected: false });
+  await assert.rejects(setup.connect('codex'), /Codex was not found/);
+  await fs.mkdir(codex);
+  assert.equal((await setup.connect('codex')).codex.connected, true);
+  assert.equal(await fs.readFile(file, 'utf8'), `${(await setup.status()).manual.codex}\n`);
+
+  for (const line of ['\n', '\r\n']) {
+    const original = ['model = "gpt"', "notes = '''", '[mcp_servers.cutroom]', "'''", '', '[mcp_servers.other]', "command = 'C:\\other.exe'", 'list = [', '  ["a"]', ']', '', '# mine', "[projects.'c:\\work']", 'trust_level = "trusted"', ''].join(line);
+    await fs.writeFile(file, original);
+    assert.equal((await setup.status()).codex.connected, false);
+    const { codex: state, app } = await setup.connect('codex');
+    assert.deepEqual([state.connected, app.connected], [true, false]);
+    const text = await fs.readFile(file, 'utf8');
+    assert.ok(text.startsWith(original));
+    assert.equal(text.includes('\r\n'), line === '\r\n');
+    // Codex adds what the user allowed. A repair keeps that, and Disconnect takes it all out.
+    await fs.appendFile(file, `${line}[mcp_servers.cutroom.tools.look]${line}approval_mode = "approve"${line}`);
+    const moved = createSetup({ ...command, command: 'D:\\Cutroom.exe' }, env);
+    assert.equal((await moved.status()).codex.connected, false);
+    assert.equal((await moved.connect('codex')).codex.connected, true);
+    const repaired = await fs.readFile(file, 'utf8');
+    assert.ok(repaired.includes('approval_mode = "approve"') && !repaired.includes('nal'));
+    assert.equal((await moved.disconnect('codex')).codex.connected, false);
+    assert.equal(await fs.readFile(file, 'utf8'), original);
+  }
+  for (const odd of ['mcp_servers = { x = { command = "x" } }\n', 'mcp_servers.cutroom.command = "x"\n', '[mcp_servers]\ncutroom = { command = "x" }\n']) {
+    await fs.writeFile(file, odd);
+    await assert.rejects(setup.connect('codex'), /left alone/);
+    assert.equal(await fs.readFile(file, 'utf8'), odd);
+  }
+  assert.deepEqual((await fs.readdir(codex)).filter((name) => name.endsWith('.tmp')), []);
+  await assert.rejects(fs.readdir(folder), /ENOENT/);
 });
 
 test('the window link passes requests, names its clients and can be switched off', async (t) => {

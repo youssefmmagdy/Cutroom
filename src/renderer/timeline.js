@@ -183,7 +183,7 @@ export function createTimeline(callbacks) {
     block.setAttribute('role', 'button');
     block.setAttribute('aria-pressed', String(selected));
     block.setAttribute('aria-label', name);
-    block.title = clip.by === 'claude' ? `${name} · added by Claude` : name;
+    block.title = clip.by === 'claude' ? `${name} · added by AI` : name;
     if (clip.by === 'claude') block.classList.add('by-claude');
     block.style.left = `${xAt(start)}px`;
     block.style.width = `${width}px`;
@@ -353,7 +353,7 @@ export function createTimeline(callbacks) {
       block.dir = 'auto';
       block.dataset.caption = cue.id;
       block.textContent = cue.text;
-      block.title = cue.by === 'claude' ? `${cue.text} · added by Claude` : cue.text;
+      block.title = cue.by === 'claude' ? `${cue.text} · added by AI` : cue.text;
       if (cue.by === 'claude') block.classList.add('by-claude');
       block.setAttribute('aria-pressed', String(selected));
       block.style.top = `${4 + captionRow * (count - 1 - rows[index])}px`;

@@ -2,7 +2,16 @@ import { icon } from './icons.js';
 import { working } from './claude-panel.js';
 
 const $ = (id) => document.getElementById(id);
-const modelNames = { 'claude-opus-5-6': 'Opus 5.6, best', 'claude-sonnet-5-6': 'Sonnet 5.6, half the price' };
+const modelNames = { 'claude-opus-5-6': 'Opus 5.6, best', 'claude-sonnet-5-6': 'Sonnet 5.6, half the price',
+  'gpt-6.2-sol': 'GPT-6.2 Sol', 'gpt-6.3-astra': 'GPT-6.3 Astra, 4× price', 'gpt-6.1-terra': 'GPT-6.1 Terra, ½ price' };
+const companies = {
+  claude: { name: 'Claude', label: 'Your Claude API key', example: 'sk-ant-…', link: 'Get a key from Anthropic',
+    pay: 'You pay Anthropic for what you use. Max, Ultra and Team plans include monthly API credits.',
+    privacy: 'Your messages, the project\'s text and the small frames Claude looks at go to Anthropic. Your video files stay on this computer. Windows encrypts the key.' },
+  openai: { name: 'OpenAI', label: 'Your OpenAI API key', example: 'sk-…', link: 'Get a key from OpenAI',
+    pay: 'You pay OpenAI for what you use. This is separate from a ChatGPT plan. To use that plan, connect Codex below.',
+    privacy: 'Your messages, the project\'s text and the small frames GPT looks at go to OpenAI. Your video files stay on this computer. Windows encrypts the key.' }
+};
 
 function make(tag, className, text) {
   const element = document.createElement(tag);
@@ -17,7 +26,7 @@ function mark(name) {
   return element;
 }
 
-// Bold, code and lists. Everything else stays the text Claude wrote.
+// Bold, code and lists. Everything else stays the text as it was written.
 function words(target, text) {
   for (const part of text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/)) {
     if (/^\*\*.+\*\*$/.test(part)) target.append(make('strong', '', part.slice(2, -2)));
@@ -71,6 +80,9 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
   const box = $('chat-text');
   const model = $('chat-model');
   let state;
+  // The company whose key is being added, and whether the form is open over a working chat.
+  let company = 'claude';
+  let adding = false;
   let busy = false;
   let round = Date.now();
   let parts = new Map();
@@ -93,19 +105,77 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
   }
 
   function paint() {
-    const hasKey = Boolean(state?.ending);
-    $('chat-setup').hidden = !state || hasKey;
-    log.hidden = $('chat-form').hidden = !hasKey;
+    const working = Object.keys(companies).filter((id) => state?.[id].ending);
+    const hasKey = working.length > 0;
+    const form = Boolean(state) && (!hasKey || adding);
+    $('chat-setup').hidden = !form;
+    log.hidden = $('chat-form').hidden = !hasKey || form;
+    if (form) paintSetup(hasKey);
     $('chat-new').disabled = !log.querySelector('.chat-you');
     $('chat-settings').hidden = !hasKey;
     if (!hasKey) $('chat-options').hidden = true;
-    $('chat-ending').textContent = hasKey ? `Your API key ends in ${state.ending}` : '';
+    $('chat-keys').replaceChildren(...hasKey ? Object.keys(companies).map(keyRow) : []);
+    paintModels(working);
     $('chat-ideas').hidden = Boolean(log.querySelector('.chat-you'));
     $('chat-send').hidden = busy;
     $('chat-stop').hidden = !busy;
     $('chat-send').disabled = !box.value.trim();
     box.style.height = 'auto';
     box.style.height = `${Math.min(150, box.scrollHeight + 2)}px`;
+  }
+
+  function paintSetup(hasKey) {
+    const { label, example, link, pay, privacy } = companies[company];
+    for (const button of $('chat-company').children) button.setAttribute('aria-pressed', String(button.dataset.company === company));
+    $('chat-key-label').textContent = label;
+    $('chat-key').placeholder = example;
+    $('chat-get-key').textContent = link;
+    $('chat-pay').textContent = pay;
+    $('chat-privacy').textContent = privacy;
+    $('chat-credits').hidden = company !== 'claude';
+    $('chat-back').hidden = !hasKey;
+  }
+
+  function keyRow(id) {
+    const { ending } = state[id];
+    const row = make('li');
+    const button = make('button', 'button secondary', ending ? 'Remove key' : 'Add key');
+    button.type = 'button';
+    button.dataset.key = id;
+    button.setAttribute('aria-label', `${button.textContent} for ${companies[id].name}`);
+    button.addEventListener('click', () => ending ? forget(id) : open(id));
+    row.append(make('span', '', ending ? `${companies[id].name} key ends in ${ending}` : `${companies[id].name}: no key`), button);
+    return row;
+  }
+
+  // Only models whose company has a key are on offer.
+  function paintModels(working) {
+    const offered = working.flatMap((id) => state[id].models);
+    if ([...model.options].map(({ value }) => value).join() === offered.join()) return;
+    model.replaceChildren(...working.map((id) => {
+      const group = make('optgroup');
+      group.label = companies[id].name;
+      group.append(...state[id].models.map((name) => new Option(modelNames[name] ?? name, name)));
+      return group;
+    }));
+    const wanted = localStorage.getItem('claude-model');
+    model.value = offered.includes(wanted) ? wanted : offered[0] ?? '';
+  }
+
+  function open(id) {
+    company = id;
+    adding = true;
+    $('chat-options').hidden = true;
+    $('chat-key').value = '';
+    $('chat-key-problem').textContent = '';
+    paint();
+    $('chat-key').focus();
+  }
+
+  async function forget(id) {
+    clear();
+    state = await bridge.claude('chat-forget', id);
+    paint();
   }
 
   function write({ type, text, block }) {
@@ -164,14 +234,14 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     text: write,
     note: write,
     preparing: ({ name }) => doing(name === 'edit_project' ? 'Preparing the edits…' : 'Thinking…'),
-    again() { for (const { element } of parts.values()) element.remove(); parts = new Map(); doing('Claude is busy. Trying again…'); },
+    again({ name }) { for (const { element } of parts.values()) element.remove(); parts = new Map(); doing(`${name} is busy. Trying again…`); },
     end,
     tool: startTool,
     'tool-done': endTool,
     cost({ cost, long }) {
       parts = new Map();
       $('chat-cost').textContent = `About $${cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2)} so far`;
-      $('chat-cost').title = long ? 'This chat is long, so each message costs more. A new chat is cheaper.' : 'What this chat cost on your Claude API account';
+      $('chat-cost').title = long ? 'This chat is long, so each message costs more. A new chat is cheaper.' : 'What this chat cost on your API account';
       $('chat-cost').classList.toggle('is-long', long);
     },
     file({ file, name }) {
@@ -232,13 +302,8 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     $('claude-toggle').setAttribute('aria-expanded', open);
     if (!open) return;
     if (!state) try { state = await bridge.claude('chat-status'); } catch (error) { flash(message(error), true); return; }
-    if (!model.options.length) {
-      model.append(...state.models.map((id) => new Option(modelNames[id] ?? id, id)));
-      model.value = localStorage.getItem('claude-model') ?? state.models[0];
-      if (!model.value) model.value = state.models[0];
-    }
     paint();
-    (state.ending ? box : $('chat-key')).focus();
+    ($('chat-setup').hidden ? box : $('chat-key')).focus();
   }
 
   $('claude-toggle').addEventListener('click', () => toggle());
@@ -261,6 +326,14 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     box.focus();
   });
   for (const button of panel.querySelectorAll('[data-page]')) button.addEventListener('click', () => bridge.claude('chat-page', button.dataset.page));
+  for (const button of $('chat-company').children) button.addEventListener('click', () => {
+    company = button.dataset.company;
+    $('chat-key-problem').textContent = '';
+    paint();
+    $('chat-key').focus();
+  });
+  $('chat-get-key').addEventListener('click', () => bridge.claude('chat-page', `${company}-keys`));
+  $('chat-back').addEventListener('click', () => { adding = false; $('chat-key').value = ''; paint(); box.focus(); });
   $('chat-setup').addEventListener('submit', async (event) => {
     event.preventDefault();
     const field = $('chat-key');
@@ -269,18 +342,18 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     save.textContent = 'Checking…';
     $('chat-key-problem').textContent = '';
     try {
-      state = await bridge.claude('chat-key', field.value);
+      const added = company;
+      state = await bridge.claude('chat-key', added, field.value);
       field.value = '';
+      adding = false;
+      // The company just added is the one to talk to.
+      localStorage.setItem('claude-model', state[added].models[0]);
+      model.replaceChildren();
       paint();
       box.focus();
     } catch (error) { $('chat-key-problem').textContent = message(error); }
     save.disabled = false;
     save.textContent = 'Turn on the chat';
-  });
-  $('chat-forget').addEventListener('click', async () => {
-    clear();
-    state = await bridge.claude('chat-forget');
-    paint();
   });
   bridge?.onClaude('chat', (event) => { if (busy && event.round === round) on[event.type]?.(event); });
 

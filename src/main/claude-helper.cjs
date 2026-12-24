@@ -1,4 +1,4 @@
-// The small windowless program Claude starts. It passes Claude's requests to the open Cutroom window.
+// The small windowless program Claude or Codex starts. It passes their requests to the open Cutroom window.
 const { app } = require('electron');
 const fs = require('node:fs');
 const net = require('node:net');
@@ -10,7 +10,7 @@ const { pipeName } = require('./claude-setup.cjs');
 app.disableHardwareAcceleration();
 app.setPath('userData', path.join(os.tmpdir(), 'cutroom-claude-helper'));
 
-const closed = 'Cutroom is not open, or its Claude connection is off. Ask the user to open Cutroom, then try again. If it is open, they can press "Claude" at the top of its window and then Connect.';
+const closed = 'Cutroom is not open, or its connection to other apps is off. Ask the user to open Cutroom, then try again. If it is open, they can press "AI chat" at the top, then "Use the Claude app or Codex", and then Connect.';
 let link;
 let client = 'Claude';
 let count = 0;

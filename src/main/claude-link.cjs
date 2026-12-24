@@ -1,4 +1,4 @@
-// Lets Claude's helper programs reach this window, over a pipe that only this Windows account can use.
+// Lets the helper programs of Claude and Codex reach this window, over a pipe that only this Windows account can use.
 const net = require('node:net');
 
 function createLink({ name, call, changed }) {
@@ -32,7 +32,7 @@ function createLink({ name, call, changed }) {
     server = next;
     await new Promise((resolve) => {
       next.once('error', (error) => {
-        problem = error.code === 'EADDRINUSE' ? 'Another Cutroom window is already linked to Claude. Close it to use this one.' : 'Claude cannot reach this window. Restart Cutroom.';
+        problem = error.code === 'EADDRINUSE' ? 'Another Cutroom window is already linked. Close it to use this one.' : 'Other apps cannot reach this window. Restart Cutroom.';
         if (server === next) server = undefined;
         resolve();
       });

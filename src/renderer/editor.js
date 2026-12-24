@@ -537,7 +537,7 @@ function renderInspector() {
     : 'Effect · changes every video track below it') : isFrozen(clip) ? `Frozen frame at ${trimTime(clip.freeze)}`
     : independent ? (asset.sampleRate ? `Audio · ${asset.sampleRate / 1000} kHz` : 'Audio')
     : `${asset.width} × ${asset.height}${asset.kind === 'image' ? '' : ` · ${Number(asset.fps.toFixed(2))} fps`}`;
-  if (clip.by === 'claude') $('clip-spec').textContent += ' · added by Claude';
+  if (clip.by === 'claude') $('clip-spec').textContent += ' · added by AI';
   $('missing-source').hidden = !asset?.missing;
   $('start-row').hidden = track.id === mainTrackId;
   $('timed-start-label').textContent = timedOnly ? 'Move to' : 'Timeline start';
@@ -2021,7 +2021,7 @@ const claudeRequests = {
     const warnings = [...await wrappedLines(new Set([...created.flat(), ...edits.map(({ id }) => id)])),
       ...(lost > 0 ? [`${lost} transition${lost > 1 ? 's' : ''} did not fit and went away.`] : [])];
     claudePanel.log(summary);
-    flash(`Claude: ${summary.replace(/[.\s]+$/, '')}. Press Ctrl+Z to undo it.`);
+    flash(`AI edit: ${summary.replace(/[.\s]+$/, '')}. Press Ctrl+Z to undo it.`);
     return { revision, created, duration: cleanTime(total), ...(warnings.length && { warnings }) };
   },
   async undo() {

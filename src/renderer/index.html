@@ -44,7 +44,7 @@
         <button id="redo" class="icon-button" title="Redo (Ctrl Shift Z)" aria-label="Redo"><i data-icon="redo"></i></button>
       </div>
       <span class="action-divider"></span>
-      <button id="claude-toggle" class="button secondary claude-button" type="button" aria-expanded="false" aria-controls="claude-chat"><i data-icon="sparkles"></i>Claude</button>
+      <button id="claude-toggle" class="button secondary claude-button" type="button" aria-expanded="false" aria-controls="claude-chat"><i data-icon="sparkles"></i>AI chat</button>
       <button id="export" class="button primary"><i data-icon="export"></i>Export video</button>
     </div>
   </header>
@@ -56,7 +56,7 @@
         <h1>Projects</h1>
         <div class="home-actions">
           <input id="project-search" type="search" placeholder="Search" aria-label="Search projects" autocomplete="off" spellcheck="false" hidden>
-          <button class="button secondary claude-button" type="button" data-claude-app><i data-icon="sparkles"></i>Claude</button>
+          <button class="button secondary claude-button" type="button" data-claude-app><i data-icon="sparkles"></i>Claude or Codex</button>
           <button class="button secondary" data-home="open"><i data-icon="folder"></i>Open project</button>
         </div>
       </div>
@@ -458,38 +458,41 @@
   </main>
 
   <aside class="chat" id="claude-chat" aria-labelledby="chat-title" hidden>
-    <div class="panel-heading"><i data-icon="sparkles"></i><h2 id="chat-title">Claude</h2>
+    <div class="panel-heading"><i data-icon="sparkles"></i><h2 id="chat-title">AI chat</h2>
       <button class="icon-button" id="chat-new" type="button" title="New chat" aria-label="New chat"><i data-icon="plus"></i></button>
       <button class="icon-button" id="chat-settings" type="button" title="Chat settings" aria-label="Chat settings"><i data-icon="sliders"></i></button>
       <button class="icon-button" id="chat-close" type="button" title="Close" aria-label="Close"><i data-icon="x"></i></button></div>
     <div id="chat-options" hidden>
-      <p id="chat-ending"></p>
-      <button class="button secondary" id="chat-forget" type="button">Remove key</button>
-      <button class="button secondary" type="button" data-claude-app>Use the Claude app</button>
+      <ul id="chat-keys"></ul>
+      <button class="button secondary" type="button" data-claude-app>Use the Claude app or Codex</button>
     </div>
     <form id="chat-setup" hidden>
-      <h3>Ask Claude for edits here</h3>
-      <p>Type what you want, and Claude does it on this timeline. You can change or undo everything it adds.</p>
-      <label for="chat-key">Your Claude API key</label>
-      <input id="chat-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>
+      <h3>Ask AI for edits here</h3>
+      <p>Type what you want, and it is done on this timeline. You can change or undo everything it adds.</p>
+      <div id="chat-company" role="group" aria-label="Company">
+        <button type="button" data-company="claude" aria-pressed="true">Claude</button>
+        <button type="button" data-company="openai" aria-pressed="false">OpenAI</button></div>
+      <label for="chat-key" id="chat-key-label"></label>
+      <input id="chat-key" type="password" autocomplete="off" spellcheck="false" required>
       <p id="chat-key-problem" role="alert"></p>
       <button class="button primary" id="chat-save">Turn on the chat</button>
-      <button class="chat-link" type="button" data-page="keys">Get a key from Anthropic</button>
-      <p>You pay Anthropic for what you use. Max, Ultra and Team plans include monthly API credits. <button class="chat-link" type="button" data-page="credits">How to claim them</button></p>
-      <p>Your messages, the project's text and the small frames Claude looks at go to Anthropic. Your video files stay on this computer. Windows encrypts the key.</p>
+      <button class="button secondary" id="chat-back" type="button" hidden>Back to the chat</button>
+      <button class="chat-link" id="chat-get-key" type="button"></button>
+      <p><span id="chat-pay"></span> <button class="chat-link" id="chat-credits" type="button" data-page="credits">How to claim them</button></p>
+      <p id="chat-privacy"></p>
       <hr>
-      <p>No key? You can also edit from the Claude app with your normal plan.</p>
-      <button class="button secondary" type="button" data-claude-app>Use the Claude app</button>
+      <p>No key? You can also edit from the Claude app or Codex with the plan you have there.</p>
+      <button class="button secondary" type="button" data-claude-app>Use the Claude app or Codex</button>
     </form>
-    <div id="chat-log" role="log" aria-label="Chat with Claude" tabindex="0" hidden>
+    <div id="chat-log" role="log" aria-label="AI chat" tabindex="0" hidden>
       <div id="chat-ideas"><p>What should we do?</p>
         <button type="button">Look at my video and suggest edits</button>
         <button type="button">Write captions from what is said</button>
         <button type="button">Add zooms and sounds at the best moments</button></div>
     </div>
     <form id="chat-form" hidden>
-      <textarea id="chat-text" rows="2" dir="auto" placeholder="Ask Claude for an edit" aria-label="Message to Claude"></textarea>
-      <div><select id="chat-model" aria-label="Claude model"></select><span id="chat-cost"></span>
+      <textarea id="chat-text" rows="2" dir="auto" placeholder="Ask for an edit" aria-label="Your message"></textarea>
+      <div><select id="chat-model" aria-label="Model"></select><span id="chat-cost"></span>
         <button class="icon-button" id="chat-send" title="Send (Enter)" aria-label="Send"><i data-icon="arrow-up"></i></button>
         <button class="icon-button" id="chat-stop" type="button" title="Stop" aria-label="Stop" hidden><i data-icon="x"></i></button></div>
     </form>
@@ -639,21 +642,20 @@
   </dialog>
 
   <dialog id="claude-dialog">
-    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="sparkles"></i></span><h2>Edit with Claude</h2>
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="sparkles"></i></span><h2>Edit from Claude or Codex</h2>
       <button class="icon-button dialog-close" type="button" data-close="claude-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
-    <p class="dialog-note">Ask Claude for captions, sounds, zooms, color or cards. It works on this timeline, and everything it adds is a normal item with a small dot that you can change, move or undo.</p>
+    <p class="dialog-note">Ask Claude or Codex for captions, sounds, zooms, color or cards. They work on this timeline, and everything they add is a normal item with a small dot that you can change, move or undo.</p>
     <ul id="claude-apps"></ul>
     <p id="claude-next" role="status"></p>
-    <div class="dialog-actions">
-      <button class="button secondary" id="claude-disconnect" type="button" hidden>Disconnect</button>
-      <button class="button primary" id="claude-connect" type="button">Connect</button>
-    </div>
-    <section id="claude-history-section" hidden><h3>What Claude did</h3><ul id="claude-history"></ul></section>
+    <button class="button secondary" id="claude-off" type="button" hidden>Turn off the connection</button>
+    <section id="claude-history-section" hidden><h3>What the AI did</h3><ul id="claude-history"></ul></section>
     <details id="claude-manual"><summary>Set it up by hand</summary>
       <p>In a terminal with Claude Code, run:</p>
       <div class="claude-copy"><code id="claude-command"></code><button class="button secondary" type="button" data-copy="command">Copy</button></div>
       <p>In the Claude app, open Settings, Developer, Edit Config, and add this to the file:</p>
       <div class="claude-copy"><code id="claude-settings"></code><button class="button secondary" type="button" data-copy="settings">Copy</button></div>
+      <p>For Codex, add this to the end of the file <code>.codex\config.toml</code> in your user folder:</p>
+      <div class="claude-copy"><code id="codex-settings"></code><button class="button secondary" type="button" data-copy="codex">Copy</button></div>
     </details>
   </dialog>
 
