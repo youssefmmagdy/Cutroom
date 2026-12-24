@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { clipFades, clipSpeed, isLayerKind, layerPresets, mainTrackId, retimeCaption, trackEntries } from './project-model.js';
+import { clipFades, clipSpeed, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, sourceLimit, trackEntries } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
 
@@ -20,7 +20,7 @@ export function clipStep(asset) {
 export function retimeClip(clip, edge, value, asset) {
   const minimum = Math.min(clipStep(asset), clip.out - clip.in);
   const first = clip.start === undefined ? 0 : Math.max(asset ? 0 : -Infinity, clip.in - clip.start * clipSpeed(clip));
-  const next = edge === 'in' ? clamp(value, first, clip.out - minimum) : clamp(value, clip.in + minimum, asset?.duration ?? 1e6);
+  const next = edge === 'in' ? clamp(value, first, clip.out - minimum) : clamp(value, clip.in + minimum, sourceLimit(clip, asset) ?? 1e6);
   const result = { ...clip, [edge]: Number(next.toFixed(6)) };
   if (clip.start !== undefined && edge === 'in') {
     result.start = Number(Math.max(0, clip.start + (result.in - clip.in) / clipSpeed(clip)).toFixed(6));
@@ -50,12 +50,11 @@ function node(tag, classes) {
   return element;
 }
 
-function drawWave(canvas, peaks, clip, asset, width, selected) {
+function drawWave(canvas, peaks, clip, asset, width, selected, independent) {
   if (!peaks.length || width < 2) return;
   const pixels = Math.min(3200, Math.round(width * devicePixelRatio));
   if (pixels < 1) return;
   canvas.width = pixels;
-  const independent = asset.kind === 'audio';
   canvas.height = (independent ? 22 : 19) * devicePixelRatio;
   const ctx = canvas.getContext('2d');
   const height = canvas.height;
@@ -67,6 +66,24 @@ function drawWave(canvas, peaks, clip, asset, width, selected) {
     const value = peaks[Math.min(peaks.length - 1, Math.floor(time / asset.duration * peaks.length))];
     const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.8, value / peak * height * 0.78 * clip.volume));
     ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - 1), amplitude);
+  }
+}
+
+// Fills a clip with small frames from the part of the source it shows.
+function drawFilmstrip(canvas, { image, count }, clip, asset, width) {
+  const pixels = Math.min(3200, Math.round(width * devicePixelRatio));
+  const height = Math.round(44 * devicePixelRatio);
+  if (pixels < 1 || !image.naturalWidth) return;
+  canvas.width = pixels;
+  canvas.height = height;
+  const context = canvas.getContext('2d');
+  const frame = image.naturalWidth / count;
+  const across = pixels / width;
+  const tile = 44 * frame / image.naturalHeight * across;
+  for (let x = 0; x < pixels; x += tile) {
+    const time = clip.freeze ?? clip.in + (x + tile / 2) / pixels * (clip.out - clip.in);
+    const index = Math.min(count - 1, Math.max(0, Math.floor(time / asset.duration * count)));
+    context.drawImage(image, index * frame, 0, frame, image.naturalHeight, x, 0, tile, height);
   }
 }
 
@@ -158,7 +175,7 @@ export function createTimeline(callbacks) {
     const name = title ? clip.text : layer ? layer.name : asset.name;
     const artwork = state.artwork.get(clip.assetId);
     const selected = state.selectedClips.has(clip.id);
-    const independent = asset?.kind === 'audio';
+    const independent = track.kind === 'audio';
     const width = Math.max(1, (end - start) * pixels - 2);
     const variant = title ? ' title-clip' : layer ? ` layer-clip ${track.kind}-clip` : independent ? ' audio-clip' : '';
     const block = node('div', `timeline-clip${variant}${selected ? ' selected' : ''}`);
@@ -173,7 +190,7 @@ export function createTimeline(callbacks) {
     const label = node('span', 'timeline-label');
     const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film';
     label.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i><span></span>`;
-    label.lastElementChild.textContent = clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
+    label.lastElementChild.textContent = isFrozen(clip) ? `Freeze · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
     block.append(label);
     if (layer && (track.kind === 'filter' || layer.adjustable)) {
       const strength = node('span', 'layer-strength');
@@ -182,13 +199,18 @@ export function createTimeline(callbacks) {
     }
     if (!independent && !title && !layer) {
       const filmstrip = node('span', 'filmstrip');
-      if (artwork?.cover) filmstrip.style.backgroundImage = `url("${artwork.cover}")`;
+      if (artwork?.strip) {
+        const frames = document.createElement('canvas');
+        drawFilmstrip(frames, artwork.strip, clip, asset, width);
+        filmstrip.classList.add('has-frames');
+        filmstrip.append(frames);
+      } else if (artwork?.cover) filmstrip.style.backgroundImage = `url("${artwork.cover}")`;
       block.append(filmstrip);
     }
-    if (asset?.hasAudio) {
+    if (asset?.hasAudio && !isFrozen(clip)) {
       const canvas = node('canvas', `clip-wave${clip.muted || track.muted ? ' muted' : ''}`);
       canvas.title = clip.muted || track.muted ? 'Clip audio muted' : 'Clip audio waveform';
-      drawWave(canvas, artwork?.peaks || [], clip, asset, width, selected);
+      drawWave(canvas, artwork?.peaks || [], clip, asset, width, selected, independent);
       block.append(canvas);
       if (!asset.missing && !track.locked) {
         for (const [edge, duration] of Object.entries(clipFades(clip))) {

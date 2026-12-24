@@ -3,10 +3,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const subtitles = require('./subtitles.cjs');
-const { projectCaptionAppearance } = require('../renderer/caption-styles.js');
-const { audioStems, canvasSize, clipFades, clipLength, clipSpeed, colorMatrix, colorStages, evaluate, isLayerKind, layerLook, blurSigma, pictureGeometry,
-  propertyKeys, sourceAt, transformAt, transitionWindows } = require('../renderer/project-model.js');
+const { audioStems, clipFades, clipLength, clipSpeed, evaluate } = require('../renderer/project-model.js');
 
 const mediaDirectory = process.resourcesPath && __dirname.includes('app.asar')
   ? path.join(process.resourcesPath, 'ffmpeg')
@@ -24,10 +21,12 @@ const workload = ['-filter_threads', '2', '-threads', '4'];
 const silentAudio = (time) => ['-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${time.toFixed(6)}`];
 const limiter = 'alimiter=limit=0.98:level=0:latency=1';
 
-function run(program, args, { signal, onOutput, onDiagnostic, cwd } = {}) {
+function run(program, args, { signal, onOutput, onDiagnostic, cwd, quiet } = {}) {
   if (signal?.aborted) return Promise.reject(new Error('Operation cancelled.'));
   return new Promise((resolve, reject) => {
     const child = spawn(program, args, { windowsHide: true, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Work in the background must not slow the editor down.
+    if (quiet && child.pid) try { os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
     const chunks = [];
     let errors = '';
     const cancel = () => child.kill();
@@ -91,7 +90,12 @@ async function inspect(file, sample, cache) {
   };
   const proxy = path.join(cache, `${fingerprint}-preview.${video ? 'mp4' : 'm4a'}`);
   return { ...publicInfo, file: absolute, sampleKey: sample, fingerprint, proxy, videoIndex: video?.index,
-    audioIndex: audio?.index, revision: `${stat.size}:${stat.mtimeMs}`, proxyWork: null };
+    audioIndex: audio?.index, square: Math.abs(sar - 1) < 0.001,
+    accelerated: ['h264', 'hevc'].includes(video?.codec_name) && video.pix_fmt === 'yuv420p' && !rotation && Math.abs(sar - 1) < 0.001,
+    transparent: /^(yuva|rgba|bgra|argb|abgr|gbrap)/.test(video?.pix_fmt ?? '') || video?.tags?.alpha_mode === '1',
+    // Players assume these colors when a file does not say.
+    matrix: image || (video?.color_space && video.color_space !== 'unknown') ? null : width * height > 1024 * 600 ? 'bt709' : 'smpte170m',
+    revision: `${stat.size}:${stat.mtimeMs}`, proxyWork: null };
 }
 
 const url = (asset, kind) => `cutroom://media/${asset.id}/${kind}?v=${asset.fingerprint}`;
@@ -114,11 +118,18 @@ async function makePreview(asset) {
       const temp = `${asset.proxy}.${randomUUID()}${path.extname(asset.proxy)}`;
       try {
         const audio = asset.hasAudio ? ['-map', `0:${asset.audioIndex}`, '-c:a', 'aac', '-ac', '2', '-b:a', '128k'] : ['-an'];
-        const picture = asset.kind === 'video' ? [
-          '-map', `0:${asset.videoIndex}`, '-vf', 'scale=960:960:force_original_aspect_ratio=decrease:force_divisible_by=2,setsar=1',
-          '-c:v', 'libx264', '-threads', '4', '-preset', 'ultrafast', '-crf', '23', '-pix_fmt', 'yuv420p'
-        ] : ['-vn'];
-        await run(ffmpeg, [...base, ...workload, ...inputs, '-i', asset.file, ...picture, ...audio, '-movflags', '+faststart', temp]);
+        // Frequent key frames make scrubbing quick.
+        const factor = Math.min(1, 1280 / Math.max(asset.width, asset.height));
+        const [width, height] = [asset.width, asset.height].map((side) => Math.max(2, Math.round(side * factor / 2) * 2));
+        const map = ['-map', `0:${asset.videoIndex}`];
+        const finish = [...audio, '-movflags', '+faststart', temp];
+        const software = [...base, ...workload, ...inputs, '-i', asset.file, ...(asset.kind === 'video' ? [...map,
+          '-vf', `scale=${width}:${height},setsar=1`, '-c:v', 'libx264', '-threads', '4', '-preset', 'ultrafast', '-crf', '21',
+          '-g', '15', '-pix_fmt', 'yuv420p'] : ['-vn']), ...finish];
+        const hardware = asset.kind === 'video' && asset.accelerated && [...base, '-hwaccel', 'qsv', '-hwaccel_output_format', 'qsv',
+          ...inputs, '-i', asset.file, ...map, '-vf', `vpp_qsv=w=${width}:h=${height}`, '-c:v', 'h264_qsv', '-preset', 'veryfast',
+          '-global_quality', '23', '-g', '15', '-bf', '0', ...finish];
+        if (!hardware || !await run(ffmpeg, hardware, { quiet: true }).then(() => true, () => false)) await run(ffmpeg, software, { quiet: true });
         await fs.rename(temp, asset.proxy);
       } finally {
         await fs.rm(temp, { force: true }).catch(() => {});
@@ -147,6 +158,24 @@ async function thumbnail(asset, cache, sampleDirectory) {
   }
 }
 
+// Small frames spread over the whole source, side by side in one picture, for the timeline.
+const stripFrames = (asset) => Math.min(80, Math.max(1, Math.ceil(asset.duration / 1.5)));
+
+async function filmstrip(asset, cache) {
+  if (asset.kind !== 'video') return null;
+  const file = path.join(cache, `${asset.fingerprint}-strip.jpg`);
+  if (await cached(file)) return file;
+  const temp = `${file}.${randomUUID()}.jpg`;
+  const count = stripFrames(asset);
+  try {
+    await run(ffmpeg, [...base, ...workload, '-skip_frame', 'nokey', ...inputs, '-i', asset.file, '-map', `0:${asset.videoIndex}`,
+      '-vf', `setpts=PTS-STARTPTS,fps=${count}/${asset.duration.toFixed(4)}:start_time=0,scale=-2:88,setsar=1,tpad=stop_mode=clone:stop=${count},tile=${count}x1`,
+      '-frames:v', '1', '-q:v', '4', '-update', '1', temp], { quiet: true });
+    await fs.rename(temp, file);
+    return file;
+  } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
+}
+
 async function waveform(asset, cache) {
   if (!asset.hasAudio) return [];
   const file = path.join(cache, `${asset.fingerprint}-wave.json`);
@@ -171,14 +200,6 @@ async function waveform(asset, cache) {
   return values;
 }
 
-function resolution(asset, size) {
-  const even = (number) => Math.max(2, Math.round(number / 2) * 2);
-  const ratio = asset.width / asset.height;
-  if (size === 'source') return [even(asset.width), even(asset.height)];
-  const height = size === '1080' ? 1080 : 720;
-  return ratio >= 1 ? [Math.min(height * 4, even(height * ratio)), height] : [height, Math.min(height * 4, even(height / ratio))];
-}
-
 function progressReader(advance) {
   let pending = '';
   return (chunk) => {
@@ -191,12 +212,6 @@ function progressReader(advance) {
       }
     }
   };
-}
-
-async function concatList(staging, manifest) {
-  const list = path.join(staging, 'segments.txt');
-  await fs.writeFile(list, `ffconcat version 1.0\n${manifest.join('\n')}\n`);
-  return ['-f', 'concat', '-safe', '1', '-protocol_whitelist', 'file,pipe', '-i', list];
 }
 
 function tempoFilters(clip) {
@@ -260,203 +275,5 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
   return duration;
 }
 
-function mediaSeek(entry, time, fps, asset, extended) {
-  return Math.max(extended ? 0 : entry.clip.in, Math.min(sourceAt(entry, time), asset.duration - 1 / (asset.fps || fps)));
-}
-
-function pictureInput(entry, time, fps, asset, extended) {
-  if (asset.kind === 'image') return [...inputs, '-f', imageFormats[path.extname(asset.file).toLowerCase().slice(1)], '-framerate', String(fps), '-i', asset.file];
-  const start = mediaSeek(entry, time, fps, asset, extended);
-  return [...inputs, '-threads', '2', '-ss', start.toFixed(6), '-i', asset.file];
-}
-
-function keyframeExpression(points, property, sourceTime, rate, clock) {
-  if (!points.length || points.every((point) => point[property] === points[0][property])) return null;
-  const source = `(${sourceTime}+${clock}*${rate})`;
-  let expression = String(points.at(-1)[property]);
-  for (let i = points.length - 2; i >= 0; i--) {
-    const point = points[i];
-    const next = points[i + 1];
-    const slope = (next[property] - point[property]) / (next.time - point.time);
-    const segment = slope ? `(${point[property]}+(${source}-${point.time})*${slope})` : String(point[property]);
-    expression = `if(lt(${source},${next.time}),${segment},${expression})`;
-  }
-  return `if(lt(${source},${points[0].time}),${points[0][property]},${expression})`;
-}
-
-function colorFilters(clip) {
-  return colorStages(clip).flatMap(stageFilters);
-}
-
-function stageFilters(color) {
-  const { brightness, contrast, saturation, warmth } = color;
-  const filters = [];
-  if (saturation !== 1 || warmth !== 0) {
-    const channels = ['r', 'g', 'b'];
-    const matrix = colorMatrix(color).flatMap((weights, row) =>
-      weights.map((weight, col) => `${channels[row]}${channels[col]}=${weight}`));
-    filters.push(`colorchannelmixer=${matrix.join(':')}`);
-  }
-  if (brightness !== 1 || contrast !== 1) {
-    const expression = `'clip(clip((val/maxval-0.5)*${contrast}+0.5,0,1)*${brightness},0,1)*maxval'`;
-    filters.push(`lutrgb=r=${expression}:g=${expression}:b=${expression}`);
-  }
-  return filters;
-}
-
-function pictureFilters(entry, asset, width, height, fps, time, seconds, extended) {
-  const { clip } = entry;
-  const source = sourceAt(entry, time);
-  const transform = transformAt(clip, source);
-  const rate = clipSpeed(clip);
-  const expression = (property, clock = 't') => keyframeExpression(propertyKeys(clip, property), property, source, rate, clock);
-  const scale = expression('scale');
-  const opacity = expression('opacity', 'T');
-  const x = expression('x');
-  const y = expression('y');
-  const g = pictureGeometry(scale ? { ...transform, scale: 1 } : transform, asset.width, asset.height, width, height);
-  const filters = [];
-  if (asset.kind === 'video') {
-    const offset = Math.max(0, sourceAt(entry, time) - mediaSeek(entry, time, fps, asset, extended));
-    filters.push(`setpts=(PTS-STARTPTS)/${rate}-(${offset}/${rate})/TB`, `fps=${fps}:start_time=0`);
-  }
-  if (scale || opacity || x || y) filters.push(`tpad=stop_mode=clone:stop_duration=${seconds}`);
-  // Use square pixels before cropping so display proportions match the preview.
-  filters.push(`scale=${asset.width}:${asset.height}`, 'setsar=1', 'format=rgba',
-    `crop=${g.cw}:${g.ch}:${g.sx}:${g.sy}:exact=1`, `scale=${g.w}:${g.h}`, 'setsar=1');
-  if (g.flipX) filters.push('hflip');
-  if (g.flipY) filters.push('vflip');
-  filters.push(...colorFilters(clip));
-  if (Math.abs(g.angle) > 0.000001)
-    filters.push(`rotate=${g.angle}:ow=ceil(rotw(${g.angle})):oh=ceil(roth(${g.angle})):fillcolor=black@0`);
-  if (opacity) {
-    filters.push('format=gbrap', `geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*(${opacity})':i=nearest`);
-  } else if (g.opacity < 1) filters.push(`colorchannelmixer=aa=${g.opacity}`);
-  if (scale) filters.push(`scale=w='max(1,round(iw*(${scale})))':h='max(1,round(ih*(${scale})))':eval=frame`);
-  return { filters, x: x ? `'${width}*(0.5+(${x}))'` : g.x, y: y ? `'${height}*(0.5+(${y}))'` : g.y };
-}
-
-// FFmpeg filters for a filter or effect layer, applied to the picture composited beneath it.
-// `time` is the timeline second where this segment starts; `t` inside expressions counts from there.
-function layerFilters(entry, time, width, height) {
-  const look = layerLook(entry, time);
-  if (!look) return [];
-  if (look.color) return stageFilters(look.color);
-  if (look.mirror) return ['hflip'];
-  if (look.blur) return [`gblur=sigma=${blurSigma(look, height).toFixed(3)}`];
-  if (look.vignette) return ['format=rgb24', `vignette=angle=${look.vignette.toFixed(6)}`, 'format=rgba'];
-  const { start, end } = entry;
-  const progress = `clip((t+${time}-${start})/${Math.max(0.000001, end - start)},0,1)`;
-  const zoom = `(${look.zoomFrom}+(${look.zoomTo - look.zoomFrom})*${progress})`;
-  return [`scale=w='2*trunc(${width}*${zoom}/2)':h='2*trunc(${height}*${zoom}/2)':eval=frame`];
-}
-
-async function renderMovie({ captions = [], assets, size, fps, quality, destination, signal, advance, ...project }) {
-  const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
-  const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.mp4`);
-  const [canvasWidth, canvasHeight] = canvasSize(project, assets);
-  const [width, height] = resolution({ width: canvasWidth, height: canvasHeight }, size);
-  const crf = quality === 'high' ? '17' : quality === 'small' ? '26' : '21';
-  const { entries, visuals, titles, duration } = evaluate(project);
-  const stems = audioStems(entries, assets);
-  const frames = Math.max(1, Math.round(duration * fps));
-  const length = frames / fps;
-  const frameAt = (time) => Math.min(frames, Math.max(0, Math.ceil(time * fps - 0.00001)));
-  const transitions = transitionWindows(project, assets).filter(({ left }) => !left.track.hidden)
-    .map((edit) => ({ ...edit, first: frameAt(edit.start), last: frameAt(edit.end) }));
-  const inTransition = new Set(transitions.flatMap(({ from, to }) => [from, to]));
-  const layers = visuals.filter(({ clip, track }) => isLayerKind(track.kind) || clip.transform?.opacity !== 0 ||
-      clip.keyframes?.some(({ opacity }) => opacity > 0) || inTransition.has(clip.id))
-    .map((entry) => ({ entry, start: frameAt(entry.start), end: frameAt(entry.end) })).filter(({ start, end }) => end > start);
-  const boundaries = transitions.flatMap(({ first, last }) => [first, last]);
-  const cuts = [...new Set([0, frames, ...boundaries, ...layers.flatMap(({ start, end }) => [start, end])])].sort((a, b) => a - b);
-  const pictureProgress = stems.length ? 0.83 : 0.96;
-  const manifest = [];
-  const captionDefaults = projectCaptionAppearance(project);
-  try {
-    for (let index = 0; index < cuts.length - 1; index++) {
-      const start = cuts[index];
-      const end = cuts[index + 1];
-      const time = start / fps;
-      const count = end - start;
-      const seconds = count / fps;
-      const visible = layers.filter((layer) => layer.start <= start && layer.end > start).reverse();
-      const transition = transitions.find(({ first, last }) => start >= first && start < last);
-      const sources = [];
-      const graph = ['[0:v]format=rgba[base0]'];
-      let input = 0;
-      function overlay(entry, baseLabel, outLabel, extended = false) {
-        const asset = assets.get(entry.clip.assetId);
-        const { filters, x, y } = pictureFilters(entry, asset, width, height, fps, time, seconds, extended);
-        sources.push(...pictureInput(entry, time, fps, asset, extended));
-        const label = `layer${++input}`;
-        graph.push(`[${input}:${asset.videoIndex}]${filters.join(',')}[${label}]`,
-          `[${baseLabel}][${label}]overlay=x=${x}-w/2:y=${y}-h/2:format=rgb:eof_action=repeat[${outLabel}]`);
-      }
-      for (const [i, { entry }] of visible.entries()) {
-        const previous = `base${i}`;
-        const next = `base${i + 1}`;
-        if (isLayerKind(entry.track.kind)) {
-          const filters = layerFilters(entry, time, width, height);
-          if (filters[0]?.startsWith('scale=')) {
-            // Zoom grows the frame; keep it centered on a fixed-size canvas.
-            graph.push(`[${previous}]${filters.join(',')}[zoom${i}]`, `color=c=black:s=${width}x${height}:r=${fps},format=rgba[stage${i}]`,
-              `[stage${i}][zoom${i}]overlay=x=(W-w)/2:y=(H-h)/2:eval=frame:format=rgb[${next}]`);
-          } else graph.push(`[${previous}]${filters.length ? filters.join(',') : 'null'}[${next}]`);
-          continue;
-        }
-        if (!transition || entry.track.id !== transition.left.track.id) {
-          overlay(entry, previous, next);
-          continue;
-        }
-        const progress = `clip((T+${time}-${transition.start})/${transition.duration},0,1)`;
-        let weight = progress;
-        if (transition.kind === 'dissolve') {
-          graph.push(`[${previous}]split[branchA][branchB]`);
-          overlay(transition.left, 'branchA', 'pictureA', true);
-          overlay(transition.right, 'branchB', 'pictureB', true);
-        } else {
-          overlay(entry, previous, 'pictureA');
-          graph.push(`color=c=black:s=${width}x${height}:r=${fps}[pictureB]`);
-          weight = `1-abs(2*${progress}-1)`;
-        }
-        graph.push('[pictureA]format=gbrp[blendA]', '[pictureB]format=gbrp[blendB]',
-          `[blendA][blendB]blend=all_expr='A*(1-(${weight}))+B*(${weight})',format=rgba[${next}]`);
-      }
-      let picture = 'format=yuv420p,setsar=1';
-      const script = subtitles.ass(captions, width, height, time, end / fps, captionDefaults, titles);
-      if (script) {
-        const filename = `captions-${index}.ass`;
-        await fs.writeFile(path.join(staging, filename), script);
-        picture += `,ass=filename=${filename}:shaping=complex`;
-      }
-      graph.push(`[base${visible.length}]${picture}[out]`);
-      const graphFile = 'picture.ffgraph';
-      await fs.writeFile(path.join(staging, graphFile), graph.join(';'));
-      const segment = `part-${index}.mkv`;
-      await run(ffmpeg, [...base, '-filter_complex_threads', '2', '-f', 'lavfi', '-i', `color=c=black:s=${width}x${height}:r=${fps}`,
-        ...sources, '-/filter_complex', graphFile, '-map', '[out]', '-an', '-frames:v', String(count),
-        '-c:v', 'libx264', '-threads', '4', '-preset', 'fast', '-crf', crf, '-pix_fmt', 'yuv420p', '-bf', '0',
-        '-map_metadata', '-1', '-progress', 'pipe:1', path.join(staging, segment)], {
-        signal, cwd: staging,
-        onOutput: progressReader((value) => advance((time + Math.min(value, seconds)) / length * pictureProgress))
-      });
-      manifest.push(`file ${segment}`, `duration ${seconds.toFixed(6)}`);
-      advance(end / frames * pictureProgress);
-    }
-    const concat = await concatList(staging, manifest);
-    const mixed = await mixAudio({ stems, assets, staging, duration: length, signal, advance: (part) => advance(0.83 + part * 0.13) });
-    await run(ffmpeg, [...base, ...concat, ...(mixed ? ['-i', mixed] : silentAudio(length)),
-      '-map', '0:v:0', '-map', '1:a:0', ...(mixed ? ['-af', limiter] : []), '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k',
-      '-movflags', '+faststart', '-progress', 'pipe:1', output], {
-      signal, onOutput: progressReader((time) => advance(0.96 + Math.min(1, time / length) * 0.03))
-    });
-    if (signal?.aborted) throw new Error('Operation cancelled.');
-    await fs.rename(output, destination);
-    advance(1);
-  } finally {
-    await Promise.allSettled([fs.rm(staging, { recursive: true, force: true }), fs.rm(output, { force: true })]);
-  }
-}
-
-module.exports = { extensions, audioExtensions, inspect, publicAsset, makePreview, thumbnail, waveform, renderMovie, prepareSpeechAudio, run };
+module.exports = { extensions, audioExtensions, inspect, publicAsset, makePreview, thumbnail, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
+  base, ffmpeg, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio };

@@ -1,4 +1,5 @@
-import { blurSigma, clipSpeed, colorMatrix, colorStages, defaultTransform, isLayerKind, layerLook, pictureGeometry, sourceAt, transformAt } from './project-model.js';
+import { createPainter } from './picture-painter.js';
+import { clipSpeed, defaultTransform, pictureGeometry, sourceAt, transitionKinds } from './project-model.js';
 
 export function createPictureControls({ pause, refresh, draft, finish, cancel }) {
   const overlay = document.getElementById('picture-controls');
@@ -65,46 +66,11 @@ export function createPictureControls({ pause, refresh, draft, finish, cancel })
   };
 }
 
-const svgNamespace = 'http://www.w3.org/2000/svg';
-let colorFilterHost;
-const colorFilterIds = new Map();
+// Bigger pictures than this play and scrub from a light copy.
+const heavy = (asset) => asset.kind === 'video' && asset.width * asset.height > 2000 * 1200;
 
-// Canvas filters can only reach a per-channel matrix through an SVG filter in the document.
-function colorFilterUrl(color) {
-  const rows = colorMatrix(color);
-  const values = rows.map((row) => [...row, 0, 0].join(' ')).concat('0 0 0 1 0').join(' ');
-  if (!colorFilterIds.has(values)) {
-    if (!colorFilterHost) {
-      colorFilterHost = document.createElementNS(svgNamespace, 'svg');
-      colorFilterHost.setAttribute('aria-hidden', 'true');
-      colorFilterHost.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
-      document.body.append(colorFilterHost);
-    }
-    const id = `clip-color-${colorFilterIds.size}`;
-    const filter = document.createElementNS(svgNamespace, 'filter');
-    filter.id = id;
-    filter.setAttribute('color-interpolation-filters', 'sRGB');
-    const matrix = document.createElementNS(svgNamespace, 'feColorMatrix');
-    matrix.setAttribute('type', 'matrix');
-    matrix.setAttribute('values', values);
-    filter.append(matrix);
-    colorFilterHost.append(filter);
-    colorFilterIds.set(values, id);
-  }
-  return `url(#${colorFilterIds.get(values)})`;
-}
-
-// One color pass as CSS filter functions, in the same order the export applies them.
-function colorFilterCss(color) {
-  const { brightness, contrast, saturation, warmth } = color;
-  const matrix = warmth !== 0 ? colorFilterUrl(color) : saturation !== 1 ? `saturate(${saturation})` : '';
-  return `${matrix} contrast(${contrast}) brightness(${brightness})`.trim();
-}
-
-export function createPicturePreview(canvas, makeProxy, notice) {
-  const context = canvas.getContext('2d', { alpha: false });
-  const alternate = document.createElement('canvas');
-  const alternateContext = alternate.getContext('2d', { alpha: false });
+export function createPicturePreview(canvas, makeProxy, notice, working = () => {}) {
+  const paint = createPainter(canvas);
   const players = new Map();
   const proxies = new Map();
   let entries = [];
@@ -116,6 +82,40 @@ export function createPicturePreview(canvas, makeProxy, notice) {
   let transitions = [];
   let width = 1920;
   let height = 1080;
+  let background;
+  let copying = false;
+
+  // The copy keeps the graphics chip busy, so the picture on screen goes first.
+  async function firstPicture() {
+    const drawn = ({ element, presented }) => element instanceof HTMLVideoElement ? presented && !element.seeking : element.complete;
+    for (let wait = 0; wait < 50 && !(players.size && [...players.values()].every(drawn)); wait++) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+
+  // Makes light copies of heavy sources one at a time, and switches to each when it is ready.
+  async function lighten() {
+    if (copying) return;
+    copying = true;
+    try {
+      for (;;) {
+        const asset = [...new Set(entries.map(({ clip }) => assets.get(clip.assetId)))].find((source) => source && !source.missing &&
+          heavy(source) && !proxies.has(source.preview));
+        if (!asset) return;
+        await firstPicture();
+        working(asset.name);
+        const request = makeProxy(asset.id);
+        try {
+          await request;
+          proxies.set(asset.preview, request);
+          if (moving) continue;
+          for (const [id, player] of players) if (player.asset.preview === asset.preview && !player.proxy) release(id);
+          update(position, moving, override);
+        } catch { proxies.set(asset.preview, Promise.resolve(asset.preview)); }
+      }
+    } finally {
+      copying = false;
+      working();
+    }
+  }
 
   function release(id) {
     const player = players.get(id);
@@ -141,8 +141,14 @@ export function createPicturePreview(canvas, makeProxy, notice) {
       element.playsInline = true;
       element.preload = 'auto';
       element.addEventListener('loadedmetadata', seekReady);
-      element.addEventListener('loadeddata', redraw);
-      element.addEventListener('seeked', redraw);
+      // A frame can be drawn only once the browser presents it, a moment after `seeked`.
+      const presented = () => {
+        if (!valid()) return;
+        player.presented = true;
+        if (!moving) draw();
+        element.requestVideoFrameCallback(presented);
+      };
+      element.requestVideoFrameCallback(presented);
     }
     element.addEventListener('error', async () => {
       if (!valid()) return;
@@ -183,107 +189,29 @@ export function createPicturePreview(canvas, makeProxy, notice) {
   }
 
   function draw(visible = activeEntries()) {
-    context.resetTransform();
-    context.fillStyle = '#000';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.scale(canvas.width / width, canvas.height / height);
-    const transition = transitionAt(position);
     let issue = '';
-    function layer(entry, target) {
-      const { clip } = entry;
-      const player = players.get(clip.id);
+    let waiting = false;
+    const transition = transitionAt(position);
+    const pictures = new Map();
+    for (const { clip } of [...visible, ...(transition ? [transition.left, transition.right] : [])]) {
       const asset = assets.get(clip.assetId);
-      if (asset?.missing) { issue = `Locate ${asset.name} to preview it.`; return; }
-      if (player?.failed) { issue = `Unable to preview ${asset.name}.`; return; }
-      if (!player) return;
-      const { element } = player;
-      const sw = element.videoWidth || element.naturalWidth;
-      const sh = element.videoHeight || element.naturalHeight;
-      if (!sw || !sh || element instanceof HTMLVideoElement && element.readyState < 2) return;
-      const source = override?.entry.clip.id === clip.id ? override.sourceTime : sourceAt(entry, position);
-      const transform = transformAt(clip, source);
-      const g = pictureGeometry(transform, asset.width, asset.height, width, height);
-      const stages = colorStages(clip);
-      target.save();
-      target.translate(g.x, g.y);
-      target.rotate(g.angle);
-      target.scale(g.flipX ? -1 : 1, g.flipY ? -1 : 1);
-      target.globalAlpha = g.opacity;
-      if (stages.length) target.filter = stages.map(colorFilterCss).join(' ');
-      target.drawImage(element, g.sx * sw / asset.width, g.sy * sh / asset.height, g.cw * sw / asset.width, g.ch * sh / asset.height,
-        -g.w / 2, -g.h / 2, g.w, g.h);
-      target.restore();
-    }
-    // Filter and effect layers rework everything already drawn beneath them.
-    function adjust(entry) {
-      const look = layerLook(entry, position);
-      if (!look) return;
-      context.save();
-      context.resetTransform();
-      if (look.vignette) {
-        const radius = Math.hypot(canvas.width, canvas.height) / 2;
-        const shade = context.createRadialGradient(canvas.width / 2, canvas.height / 2, 0, canvas.width / 2, canvas.height / 2, radius);
-        for (let step = 0; step <= 16; step++) {
-          const distance = step / 16;
-          const keep = Math.cos(Math.min(Math.PI / 2, look.vignette * distance)) ** 4;
-          shade.addColorStop(distance, `rgba(0,0,0,${(1 - keep).toFixed(4)})`);
-        }
-        context.fillStyle = shade;
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.restore();
-        return;
+      if (!asset || pictures.has(clip.id)) continue;
+      const player = players.get(clip.id);
+      if (asset.missing) issue = `Locate ${asset.name} to preview it.`;
+      else if (player?.failed) issue = `Unable to preview ${asset.name}.`;
+      else if (player) {
+        const image = player.element;
+        const loaded = image instanceof HTMLVideoElement ? player.presented && image.readyState >= 2 : image.complete;
+        const picture = loaded && { image, width: image.videoWidth || image.naturalWidth, height: image.videoHeight || image.naturalHeight };
+        if (picture?.width && picture.height) pictures.set(clip.id, picture);
+        else waiting = true;
       }
-      if (alternate.width !== canvas.width || alternate.height !== canvas.height) {
-        alternate.width = canvas.width;
-        alternate.height = canvas.height;
-      }
-      alternateContext.resetTransform();
-      alternateContext.globalAlpha = 1;
-      alternateContext.filter = 'none';
-      alternateContext.drawImage(canvas, 0, 0);
-      if (look.color) context.filter = colorFilterCss(look.color);
-      if (look.blur) context.filter = `blur(${blurSigma(look, canvas.height)}px)`;
-      if (look.zoom || look.mirror) {
-        context.fillStyle = '#000';
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        context.translate(canvas.width / 2, canvas.height / 2);
-        context.scale((look.mirror ? -1 : 1) * (look.zoom ?? 1), look.zoom ?? 1);
-        context.translate(-canvas.width / 2, -canvas.height / 2);
-      }
-      context.drawImage(alternate, 0, 0);
-      context.restore();
-    }
-    for (const entry of visible.slice().reverse()) {
-      if (isLayerKind(entry.track.kind)) {
-        adjust(entry);
-        continue;
-      }
-      if (!transition || entry.track.id !== transition.left.track.id) {
-        layer(entry, context);
-        continue;
-      }
-      const progress = (position - transition.start) / transition.duration;
-      if (transition.kind === 'dissolve') {
-        if (alternate.width !== canvas.width || alternate.height !== canvas.height) {
-          alternate.width = canvas.width;
-          alternate.height = canvas.height;
-        }
-        alternateContext.resetTransform();
-        alternateContext.drawImage(canvas, 0, 0);
-        alternateContext.scale(canvas.width / width, canvas.height / height);
-        layer(transition.right, alternateContext);
-        layer(transition.left, context);
-        context.globalAlpha = progress;
-        context.drawImage(alternate, 0, 0, width, height);
-      } else {
-        layer(entry, context);
-        context.globalAlpha = 1 - Math.abs(progress * 2 - 1);
-        context.fillStyle = '#000';
-        context.fillRect(0, 0, width, height);
-      }
-      context.globalAlpha = 1;
     }
     notice(issue);
+    // Hold the last picture for the moment a new one needs, instead of blinking to black.
+    if (waiting) return;
+    paint({ visible, position, transition, assets, width, height, background, pictureOf: ({ clip }) => pictures.get(clip.id),
+      sourceTime: (entry) => override?.entry.clip.id === entry.clip.id ? override.sourceTime : sourceAt(entry, position) });
   }
 
   function update(time, playing, previewOverride = null) {
@@ -292,13 +220,13 @@ export function createPicturePreview(canvas, makeProxy, notice) {
     override = previewOverride;
     const visible = activeEntries();
     const transition = transitionAt(time);
-    const inDissolve = transition?.kind === 'dissolve' ? [transition.left, transition.right] : [];
+    const crossing = transition && transitionKinds[transition.kind].overlap ? [transition.left, transition.right] : [];
     const upcoming = entries.filter((entry) => time < entry.start && time + 0.65 >= entry.start);
     for (const edit of transitions) {
-      if (edit.kind === 'dissolve' && !edit.left.track.hidden && time < edit.start && time + 0.65 >= edit.start) upcoming.push(edit.right);
+      if (transitionKinds[edit.kind].overlap && !edit.left.track.hidden && time < edit.start && time + 0.65 >= edit.start) upcoming.push(edit.right);
     }
     const needed = new Set();
-    for (const entry of [...inDissolve, ...visible, ...upcoming]) {
+    for (const entry of [...crossing, ...visible, ...upcoming]) {
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
       if (!asset?.preview || needed.has(clip.id)) continue;
@@ -306,12 +234,14 @@ export function createPicturePreview(canvas, makeProxy, notice) {
       const player = players.get(clip.id) ?? prepare(clip, asset);
       const { element } = player;
       if (!(element instanceof HTMLVideoElement) || element.readyState < 1 || player.failed) continue;
-      const extend = inDissolve.includes(entry);
-      const running = playing && (extend || time >= entry.start && time < entry.end);
+      const extend = crossing.includes(entry);
+      const frozen = clip.freeze !== undefined;
+      const running = playing && !frozen && (extend || time >= entry.start && time < entry.end);
       if (element.playbackRate !== clipSpeed(clip)) element.playbackRate = clipSpeed(clip);
       if (!running) element.pause();
       const exact = override?.entry.clip.id === clip.id ? override.sourceTime : sourceAt(entry, time);
-      const target = Math.max(extend ? 0 : clip.in, Math.min(exact, extend ? Infinity : clip.out - 0.0001, element.duration - 0.0001));
+      const target = frozen ? Math.min(clip.freeze, element.duration - 0.0001)
+        : Math.max(extend ? 0 : clip.in, Math.min(exact, extend ? Infinity : clip.out - 0.0001, element.duration - 0.0001));
       if (Math.abs(element.currentTime - target) > (running && !element.paused ? 0.12 : 0.002)) element.currentTime = target;
       if (running && element.paused) element.play().catch(() => {});
     }
@@ -320,17 +250,19 @@ export function createPicturePreview(canvas, makeProxy, notice) {
   }
 
   return {
-    setTimeline(next, registry, w, h, end, edits = []) {
+    setTimeline(next, registry, w, h, end, edits = [], fill = undefined) {
       entries = next;
       assets = registry;
       width = w;
       height = h;
       duration = end;
       transitions = edits;
+      background = fill;
       const factor = Math.min(1, 1600 / Math.max(w, h));
       canvas.width = Math.max(1, Math.round(w * factor));
       canvas.height = Math.max(1, Math.round(h * factor));
       for (const [id, player] of players) if (registry.get(player.asset.id) !== player.asset) release(id);
+      lighten();
     },
     update,
     pause() {

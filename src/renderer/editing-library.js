@@ -1,6 +1,7 @@
 import { icon } from './icons.js';
 import { captionStyles, titlePresets } from './caption-styles.js';
-import { effectPresets, filterPresets } from './project-model.js';
+import { effectPresets, filterPresets, transitionKinds } from './project-model.js';
+import { sounds, soundUrl } from './sound-library.js';
 
 export const stickers = {
   star: { name: 'Star', text: '★', color: '#ffd866' },
@@ -15,7 +16,11 @@ export const stickers = {
 const card = (id, name, detail, glyph, color) => ({ id, name, detail, glyph, color });
 const library = {
   media: { title: 'Media library' },
-  audio: { title: 'Audio library', heading: 'Clip audio', hint: 'Select a clip with sound to change its mix.',
+  audio: { title: 'Audio library', sections: [true, false].map((music) => ({ heading: music ? 'Music' : 'Sound effects',
+    hint: 'Click to listen. Press + to add at the playhead.',
+    cards: Object.entries(sounds).filter(([, sound]) => Boolean(sound.music) === music)
+      .map(([id, { name, detail }]) => ({ ...card(id, name, detail, music ? 'wave' : 'volume'), listen: soundUrl(id) })) })).reverse(),
+    heading: 'Clip audio', hint: 'Select a clip with sound to change its mix.',
     cards: [
       card('fade', 'Soft edges', 'Fade in and out', 'wave'),
       card('unfade', 'Clear fades', 'Remove both fades', 'x'),
@@ -27,10 +32,7 @@ const library = {
   stickers: { title: 'Stickers', hint: 'Add a symbol at the playhead. Move, scale, or recolor it in the title editor.',
     cards: Object.entries(stickers).map(([id, { name, text, color }]) => card(id, name, '', '=' + text, color)) },
   transitions: { title: 'Transitions', hint: 'Select the outgoing clip on the main track, or move the playhead near a cut.',
-    cards: [
-      card('dissolve', 'Dissolve', 'Blend adjacent shots', 'transition'),
-      card('black', 'Fade through black', 'Dip to black at the cut', '=◐')
-    ] },
+    cards: Object.entries(transitionKinds).map(([id, { name, detail, overlap }]) => card(id, name, detail, overlap ? 'transition' : '=◐')) },
   captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
     cards: [
       card('auto', 'Auto captions', 'Choose a language and generate', 'wave'),
@@ -61,6 +63,67 @@ export function createEditingLibrary({ change, apply }) {
   const tools = get('library-tools');
   let active = tabs[0];
 
+  let listening;
+
+  function listen(url) {
+    const again = listening?.src === url && !listening.paused;
+    listening?.pause();
+    if (again) return;
+    listening = new Audio(url);
+    listening.volume = 0.7;
+    listening.play().catch(() => {});
+  }
+
+  function makeCard(type, { id, name, detail, glyph, color, listen: url }) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'library-card';
+    const art = document.createElement('span');
+    art.className = 'library-art';
+    art.setAttribute('aria-hidden', 'true');
+    if (glyph.startsWith('=')) art.textContent = glyph.slice(1);
+    else art.innerHTML = icon(glyph);
+    if (color) art.style.color = color;
+    if (type === 'text') art.style.color = captionStyles[titlePresets[id].appearance.style].color;
+    const label = document.createElement('strong');
+    label.textContent = name;
+    button.append(art, label);
+    if (detail) {
+      const summary = document.createElement('small');
+      summary.textContent = detail;
+      button.append(summary);
+    }
+    button.addEventListener('click', () => url ? listen(url) : apply(type, id));
+    if (!url) return button;
+    button.title = `Listen to ${name}`;
+    const holder = document.createElement('div');
+    holder.className = 'sound-card';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'media-add';
+    add.title = `Add ${name} at the playhead`;
+    add.setAttribute('aria-label', add.title);
+    add.innerHTML = `<i class="dynamic-icon">${icon('plus')}</i>`;
+    add.addEventListener('click', () => { listening?.pause(); apply('sounds', id); });
+    holder.append(button, add);
+    return holder;
+  }
+
+  function showSection(type, { heading, hint, cards }) {
+    const parts = [];
+    if (heading) {
+      const label = document.createElement('h2');
+      label.textContent = heading;
+      parts.push(label);
+    }
+    const description = document.createElement('p');
+    description.textContent = hint;
+    const grid = document.createElement('div');
+    grid.className = 'library-grid';
+    grid.append(...cards.map((entry) => makeCard(type, entry)));
+    return [...parts, description, grid];
+  }
+
   function select(tab) {
     if (tab === active) return;
     active.setAttribute('aria-selected', 'false');
@@ -69,51 +132,15 @@ export function createEditingLibrary({ change, apply }) {
     active.setAttribute('aria-selected', 'true');
     active.tabIndex = 0;
     const type = tab.dataset.library;
-    const { title, heading, hint, cards = [] } = library[type];
+    const { title, sections = [], ...own } = library[type];
+    listening?.pause();
     content.setAttribute('aria-labelledby', tab.id);
     content.scrollTop = 0;
     get('media-title').textContent = title;
     get('library-sources').hidden = get('media-count').hidden = type !== 'media' && type !== 'audio';
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
-    tools.hidden = !cards.length;
-    tools.replaceChildren();
-    if (heading) {
-      const label = document.createElement('h2');
-      label.textContent = heading;
-      tools.append(label);
-    }
-    if (hint) {
-      const description = document.createElement('p');
-      description.textContent = hint;
-      tools.append(description);
-    }
-    if (cards.length) {
-      const grid = document.createElement('div');
-      grid.className = 'library-grid';
-      for (const { id, name, detail, glyph, color } of cards) {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'library-card';
-        const art = document.createElement('span');
-        art.className = 'library-art';
-        art.setAttribute('aria-hidden', 'true');
-        if (glyph.startsWith('=')) art.textContent = glyph.slice(1);
-        else art.innerHTML = icon(glyph);
-        if (color) art.style.color = color;
-        if (type === 'text') art.style.color = captionStyles[titlePresets[id].appearance.style].color;
-        const label = document.createElement('strong');
-        label.textContent = name;
-        button.append(art, label);
-        if (detail) {
-          const summary = document.createElement('small');
-          summary.textContent = detail;
-          button.append(summary);
-        }
-        button.addEventListener('click', () => apply(type, id));
-        grid.append(button);
-      }
-      tools.append(grid);
-    }
+    tools.hidden = !own.cards;
+    tools.replaceChildren(...own.cards ? [...sections, own].flatMap((section) => showSection(type, section)) : []);
     change(type);
     content.scrollTop = 0;
   }
@@ -128,5 +155,5 @@ export function createEditingLibrary({ change, apply }) {
     select(tabs[next]);
     tabs[next].focus();
   });
-  return { select: (type) => select(get('library-' + type)) };
+  return { stop: () => listening?.pause(), select: (type) => select(get('library-' + type)) };
 }

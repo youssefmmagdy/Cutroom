@@ -1,5 +1,5 @@
-import { captionFonts, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
-import { paintStyle, paintTextPosition } from './caption-panel.js';
+import { captionAnimations, captionFonts, captionStyles, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
+import { createTextBlock, paintTextPosition } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -11,6 +11,12 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
   const font = $('title-font');
   const color = $('title-color');
   const scale = $('title-size');
+  const style = $('title-style');
+  const accent = $('title-accent');
+  const animation = $('title-animation');
+  const box = $('title-box');
+  for (const [id, { label }] of Object.entries(captionStyles)) style.add(new Option(label, id));
+  for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
   for (const [id, entry] of Object.entries(titlePresets)) preset.add(new Option(entry.label, id));
   for (const family of captionFonts) font.add(new Option(family, family));
   const blocks = new Map();
@@ -29,6 +35,12 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     font.value = appearance.font;
     color.value = appearance.color;
     scale.value = appearance.layout.scale;
+    style.value = appearance.style;
+    animation.value = appearance.animation;
+    accent.value = appearance.accent ?? appearance.color;
+    const boxed = captionStyles[appearance.style].box;
+    box.disabled = !boxed;
+    box.value = appearance.box ?? boxed?.color ?? '#000000';
   }
 
   function showTime(position) {
@@ -38,26 +50,16 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
       active.add(cue.id);
       let block = blocks.get(cue.id);
       if (!block) {
-        block = document.createElement('div');
-        block.className = 'caption-positioned caption-look';
-        block.dataset.title = cue.id;
-        const ink = document.createElement('span');
-        ink.className = 'caption-ink';
-        block.append(ink);
+        block = createTextBlock();
+        block.element.dataset.title = cue.id;
         blocks.set(cue.id, block);
       }
-      const appearance = cue.appearance;
-      if (block.firstChild.textContent !== cue.text) block.firstChild.textContent = cue.text;
-      block.style.zIndex = cue.layer;
-      if (block.appearance !== appearance) {
-        block.appearance = appearance;
-        paintStyle(block, appearance);
-        paintTextPosition(block, appearance.layout);
-      }
-      if (!block.isConnected) overlay.append(block);
+      block.element.style.zIndex = cue.layer;
+      block.paint(cue, cue.appearance, position - cue.start);
+      if (!block.element.isConnected) overlay.append(block.element);
     }
     for (const [id, block] of blocks) {
-      if (!active.has(id)) { block.remove(); blocks.delete(id); }
+      if (!active.has(id)) { block.element.remove(); blocks.delete(id); }
     }
   }
 
@@ -73,7 +75,9 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
       update(clip, { preset: preset.value, appearance: normalizeCaptionAppearance(titlePresets[preset.value].appearance) });
     } else {
       const next = event.target === scale ? { layout: { ...appearance.layout, scale: scale.valueAsNumber } }
-        : { [event.target === font ? 'font' : 'color']: event.target.value };
+        : event.target === style ? { style: style.value, color: undefined, bold: undefined, font: undefined, accent: undefined,
+          animation: undefined, stroke: undefined, outline: undefined, box: undefined }
+          : { [event.target.dataset.look]: event.target.value };
       update(clip, { appearance: normalizeCaptionAppearance({ ...appearance, ...next }) });
     }
   });

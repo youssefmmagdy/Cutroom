@@ -9,9 +9,23 @@ export function createAudioPreview(container, makeProxy, onFailure) {
   let position = 0;
   let moving = false;
   let masterMuted = false;
+  let mixer;
+
+  // An audio element stops at 100%, so anything louder goes through a gain.
+  function setLevel(player, level) {
+    if (level > 1 && !player.gain) {
+      mixer ??= new AudioContext();
+      player.gain = mixer.createGain();
+      mixer.createMediaElementSource(player.element).connect(player.gain).connect(mixer.destination);
+    }
+    if (player.gain) player.gain.gain.value = Math.max(1, level);
+    if (level > 1 && mixer.state === 'suspended' && moving) mixer.resume();
+    player.element.volume = Math.min(1, level);
+  }
 
   function release(player) {
     player.element.pause();
+    player.gain?.disconnect();
     player.element.remove();
     player.element.removeAttribute('src');
     player.element.load();
@@ -23,7 +37,7 @@ export function createAudioPreview(container, makeProxy, onFailure) {
     const inside = position >= entry.start && position < entry.end;
     if (!inside || !moving) element.pause();
     element.muted = masterMuted || entry.clip.muted;
-    element.volume = (player.volume ?? entry.clip.volume) * audioGain(entry.clip, position - entry.start);
+    setLevel(player, (player.volume ?? entry.clip.volume) * audioGain(entry.clip, position - entry.start));
     if (element.readyState < HTMLMediaElement.HAVE_METADATA) return;
     const target = Math.max(entry.clip.in, sourceAt(entry, position));
     const tolerance = seek || element.paused ? 0.005 : 0.12;
@@ -57,7 +71,8 @@ export function createAudioPreview(container, makeProxy, onFailure) {
     const player = { element, entry, usingProxy: false };
     players.set(entry.clip.id, player);
     element.preload = 'auto';
-    element.volume = entry.clip.volume;
+    element.crossOrigin = 'anonymous';
+    element.volume = Math.min(1, entry.clip.volume);
     element.playbackRate = clipSpeed(entry.clip);
     element.preservesPitch = entry.clip.preservePitch !== false;
     element.addEventListener('loadedmetadata', () => {
@@ -107,7 +122,7 @@ export function createAudioPreview(container, makeProxy, onFailure) {
       const player = players.get(id);
       if (player) {
         player.volume = value;
-        player.element.volume = value * audioGain(player.entry.clip, position - player.entry.start);
+        setLevel(player, value * audioGain(player.entry.clip, position - player.entry.start));
       }
     },
     setMuted(muted) {

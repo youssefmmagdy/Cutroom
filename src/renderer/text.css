@@ -1,0 +1,12 @@
+/* The look of captions and titles. The editor preview and the export page both load this file. */
+@font-face { font-family: "Noto Sans Arabic"; src: url("fonts/noto-sans-arabic.woff2") format("woff2"); font-weight: 100 900; unicode-range: U+0600-06FF, U+0750-077F, U+200C-200F, U+FB50-FDFF, U+FE70-FEFF; }
+@font-face { font-family: "Noto Sans Arabic"; src: url("fonts/noto-sans-arabic-latin.woff2") format("woff2"); font-weight: 100 900; unicode-range: U+0000-024F, U+2000-200B, U+2010-206F, U+20A0-20CF, U+2122; }
+.text-stage { container-type: size; overflow: hidden; }
+.caption-positioned { position: absolute; left: var(--caption-left); right: var(--caption-right); top: var(--caption-y); transform: translateY(var(--caption-offset-y)); text-align: var(--caption-align); unicode-bidi: plaintext; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(var(--caption-scale) * min(1cqh, 1cqw)); }
+.caption-look { color: var(--caption-color); font-family: var(--caption-font), sans-serif; font-weight: var(--caption-weight); font-style: var(--caption-font-style); line-height: var(--caption-line, 1.2); }
+.caption-motion { display: block; unicode-bidi: plaintext; }
+.caption-ink { unicode-bidi: plaintext; -webkit-text-stroke: var(--caption-stroke) var(--caption-outline); paint-order: stroke fill; text-shadow: 0 var(--caption-shadow) var(--caption-blur) #0f1214b8; background-color: var(--caption-box); padding: calc(var(--caption-padding) * .65) var(--caption-padding); box-decoration-break: clone; }
+.caption-whole .caption-ink { display: inline-block; text-align: var(--caption-align); border-radius: var(--caption-radius); padding: calc(var(--caption-padding) * .32) var(--caption-padding) calc(var(--caption-padding) * .5); }
+.caption-accent { color: var(--caption-accent); font-weight: var(--caption-accent-weight); font-size: var(--caption-accent-size); }
+.caption-word { color: var(--caption-highlight); }
+.caption-unseen { visibility: hidden; }

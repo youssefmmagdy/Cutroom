@@ -6,18 +6,23 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
+const { closePages, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
-const { captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
-const { animatedProperties, audioStems, clipFades, colorProperties, isLayerKind, layerPresets, legacyTracks, roomFor, defaultCanvas, evaluate, keyframeLimit,
-  mainTrackId, transitionWindows } = require('../renderer/project-model.js');
+const { titlePresets, captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
+const { animatedProperties, audioStems, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, defaultCanvas, defaultZoom, evaluate,
+  keyframeLimit, mainTrackId, neutralColor, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+const { soundFile, sounds } = require('../renderer/sound-library.js');
 
 const renderer = path.join(__dirname, '../renderer');
 const sampleDir = app.isPackaged ? path.join(process.resourcesPath, 'sample') : path.join(__dirname, '../../assets/sample');
+const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : path.join(__dirname, '../../assets/sounds');
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
-  'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js']);
-const projectVersion = 9;
+  'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
+  'picture-painter.js', 'sound-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js',
+  'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
+const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
 const sampleFiles = { basalt: 'Basalt coast.mp4', surf: 'Atlantic surf.mp4', headland: 'Golden headland.mp4' };
 const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
@@ -29,7 +34,8 @@ const assets = new Map();
 const analysis = new Map();
 const recentOutputs = new Set();
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
-const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value);
+const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
+  typeof value === 'string' && value.startsWith('sound-') && Object.hasOwn(sounds, value.slice(6));
 const projectType = { name: 'Cutroom project', extensions: ['cutroom'] };
 const mediaType = { name: 'Video, audio and image files', extensions: media.extensions };
 const subtitleType = { name: 'SubRip subtitle file', extensions: ['srt'] };
@@ -49,12 +55,13 @@ let recent = [];
 let recentQueue = Promise.resolve();
 let projectQueue = Promise.resolve();
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'cutroom', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+protocol.registerSchemesAsPrivileged([{ scheme: 'cutroom', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 
 async function streamFile(file, request, type) {
   const { size } = await fs.stat(file);
   const range = request.headers.get('range');
-  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache',
+    'Access-Control-Allow-Origin': 'cutroom://editor' };
   let start = 0;
   let end = size - 1;
   if (range) {
@@ -74,10 +81,15 @@ async function streamFile(file, request, type) {
 
 async function serve(request) {
   const { hostname, pathname } = new URL(request.url);
+  if (hostname === 'editor' && pathname.startsWith('/render/')) return serveRender(request);
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
   try {
     if (hostname === 'editor' && appFiles.has(pathname.slice(1))) {
       return net.fetch(pathToFileURL(path.join(renderer, pathname.slice(1))).href);
+    }
+    if (hostname === 'sounds') {
+      const id = Object.keys(sounds).find((name) => soundFile(name) === pathname.slice(1));
+      if (id) return await streamFile(path.join(soundDir, soundFile(id)), request, mime[sounds[id].file]);
     }
     if (hostname === 'media') {
       const [, id, kind] = pathname.split('/');
@@ -93,6 +105,7 @@ async function serve(request) {
           const cover = await media.thumbnail(asset, cache, sampleDir);
           return await streamFile(cover, request, 'image/jpeg');
         }
+        if (kind === 'strip' && asset.kind === 'video') return await streamFile(await media.filmstrip(asset, cache), request, 'image/jpeg');
       }
     }
   } catch {}
@@ -130,6 +143,9 @@ function validatedProject(project, registry) {
     if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
     return value;
   }
+  function reveal(item, length) {
+    return item.reveal > 0 && item.reveal < length ? { reveal: item.reveal } : {};
+  }
   function validateClip(clip, kind, timed) {
     if (isLayerKind(kind)) {
       if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !Object.hasOwn(layerPresets[kind], clip.preset) ||
@@ -138,7 +154,9 @@ function validatedProject(project, registry) {
         throw new Error(`This project has an invalid ${kind}.`);
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset,
-        intensity: bounded(clip.intensity, 0, 1, 1) };
+        intensity: bounded(clip.intensity, 0, 1, 1),
+        ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
+          .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
     }
     if (kind === 'title') {
       if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || typeof clip.text !== 'string' ||
@@ -148,17 +166,20 @@ function validatedProject(project, registry) {
         throw new Error('This project has an invalid title.');
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text,
-        preset: ['hook', 'lower', 'end'].includes(clip.preset) ? clip.preset : 'hook',
+        preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
+        ...reveal(clip, clip.out - clip.in),
         appearance: normalizeCaptionAppearance(clip.appearance) };
     }
     const asset = registry.get(clip?.assetId);
     if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !used.has(clip.assetId) ||
-        (kind === 'video' ? !['video', 'image'].includes(asset?.kind) : asset?.kind !== 'audio') ||
+        (kind === 'video' ? !['video', 'image'].includes(asset?.kind) : !asset?.hasAudio && !asset?.missing) ||
         !Number.isFinite(clip.in) || !Number.isFinite(clip.out) || clip.in < 0 || clip.out <= clip.in ||
-        clip.out > asset.duration + 0.002 ||
-        !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 1) throw new Error('This project has an invalid clip.');
+        clip.out > sourceLimit(clip, asset) + 0.002 ||
+        isFrozen(clip) && (kind !== 'video' || !Number.isFinite(clip.freeze) || clip.freeze < 0 || clip.freeze > asset.duration + 0.002) ||
+        !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > volumeLimit) throw new Error('This project has an invalid clip.');
     clipIds.add(clip.id);
     const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted) };
+    if (isFrozen(clip)) result.freeze = clip.freeze;
     if (clip.speed !== undefined) result.speed = bounded(clip.speed, 0.25, 4, 1);
     if (clip.fadeIn !== undefined || clip.fadeOut !== undefined) {
       const fades = clipFades({ ...result, fadeIn: bounded(clip.fadeIn, 0, 1e6, 0), fadeOut: bounded(clip.fadeOut, 0, 1e6, 0) });
@@ -180,7 +201,7 @@ function validatedProject(project, registry) {
       let previous = -1;
       const points = clip.keyframes.map((point) => {
         if (!point || !Number.isFinite(point.time) || point.time < 0 || point.time <= previous ||
-            point.time > asset.duration + 0.002) throw new Error('Invalid keyframe position.');
+            point.time > sourceLimit(clip, asset) + 0.002) throw new Error('Invalid keyframe position.');
         previous = point.time;
         const transform = Object.fromEntries(Object.entries(animatedProperties)
           .map(([key, [low, high]]) => [key, bounded(point[key], low, high, key === 'scale' || key === 'opacity' ? 1 : 0)]));
@@ -190,8 +211,8 @@ function validatedProject(project, registry) {
     }
     if (kind === 'video' && clip.color) {
       const color = Object.fromEntries(Object.entries(colorProperties)
-        .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, key === 'warmth' ? 0 : 1)]));
-      if (Object.entries(color).some(([key, value]) => value !== (key === 'warmth' ? 0 : 1))) result.color = color;
+        .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, neutralColor[key])]));
+      if (Object.entries(color).some(([key, value]) => value !== neutralColor[key])) result.color = color;
     }
     if (timed) {
       if (!Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + clip.out) * 1e6))) {
@@ -216,7 +237,8 @@ function validatedProject(project, registry) {
   const config = project.canvas ?? defaultCanvas;
   const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
   const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920) / 2) * 2,
-    height: Math.round(bounded(config.height, 16, 4096, 1080) / 2) * 2 };
+    height: Math.round(bounded(config.height, 16, 4096, 1080) / 2) * 2,
+    background: validBackground(config.background) ? config.background.toLowerCase() : defaultCanvas.background };
   const cueIds = new Set();
   function validateCue(cue) {
     if (!cue || !clipId(cue.id) || cueIds.has(cue.id) || !Number.isFinite(cue.start) || cue.start < 0 ||
@@ -225,7 +247,7 @@ function validatedProject(project, registry) {
     cueIds.add(cue.id);
     const words = captionWords(cue);
     return { id: cue.id, start: cue.start, end: cue.end, text: cue.text,
-      ...(words.length && { words }),
+      ...reveal(cue, cue.end - cue.start), ...(words.length && { words }),
       ...(cue.appearance && { appearance: normalizeCaptionAppearance(cue.appearance) }) };
   }
   const captionAppearance = projectCaptionAppearance(project);
@@ -233,7 +255,7 @@ function validatedProject(project, registry) {
   const transitionCuts = new Set();
   if (!Array.isArray(transitions) || transitions.length > 1500 || transitions.some((edit) => {
     if (!edit || !clipId(edit.from) || !clipId(edit.to) || transitionCuts.has(edit.from) ||
-        !['dissolve', 'black'].includes(edit.kind) || !Number.isFinite(edit.duration) || edit.duration < 0.08 || edit.duration > 2) return true;
+        !Object.hasOwn(transitionKinds, edit.kind ?? '') || !Number.isFinite(edit.duration) || edit.duration < 0.08 || edit.duration > 2) return true;
     transitionCuts.add(edit.from);
     return false;
   })) throw new Error('This project has an invalid transition.');
@@ -295,7 +317,7 @@ async function writeText(file, content) {
 async function writeProject(project, file, registry, position) {
   const sourceList = project.items.map((id) => {
     const asset = registry.get(id);
-    const source = asset.sampleKey ? { sampleKey: asset.sampleKey } : { file: asset.file };
+    const source = asset.sampleKey ? { sampleKey: asset.sampleKey } : asset.soundKey ? { soundKey: asset.soundKey } : { file: asset.file };
     if (source.file && path.isAbsolute(source.file)) {
       const relative = path.relative(path.dirname(file), source.file);
       if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) source.relative = relative;
@@ -456,17 +478,19 @@ async function openProject(file, previousFile) {
     if (!source || !assetId(source.id) || registry.has(source.id) || typeof source.name !== 'string' ||
         !Number.isFinite(source.duration) || source.duration <= 0) throw new Error('This project has invalid source information.');
     const sampleKey = Object.hasOwn(sampleFiles, source.sampleKey) ? source.sampleKey : null;
+    const soundKey = Object.hasOwn(sounds, source.soundKey ?? '') ? source.soundKey : null;
     const kind = ['audio', 'image'].includes(source.kind) ? source.kind : 'video';
     const directory = path.dirname(file);
     const relative = typeof source.relative === 'string' && !path.isAbsolute(source.relative) ? path.resolve(directory, source.relative) : null;
     const fallback = typeof source.file === 'string' && path.isAbsolute(source.file) ? source.file : null;
-    const candidates = sampleKey ? [path.join(sampleDir, sampleFiles[sampleKey])] : [relative, fallback];
+    const candidates = sampleKey ? [path.join(sampleDir, sampleFiles[sampleKey])]
+      : soundKey ? [path.join(soundDir, soundFile(soundKey))] : [relative, fallback];
     let asset;
     for (const candidate of candidates.filter(Boolean)) {
       try {
         const found = await media.inspect(candidate, sampleKey, cache);
-        if (found.kind === kind && !used.some((clip) => clip?.assetId === source.id && clip.out > found.duration + 0.002)) {
-          asset = { ...found, id: source.id };
+        if (found.kind === kind && !used.some((clip) => clip?.assetId === source.id && clip.out > sourceLimit(clip, found) + 0.002)) {
+          asset = { ...found, id: source.id, ...(soundKey && { name: sounds[soundKey].name, soundKey }) };
           break;
         }
       } catch {}
@@ -475,7 +499,7 @@ async function openProject(file, previousFile) {
       id: source.id, name: source.name.slice(0, 250), file: fallback || relative,
       kind, duration: source.duration, width: Number(source.width) || 1920, height: Number(source.height) || 1080,
       fps: Number(source.fps) || 30, sampleRate: Number(source.sampleRate) || 0,
-      hasAudio: Boolean(source.hasAudio), sample: Boolean(sampleKey), sampleKey, missing: true
+      hasAudio: Boolean(source.hasAudio), sample: Boolean(sampleKey), sampleKey, soundKey, missing: true
     });
   }
   const project = validatedProject(data.project, registry);
@@ -539,6 +563,15 @@ function connect() {
     return result.canceled ? { imported: [], errors: [] } : importPaths(result.filePaths);
   });
   handle('media:drop', importPaths);
+  handle('media:sound', async (key) => {
+    if (!Object.hasOwn(sounds, key ?? '')) throw new Error('This sound is not in the library.');
+    const id = `sound-${key}`;
+    if (!assets.has(id) || assets.get(id).missing) {
+      const found = await media.inspect(path.join(soundDir, soundFile(key)), null, cache);
+      assets.set(id, { ...found, id, name: sounds[key].name, soundKey: key });
+    }
+    return media.publicAsset(assets.get(id));
+  });
   handle('media:relink', async (id, minimumDuration) => {
     const original = assets.get(id);
     if (!original?.missing || !Number.isFinite(minimumDuration) || minimumDuration < 0) return null;
@@ -557,13 +590,15 @@ function connect() {
     if (!asset || asset.missing) return { cover: null, peaks: [] };
     if (!analysis.has(asset.fingerprint)) {
       const work = artworkQueue.then(() => Promise.allSettled([
-        asset.kind !== 'audio' ? media.thumbnail(asset, cache, sampleDir) : null, media.waveform(asset, cache)
-      ])).then(([cover, wave]) => ({ available: Boolean(cover.value), peaks: wave.status === 'fulfilled' ? wave.value : [] }));
+        asset.kind !== 'audio' ? media.thumbnail(asset, cache, sampleDir) : null, media.waveform(asset, cache),
+        media.filmstrip(asset, cache)
+      ])).then(([cover, wave, strip]) => ({ available: Boolean(cover.value), strip: Boolean(strip.value), peaks: wave.status === 'fulfilled' ? wave.value : [] }));
       artworkQueue = work;
       analysis.set(asset.fingerprint, work);
     }
-    const { available, peaks } = await analysis.get(asset.fingerprint);
-    return { cover: available ? `cutroom://media/${id}/cover?v=${asset.fingerprint}` : null, peaks };
+    const { available, strip, peaks } = await analysis.get(asset.fingerprint);
+    return { cover: available ? `cutroom://media/${id}/cover?v=${asset.fingerprint}` : null, peaks,
+      strip: strip ? { url: `cutroom://media/${id}/strip?v=${asset.fingerprint}`, count: media.stripFrames(asset) } : null };
   });
   handle('media:proxy', async (id) => {
     const asset = assets.get(id);
@@ -614,11 +649,12 @@ function connect() {
         throw new Error('Choose a destination other than an imported source video.');
       }
       window.webContents.send('export:progress', { fraction: 0 });
-      await media.renderMovie({
+      await renderMovie({
         ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal: controller.signal,
         size: ['source', '720', '1080'].includes(options?.size) ? options.size : 'source',
         fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : 30,
         quality: options?.quality,
+        loudnessTarget: options?.loudness === false ? undefined : -14,
         advance: (fraction) => { if (!window?.isDestroyed()) window.webContents.send('export:progress', { fraction }); }
       });
       recentOutputs.add(destination);
@@ -628,6 +664,20 @@ function connect() {
       throw error;
     } finally { exportJob = null; }
   });
+  handle('export:cover', async (projectData, time, captions) => {
+    const project = validatedProject(projectData, assets);
+    if (!Number.isFinite(time) || time < 0) throw new Error('Move the playhead to the frame you want.');
+    const used = await checkedSources(project);
+    const result = await dialog.showSaveDialog(window, { title: 'Save cover image', defaultPath: `${nameForFile(project.name)} cover.jpg`,
+      filters: [{ name: 'JPEG image', extensions: ['jpg'] }, { name: 'PNG image', extensions: ['png'] }] });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    const destination = /\.(jpe?g|png)$/i.test(result.filePath) ? result.filePath : `${result.filePath}.jpg`;
+    const resolved = await fs.realpath(destination).catch(() => destination);
+    if ([...used.values()].some((asset) => samePath(asset.file, resolved))) throw new Error('Choose a destination other than an imported source.');
+    await renderStill({ ...project, captions: captions === false ? [] : project.captions, assets: used, time, destination });
+    recentOutputs.add(destination);
+    return { file: destination, name: path.basename(destination) };
+  });
   handle('export:cancel', () => exportJob?.abort());
   handle('export:reveal', (file) => { if (recentOutputs.has(file)) shell.showItemInFolder(file); });
   handle('window:close', () => {
@@ -635,6 +685,7 @@ function connect() {
     exportJob?.abort();
     captionJob?.abort();
     window.close();
+    closePages();
   });
 }
 
@@ -645,6 +696,8 @@ app.whenReady().then(async () => {
   captionPresetFile = path.join(app.getPath('userData'), 'caption-presets.json');
   await Promise.all([fs.mkdir(cache, { recursive: true }), fs.mkdir(projectDirectory, { recursive: true })]);
   await loadRecent();
+  // A copy that was being written when the app closed is no use.
+  for (const name of await fs.readdir(cache)) if (/\.[a-f\d-]{36}\.\w+$/.test(name)) await fs.rm(path.join(cache, name), { force: true }).catch(() => {});
   protocol.handle('cutroom', serve);
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
   session.defaultSession.setPermissionCheckHandler(() => false);

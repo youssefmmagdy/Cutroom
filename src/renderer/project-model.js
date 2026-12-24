@@ -3,15 +3,36 @@ export const roundTime = (value) => Number(value.toFixed(6));
 export const clipSpeed = (clip) => clip.speed ?? 1;
 export const clipLength = (clip) => (clip.out - clip.in) / clipSpeed(clip);
 export const sourceAt = (entry, time) => entry.clip.in + (time - entry.start) * clipSpeed(entry.clip);
+export const isFrozen = (clip) => clip?.freeze !== undefined;
+// Stills and frozen frames have no source length of their own.
+export const stillLength = 3600;
+export const sourceLimit = (clip, asset) => isFrozen(clip) ? stillLength : asset?.duration;
+// The moment of the source file on screen. A frozen clip shows one frame for as long as it lasts.
+export const mediaTime = (entry, time) => entry.clip.freeze ?? sourceAt(entry, time);
+export const volumeLimit = 3;
 export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, angle: 0, opacity: 1, fit: 'fit',
   left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false });
-export const defaultCanvas = Object.freeze({ mode: 'source', width: 1920, height: 1080 });
+// `background` fills whatever the pictures leave empty: a color, or 'blur' for a soft copy of the picture itself.
+export const defaultCanvas = Object.freeze({ mode: 'source', width: 1920, height: 1080, background: '#000000' });
+export const validBackground = (value) => value === 'blur' || typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
+// `overlap` transitions show both shots at once, so they need spare footage on each side of the cut.
+export const transitionKinds = Object.freeze({
+  dissolve: { name: 'Dissolve', detail: 'Blend adjacent shots', overlap: true },
+  slide: { name: 'Slide', detail: 'Push the next shot in', overlap: true },
+  wipe: { name: 'Wipe', detail: 'Uncover the next shot', overlap: true },
+  black: { name: 'Fade through black', detail: 'Dip to black at the cut', overlap: false },
+  white: { name: 'White flash', detail: 'A quick flash at the cut', overlap: false }
+});
 export const makeTrack = (id, kind, name) => ({ id, kind, name, locked: false, hidden: false, muted: false, clips: [] });
 export const animatedProperties = Object.freeze({ x: [-2, 2], y: [-2, 2], scale: [0.05, 4], opacity: [0, 1] });
-export const colorProperties = Object.freeze({ brightness: [0, 2], contrast: [0, 2], saturation: [0, 2], warmth: [-1, 1] });
+export const colorProperties = Object.freeze({ brightness: [0, 2], contrast: [0, 2], saturation: [0, 2], warmth: [-1, 1], light: [0.5, 2] });
 export const keyframeLimit = 200;
-export const neutralColor = Object.freeze({ brightness: 1, contrast: 1, saturation: 1, warmth: 0 });
+export const neutralColor = Object.freeze({ brightness: 1, contrast: 1, saturation: 1, warmth: 0, light: 1 });
 export const filterPresets = Object.freeze({
+  // Measured from a finished grade: bright middle tones, rich color, greens kept natural.
+  fresh: { name: 'Fresh', detail: 'Bright, saturated spring color', swatch: '#b9d95a',
+    color: { brightness: 0.872, contrast: 1.018, light: 1.18,
+      matrix: [[1.3442, -0.085, 0.0947], [0.0333, 1.385, -0.0422], [0.05, 0.1646, 1.1427]] } },
   vivid: { name: 'Vivid', detail: 'Richer color', swatch: '#f7b66f', color: { brightness: 1.04, contrast: 1.13, saturation: 1.4 } },
   soft: { name: 'Soft light', detail: 'Brighter, softer tones', swatch: '#f2c3d7', color: { brightness: 1.09, contrast: 0.84, saturation: 0.78 } },
   mono: { name: 'Monochrome', detail: 'Black and white', swatch: '#d5dae0', color: { contrast: 1.12, saturation: 0 } },
@@ -24,6 +45,7 @@ export const filterPresets = Object.freeze({
 });
 // Effects change the picture beneath them; `adjustable` effects scale with intensity.
 export const effectPresets = Object.freeze({
+  zoom: { name: 'Zoom to point', detail: 'Punch in on a face or detail', glyph: 'expand', adjustable: false },
   zoomIn: { name: 'Slow zoom in', detail: 'Push in across the layer', glyph: 'expand', adjustable: true },
   zoomOut: { name: 'Slow zoom out', detail: 'Pull back across the layer', glyph: 'fit', adjustable: true },
   blur: { name: 'Blur', detail: 'Soften the whole frame', glyph: '=◌', adjustable: true },
@@ -54,11 +76,11 @@ export function transformAt(clip, sourceTime) {
 }
 
 export function colorAdjustments(clip) {
-  const { brightness = 1, contrast = 1, saturation = 1, warmth = 0 } = clip.color ?? {};
-  return { brightness, contrast, saturation, warmth };
+  const { brightness = 1, contrast = 1, saturation = 1, warmth = 0, light = 1 } = clip.color ?? {};
+  return { brightness, contrast, saturation, warmth, light };
 }
 
-const isNeutral = (color) => Object.entries(neutralColor).every(([key, value]) => color[key] === value);
+const isNeutral = (color) => !color.matrix && Object.entries(neutralColor).every(([key, value]) => color[key] === value);
 
 export function colorStages(clip) {
   const color = colorAdjustments(clip);
@@ -66,8 +88,11 @@ export function colorStages(clip) {
 }
 
 export function scaledColor(color, intensity = 1) {
-  return Object.fromEntries(Object.entries(neutralColor).map(([key, neutral]) =>
-    [key, Number((neutral + ((color[key] ?? neutral) - neutral) * intensity).toFixed(6))]));
+  const mix = (value, neutral) => Number((neutral + (value - neutral) * intensity).toFixed(6));
+  const result = Object.fromEntries(Object.entries(neutralColor).map(([key, neutral]) => [key, mix(color[key] ?? neutral, neutral)]));
+  // Some looks carry their own channel mix, measured from a finished grade.
+  if (color.matrix && intensity) result.matrix = color.matrix.map((row, y) => row.map((value, x) => mix(value, x === y ? 1 : 0)));
+  return result;
 }
 
 // What a filter or effect layer does at a timeline moment: { color } or { zoom, blur, vignette, mirror }.
@@ -78,15 +103,37 @@ export function layerLook(entry, time) {
     const color = scaledColor(filterPresets[clip.preset]?.color ?? {}, intensity);
     return isNeutral(color) ? null : { color };
   }
-  const progress = Math.min(1, Math.max(0, (time - start) / Math.max(0.000001, end - start)));
+  const zoom = layerZoom(clip);
+  if (zoom) {
+    const { x, y } = zoom;
+    return { zoom: zoomAt(zoom, time - start, end - start), x, y };
+  }
   switch (clip.preset) {
-    case 'zoomIn': return { zoom: 1 + zoomRange * intensity * progress, zoomFrom: 1, zoomTo: 1 + zoomRange * intensity };
-    case 'zoomOut': return { zoom: 1 + zoomRange * intensity * (1 - progress), zoomFrom: 1 + zoomRange * intensity, zoomTo: 1 };
     case 'blur': return intensity ? { blur: blurRange * intensity } : null;
     case 'vignette': return intensity ? { vignette: vignetteRange * intensity } : null;
     case 'mirror': return { mirror: true };
     default: return null;
   }
+}
+
+export const zoomProperties = Object.freeze({ from: [1, 4], to: [1, 4], x: [0, 1], y: [0, 1], ramp: [0, 10], release: [0, 10] });
+export const defaultZoom = Object.freeze({ from: 1, to: 1.4, x: 0.5, y: 0.35, ramp: 0.35, release: 0 });
+
+// The zoom a layer makes: from one scale to another around a point of the frame. A ramp of 0 drifts across the whole layer.
+export function layerZoom(clip) {
+  const range = zoomRange * (clip.intensity ?? 1);
+  if (clip.preset === 'zoom') return { ...defaultZoom, ...clip.zoom };
+  if (clip.preset === 'zoomIn') return { ...defaultZoom, from: 1, to: 1 + range, y: 0.5, ramp: 0 };
+  if (clip.preset === 'zoomOut') return { ...defaultZoom, from: 1 + range, to: 1, y: 0.5, ramp: 0 };
+  return null;
+}
+
+const easeOut = (value) => 1 - (1 - Math.min(1, Math.max(0, value))) ** 3;
+
+export function zoomAt({ from, to, ramp, release }, elapsed, length) {
+  const arrive = ramp ? easeOut(elapsed / ramp) : Math.min(1, Math.max(0, elapsed / Math.max(0.000001, length)));
+  const level = from + (to - from) * arrive;
+  return release ? level + (from - level) * easeOut((elapsed - length + release) / release) : level;
 }
 export const zoomRange = 0.2;
 // Blur sigma as a share of frame height, and the vignette falloff angle (radians).
@@ -95,7 +142,8 @@ const vignetteRange = Math.PI / 3;
 export const blurSigma = (look, height) => look.blur * height;
 
 // Saturation followed by a warm/cool channel balance, as one 3x3 RGB matrix (rows: output r, g, b).
-export function colorMatrix({ saturation = 1, warmth = 0 }) {
+export function colorMatrix({ saturation = 1, warmth = 0, matrix }) {
+  if (matrix) return matrix;
   const weights = [0.213, 0.715, 0.072];
   const gains = [1 + 0.16 * warmth, 1 + 0.1 * warmth, 1 - 0.22 * warmth];
   return gains.map((gain, row) => weights.map((weight, col) =>
@@ -119,12 +167,12 @@ export function audioGain(clip, elapsed) {
 export function transitionLimit(left, right, kind, assets) {
   if (!left || !right) return 0;
   let limit = Math.min(2, left.end - left.start, right.end - right.start);
-  if (kind === 'dissolve') {
+  if (transitionKinds[kind].overlap) {
     const outgoing = assets.get(left.clip.assetId);
     const incoming = assets.get(right.clip.assetId);
     if (!outgoing || !incoming) return 0;
-    if (outgoing.kind !== 'image') limit = Math.min(limit, 2 * (outgoing.duration - left.clip.out) / clipSpeed(left.clip));
-    if (incoming.kind !== 'image') limit = Math.min(limit, 2 * right.clip.in / clipSpeed(right.clip));
+    if (outgoing.kind !== 'image' && !isFrozen(left.clip)) limit = Math.min(limit, 2 * (outgoing.duration - left.clip.out) / clipSpeed(left.clip));
+    if (incoming.kind !== 'image' && !isFrozen(right.clip)) limit = Math.min(limit, 2 * right.clip.in / clipSpeed(right.clip));
   }
   return Math.max(0, Math.floor(limit * 1e6 + 0.00001) / 1e6);
 }
@@ -190,13 +238,14 @@ export function evaluate(project) {
   const pictures = entries.filter(({ track }) => track.kind === 'video' && !track.hidden);
   const visuals = entries.filter(({ track }) => (track.kind === 'video' || isLayerKind(track.kind)) && !track.hidden);
   const titles = entries.filter(({ track }) => track.kind === 'title' && !track.hidden).reverse()
-    .map(({ clip, start, end }, layer) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, layer }));
+    .map(({ clip, start, end }, layer) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, layer,
+      ...(clip.reveal && { reveal: clip.reveal }) }));
   const duration = entries.reduce((end, entry) => Math.max(end, entry.end), 0);
   return { tracks, entries, pictures, visuals, titles, duration };
 }
 
 export function audioStems(entries, assets) {
-  return entries.filter(({ track, clip }) => !track.muted && !clip.muted && clip.volume > 0 &&
+  return entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && clip.volume > 0 &&
     assets.get(clip.assetId)?.hasAudio).map(({ clip, start }) => ({ ...clip, start }));
 }
 
@@ -270,4 +319,29 @@ export function splitCaption(cue, position, id) {
     right.words = shiftedWords(cue.words.filter((word) => word.from >= offset), elapsed, cue.end - boundary, offset);
   }
   return [left, right];
+}
+
+// Transform values that place a picture in one part of the canvas and fill it, keeping `focus` (0 to 1) in view.
+export const picturePlaces = Object.freeze({ full: [0, 0, 1, 1], top: [0, 0, 1, 0.5], bottom: [0, 0.5, 1, 0.5],
+  left: [0, 0, 0.5, 1], right: [0.5, 0, 0.5, 1], corner: [0.62, 0.05, 0.33, 0.33] });
+
+export function placePicture(place, asset, width, height, focus = { x: 0.5, y: 0.35 }) {
+  let [x, y, w, h] = picturePlaces[place];
+  // Halves leave a thin line between them, where the canvas background shows.
+  const gap = 0.002 * Math.max(width, height);
+  if (h === 0.5) { h -= gap / height; if (y) y += gap / height; }
+  if (w === 0.5) { w -= gap / width; if (x) x += gap / width; }
+  const target = w * width / (h * height);
+  const ratio = asset.width / asset.height;
+  const keepX = Math.min(1, target / ratio);
+  const keepY = Math.min(1, ratio / target);
+  const cut = (keep, at) => Math.min(1 - keep, Math.max(0, at - keep / 2));
+  const left = roundTime(cut(keepX, focus.x));
+  const top = roundTime(cut(keepY, focus.y));
+  // `fit` sizes the cropped picture to the canvas, so scale it down to the part it should cover.
+  const cropped = { w: asset.width * keepX, h: asset.height * keepY };
+  const fit = Math.min(width / cropped.w, height / cropped.h);
+  return { ...defaultTransform, fit: 'fit', x: roundTime(x + w / 2 - 0.5), y: roundTime(y + h / 2 - 0.5),
+    scale: roundTime(w * width / cropped.w / fit), left, top,
+    right: roundTime(1 - keepX - left), bottom: roundTime(1 - keepY - top) };
 }

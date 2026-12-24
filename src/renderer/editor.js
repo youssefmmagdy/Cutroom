@@ -6,7 +6,8 @@ import { createCaptionPanel } from './caption-panel.js';
 import { defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
 import { animatedProperties, audioStems, canvasSize, clipFades, clipLength, clipSpeed, colorAdjustments, colorProperties, defaultCanvas, isLayerKind, isTimedKind, layerPresets, retimeCaption, splitCaption,
   defaultTransform, evaluate, keyframeLimit, legacyTracks, mainTrackId, makeTrack, roomFor, roundTime as cleanTime,
-  sequence, sourceAt, timedEntry, transformAt, transitionLimit, transitionWindows } from './project-model.js';
+  sequence, sourceAt, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, isFrozen, layerZoom, placePicture, zoomProperties } from './project-model.js';
+import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview } from './picture-preview.js';
 import { createTitleEditor } from './title-editor.js';
 import { createEditingLibrary, stickers } from './editing-library.js';
@@ -62,7 +63,8 @@ fillIcons();
 
 const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy(id),
   (name) => flash(`Unable to preview audio from ${name}.`, true));
-const picturePreview = createPicturePreview($('video'), (id) => bridge.proxy(id), notice);
+const picturePreview = createPicturePreview($('video'), (id) => bridge.proxy(id), notice,
+  (name) => { if (!importBusy && !exportBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
 createPreviewZoom();
 const pictureControls = createPictureControls({
   pause, refresh: paintPictureControls,
@@ -81,6 +83,13 @@ const pictureControls = createPictureControls({
   },
   cancel() { updatePreview(); paintPictureControls(); }
 });
+for (const [id, { name }] of Object.entries(transitionKinds)) $('transition-style').add(new Option(name, id));
+// Text is laid out at the full canvas size and scaled down to the preview, so it matches the export exactly.
+function fitText() {
+  const [width] = canvasSize(project, assets);
+  $('text-stage').style.setProperty('--text-scale', $('monitor-frame').clientWidth / width);
+}
+new ResizeObserver(fitText).observe($('monitor-frame'));
 const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 
 function state() {
@@ -152,6 +161,17 @@ function loadArt(asset) {
   coversRequested.add(asset.id);
   bridge.artwork(asset.id).then((images) => {
     if (generation !== currentGeneration || assets.get(asset.id) !== asset) return;
+    const { strip } = images;
+    images.strip = null;
+    if (strip) {
+      const image = new Image();
+      image.onload = () => {
+        if (artwork.get(asset.id) !== images) return;
+        images.strip = { image, count: strip.count };
+        timeline.render(state());
+      };
+      image.src = strip.url;
+    }
     artwork.set(asset.id, images);
     renderMedia();
     renderInspector();
@@ -290,13 +310,12 @@ function renderInspector() {
   const isLayer = isLayerKind(track.kind);
   const timedOnly = isTitle || isLayer;
   titleEditor.render(isTitle ? entry : null);
-  $('clip-audio-settings').hidden = timedOnly;
-  $('speed-settings').hidden = timedOnly;
+  $('clip-audio-settings').hidden = $('speed-settings').hidden = timedOnly || isFrozen(clip);
   $('layer-settings').hidden = !isLayer;
   if (isLayer) renderLayerSettings(entry);
   const asset = assets.get(clip.assetId);
   if (!asset && !timedOnly) return;
-  const independent = asset?.kind === 'audio';
+  const independent = track.kind === 'audio';
   const cover = artwork.get(clip.assetId)?.cover;
   $('clip-cover').style.backgroundImage = cover ? `url("${cover}")` : '';
   $('clip-cover').classList.toggle('has-image', Boolean(cover));
@@ -304,7 +323,8 @@ function renderInspector() {
   $('clip-name').textContent = isTitle ? clip.text : isLayer ? layerPresets[track.kind][clip.preset].name : asset.name;
   $('clip-name').title = $('clip-name').textContent;
   $('clip-spec').textContent = isTitle ? 'Title' : isLayer ? (track.kind === 'filter' ? 'Filter · changes every video track below it'
-    : 'Effect · changes every video track below it') : independent ? (asset.sampleRate ? `Audio · ${asset.sampleRate / 1000} kHz` : 'Audio')
+    : 'Effect · changes every video track below it') : isFrozen(clip) ? `Frozen frame at ${trimTime(clip.freeze)}`
+    : independent ? (asset.sampleRate ? `Audio · ${asset.sampleRate / 1000} kHz` : 'Audio')
     : `${asset.width} × ${asset.height}${asset.kind === 'image' ? '' : ` · ${Number(asset.fps.toFixed(2))} fps`}`;
   $('missing-source').hidden = !asset?.missing;
   $('start-row').hidden = track.id === mainTrackId;
@@ -323,6 +343,8 @@ function renderInspector() {
   $('clip-audio').disabled = !asset?.hasAudio || asset.missing || track.locked;
   $('volume').disabled = !asset?.hasAudio || clip.muted || asset.missing || track.locked;
   if ($('volume') !== document.activeElement) $('volume').value = Math.round((clip.volume ?? 1) * 100);
+  $('detach-audio').hidden = independent || !asset?.hasAudio;
+  $('detach-audio').disabled = asset?.missing || track.locked || clip.muted;
   paintVolume($('volume').value);
   const fades = clipFades(clip);
   for (const field of $('audio-fade-fields').querySelectorAll('[data-fade]')) {
@@ -345,6 +367,7 @@ function renderInspector() {
     if (input.type === 'checkbox') input.checked = value;
     else input.value = input.dataset.percent !== undefined ? Math.round(value * 1000) / 10 : value;
   }
+  $('picture-place').value = placeOf(entry) ?? '';
   $('keyframe-settings').hidden = $('color-settings').hidden = track.kind !== 'video';
   $('keyframe-settings').disabled = $('color-settings').disabled = track.locked || asset?.missing;
   for (const field of $('color-settings').querySelectorAll('[data-color]')) {
@@ -419,7 +442,7 @@ function editPictureTransform(entry, changes) {
 }
 
 function paintVolume(value) {
-  $('volume').style.setProperty('--fill', `${value}%`);
+  $('volume').style.setProperty('--fill', `${value / 3}%`);
   $('volume-value').value = `${value}%`;
 }
 
@@ -450,6 +473,7 @@ function splitPieces(cue) {
 
 function paintSplit() {
   const cue = captionToSplit();
+  $('freeze').disabled = !allEntries.length;
   $('split').disabled = cue ? !splitPieces(cue) : !availableSplit(entryToSplit());
 }
 
@@ -471,6 +495,10 @@ function paintTime(follow) {
 
 function paintPictureControls() {
   const entry = currentEntry();
+  const point = entry?.track.kind === 'effect' && entry.clip.preset === 'zoom' && !entry.track.locked && !entry.track.hidden && !playing &&
+    !captionPanel.opened && time >= entry.start && time < entry.end ? layerZoom(entry.clip) : null;
+  $('zoom-point').hidden = !point;
+  if (point && !zoomDrag) placeZoomPoint(point);
   const asset = entry && assets.get(entry.clip.assetId);
   const visible = entry?.track.kind === 'video' && !entry.track.hidden && !entry.track.locked &&
     asset && !asset.missing && !playing && !captionPanel.opened && time >= entry.start && time < entry.end;
@@ -496,7 +524,7 @@ function refresh() {
   $('redo').disabled = !redo.length;
   paintSelection();
   $('export').disabled = !allEntries.length;
-  for (const id of ['play', 'previous-cut', 'previous-frame', 'next-cut', 'next-frame', 'preview-audio', 'fullscreen']) $(id).disabled = !allEntries.length;
+  for (const id of ['play', 'previous-cut', 'previous-frame', 'next-cut', 'next-frame', 'preview-audio', 'fullscreen', 'save-cover']) $(id).disabled = !allEntries.length;
   const [width, height] = canvasSize(project, assets);
   const aspect = width / height;
   $('aspect').hidden = !allEntries.length;
@@ -511,8 +539,15 @@ function refresh() {
   $('canvas-height').value = project.canvas.height;
   $('ripple-other').checked = project.rippleOthers;
   $('monitor-frame').style.setProperty('--aspect', aspect);
+  const { background } = project.canvas;
+  $('canvas-fill').value = background === 'blur' ? 'blur' : 'color';
+  $('canvas-color-row').hidden = background === 'blur';
+  if (background !== 'blur') $('canvas-color').value = background;
+  $('text-stage').style.width = `${width}px`;
+  $('text-stage').style.height = `${height}px`;
+  fitText();
   audioPreview.setTimeline(audioStems(allEntries, assets).map(timedEntry), assets);
-  picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, transitionWindows(project, assets));
+  picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, transitionWindows(project, assets), background);
   titleEditor.setTimeline(evaluated.titles);
   updatePreview();
   renderMedia();
@@ -579,7 +614,7 @@ function history(source, destination) {
 
 function newClip(asset) {
   return { id: crypto.randomUUID(), assetId: asset.id, in: 0, out: asset.kind === 'image' ? 3 : asset.duration,
-    volume: 1, muted: false };
+    volume: startingVolume(asset), muted: false };
 }
 
 function blockedEdit() {
@@ -658,6 +693,7 @@ function applyLibraryItem(type, id) {
   if (type === 'text') { addTitle(id); return; }
   if (type === 'stickers') { addTitle('hook', stickers[id]); return; }
   if (type === 'captions') { openCaptionTool(id); return; }
+  if (type === 'sounds') { addSound(id); return; }
   if (type === 'canvas') {
     $('canvas-mode').value = id;
     $('canvas-mode').dispatchEvent(new Event('change'));
@@ -698,6 +734,99 @@ function applyLibraryItem(type, id) {
   }
 }
 
+async function addSound(id) {
+  const currentGeneration = generation;
+  const position = { time };
+  try {
+    const asset = await bridge.sound(id);
+    if (generation !== currentGeneration) return;
+    if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
+    loadArt(assets.get(asset.id));
+    insertSources([assets.get(asset.id)], [...new Set([...project.items, asset.id])], position);
+    flash(`Added ${sounds[id].name} at ${trimTime(position.time)}.`);
+  } catch (error) { flash(message(error), true); }
+}
+
+// The video clip that Freeze and Detach act on: the selected one, or the main clip under the playhead.
+function pictureClip() {
+  const choice = currentEntry();
+  if (choice?.track.kind === 'video') return choice;
+  return allEntries.find((entry) => entry.track.id === mainTrackId && time >= entry.start && time < entry.end);
+}
+
+const freezeLength = 1;
+
+function freezeFrame() {
+  const entry = pictureClip();
+  const asset = entry && assets.get(entry.clip.assetId);
+  if (!entry || entry.track.locked || asset?.kind !== 'video' || asset.missing || isFrozen(entry.clip) || time < entry.start || time > entry.end) {
+    flash('Move the playhead over an unlocked video clip to freeze its frame.', true);
+    return;
+  }
+  const { clip, track, start } = entry;
+  const step = clipStep(asset);
+  const source = cleanTime(clamp(Math.round(sourceAt(entry, time) / step) * step, clip.in, clip.out));
+  const cutTime = cleanTime(start + (source - clip.in) / clipSpeed(clip));
+  const { speed, preservePitch, fadeIn, fadeOut, keyframes, start: placed, ...look } = clip;
+  const still = { ...look, id: crypto.randomUUID(), in: 0, out: freezeLength, muted: true,
+    freeze: cleanTime(Math.min(source, asset.duration - step)), ...(keyframes && { transform: transformAt(clip, source) }) };
+  const left = source - clip.in >= step - 0.000001 ? { ...clip, out: source, ...(fadeOut && { fadeOut: 0 }) } : null;
+  const right = clip.out - source >= step - 0.000001
+    ? { ...clip, id: left ? crypto.randomUUID() : clip.id, in: source, ...(left && fadeIn && { fadeIn: 0 }) } : null;
+  const main = track.id === mainTrackId;
+  if (!main) {
+    still.start = cutTime;
+    if (right) right.start = cleanTime(cutTime + freezeLength);
+  }
+  const pieces = [left, still, right].filter(Boolean);
+  for (const piece of pieces) if (piece.fadeIn || piece.fadeOut) Object.assign(piece, clipFades(piece));
+  const clips = track.clips.flatMap((item) => item.id === clip.id ? pieces
+    : !main && item.start >= entry.end - 0.000002 ? { ...item, start: cleanTime(item.start + freezeLength) } : item);
+  let next = changeTrack(track.id, clips);
+  next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: pieces.at(-1).id } : edit);
+  if (main) next = adjustRipple(next, cutTime, freezeLength);
+  applyEdit(next, still.id, cutTime);
+}
+
+function detachAudio() {
+  const entry = pictureClip();
+  const asset = entry && assets.get(entry.clip.assetId);
+  if (!entry || entry.track.locked || !asset?.hasAudio || asset.missing || entry.clip.muted || isFrozen(entry.clip)) {
+    flash('Select an unlocked video clip with sound.', true);
+    return;
+  }
+  const { clip, start } = entry;
+  const { transform, keyframes, color, ...sound } = clip;
+  const piece = { ...sound, id: crypto.randomUUID(), start: cleanTime(start) };
+  let next = changeTrack(entry.track.id, entry.track.clips.map((item) => item.id === clip.id ? { ...item, muted: true } : item));
+  let track = next.tracks.find((lane) => lane.kind === 'audio' && !lane.locked && roomFor(lane.clips, piece));
+  if (!track) ({ next, track } = addTrack(next, 'audio'));
+  commit(changeTrack(track.id, [...track.clips, piece], next), piece.id);
+}
+
+const places = ['full', 'top', 'bottom', 'left', 'right', 'corner'];
+const placement = (entry, place) => placePicture(place, assets.get(entry.clip.assetId), ...canvasSize(project, assets));
+
+function placeOf(entry) {
+  if (entry.track.kind !== 'video' || entry.clip.keyframes?.length || !assets.get(entry.clip.assetId)?.width) return undefined;
+  const { transform } = entry.clip;
+  if (!transform) return undefined;
+  return places.find((place) => {
+    const target = placement(entry, place);
+    // The crop may slide along its long side and still be the same place.
+    return ['x', 'y', 'scale'].every((key) => Math.abs(target[key] - transform[key]) < 0.002) &&
+      Math.abs(target.left + target.right - transform.left - transform.right) < 0.002 &&
+      Math.abs(target.top + target.bottom - transform.top - transform.bottom) < 0.002;
+  });
+}
+
+let zoomDrag;
+
+function placeZoomPoint({ x, y }) {
+  $('zoom-point').style.left = `${x * 100}%`;
+  $('zoom-point').style.top = `${y * 100}%`;
+}
+
 function addLayer(kind, preset) {
   if (project.tracks.reduce((count, track) => count + track.clips.length, 0) >= 1500) {
     flash('This project has reached its clip limit.', true);
@@ -723,6 +852,12 @@ function renderLayerSettings(entry) {
   $('layer-intensity').value = String(Math.round((clip.intensity ?? 1) * 100));
   $('layer-intensity-value').textContent = $('layer-intensity').value;
   $('layer-settings').disabled = track.locked;
+  const zoom = clip.preset === 'zoom' && track.kind === 'effect' ? layerZoom(clip) : null;
+  $('zoom-fields').hidden = !zoom;
+  if (zoom) for (const field of $('zoom-fields').querySelectorAll('[data-zoom]')) {
+    const value = zoom[field.dataset.zoom];
+    field.value = field.dataset.percent === undefined ? Number(value.toFixed(3)) : Math.round(value * 1000) / 10;
+  }
 }
 
 function openCaptionTool(id) {
@@ -1025,7 +1160,8 @@ function editMenu({ x, y, clip, caption, position }) {
   const menu = $('edit-menu');
   const onItem = Boolean(clip || caption);
   for (const button of menu.querySelectorAll('button')) {
-    button.disabled = button.dataset.edit === 'paste' ? !clipboard : !onItem;
+    button.disabled = button.dataset.edit === 'paste' ? !clipboard : ['freeze', 'detach'].includes(button.dataset.edit)
+      ? !clip || findEntry(clip)?.track.kind !== 'video' : !onItem;
   }
   menu.hidden = false;
   menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
@@ -1517,7 +1653,7 @@ async function exportMovie(event) {
   try {
     const result = await bridge.export(project, {
       size: $('export-size').value, fps: Number($('export-fps').value), quality: $('export-quality').value,
-      captions: $('export-captions').checked
+      captions: $('export-captions').checked, loudness: $('export-loudness').checked
     });
     if (result.canceled) {
       $('export-progress').hidden = true;
@@ -1589,7 +1725,7 @@ function shortcuts(event) {
     x: cutClips, c: copyClips, v: () => pasteClips(), d: duplicateClips
   };
   const actions = {
-    ' ': togglePlayback, s: split, i: () => mark('in'), o: () => mark('out'),
+    ' ': togglePlayback, s: split, f: freezeFrame, i: () => mark('in'), o: () => mark('out'),
     delete: removeClip, arrowleft: () => step(-1), arrowright: () => step(1),
     home: () => seek(0), end: () => seek(total), arrowup: () => cut(-1), arrowdown: () => cut(1),
     '?': () => $('shortcuts-dialog').showModal()
@@ -1627,7 +1763,8 @@ $('edit-menu').addEventListener('click', (event) => {
   const action = event.target.closest('[data-edit]')?.dataset.edit;
   if (!action) return;
   closeEditMenu();
-  ({ cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, delete: removeClip })[action]();
+  ({ cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, split,
+    freeze: freezeFrame, detach: detachAudio, delete: removeClip })[action]();
 });
 $('edit-menu').addEventListener('keydown', (event) => {
   const items = [...$('edit-menu').querySelectorAll('button:not(:disabled)')];
@@ -1684,6 +1821,63 @@ document.addEventListener('drop', (event) => event.preventDefault());
 $('undo').addEventListener('click', () => history(undo, redo));
 $('redo').addEventListener('click', () => history(redo, undo));
 $('split').addEventListener('click', split);
+$('freeze').addEventListener('click', freezeFrame);
+$('detach-audio').addEventListener('click', detachAudio);
+$('save-cover').addEventListener('click', async () => {
+  if (exportBusy) return;
+  pause();
+  status('Saving the cover image…', true);
+  try {
+    const result = await bridge.saveCover(project, Math.min(time, Math.max(0, total - 0.001)), true);
+    if (!result.canceled) flash(`Saved ${result.name}.`);
+  } catch (error) { flash(message(error), true); }
+  finally { status('Ready'); }
+});
+$('picture-place').addEventListener('change', (event) => {
+  const entry = currentEntry();
+  if (entry?.track.kind !== 'video' || !event.target.value) return;
+  const { angle, opacity, flipX, flipY } = transformAt(entry.clip, keyframeTime(entry));
+  replaceClip(entry.clip, { keyframes: undefined, transform: { ...placement(entry, event.target.value), angle, opacity, flipX, flipY } });
+});
+$('zoom-fields').addEventListener('change', (event) => {
+  event.stopPropagation();
+  const entry = currentEntry();
+  const field = event.target;
+  const key = field.dataset.zoom;
+  if (entry?.clip.preset !== 'zoom' || !key) return;
+  if (Number.isFinite(field.valueAsNumber)) changeZoom(entry, { [key]: field.valueAsNumber / (field.dataset.percent === undefined ? 1 : 100) });
+  renderInspector();
+});
+function changeZoom(entry, changes) {
+  const zoom = { ...layerZoom(entry.clip), ...changes };
+  replaceClip(entry.clip, { zoom: Object.fromEntries(Object.entries(zoomProperties)
+    .map(([key, range]) => [key, Number(clamp(zoom[key], ...range).toFixed(4))])) });
+}
+const zoomPoint = $('zoom-point');
+zoomPoint.addEventListener('pointerdown', (event) => {
+  const entry = currentEntry();
+  if (!entry || event.button !== 0) return;
+  event.preventDefault();
+  zoomDrag = { id: event.pointerId, entry, rect: $('monitor-frame').getBoundingClientRect() };
+  zoomPoint.setPointerCapture(event.pointerId);
+});
+zoomPoint.addEventListener('pointermove', (event) => {
+  if (zoomDrag?.id !== event.pointerId) return;
+  const { rect } = zoomDrag;
+  zoomDrag.point = { x: clamp((event.clientX - rect.left) / rect.width, 0, 1), y: clamp((event.clientY - rect.top) / rect.height, 0, 1) };
+  placeZoomPoint(zoomDrag.point);
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) zoomPoint.addEventListener(type, (event) => {
+  if (zoomDrag?.id !== event.pointerId) return;
+  const { entry, point } = zoomDrag;
+  zoomDrag = undefined;
+  if (type === 'pointerup' && point) changeZoom(entry, point);
+  paintPictureControls();
+});
+$('canvas-fill').addEventListener('change', (event) => {
+  commit({ ...project, canvas: { ...project.canvas, background: event.target.value === 'blur' ? 'blur' : '#000000' } });
+});
+$('canvas-color').addEventListener('change', (event) => commit({ ...project, canvas: { ...project.canvas, background: event.target.value } }));
 $('add-title').addEventListener('click', () => addTitle());
 $('transition-style').addEventListener('change', refreshTransitionLimit);
 $('transition-form').addEventListener('submit', (event) => {

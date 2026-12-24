@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media; media-src cutroom://media; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Cutroom</title>
+  <link rel="stylesheet" href="text.css">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="editor.js"></script>
 </head>
@@ -119,8 +120,11 @@
               <span class="picture-corner bottom-right" data-picture="scale"></span>
             </div>
           </div>
-          <div class="caption-overlay title-overlay" id="title-overlay"></div>
-          <div class="caption-overlay" id="caption-overlay"></div>
+          <button type="button" class="zoom-point" id="zoom-point" title="Drag to choose where the zoom goes" aria-label="Zoom point" hidden></button>
+          <div class="text-stage" id="text-stage">
+            <div class="caption-overlay title-overlay" id="title-overlay"></div>
+            <div class="caption-overlay" id="caption-overlay"></div>
+          </div>
           <div class="preview-notice" id="preview-notice" hidden></div>
         </div>
         <div class="preview-empty" id="preview-empty">
@@ -142,6 +146,7 @@
         </div>
         <div class="transport-right">
           <button class="icon-button" id="preview-audio" aria-label="Mute preview" title="Mute preview"><i data-icon="volume"></i></button>
+          <button class="icon-button" id="save-cover" aria-label="Save this frame as an image" title="Save this frame as a cover image"><i data-icon="image"></i></button>
           <button class="icon-button" id="fullscreen" aria-label="Full screen preview" title="Full screen preview"><i data-icon="expand"></i></button>
         </div>
       </div>
@@ -159,6 +164,8 @@
           <label>Width <input id="canvas-width" type="number" min="16" max="4096" step="2"></label>
           <label>Height <input id="canvas-height" type="number" min="16" max="4096" step="2"></label>
         </div>
+        <label>Background <select id="canvas-fill"><option value="color">Color</option><option value="blur">Blurred picture</option></select>
+          <span id="canvas-color-row"><input id="canvas-color" type="color" aria-label="Background color"></span></label>
       </div>
       <div class="inspector-body" id="inspector-content" hidden>
         <div class="clip-summary" id="clip-summary">
@@ -173,9 +180,13 @@
           <label>Text <textarea id="title-text" maxlength="1000" dir="auto"></textarea></label>
           <div class="clip-fields">
             <label>Preset <select id="title-preset"></select></label>
-            <label>Font <select id="title-font"></select></label>
-            <label>Size (%) <input id="title-size" type="number" min="50" max="200" step="1"></label>
-            <label>Color <input id="title-color" type="color"></label>
+            <label>Font <select id="title-font" data-look="font"></select></label>
+            <label>Style <select id="title-style"></select></label>
+            <label>Animation <select id="title-animation" data-look="animation"></select></label>
+            <label>Size (%) <input id="title-size" type="number" min="30" max="400" step="1"></label>
+            <label>Color <input id="title-color" type="color" data-look="color"></label>
+            <label>Second line <input id="title-accent" type="color" data-look="accent"></label>
+            <label>Background <input id="title-box" type="color" data-look="box"></label>
           </div>
         </fieldset>
         <fieldset class="clip-settings layer-settings" id="layer-settings" hidden>
@@ -183,6 +194,14 @@
           <div class="clip-fields">
             <label>Type <select id="layer-preset"></select></label>
             <label id="layer-intensity-row">Intensity <span class="layer-intensity"><input id="layer-intensity" type="range" min="0" max="100" step="1"><output id="layer-intensity-value"></output></span></label>
+          </div>
+          <div class="clip-fields" id="zoom-fields" hidden>
+            <label>From (%) <input type="number" data-zoom="from" data-percent min="100" max="400" step="1"></label>
+            <label>To (%) <input type="number" data-zoom="to" data-percent min="100" max="400" step="1"></label>
+            <label>Point X (%) <input type="number" data-zoom="x" data-percent min="0" max="100" step=".1"></label>
+            <label>Point Y (%) <input type="number" data-zoom="y" data-percent min="0" max="100" step=".1"></label>
+            <label title="0 drifts slowly across the whole layer">Zoom takes (s) <input type="number" data-zoom="ramp" min="0" max="10" step=".01"></label>
+            <label title="0 stays zoomed until the layer ends">Zoom back (s) <input type="number" data-zoom="release" min="0" max="10" step=".01"></label>
           </div>
           <p class="layer-hint">Stack more by adding another; higher tracks apply on top. Drag the edges on the timeline to set when it runs.</p>
         </fieldset>
@@ -207,12 +226,13 @@
             <button class="switch" role="switch" aria-label="Clip audio" aria-checked="true" id="clip-audio"><span></span></button>
           </div>
           <div class="volume-row">
-            <label for="volume">Volume</label><input id="volume" type="range" min="0" max="100" aria-label="Clip volume"><output id="volume-value">100%</output>
+            <label for="volume">Volume</label><input id="volume" type="range" min="0" max="300" aria-label="Clip volume"><output id="volume-value">100%</output>
           </div>
           <div class="clip-fields audio-fade-fields" id="audio-fade-fields">
             <label>Fade in (s) <input type="number" data-fade="fadeIn" min="0" step="any"></label>
             <label>Fade out (s) <input type="number" data-fade="fadeOut" min="0" step="any"></label>
           </div>
+          <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
         </section>
         <fieldset class="clip-settings" id="speed-settings">
           <legend>Speed</legend>
@@ -224,6 +244,7 @@
         </fieldset>
         <fieldset class="clip-settings" id="picture-settings">
           <legend>Transform</legend>
+          <label class="place-row">Place in <select id="picture-place"><option value="">Custom</option><option value="full">Whole frame</option><option value="top">Top half</option><option value="bottom">Bottom half</option><option value="left">Left half</option><option value="right">Right half</option><option value="corner">Corner</option></select></label>
           <div class="clip-fields">
             <label>Position X (%) <input type="number" data-transform="x" data-percent min="-200" max="200" step=".1"></label>
             <label>Position Y (%) <input type="number" data-transform="y" data-percent min="-200" max="200" step=".1"></label>
@@ -260,6 +281,7 @@
             <label>Brightness (%) <input type="number" data-color="brightness" min="0" max="200" step="1"></label>
             <label>Contrast (%) <input type="number" data-color="contrast" min="0" max="200" step="1"></label>
             <label>Saturation (%) <input type="number" data-color="saturation" min="0" max="200" step="1"></label>
+            <label>Light (%) <input type="number" data-color="light" min="50" max="200" step="1" title="Lifts or lowers the middle tones and keeps black and white"></label>
             <label>Warmth <input type="number" data-color="warmth" min="-100" max="100" step="1"></label>
           </div>
         </fieldset>
@@ -297,6 +319,10 @@
             <div class="caption-timing">
               <label for="caption-start">Start<input id="caption-start" type="text" inputmode="decimal" autocomplete="off" required></label>
               <label for="caption-end">End<input id="caption-end" type="text" inputmode="decimal" autocomplete="off" required></label>
+            </div>
+            <div class="caption-timing" id="caption-reveal-row" hidden>
+              <label for="caption-reveal" title="Seconds after the caption starts">Second line after (s)<input id="caption-reveal" type="number" min="0" step=".05"></label>
+              <button class="button secondary" id="caption-reveal-here" type="button" title="Show the second line from the playhead">At playhead</button>
             </div>
             <div class="caption-edit-actions">
               <button class="icon-button" id="caption-remove" type="button" title="Remove selected caption" aria-label="Remove selected caption"><i data-icon="trash"></i></button>
@@ -342,6 +368,14 @@
               <label class="check-setting"><input id="caption-bold" type="checkbox"> Bold</label>
               <label class="check-setting"><input id="caption-italic" type="checkbox"> Italic</label>
             </div>
+            <div class="clip-fields">
+              <label>Animation <select id="caption-animation"></select></label>
+              <label>Outline (%) <input id="caption-stroke" type="number" min="0" max="30" step=".5"></label>
+              <label>Outline color <input id="caption-outline-color" type="color"></label>
+              <label>Second line color <input id="caption-accent" type="color"></label>
+              <label>Second line size (%) <input id="caption-accent-scale" type="number" min="50" max="300" step="5"></label>
+              <label class="check-setting"><input id="caption-accent-on" type="checkbox"> Color second line</label>
+            </div>
             <label class="check-setting"><input id="caption-highlight" type="checkbox"> Highlight spoken words</label>
             <label class="check-setting"><input id="caption-position-all" type="checkbox"> Apply position changes to all captions</label>
             <label class="caption-position-label" for="caption-position">Alignment<select id="caption-position"><option value="" disabled>Custom position</option></select></label>
@@ -356,6 +390,7 @@
               <input id="caption-y" type="range" step="1">
               <output for="caption-y"></output>
             </div>
+            <button type="button" class="button secondary" id="caption-style-all">Use this look for every caption</button>
             <button type="button" class="text-button" id="caption-appearance-reset">Reset track defaults</button>
             <div class="caption-preset-controls">
               <label>Saved presets <select id="caption-presets"><option value="">Choose a preset</option></select></label>
@@ -378,6 +413,7 @@
       <div class="timeline-tools">
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
         <button class="button toolbar-button" id="split" title="Split at playhead (S)"><i data-icon="scissors"></i>Split</button>
+        <button class="button toolbar-button" id="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
         <button class="icon-button" id="delete" title="Remove clip (Delete)" aria-label="Remove clip"><i data-icon="trash"></i></button>
         <span class="action-divider"></span>
         <button class="button toolbar-button" id="caption-button" aria-controls="caption-panel" aria-pressed="false"><i data-icon="captions"></i>Captions</button>
@@ -431,9 +467,7 @@
         <button class="icon-button dialog-close" type="button" data-close="transition-dialog" aria-label="Close"><i data-icon="x"></i></button>
       </div>
       <div class="export-fields">
-        <label>Style <select id="transition-style">
-          <option value="dissolve">Dissolve</option><option value="black">Fade through black</option>
-        </select></label>
+        <label>Style <select id="transition-style"></select></label>
         <label>Duration (s) <input id="transition-duration" type="number" min=".08" step="any" required></label>
       </div>
       <p class="dialog-note" id="transition-limit"></p>
@@ -456,6 +490,7 @@
         <label>Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
       </div>
       <label class="export-caption-toggle" id="export-caption-row" hidden><input id="export-captions" type="checkbox" checked> Burn captions into the video</label>
+      <label class="export-caption-toggle" title="One steady change of level, aimed at -14 LUFS"><input id="export-loudness" type="checkbox" checked> Set the loudness for social media</label>
       <div id="export-progress" class="export-progress" hidden>
         <div><span id="export-progress-label">Choose a destination…</span><strong id="export-percent"></strong></div>
         <progress id="progress" max="1" value="0"></progress>
@@ -474,6 +509,10 @@
     <button type="button" role="menuitem" data-edit="paste">Paste<kbd>Ctrl V</kbd></button>
     <button type="button" role="menuitem" data-edit="duplicate">Duplicate<kbd>Ctrl D</kbd></button>
     <hr>
+    <button type="button" role="menuitem" data-edit="split">Split at playhead<kbd>S</kbd></button>
+    <button type="button" role="menuitem" data-edit="freeze">Freeze frame<kbd>F</kbd></button>
+    <button type="button" role="menuitem" data-edit="detach">Detach audio</button>
+    <hr>
     <button type="button" role="menuitem" data-edit="delete">Delete<kbd>Delete</kbd></button>
   </div>
 
@@ -489,6 +528,7 @@
       <div><dt>Previous / next cut</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
       <div><dt>Set in / out point</dt><dd><kbd>I</kbd> <kbd>O</kbd></dd></div>
       <div><dt>Split at playhead</dt><dd><kbd>S</kbd></dd></div>
+      <div><dt>Freeze the frame at the playhead</dt><dd><kbd>F</kbd></dd></div>
       <div><dt>Remove selected clip</dt><dd><kbd>Delete</kbd></dd></div>
       <div><dt>Import media</dt><dd><kbd>Ctrl I</kbd></dd></div>
       <div><dt>Select multiple sources</dt><dd><kbd>Ctrl + click</kbd></dd></div>

@@ -1,0 +1,254 @@
+// Draws a project frame by frame in a window nobody sees, and encodes it on the graphics chip.
+import { createPainter } from './picture-painter.js';
+import { normalizeCaptionAppearance, projectCaptionAppearance, textMotion, textState } from './caption-styles.js';
+import { clipSpeed, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
+
+const even = (number) => Math.max(2, Math.round(number / 2) * 2);
+// Large enough to stay sharp while zoomed in, small enough to move through memory quickly.
+const largestDecode = 2560;
+
+async function check(response) {
+  if (!response.ok) throw new Error(await response.text() || 'The export stopped.');
+  return response;
+}
+
+// Reads whole raw frames, one after another, from a decoder running outside this page.
+async function frameReader(url, bytes, controller) {
+  const reader = (await check(await fetch(url, { signal: controller.signal }))).body.getReader();
+  let rest;
+  return async () => {
+    const frame = new Uint8Array(bytes);
+    let filled = 0;
+    while (filled < bytes) {
+      if (!rest) {
+        const { done, value } = await reader.read();
+        if (done) return null;
+        rest = value;
+      }
+      const size = Math.min(bytes - filled, rest.length);
+      frame.set(rest.subarray(0, size), filled);
+      filled += size;
+      rest = size < rest.length ? rest.subarray(size) : null;
+    }
+    return frame;
+  };
+}
+
+function createScene({ job, project, assetList, fps, width, height }) {
+  const assets = new Map(assetList.map((asset) => [asset.id, asset]));
+  const { visuals, titles } = evaluate(project);
+  const [canvasWidth, canvasHeight] = [project.width, project.height];
+  const transitions = transitionWindows(project, assets).filter(({ left }) => !left.track.hidden);
+  const defaults = projectCaptionAppearance(project);
+  const texts = [...titles.map((title) => ({ item: title, appearance: normalizeCaptionAppearance(title.appearance) })),
+    ...project.captions.map((cue) => ({ item: cue, appearance: cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults }))];
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const paint = createPainter(canvas, { smoothing: 'high' });
+  const context = canvas.getContext('2d', { alpha: false });
+  const pictures = new Map();
+  const drawings = new Map();
+  // Floating point must not push a frame just before a cut that lands exactly on it.
+  const timeAt = (frame) => frame / fps + 0.000001;
+
+  function at(position) {
+    const transition = transitions.find(({ start, end }) => position >= start && position < end);
+    const crossing = transition && transitionKinds[transition.kind].overlap ? transition : undefined;
+    const visible = visuals.filter((entry) => position >= entry.start && position < entry.end);
+    const shown = visible.filter(({ track }) => !isLayerKind(track.kind) && track.id !== crossing?.left.track.id);
+    return { transition, visible, shown: [...shown, ...(crossing ? [crossing.left, crossing.right] : [])] };
+  }
+
+  // How long each picture is on screen, counting the extra footage that a transition borrows.
+  function span(entry) {
+    let { start, end } = entry;
+    for (const edit of transitions) {
+      if (!transitionKinds[edit.kind].overlap) continue;
+      if (edit.left.clip.id === entry.clip.id) end = Math.max(end, edit.end);
+      if (edit.right.clip.id === entry.clip.id) start = Math.min(start, edit.start);
+    }
+    return { start, end };
+  }
+
+  function decodeSize(entry, asset) {
+    const zooms = visuals.filter(({ track, clip, start, end }) => track.kind === 'effect' && layerZoom(clip) && start < entry.end && end > entry.start);
+    const closest = zooms.reduce((most, { clip }) => Math.max(most, layerZoom(clip).from, layerZoom(clip).to), 1);
+    const points = [transformAt(entry.clip, sourceAt(entry, entry.start)), ...(entry.clip.keyframes ?? [])];
+    const largest = Math.max(...points.map((point) => point.scale));
+    const g = pictureGeometry({ ...transformAt(entry.clip, entry.clip.in), scale: largest }, asset.width, asset.height, width, height);
+    const factor = Math.min(1, closest * g.w / g.cw, largestDecode / Math.max(asset.width, asset.height));
+    return [even(asset.width * factor), even(asset.height * factor)];
+  }
+
+  function open(entry, frame) {
+    const { clip } = entry;
+    const asset = assets.get(clip.assetId);
+    const controller = new AbortController();
+    const picture = { controller, last: -1 };
+    pictures.set(clip.id, picture);
+    if (asset.kind === 'image') {
+      picture.ready = fetch(`render/${job}/image/${asset.id}`, { signal: controller.signal }).then(check).then((response) => response.blob())
+        .then((blob) => createImageBitmap(blob)).then((image) => { picture.current = { image, width: image.width, height: image.height }; });
+    } else {
+      const [w, h] = decodeSize(entry, asset);
+      const frozen = isFrozen(clip);
+      const { start, end } = span(entry);
+      picture.first = Math.max(frame, Math.ceil(start * fps - 0.00001));
+      const count = frozen ? 1 : Math.ceil(end * fps - 0.00001) - picture.first;
+      const format = asset.transparent ? 'RGBA' : 'NV12';
+      const query = new URLSearchParams({ asset: asset.id, w, h, count, fps, speed: clipSpeed(clip), format,
+        time: frozen ? clip.freeze : Math.max(0, sourceAt(entry, picture.first / fps)) });
+      const next = frameReader(`render/${job}/video?${query}`, format === 'NV12' ? w * h * 1.5 : w * h * 4, controller);
+      picture.advance = async () => {
+        const data = await (await next)();
+        // A source can end a frame early; keep showing its last one.
+        if (!data) return;
+        const image = new VideoFrame(data, { format, codedWidth: w, codedHeight: h, timestamp: 0,
+          ...(format === 'NV12' && { colorSpace: { matrix: 'bt709', primaries: 'bt709', transfer: 'bt709', fullRange: false } }) });
+        picture.current?.image.close();
+        picture.current = { image, width: w, height: h };
+      };
+      picture.frozen = frozen;
+      next.catch(() => {});
+    }
+    picture.ready?.catch(() => {});
+    return picture;
+  }
+
+  function release(id) {
+    const picture = pictures.get(id);
+    pictures.delete(id);
+    picture.controller.abort();
+    picture.current?.image.close();
+  }
+
+  async function load(entry, frame) {
+    const picture = pictures.get(entry.clip.id) ?? open(entry, frame);
+    if (picture.ready) { await picture.ready; return; }
+    const target = picture.frozen ? 0 : frame - picture.first;
+    while (picture.last < target) { await picture.advance(); picture.last++; }
+    if (!picture.current) throw new Error(`${assets.get(entry.clip.assetId).name} could not be read.`);
+  }
+
+  function drawing(text, index, state) {
+    const key = `${index}:${state.shown}:${state.lit?.from ?? ''}`;
+    if (!drawings.has(key)) {
+      const work = fetch(`render/${job}/text`, { method: 'POST', body: JSON.stringify({ width, height, ...text, state }) }).then(check)
+        .then(async (response) => {
+          const box = JSON.parse(response.headers.get('x-text-box') || 'null');
+          return box && { ...box, image: await createImageBitmap(await response.blob()) };
+        });
+      work.catch(() => {});
+      drawings.set(key, work);
+    }
+    return drawings.get(key);
+  }
+
+  // Asks for the text of the next moments early, so frames rarely wait for it.
+  function visibleTexts(position) {
+    return texts.flatMap((text, index) => {
+      const { item, appearance } = text;
+      if (position < item.start || position >= item.end) return [];
+      const state = textState(item, appearance, position - item.start);
+      return state.shown ? [{ state, index, drawing: drawing(text, index, state) }] : [];
+    });
+  }
+
+  async function draw(frame) {
+    const position = timeAt(frame);
+    const { transition, visible, shown } = at(position);
+    const ahead = at(position + 1.2);
+    for (const entry of ahead.shown) if (!pictures.has(entry.clip.id)) open(entry, Math.max(frame, Math.ceil(span(entry).start * fps - 0.00001)));
+    visibleTexts(position + 0.6);
+    await Promise.all(shown.map((entry) => load(entry, frame)));
+    paint({ visible, position, transition, assets, width: canvasWidth, height: canvasHeight, background: project.background,
+      pictureOf: ({ clip }) => pictures.get(clip.id)?.current, sourceTime: (entry) => sourceAt(entry, position) });
+    context.resetTransform();
+    for (const { state, drawing } of visibleTexts(position)) {
+      const box = await drawing;
+      if (!box) continue;
+      const { scale, shift } = textMotion(state.animation, state.entering);
+      context.save();
+      context.globalAlpha = state.entering;
+      context.imageSmoothingQuality = 'high';
+      context.translate(box.centerX, box.centerY + shift * box.em);
+      context.scale(scale, scale);
+      context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
+      context.restore();
+    }
+    const keep = new Set([...shown, ...ahead.shown].map(({ clip }) => clip.id));
+    for (const id of pictures.keys()) if (!keep.has(id)) release(id);
+    return canvas;
+  }
+
+  return { draw, close() { for (const id of [...pictures.keys()]) release(id); } };
+}
+
+async function encoderSettings(width, height, fps, bitrate) {
+  for (const hardwareAcceleration of ['prefer-hardware', 'no-preference', 'prefer-software']) {
+    for (const codec of ['avc1.640034', 'avc1.640033', 'avc1.64002a', 'avc1.42e034', 'avc1.42e02a']) {
+      const config = { codec, width, height, framerate: fps, bitrate, bitrateMode: 'variable', hardwareAcceleration, latencyMode: 'quality', avc: { format: 'annexb' } };
+      const { supported } = await VideoEncoder.isConfigSupported(config).catch(() => ({}));
+      if (supported) return config;
+    }
+  }
+  throw new Error('This computer cannot encode video at this size. Try 1080p.');
+}
+
+window.renderVideo = async (settings) => {
+  const { job, fps, width, height, first, last, bitrate } = settings;
+  const scene = createScene(settings);
+  let failure;
+  let waiting = [];
+  let bytes = 0;
+  let sending = Promise.resolve();
+  function send(frame) {
+    // Plain bytes: the app cannot always read a Blob that a hidden page sends.
+    const body = new Uint8Array(bytes);
+    let filled = 0;
+    for (const part of waiting) { body.set(part, filled); filled += part.length; }
+    waiting = [];
+    bytes = 0;
+    sending = sending.then(() => fetch(`render/${job}/out?frame=${frame}`, { method: 'POST', body })).then(check);
+    sending.catch((error) => { failure ??= error; });
+  }
+  const encoder = new VideoEncoder({
+    output(chunk) {
+      const data = new Uint8Array(chunk.byteLength);
+      chunk.copyTo(data);
+      waiting.push(data);
+      bytes += data.length;
+    },
+    error(error) { failure ??= error; }
+  });
+  try {
+    encoder.configure(await encoderSettings(width, height, fps, bitrate));
+    for (let frame = first; frame < last; frame++) {
+      const canvas = await scene.draw(frame);
+      if (failure) throw failure;
+      const image = new VideoFrame(canvas, { timestamp: Math.round((frame - first) * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      encoder.encode(image, { keyFrame: (frame - first) % (fps * 2) === 0 });
+      image.close();
+      while (encoder.encodeQueueSize > 4 && !failure) await new Promise((resolve) => encoder.addEventListener('dequeue', resolve, { once: true }));
+      if (bytes > 1_000_000 || frame % 15 === 0) send(frame);
+    }
+    await encoder.flush();
+    send(last);
+    await sending;
+    if (failure) throw failure;
+  } finally {
+    scene.close();
+    if (encoder.state !== 'closed') encoder.close();
+  }
+};
+
+window.renderPicture = async (settings) => {
+  const scene = createScene(settings);
+  try {
+    const canvas = await scene.draw(settings.first);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, settings.type, 0.95));
+    const body = new Uint8Array(await blob.arrayBuffer());
+    await check(await fetch(`render/${settings.job}/out?frame=0`, { method: 'POST', body }));
+  } finally { scene.close(); }
+};

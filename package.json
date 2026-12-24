@@ -23,6 +23,7 @@
     "files": ["src/**/*", "package.json"],
     "extraResources": [
       { "from": "assets/sample", "to": "sample" },
+      { "from": "assets/sounds", "to": "sounds" },
       { "from": "vendor/ffmpeg", "to": "ffmpeg" },
       { "from": "vendor/whisper", "to": "whisper", "filter": ["*.exe", "*.dll", "ggml-large-v3-q5_0.bin", "ggml-silero-v5.1.2.bin", "*LICENSE"] }
     ],

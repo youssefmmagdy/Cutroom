@@ -1,4 +1,6 @@
 const strokes = {
+  'image': '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m4 18 5-4 3 2 4-5 5 5"/>',
+  'snowflake': '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5 12 7l2.5-2.5M9.5 19.5 12 17l2.5 2.5"/>',
   'sticker': '<path d="M21 13V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h6l8-8Zm0 0h-5a3 3 0 0 0-3 3v5M8 9h.01M14 9h.01M8 13q2 2 4 0"/>',
   'sparkles': '<path d="M10 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6Zm9 11v6m-3-3h6m-3-13v4m-2-2h4"/>',
   'text': '<path d="M4 7V4h16v3M12 4v16m-4 0h8"/>',

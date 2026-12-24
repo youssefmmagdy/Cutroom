@@ -2,12 +2,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
 const { test } = require('node:test');
-const { inspect, renderMovie, run } = require('../src/main/media.cjs');
+const { inspect, run } = require('../src/main/media.cjs');
 const { timedWords, whisperDiagnostics } = require('../src/main/captions.cjs');
-const { ass, srt } = require('../src/main/subtitles.cjs');
-const { normalizeCaptionAppearance } = require('../src/renderer/caption-styles.js');
-const { clipFades, colorAdjustments, evaluate, layerLook, transformAt, transitionWindows } = require('../src/renderer/project-model.js');
+const { srt } = require('../src/main/subtitles.cjs');
+const { normalizeCaptionAppearance, textRuns, textState } = require('../src/renderer/caption-styles.js');
+const { audioStems, clipFades, colorAdjustments, evaluate, layerLook, placePicture, pictureGeometry, transformAt, transitionWindows, zoomAt } = require('../src/renderer/project-model.js');
 
 const ffmpeg = path.resolve(__dirname, '../vendor/ffmpeg/ffmpeg.exe');
 const width = 160;
@@ -33,10 +35,18 @@ async function fixtures(t) {
       await encode([...args, file]);
       assets.set(id, await inspect(file, null, directory));
     },
-    async export(tracks, options = {}) {
-      const destination = path.join(directory, `${options.name ?? 'export'}.mp4`);
-      await renderMovie({ assets, tracks, canvas, fps: 24, size: 'source', quality: 'high', destination, advance() {}, ...options });
-      return destination;
+    // Exports several projects in one hidden run of the app's drawing engine.
+    async exports(jobs) {
+      const files = jobs.map((job, index) => path.join(directory, job.still ? `${index}.png` : `${index}.mp4`));
+      const [list, answers] = [path.join(directory, 'jobs.json'), path.join(directory, 'answers')];
+      await fs.writeFile(list, JSON.stringify(jobs.map((job, index) => ({ canvas, fps: 24, size: 'source', quality: 'high',
+        ...job, assets: [...assets], destination: files[index] }))));
+      const env = { ...process.env, CUTROOM_TEST: JSON.stringify({ jobs: list, answers }) };
+      delete env.ELECTRON_RUN_AS_NODE;
+      await promisify(execFile)(require('electron'), [path.join(__dirname, '../scripts/run-exports.cjs'),
+        `--user-data-dir=${path.join(directory, 'app')}`], { env, windowsHide: true });
+      assert.equal(await fs.readFile(answers, 'utf8'), 'done');
+      return files;
     }
   };
 }
@@ -63,16 +73,21 @@ test('title timing and transition limits follow track edits', () => {
   assert.deepEqual(clipFades({ in: 0, out: 2, speed: 2, fadeIn: 1, fadeOut: 1 }), { fadeIn: 0.5, fadeOut: 0.5 });
 });
 
-test('ASS highlighting keeps logical Arabic word order and SRT keeps plain text', () => {
-  const text = 'مرحبا بالعالم';
-  const caption = { start: 1, end: 3, text, words: [
+test('captions reveal their second line, highlight words and keep plain text in SRT', () => {
+  const text = 'مرحبا\nبالعالم';
+  const cue = { start: 1, end: 3, text, reveal: 0.5, words: [
     { from: 0, to: 5, start: 0.25, end: 0.75 }, { from: 6, to: text.length, start: 0.75, end: 1.5 }
   ] };
-  const defaults = normalizeCaptionAppearance({ highlight: true });
-  const script = ass([caption], width, height, 1.5, 2.3, defaults);
-  assert.match(script, /\{\\1c&H[\dA-F]+&\}مرحبا\{\\1c\} بالعالم/u);
-  assert.match(script, /مرحبا \{\\1c&H[\dA-F]+&\}بالعالم\{\\1c\}/u);
-  assert.equal(srt([caption], 3), `\ufeff1\n00:00:01,000 --> 00:00:03,000\n${text}\n`);
+  const look = normalizeCaptionAppearance({ style: 'reel', highlight: true });
+  const at = (elapsed) => textRuns(text, textState(cue, look, elapsed));
+  assert.deepEqual(at(0.1).map(({ hidden, accent }) => [hidden, accent]), [[false, false], [true, true]]);
+  assert.ok(at(0.6).every(({ hidden }) => !hidden));
+  assert.equal(at(1).find(({ lit }) => lit).from, 6);
+  assert.equal(textState(cue, look, 1).entering, 1);
+  const words = normalizeCaptionAppearance({ animation: 'words' });
+  assert.equal(textState(cue, words, 0.3).shown, 5);
+  assert.equal(textState({ ...cue, reveal: 0 }, words, 1).shown, text.length);
+  assert.equal(srt([cue], 3), `\ufeff1\n00:00:01,000 --> 00:00:03,000\n${text}\n`);
 });
 
 test('word timings skip silence removed by the speech detector', () => {
@@ -96,7 +111,7 @@ test('word timings skip silence removed by the speech detector', () => {
   ]);
 });
 
-test('MP4 export renders both transitions, titles and audio fade levels', async (t) => {
+test('MP4 export renders every transition, titles and audio fade levels', async (t) => {
   const media = await fixtures(t);
   for (const [id, color] of [['a', 'red'], ['b', 'blue']]) {
     await media.create(id, 'mp4', ['-f', 'lavfi', '-i', `color=c=${color}:s=${width}x${height}:r=24:d=3`, '-c:v', 'libx264']);
@@ -107,8 +122,10 @@ test('MP4 export renders both transitions, titles and audio fade levels', async 
   const tracks = [main([clip('a', 0.5, 2), clip('b', 0.5, 2)]),
     { id: 'titles', kind: 'title', clips: [title] },
     { id: 'audio', kind: 'audio', clips: [{ ...clip('tone', 0, 3), start: 0, fadeIn: 0.5, fadeOut: 0.5 }] }];
-  for (const kind of ['dissolve', 'black']) {
-    const file = await media.export(tracks, { name: kind, transitions: [{ from: 'a', to: 'b', kind, duration: 0.5 }] });
+  const kinds = ['dissolve', 'black', 'white', 'slide', 'wipe'];
+  const files = await media.exports(kinds.map((kind) => ({ tracks, transitions: [{ from: 'a', to: 'b', kind, duration: 0.5 }] })));
+  for (const [index, kind] of kinds.entries()) {
+    const file = files[index];
     const start = await frame(file, 1.125);
     const middle = await frame(file, 1.5);
     const end = await frame(file, 1.875);
@@ -116,7 +133,10 @@ test('MP4 export renders both transitions, titles and audio fade levels', async 
     assert.ok(pixel(end, 5, 5)[2] > 210);
     const [r, g, b] = pixel(middle, 5, 5);
     if (kind === 'black') assert.ok(Math.max(r, g, b) < 25);
-    else assert.ok(r > 90 && b > 90 && g < 25);
+    else if (kind === 'white') assert.ok(Math.min(r, g, b) > 230);
+    else if (kind === 'dissolve') assert.ok(r > 90 && b > 90 && g < 25);
+    else assert.ok(r > 210 && pixel(middle, 155, 5)[2] > 210, `${kind} shows one shot on each side`);
+    if (kind === 'white') continue;
     let lightPixels = 0;
     for (let y = 30; y < 65; y++) {
       for (let x = 50; x < 110; x++) {
@@ -134,7 +154,7 @@ test('MP4 export renders both transitions, titles and audio fade levels', async 
   }
 });
 
-test('a still animates through FFmpeg segment boundaries and uses color settings', async (t) => {
+test('a still animates and uses color settings', async (t) => {
   const media = await fixtures(t);
   await media.create('a', 'png', ['-f', 'lavfi', '-i', `color=c=white:s=${width}x${height}`, '-frames:v', '1']);
   const animated = {
@@ -143,7 +163,7 @@ test('a still animates through FFmpeg segment boundaries and uses color settings
       { time: 2, x: 0.25, y: 0, scale: 0.5, opacity: 0.5 }]
   };
   const upper = { id: 'overlay', kind: 'video', clips: [{ ...clip('a', 0, 0.4), id: 'b', start: 0.8, transform: { x: 2, scale: 0.05 } }] };
-  const file = await media.export([upper, main([animated])]);
+  const [file] = await media.exports([{ tracks: [upper, main([animated])] }]);
   const early = await frame(file, 0.25);
   const late = await frame(file, 1.75);
   assert.ok(pixel(early, 48, 48)[0] > 135);
@@ -172,7 +192,7 @@ test('overlapping filter layers stack bottom to top over the clips beneath them'
     const unit = (value) => Math.min(1, Math.max(0, value));
     return rgb.map((value, i) => unit(unit((unit(gains[i] * (luma + (value - luma) * saturation)) - 0.5) * contrast + 0.5) * brightness));
   }, [0x8a, 0x6a, 0x50].map((value) => value / 255)).map((value) => value * 255);
-  const file = await media.export(tracks);
+  const [file] = await media.exports([{ tracks }]);
   const during = pixel(await frame(file, 0.5), 80, 48);
   for (let i = 0; i < 3; i++) assert.ok(Math.abs(during[i] - expected[i]) < 9, `channel ${i}: ${during[i]} vs ${expected[i].toFixed(1)}`);
   const after = pixel(await frame(file, 1.5), 80, 48);
@@ -185,7 +205,7 @@ test('effect layers mirror, zoom, vignette and blur the picture beneath them', a
   await media.create('framed', 'png', ['-f', 'lavfi', '-i', `color=c=white:s=${width - 32}x${height - 32},pad=${width}:${height}:16:16:black`, '-frames:v', '1']);
   const effects = layerTrack('fx', 'effect', [{ start: 0, out: 1, preset: 'mirror' }, { start: 2, out: 2, preset: 'zoomIn' },
     { start: 4, out: 1, preset: 'vignette' }, { start: 5, out: 1, preset: 'blur' }]);
-  const file = await media.export([effects, main([clip('split', 0, 1), clip('framed', 0, 1), clip('framed', 0, 2), clip('framed', 0, 1), clip('split', 0, 1)])]);
+  const [file] = await media.exports([{ tracks: [effects, main([clip('split', 0, 1), clip('framed', 0, 1), clip('framed', 0, 2), clip('framed', 0, 1), clip('split', 0, 1)])] }]);
   const mirrored = await frame(file, 0.5);
   assert.ok(pixel(mirrored, 20, 48)[2] > 200 && pixel(mirrored, 140, 48)[0] > 200, 'mirror swaps the halves');
   assert.ok(pixel(await frame(file, 2.02), 8, 48)[0] < 40, 'zoom starts at full frame');
@@ -215,4 +235,47 @@ test('captions trim against their neighbours and split at the playhead', () => {
   assert.deepEqual(right.words, [{ from: 0, to: 3, start: 0.2, end: 1 }]);
   assert.equal(splitCaption(before, 0.5, 'e')[1].text, 'Before');
   assert.equal(splitCaption(cue, 2, 'f'), null);
+});
+
+test('zoom, freeze, split screen, background and loudness reach the export', async (t) => {
+  const media = await fixtures(t);
+  // Red for one second, then blue, with a quiet tone.
+  await media.create('a', 'mp4', ['-f', 'lavfi', '-i', `color=c=red:s=${width}x${height}:r=24:d=1`, '-f', 'lavfi', '-i', `color=c=blue:s=${width}x${height}:r=24:d=1`,
+    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=2', '-filter_complex', '[0][1]concat=n=2:v=1,format=yuv420p[v];[2]volume=0.5[a]',
+    '-map', '[v]', '-map', '[a]', '-c:v', 'libx264']);
+  await media.create('dot', 'png', ['-f', 'lavfi', '-i', `color=c=white:s=16x16,pad=${width}:${height}:120:16:black`, '-frames:v', '1']);
+  const asset = media.assets.get('a');
+  const frozen = { ...clip('a', 0, 1.5), id: 'still', freeze: 0.5 };
+  const place = (where) => ({ ...clip('a', 0, 1), id: where, start: 0, transform: placePicture(where, asset, width, height) });
+  const [held, split, zoomed, blurred] = await media.exports([
+    { tracks: [main([frozen, clip('a', 1, 2)])], loudnessTarget: -14 },
+    { tracks: [{ id: 'v2', kind: 'video', clips: [place('bottom')] }, main([place('top')])], canvas: { ...canvas, background: '#00ff00' } },
+    { tracks: [layerTrack('fx', 'effect', [{ start: 0, out: 2, preset: 'zoom', zoom: { from: 1, to: 2, x: 0.8, y: 0.25, ramp: 0.5, release: 0 } }]), main([clip('dot', 0, 2)])] },
+    { still: true, time: 0.2, tracks: [main([{ ...clip('a', 0, 1), transform: { scale: 0.5 } }])], canvas: { ...canvas, background: 'blur' } }
+  ]);
+  assert.ok(pixel(await frame(held, 1.3), 80, 48)[0] > 200, 'the frozen frame stays');
+  assert.ok(pixel(await frame(held, 1.7), 80, 48)[2] > 200, 'the clip after it plays');
+  const report = await promisify(execFile)(ffmpeg, ['-hide_banner', '-i', held, '-af', 'ebur128=framelog=quiet', '-f', 'null', '-']);
+  assert.ok(Math.abs(Number(/I:\s+(-?[\d.]+) LUFS/.exec(report.stderr)[1]) + 14) < 1, 'the sound lands at -14 LUFS');
+  const halves = await frame(split, 0.5);
+  assert.ok(pixel(halves, 80, 10)[0] > 200 && pixel(halves, 80, 86)[0] > 200);
+  const before = await frame(zoomed, 0);
+  const after = await frame(zoomed, 1);
+  assert.ok(pixel(before, 114, 14)[0] < 60 && pixel(after, 114, 14)[0] > 200, 'the zoom grows around its point');
+  const soft = pixel(await frame(blurred, 0), 5, 48);
+  assert.ok(soft[0] > 100 && soft[0] < 215, `the empty part shows a darker copy: ${soft}`);
+});
+
+test('new editing helpers keep their promises', () => {
+  const zoom = { from: 1, to: 1.5, ramp: 0.2, release: 0.2 };
+  assert.deepEqual([0, 0.2, 1, 2].map((time) => Number(zoomAt(zoom, time, 2).toFixed(3))), [1, 1.5, 1.5, 1]);
+  assert.equal(zoomAt({ from: 1, to: 2, ramp: 0, release: 0 }, 1, 2), 1.5);
+  const phone = { width: 2160, height: 3840 };
+  for (const where of ['top', 'bottom', 'left', 'right', 'corner', 'full']) {
+    const g = pictureGeometry(placePicture(where, phone, 1080, 1920), phone.width, phone.height, 1080, 1920);
+    const [w, h] = { top: [1080, 956], bottom: [1080, 956], left: [536, 1920], right: [536, 1920], corner: [356, 634], full: [1080, 1920] }[where];
+    assert.ok(Math.abs(g.w - w) < 4 && Math.abs(g.h - h) < 4, `${where}: ${g.w}x${g.h}`);
+  }
+  const frozen = { id: 'main', kind: 'video', clips: [{ ...clip('a', 0, 1), freeze: 0.2 }] };
+  assert.deepEqual(audioStems(evaluate({ tracks: [frozen] }).entries, new Map([['a', { hasAudio: true }]])), []);
 });

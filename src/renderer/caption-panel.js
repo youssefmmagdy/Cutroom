@@ -1,33 +1,8 @@
-import { captionFonts, captionHighlight, captionLayoutLimits, captionPlacement, captionPositions, captionStyles,
-  normalizeCaptionAppearance, projectCaptionAppearance } from './caption-styles.js';
+import { captionAnimations, captionFonts, captionLayoutLimits, captionPositions, captionStyles,
+  normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit } from './caption-styles.js';
+import { createTextBlock, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
-
-export function paintStyle(element, appearance) {
-  const style = captionStyles[appearance.style];
-  const properties = element.style;
-  properties.setProperty('--caption-color', appearance.color);
-  properties.setProperty('--caption-highlight', captionHighlight(appearance.color));
-  properties.setProperty('--caption-font', `"${appearance.font}"`);
-  properties.setProperty('--caption-font-style', appearance.italic ? 'italic' : 'normal');
-  properties.setProperty('--caption-outline', style.outline);
-  properties.setProperty('--caption-weight', appearance.bold ? 700 : 400);
-  properties.setProperty('--caption-stroke', `${style.stroke * 2}em`);
-  properties.setProperty('--caption-shadow', `${style.shadow}em`);
-  properties.setProperty('--caption-padding', `${style.box?.padding ?? 0}em`);
-  const hexAlpha = style.box ? Math.round(255 * style.box.opacity).toString(16).padStart(2, '0') : '';
-  properties.setProperty('--caption-box', style.box ? style.box.color + hexAlpha : 'transparent');
-  properties.setProperty('--caption-scale', style.size * appearance.layout.scale);
-}
-
-export function paintTextPosition(element, layout) {
-  const { left, right, horizontal, vertical } = captionPlacement(layout);
-  element.style.setProperty('--caption-left', `${left}%`);
-  element.style.setProperty('--caption-right', `${right}%`);
-  element.style.setProperty('--caption-y', `${layout.y}%`);
-  element.style.setProperty('--caption-offset-y', { top: '0%', middle: '-50%', bottom: '-100%' }[vertical]);
-  element.style.setProperty('--caption-align', horizontal);
-}
 
 export function createCaptionPanel({ bridge, project, commit, commitCaptionInput, seek, flash, message, duration, canGenerate,
   parseTime, formatTime, updateInspector, updateTrack }) {
@@ -52,6 +27,13 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   const bold = $('caption-bold');
   const italic = $('caption-italic');
   const highlight = $('caption-highlight');
+  const accentOn = $('caption-accent-on');
+  const accent = $('caption-accent');
+  const accentScale = $('caption-accent-scale');
+  const animation = $('caption-animation');
+  const outline = $('caption-outline-color');
+  const stroke = $('caption-stroke');
+  const reveal = $('caption-reveal');
   const find = $('caption-find');
   const presetPicker = $('caption-presets');
   const presetName = $('caption-preset-name');
@@ -70,6 +52,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   });
   for (const [id, style] of Object.entries(captionStyles)) stylePicker.add(new Option(style.label, id));
   for (const font of captionFonts) fontPicker.add(new Option(font, font));
+  for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
   for (const { label, alignment } of captionPositions) positionPicker.add(new Option(label, alignment));
   const originalDefaults = normalizeCaptionAppearance();
   let cues;
@@ -166,6 +149,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       inputSession = undefined;
     }
     editingCue = currentCue;
+    $('caption-reveal-row').hidden = !currentCue?.text.includes('\n');
+    if (reveal !== document.activeElement) reveal.value = currentCue?.reveal ?? 0;
     $('caption-appearance-title').textContent = editingCue ? 'Caption appearance' : 'Track defaults';
     editDefaults.hidden = !editingCue;
     appearanceControls.disabled = busy;
@@ -204,6 +189,13 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     bold.checked = appearance.bold;
     italic.checked = appearance.italic;
     highlight.checked = Boolean(appearance.highlight);
+    accentOn.checked = Boolean(appearance.accent);
+    accent.disabled = accentScale.disabled = !appearance.accent;
+    if (appearance.accent) accent.value = appearance.accent;
+    if (accentScale !== document.activeElement) accentScale.value = appearance.accentScale ?? 100;
+    animation.value = appearance.animation;
+    outline.value = appearance.outline ?? captionStyles[style].outline;
+    stroke.value = Math.round((appearance.stroke ?? captionStyles[style].stroke) * 1000) / 10;
     const position = captionPositions.find(({ alignment }) => alignment === layout.alignment);
     positionPicker.value = layout.x === position.x && layout.y === position.y ? String(position.alignment) : '';
     paintStyle(styleSample, appearance);
@@ -289,7 +281,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const { width, height } = frame.getBoundingClientRect();
     if (!width || !height) return;
     event.preventDefault();
-    select(target.parentElement.dataset.cue, false);
+    select(target.closest('[data-cue]').dataset.cue, false);
     seek(previewTime);
     const anchor = (editingCue?.appearance ?? defaults).layout;
     drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor };
@@ -312,44 +304,23 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     previewTime = time;
     const visible = project().captions.filter((cue) => time >= cue.start && time < cue.end);
     const activeIds = new Set(visible.map((cue) => cue.id));
-    for (const [id, item] of visibleCues) {
+    for (const [id, block] of visibleCues) {
       if (activeIds.has(id)) continue;
-      item.element.remove();
+      block.element.remove();
       visibleCues.delete(id);
     }
     for (const [index, cue] of visible.entries()) {
       const editing = draft && (selection ? cue.id === selection : !cue.appearance);
       const appearance = editing ? draft : cue.appearance ?? defaults;
-      let item = visibleCues.get(cue.id);
-      if (!item) {
-        const element = document.createElement('div');
-        element.className = 'caption-positioned caption-look';
-        element.dataset.cue = cue.id;
-        const ink = document.createElement('span');
-        ink.className = 'caption-ink';
-        ink.title = 'Drag to move this caption';
-        element.append(ink);
-        item = { element, ink };
-        visibleCues.set(cue.id, item);
+      let block = visibleCues.get(cue.id);
+      if (!block) {
+        block = createTextBlock();
+        block.element.dataset.cue = cue.id;
+        block.ink.title = 'Drag to move this caption';
+        visibleCues.set(cue.id, block);
       }
-      if (overlay.children[index] !== item.element) overlay.insertBefore(item.element, overlay.children[index] ?? null);
-      const elapsed = time - cue.start;
-      const word = appearance.highlight ? cue.words?.find(({ start, end }) => elapsed >= start && elapsed < end) : undefined;
-      if (item.text !== cue.text || item.word !== word) {
-        item.text = cue.text;
-        item.word = word;
-        if (!word) item.ink.textContent = cue.text;
-        else {
-          const span = document.createElement('span');
-          span.className = 'caption-word';
-          span.textContent = cue.text.slice(word.from, word.to);
-          item.ink.replaceChildren(cue.text.slice(0, word.from), span, cue.text.slice(word.to));
-        }
-      }
-      if (item.appearance === appearance) continue;
-      item.appearance = appearance;
-      paintStyle(item.element, appearance);
-      paintTextPosition(item.element, appearance.layout);
+      if (overlay.children[index] !== block.element) overlay.insertBefore(block.element, overlay.children[index] ?? null);
+      block.paint(cue, appearance, time - cue.start);
     }
   }
 
@@ -403,7 +374,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
 
   generateButton.addEventListener('click', generate);
   stylePicker.addEventListener('change', () => {
-    saveAppearance({ style: stylePicker.value, color: undefined, bold: undefined });
+    saveAppearance({ style: stylePicker.value, color: undefined, bold: undefined, font: undefined, accent: undefined,
+      animation: undefined, stroke: undefined, outline: undefined, box: undefined });
   });
   fontPicker.addEventListener('change', () => saveAppearance({ font: fontPicker.value }));
   colorPicker.addEventListener('input', () => previewAppearance({ color: colorPicker.value }));
@@ -411,6 +383,22 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   bold.addEventListener('change', () => saveAppearance({ bold: bold.checked }));
   italic.addEventListener('change', () => saveAppearance({ italic: italic.checked }));
   highlight.addEventListener('change', () => saveAppearance({ highlight: highlight.checked }));
+  animation.addEventListener('change', () => saveAppearance({ animation: animation.value }));
+  accentOn.addEventListener('change', () => saveAppearance({ accent: accentOn.checked ? accent.value : null }));
+  accent.addEventListener('input', () => previewAppearance({ accent: accent.value }));
+  accent.addEventListener('change', () => saveAppearance({ accent: accent.value }));
+  outline.addEventListener('input', () => previewAppearance({ outline: outline.value }));
+  outline.addEventListener('change', () => saveAppearance({ outline: outline.value }));
+  stroke.max = strokeLimit * 100;
+  stroke.addEventListener('change', () => { if (Number.isFinite(stroke.valueAsNumber)) saveAppearance({ stroke: stroke.valueAsNumber / 100 }); });
+  accentScale.addEventListener('change', () => { if (Number.isFinite(accentScale.valueAsNumber)) saveAppearance({ accentScale: accentScale.valueAsNumber }); });
+  $('caption-style-all').addEventListener('click', () => {
+    if (busy) return;
+    const look = draft ?? editingCue?.appearance ?? defaults;
+    const captions = project().captions.map(({ appearance, ...cue }) => cue);
+    commit({ ...project(), captions, captionStyle: look.style, captionLayout: look.layout, captionAppearance: look });
+    feedback('Every caption now uses this look.');
+  });
   positionPicker.addEventListener('change', () => {
     const position = captionPositions.find(({ alignment }) => alignment === Number(positionPicker.value));
     if (!position) return;
@@ -557,6 +545,19 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     replaceCue(next, undefined, inputSession);
     if (wasVisible && (previewTime < next.start || previewTime >= next.end)) seek(next.start);
   }
+
+  reveal.addEventListener('change', () => {
+    if (!editingCue || busy) return;
+    const { reveal: previous, ...cue } = editingCue;
+    const value = Math.min(cue.end - cue.start - 0.05, reveal.valueAsNumber || 0);
+    replaceCue(value > 0 ? { ...cue, reveal: Math.round(value * 1000) / 1000 } : cue);
+  });
+  $('caption-reveal-here').addEventListener('click', () => {
+    if (!editingCue || busy) return;
+    const value = Math.round((previewTime - editingCue.start) * 1000) / 1000;
+    if (value <= 0 || previewTime >= editingCue.end) { feedback('Move the playhead inside this caption first.', true); return; }
+    replaceCue({ ...editingCue, reveal: value });
+  });
 
   for (const field of [textInput, startInput, endInput]) {
     field.addEventListener('input', (event) => { if (!event.isComposing) applyInput(field); });
