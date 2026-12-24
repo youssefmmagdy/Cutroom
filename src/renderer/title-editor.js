@@ -1,4 +1,4 @@
-import { captionAnimations, captionFonts, captionStyles, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
+import { captionAnimations, captionExits, captionFonts, captionStyles, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
 import { createTextBlock, paintTextPosition } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -14,9 +14,12 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
   const style = $('title-style');
   const accent = $('title-accent');
   const animation = $('title-animation');
+  const exit = $('title-exit');
+  const moves = $('title-moves');
   const box = $('title-box');
   for (const [id, { label }] of Object.entries(captionStyles)) style.add(new Option(label, id));
   for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
+  for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
   for (const [id, entry] of Object.entries(titlePresets)) preset.add(new Option(entry.label, id));
   for (const family of captionFonts) font.add(new Option(family, family));
   const blocks = new Map();
@@ -24,8 +27,8 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
   let drag;
 
   function render(entry) {
-    settings.hidden = !entry;
-    settings.disabled = !entry || entry.track.locked;
+    settings.hidden = moves.hidden = !entry;
+    settings.disabled = moves.disabled = !entry || entry.track.locked;
     if (!entry) return;
     const { clip } = entry;
     const appearance = normalizeCaptionAppearance(clip.appearance);
@@ -37,6 +40,7 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     scale.value = appearance.layout.scale;
     style.value = appearance.style;
     animation.value = appearance.animation;
+    exit.value = appearance.exit ?? 'none';
     accent.value = appearance.accent ?? appearance.color;
     const boxed = captionStyles[appearance.style].box;
     box.disabled = !boxed;
@@ -63,7 +67,7 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     }
   }
 
-  settings.addEventListener('change', (event) => {
+  function change(event) {
     const entry = selection();
     if (!entry || entry.track.locked) return;
     const { clip } = entry;
@@ -80,7 +84,9 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
           : { [event.target.dataset.look]: event.target.value };
       update(clip, { appearance: normalizeCaptionAppearance({ ...appearance, ...next }) });
     }
-  });
+  }
+  settings.addEventListener('change', change);
+  moves.addEventListener('change', change);
   text.addEventListener('keydown', (event) => {
     if (event.ctrlKey && event.key === 'Enter') { event.preventDefault(); text.blur(); }
   });

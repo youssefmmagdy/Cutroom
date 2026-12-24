@@ -1,24 +1,43 @@
 # Cutroom
 
-Cutroom is a local Windows video editor. Each video card includes its source audio, and imported audio sits on separate tracks. Cutroom opens to **Recent projects**, with options to create a new project, open a project file, or edit **The North Coast** sample.
+Cutroom is a local Windows video editor. Each video card includes its source audio, and imported audio sits on separate tracks. Cutroom opens to your **Projects**, each with a cover, its name, its length, and the day of its last edit. Create a project there, search by name, open a project file, or edit **The North Coast** sample. The x on a card takes it off the list and leaves its file alone.
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.9.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.10.0-x64.exe**, then open Cutroom from the Start menu.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media and caption engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
 
 ## Make your first edit
 
-1. Choose **New project** and import media from disk into the library. Select the files you want and click **Add to timeline**, or drag a media card onto a track.
+1. Choose **Create project** and import media from disk into the library. Select the files you want and click **Add to timeline**, or drag a media card onto a track.
 2. Scrub the ruler or click an empty area of the timeline to move the playhead. Click clips to select them and drag to reorder them. Drag either edge of a clip to trim it, or enter precise In and Out points in the Inspector. Press **S** to split at the playhead.
-3. Choose **Video track** or **Audio track** and drag media onto it. Use the track controls to lock, mute, hide video, or change track order. Trimming or deleting a main-track clip closes the gap on that track. Enable **Ripple other tracks** to move later clips and captions along with the main edit.
-4. Set the project **Canvas** and select a clip to edit its transform, playback speed, or duration in the Inspector. Enable **Preserve pitch** to keep the original pitch when changing speed.
-5. Cutroom saves projects automatically. Use **Ctrl+S** for an immediate save, **Save as** for a copy, or **Recent projects** in the project menu to return home. New projects are stored in Cutroom’s app data. Edited projects from earlier releases are saved as upgraded copies. Use **Locate file** if a source moves.
+3. Choose **Video track** or **Audio track** and drag media onto it. Use the track controls to lock, mute, hide video, or change the order of the rows. Trimming or deleting a main-track clip closes the gap on that track. Enable **Ripple other tracks** to move later clips and captions along with the main edit.
+4. Set the format and the background of the video with the **Canvas** button under the preview, next to the mute button. Then select a clip to edit its transform, playback speed, or duration in the Inspector. Enable **Preserve pitch** to keep the original pitch when changing speed.
+5. Cutroom saves projects automatically. Use **Ctrl+S** for an immediate save, **Save as** for a copy, or **All projects** in the project menu to return home. New projects are stored in Cutroom’s app data. Edited projects from earlier releases are saved as upgraded copies. Use **Locate file** if a source moves.
 6. Click **Export video**, choose the resolution, frame rate, and quality, then save an H.264 MP4. Export composites the visible picture tracks in order and mixes the enabled audio.
 
 Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP stills, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
+
+## Rows
+
+Rows work like layers: the row above covers the row below, in the preview and in the export. Video, text, filter, effect and audio rows can stand in any order.
+
+- Drag a clip, or a card from the library, onto the line between two rows to make a new row there. The same happens when it has no room on the row, or when the row is for something else.
+- Point at a row and click **+** at its top or bottom to add an empty row above or below it. New items of that kind go there. Click the name of a row to choose it, or to let it go.
+- Drag a row by its name, or use its arrows, to move it.
+- A filter or effect changes every picture on the rows below it. It does not change text. Captions always stay on top.
+- A trimmed edge stops at the next clip on the row.
+
+## The settings of a clip
+
+Click an item on the timeline and its settings open at the top right, sorted into tabs. A video has Basic, Mask, Cutout, Audio, Speed, Animation, and Adjust. A sound has Basic and Speed. A text has Text and Animation.
+
+- **Mask** shows one part of the picture: split, strip, circle, rectangle, heart, or star. Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead.
+- **Cutout** removes a green or blue screen. It cannot cut a person out of an ordinary background.
+- **Blend** (in Basic) sets how a picture mixes with the rows below it.
+- **Animation** sets how a clip or a text comes in and goes out.
 
 ## Selecting and navigating
 
@@ -29,16 +48,32 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 
 ## Edit with Claude
 
-Claude can work on the project that is open in Cutroom: read it, look at frames, and add captions, sounds, zooms, color, text, graphics and cards. Everything it adds is a normal item on the timeline with a small orange dot. You can move, change, delete or undo it like your own.
+Claude can work on the project that is open in Cutroom: read it, look at frames, and add captions, sounds, zooms, color, text, graphics and cards. Everything it adds is a normal item on the timeline with a small orange dot. You can move, change, delete or undo it like your own. Both ways below are optional. Cutroom works fully without them.
+
+### Chat inside Cutroom
+
+1. Click **Claude** at the top. A chat opens beside the timeline.
+2. Paste your own Claude API key and click **Turn on the chat**. **Get a key from Anthropic** opens the page where you create one.
+3. Type what you want, for example "Add a soft zoom on my face at second 4". **Enter** sends, **Shift+Enter** starts a new line, and **Stop** ends the work.
+
+- The chat shows each step and the frames Claude looked at. Click a frame to go to that moment, or **Undo** next to an edit to take it back.
+- Anthropic charges your API account for what you use. The chat shows an estimate. Start a **New chat** for a new topic, because long chats cost more per message. **Sonnet 5.6** costs half as much as **Opus 5.6**.
+- Claude Max, Ultra and Team plans include monthly API credits that you claim on claude.ai. A normal Claude sign-in does not work inside other apps.
+- Your messages, the project's text and the small frames go to Anthropic. Video files stay on your computer. Opus 5.6 needs an API account that keeps data for 30 days, which is the normal setting. If its safety check declines a request, Anthropic can answer with another Claude model.
+- Windows encrypts the key for your account. Cutroom never writes it into a project. **Remove key** in the chat settings deletes it.
+
+### From the Claude app
 
 1. Install the Claude app and open it once.
-2. In Cutroom, click **Claude** at the top, then **Connect**. Cutroom adds itself to Claude's own list of local tools and changes nothing else there. It keeps a copy of the old settings file next to it.
+2. In Cutroom, click **Claude** at the top, then **Use the Claude app** and **Connect**. Cutroom adds itself to Claude's own list of local tools and changes nothing else there. It keeps a copy of the old settings file next to it.
 3. Close Claude completely, also from the icons next to the clock, and open it again. The dialog in Cutroom shows when Claude is linked.
 4. Ask Claude for an edit while your project is open, for example: "Look at my open Cutroom project and add captions."
 
-- Each request arrives as one undo step. If you changed something since Claude last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
+### What to expect
+
+- Each edit arrives as one undo step. If you changed something since Claude last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
 - Claude never replaces a file on disk. Exports and covers always go to new files.
-- The connection stays between Cutroom and the Claude apps of your Windows account, with no network port. What Claude reads from the project, including the frames it looks at, goes to Claude like anything else you share in a chat.
+- The connection to the Claude app stays between Cutroom and the Claude apps of your Windows account, with no network port. What Claude reads from the project, including the frames it looks at, goes to Claude like anything else you share in a chat.
 - **Disconnect** in the same window removes the entry and closes the link. **Set it up by hand** shows the command and the settings for other setups.
 
 ## Titles, transitions, and adjustments
@@ -48,6 +83,9 @@ Claude can work on the project that is open in Cutroom: read it, look at frames,
 - Select a picture clip to drag its position and resize it in the preview. Use **Transform keyframes** to animate position, scale, and opacity. Use **Color** to adjust a clip's brightness, contrast, saturation, and warmth.
 - Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
 - The **Zoom** effect moves in on a point you drag in the preview. Set how strong it is, how fast it starts, and how it ends.
+- **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part.
+- **Clean up voice**, under **Clip audio**, lowers hum and hiss and evens the level. Use it for speech, not for music.
+- **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
 - **Audio** has built-in sound effects and music. Click one to listen, then add it at the playhead.
 - The picture button under the preview saves the current frame as a cover image.

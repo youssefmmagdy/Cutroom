@@ -1,16 +1,28 @@
 import { createPainter } from './picture-painter.js';
-import { clipSpeed, defaultTransform, pictureGeometry, sourceAt, transitionKinds } from './project-model.js';
+import { clipSpeed, defaultTransform, maskProperties, pictureGeometry, pictureGroups, sourceAt, transitionKinds } from './project-model.js';
 
-export function createPictureControls({ pause, refresh, draft, finish, cancel }) {
+// Moves and scales the selected picture on the preview, or its mask while the mask settings are open.
+export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel }) {
   const overlay = document.getElementById('picture-controls');
   const box = document.getElementById('picture-box');
   const grip = document.getElementById('picture-move');
   let active;
   let dragging;
 
-  function paint(transform) {
+  function paint(transform, mask = active.mask) {
     const { asset, width, height } = active;
-    const g = pictureGeometry(transform, asset.width, asset.height, width, height);
+    const picture = pictureGeometry(transform, asset.width, asset.height, width, height);
+    let g = picture;
+    if (mask) {
+      const [x, y] = [mask.x * g.w, mask.y * g.h];
+      const wide = ['split', 'strip'].includes(mask.shape);
+      g = { angle: g.angle + mask.angle * Math.PI / 180, w: wide ? g.w : mask.width * g.w, h: mask.shape === 'split' ? 0 : mask.height * g.h,
+        x: g.x + x * Math.cos(g.angle) - y * Math.sin(g.angle), y: g.y + x * Math.sin(g.angle) + y * Math.cos(g.angle) };
+    }
+    active.shown = { picture, x: g.x / width, y: g.y / height };
+    box.classList.toggle('is-mask', Boolean(mask));
+    box.classList.toggle('is-line', mask?.shape === 'split');
+    grip.title = mask ? 'Drag to move the mask' : 'Drag to move clip';
     box.style.left = `${g.x * 100 / width}%`;
     box.style.top = `${g.y * 100 / height}%`;
     box.style.width = `${g.w * 100 / width}%`;
@@ -25,10 +37,10 @@ export function createPictureControls({ pause, refresh, draft, finish, cancel })
     if (!rect.width || !rect.height) return;
     pause();
     event.preventDefault();
-    const { transform, entry } = active;
-    const centerX = rect.left + (0.5 + transform.x) * rect.width;
-    const centerY = rect.top + (0.5 + transform.y) * rect.height;
-    dragging = { id: event.pointerId, kind: element.dataset.picture, entry, transform,
+    const { transform, entry, mask, shown, width, height } = active;
+    const centerX = rect.left + shown.x * rect.width;
+    const centerY = rect.top + shown.y * rect.height;
+    dragging = { id: event.pointerId, kind: element.dataset.picture, entry, transform, mask, picture: shown.picture, unit: { x: width / rect.width, y: height / rect.height },
       x: event.clientX, y: event.clientY, rect, centerX, centerY,
       radius: Math.max(1, Math.hypot(event.clientX - centerX, event.clientY - centerY)) };
     overlay.setPointerCapture(event.pointerId);
@@ -37,6 +49,18 @@ export function createPictureControls({ pause, refresh, draft, finish, cancel })
     if (dragging?.id !== event.pointerId) return;
     const { entry, transform, kind, x, y, rect, centerX, centerY, radius } = dragging;
     const bound = (value, min, max) => Math.min(max, Math.max(min, value));
+    const { mask, picture, unit } = dragging;
+    if (mask) {
+      const grow = Math.hypot(event.clientX - centerX, event.clientY - centerY) / radius;
+      const [right, down] = [(event.clientX - x) * unit.x, (event.clientY - y) * unit.y];
+      const [cos, sin] = [Math.cos(picture.angle), Math.sin(picture.angle)];
+      dragging.next = kind === 'move' ? { ...mask, x: bound(mask.x + (right * cos + down * sin) / picture.w, ...maskProperties.x),
+        y: bound(mask.y + (down * cos - right * sin) / picture.h, ...maskProperties.y) }
+        : { ...mask, width: bound(mask.width * grow, ...maskProperties.width), height: bound(mask.height * grow, ...maskProperties.height) };
+      paint(transform, dragging.next);
+      draftMask(entry, dragging.next);
+      return;
+    }
     dragging.next = kind === 'move' ? { ...transform,
       x: bound(transform.x + (event.clientX - x) / rect.width, -2, 2),
       y: bound(transform.y + (event.clientY - y) / rect.height, -2, 2) }
@@ -46,21 +70,20 @@ export function createPictureControls({ pause, refresh, draft, finish, cancel })
   });
   function end(event) {
     if (dragging?.id !== event.pointerId) return;
-    const { entry, next } = dragging;
+    const { entry, next, mask } = dragging;
     dragging = undefined;
-    if (event.type === 'pointerup' && next) finish(entry, next);
+    if (event.type === 'pointerup' && next) (mask ? finishMask : finish)(entry, next);
     else cancel();
     refresh();
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) overlay.addEventListener(type, end);
-  grip.title = 'Drag to move clip';
 
   return {
-    render(entry, asset, width, height, transform = { ...defaultTransform, ...entry?.clip.transform }) {
+    render(entry, asset, width, height, transform = { ...defaultTransform, ...entry?.clip.transform }, mask = undefined) {
       if (dragging) return;
       overlay.hidden = !entry;
       if (!entry) { active = undefined; return; }
-      active = { entry, asset, width, height, transform };
+      active = { entry, asset, width, height, transform, mask };
       paint(transform);
     }
   };
@@ -69,8 +92,10 @@ export function createPictureControls({ pause, refresh, draft, finish, cancel })
 // Bigger pictures than this play and scrub from a light copy.
 const heavy = (asset) => asset.kind === 'video' && asset.width * asset.height > 2000 * 1200;
 
-export function createPicturePreview(canvas, makeProxy, notice, working = () => {}) {
+export function createPicturePreview(canvas, covers, makeProxy, notice, working = () => {}) {
   const paint = createPainter(canvas);
+  const upper = [];
+  let titles = [];
   const players = new Map();
   const proxies = new Map();
   let entries = [];
@@ -210,8 +235,24 @@ export function createPicturePreview(canvas, makeProxy, notice, working = () => 
     notice(issue);
     // Hold the last picture for the moment a new one needs, instead of blinking to black.
     if (waiting) return;
-    paint({ visible, position, transition, assets, width, height, background, pictureOf: ({ clip }) => pictures.get(clip.id),
-      sourceTime: (entry) => override?.entry.clip.id === entry.clip.id ? override.sourceTime : sourceAt(entry, position) });
+    const scene = { backdrop: visible, position, transition, assets, width, height, background, pictureOf: ({ clip }) => pictures.get(clip.id),
+      sourceTime: (entry) => override?.entry.clip.id === entry.clip.id ? override.sourceTime : sourceAt(entry, position) };
+    const [lowest, ...higher] = pictureGroups(visible, titles.filter(({ start, end }) => position >= start && position < end));
+    paint({ ...scene, visible: lowest.visible });
+    // Pictures above a text row are drawn on their own canvas, which lies over that text.
+    for (const [index, group] of higher.entries()) {
+      if (!upper[index]) {
+        const cover = document.createElement('canvas');
+        cover.className = 'picture-cover';
+        upper[index] = { cover, paint: createPainter(cover, { clear: true }) };
+      }
+      const { cover } = upper[index];
+      if (cover.width !== canvas.width || cover.height !== canvas.height) Object.assign(cover, { width: canvas.width, height: canvas.height });
+      cover.style.zIndex = titles.find(({ row }) => row === group.row).layer + 1;
+      upper[index].paint({ ...scene, visible: group.visible });
+      if (!cover.isConnected) covers.append(cover);
+    }
+    for (const { cover } of upper.slice(higher.length)) cover.remove();
   }
 
   function update(time, playing, previewOverride = null) {
@@ -250,7 +291,8 @@ export function createPicturePreview(canvas, makeProxy, notice, working = () => 
   }
 
   return {
-    setTimeline(next, registry, w, h, end, edits = [], fill = undefined) {
+    setTimeline(next, registry, w, h, end, edits = [], fill = undefined, texts = []) {
+      titles = texts;
       entries = next;
       assets = registry;
       width = w;

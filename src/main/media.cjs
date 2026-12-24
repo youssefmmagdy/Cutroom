@@ -90,7 +90,8 @@ async function inspect(file, sample, cache) {
     hasAudio: Boolean(audio), sample: Boolean(sample), missing: false
   };
   const proxy = path.join(cache, `${fingerprint}-preview.${video ? 'mp4' : 'm4a'}`);
-  return { ...publicInfo, file: absolute, sampleKey: sample, fingerprint, proxy, videoIndex: video?.index,
+  return { ...publicInfo, file: absolute, sampleKey: sample, fingerprint, proxy,
+    voice: path.join(cache, `${fingerprint}-voice.m4a`), videoIndex: video?.index,
     audioIndex: audio?.index, square: Math.abs(sar - 1) < 0.001,
     accelerated: ['h264', 'hevc'].includes(video?.codec_name) && video.pix_fmt === 'yuv420p' && !rotation && Math.abs(sar - 1) < 0.001,
     transparent: /^(yuva|rgba|bgra|argb|abgr|gbrap)/.test(video?.pix_fmt ?? '') || clearWebm,
@@ -143,6 +144,53 @@ async function makePreview(asset) {
   return url(asset, 'proxy');
 }
 
+// Speech without hum and hiss, at an even level. The preview and the export both play this file.
+// The noise remover answers 25 ms late, so that much is cut from the start.
+const voiceFilters = (noise) => ['aresample=48000:async=1:first_pts=0', 'apad=pad_dur=0.025', 'highpass=f=75', `afftdn=nr=16:nf=${noise}`,
+  'atrim=start=0.025', 'asetpts=PTS-STARTPTS', 'loudnorm=I=-16:TP=-1.5:LRA=7', 'aresample=48000'].join(',');
+
+// How loud the pauses are, in dB: the level that a tenth of the recording stays under.
+async function noiseLevel(asset) {
+  const window = 800;
+  const levels = [];
+  let sum = 0;
+  let count = 0;
+  let remainder = Buffer.alloc(0);
+  await run(ffmpeg, [...base, ...workload, ...inputs, '-i', asset.file, '-map', `0:${asset.audioIndex}`, '-vn', '-ac', '1', '-ar', '16000', '-f', 's16le', 'pipe:1'], {
+    quiet: true, onOutput: (chunk) => {
+      const buffer = remainder.length ? Buffer.concat([remainder, chunk]) : chunk;
+      const length = buffer.length - buffer.length % 2;
+      for (let at = 0; at < length; at += 2) {
+        sum += (buffer.readInt16LE(at) / 32768) ** 2;
+        if (++count < window) continue;
+        if (sum) levels.push(10 * Math.log10(sum / window));
+        sum = count = 0;
+      }
+      remainder = buffer.subarray(length);
+    } });
+  levels.sort((a, b) => a - b);
+  return Math.round(Math.min(-32, Math.max(-75, (levels[Math.floor(levels.length * 0.1)] ?? -60) + 4)));
+}
+
+async function cleanVoice(asset) {
+  if (await cached(asset.voice)) return asset.voice;
+  asset.voiceWork ??= (async () => {
+    const temp = `${asset.voice}.${randomUUID()}.m4a`;
+    try {
+      await run(ffmpeg, [...base, ...workload, ...inputs, '-i', asset.file, '-map', `0:${asset.audioIndex}`, '-vn', '-ac', '2',
+        '-af', voiceFilters(await noiseLevel(asset)), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', temp], { quiet: true });
+      await fs.rename(temp, asset.voice);
+    } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
+  })().finally(() => { asset.voiceWork = null; });
+  await asset.voiceWork;
+  return asset.voice;
+}
+
+async function voicePreview(asset) {
+  await cleanVoice(asset);
+  return url(asset, 'voice');
+}
+
 async function thumbnail(asset, cache, sampleDirectory) {
   if (asset.sampleKey) return path.join(sampleDirectory, `${asset.sampleKey}.jpg`);
   const file = path.join(cache, `${asset.fingerprint}-cover.jpg`);
@@ -156,6 +204,24 @@ async function thumbnail(asset, cache, sampleDirectory) {
     if (!(await cached(temp))) await capture(0);
     await fs.rename(temp, file);
     return file;
+  } finally {
+    await fs.rm(temp, { force: true }).catch(() => {});
+  }
+}
+
+// One frame of a source as the cover of a project on the start page. Made once for each source and moment.
+async function projectCover({ file, at }, cache) {
+  const stat = await fs.stat(file);
+  const cover = path.join(cache, `${createHash('sha256').update(`${file}:${stat.size}:${stat.mtimeMs}:${at}`).digest('hex').slice(0, 32)}-project.jpg`);
+  if (await cached(cover)) return cover;
+  const temp = `${cover}.${randomUUID()}.jpg`;
+  try {
+    const capture = (start) => run(ffmpeg, [...base, ...workload, ...inputs, '-ss', start.toFixed(4), '-i', file, '-map', '0:v:0',
+      '-frames:v', '1', '-vf', 'scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2', '-q:v', '3', '-update', '1', temp]);
+    await capture(at);
+    if (!(await cached(temp)) && at) await capture(0);
+    await fs.rename(temp, cover);
+    return cover;
   } finally {
     await fs.rm(temp, { force: true }).catch(() => {});
   }
@@ -235,12 +301,15 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
   const batchSize = 12;
   const batches = Math.ceil(stems.length / batchSize);
   const stereo = 'aformat=sample_rates=48000:sample_fmts=fltp:channel_layouts=stereo';
+  const voices = new Map();
+  for (const { voice, assetId } of stems) if (voice && !voices.has(assetId)) voices.set(assetId, await cleanVoice(assets.get(assetId)));
   let previous;
   for (let batch = 0; batch < batches; batch++) {
     const clips = stems.slice(batch * batchSize, (batch + 1) * batchSize);
     const graph = [];
     const sources = clips.flatMap((clip, index) => {
       const asset = assets.get(clip.assetId);
+      const voice = clip.voice && voices.get(clip.assetId);
       const samples = Math.round(clipLength(clip) * 48000);
       const delay = Math.round(clip.start * 48000);
       const fades = clipFades(clip);
@@ -250,8 +319,8 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
         `volume=${clip.volume}`, 'apad', `atrim=end_sample=${samples}`,
         ...(fadeIn > 0 ? [`afade=t=in:ns=${fadeIn}`] : []),
         ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), `adelay=${delay}S:all=1`];
-      graph.push(`[${index + 1}:${asset.audioIndex}]${filters.join(',')}[stem${index}]`);
-      return [...inputs, '-ss', clip.in.toFixed(6), '-t', (clip.out - clip.in).toFixed(6), '-i', asset.file];
+      graph.push(`[${index + 1}:${voice ? 0 : asset.audioIndex}]${filters.join(',')}[stem${index}]`);
+      return [...inputs, '-ss', clip.in.toFixed(6), '-t', (clip.out - clip.in).toFixed(6), '-i', voice || asset.file];
     });
     const pads = clips.map((_, index) => `[stem${index}]`).join('');
     graph.push(`[0:a:0]${pads}amix=inputs=${clips.length + 1}:duration=first:normalize=0[mixed]`);
@@ -278,5 +347,5 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
   return duration;
 }
 
-module.exports = { extensions, audioExtensions, inspect, publicAsset, makePreview, thumbnail, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
+module.exports = { extensions, audioExtensions, inspect, publicAsset, makePreview, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
   base, ffmpeg, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio };

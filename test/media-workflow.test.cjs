@@ -9,7 +9,7 @@ const { inspect, run } = require('../src/main/media.cjs');
 const { timedWords, whisperDiagnostics } = require('../src/main/captions.cjs');
 const { srt } = require('../src/main/subtitles.cjs');
 const { normalizeCaptionAppearance, textRuns, textState } = require('../src/renderer/caption-styles.js');
-const { audioStems, clipFades, colorAdjustments, evaluate, layerLook, placePicture, pictureGeometry, transformAt, transitionWindows, zoomAt } = require('../src/renderer/project-model.js');
+const { addTrack, audioStems, clipFades, colorAdjustments, evaluate, layerLook, pictureLooks, placePicture, pictureGeometry, splitClip, transformAt, transitionWindows, trimRoom, zoomAt } = require('../src/renderer/project-model.js');
 
 const ffmpeg = path.resolve(__dirname, '../vendor/ffmpeg/ffmpeg.exe');
 const width = 160;
@@ -119,8 +119,8 @@ test('MP4 export renders every transition, titles and audio fade levels', async 
   await media.create('tone', 'wav', ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=3']);
   const title = { id: 'title', start: 0.5, in: 0, out: 2, text: 'Title',
     appearance: normalizeCaptionAppearance({ layout: { scale: 180, alignment: 5, x: 50, y: 50 } }) };
-  const tracks = [main([clip('a', 0.5, 2), clip('b', 0.5, 2)]),
-    { id: 'titles', kind: 'title', clips: [title] },
+  const tracks = [{ id: 'titles', kind: 'title', clips: [title] },
+    main([clip('a', 0.5, 2), clip('b', 0.5, 2)]),
     { id: 'audio', kind: 'audio', clips: [{ ...clip('tone', 0, 3), start: 0, fadeIn: 0.5, fadeOut: 0.5 }] }];
   const kinds = ['dissolve', 'black', 'white', 'slide', 'wipe'];
   const files = await media.exports(kinds.map((kind) => ({ tracks, transitions: [{ from: 'a', to: 'b', kind, duration: 0.5 }] })));
@@ -292,4 +292,137 @@ test('new editing helpers keep their promises', () => {
   }
   const frozen = { id: 'main', kind: 'video', clips: [{ ...clip('a', 0, 1), freeze: 0.2 }] };
   assert.deepEqual(audioStems(evaluate({ tracks: [frozen] }).entries, new Map([['a', { hasAudio: true }]])), []);
+});
+
+test('flash, dip, glitch, film, shake and camcorder layers reach the export', async (t) => {
+  const kit = await fixtures(t);
+  await kit.create('a', 'png', ['-f', 'lavfi', '-i', `color=0x646464:s=${width}x${height}`, '-frames:v', '1']);
+  await kit.create('b', 'png', ['-f', 'lavfi', '-i', `color=white:s=${width / 2}x${height},pad=${width}:${height}:0:0:black`, '-frames:v', '1']);
+  const presets = ['flash', 'dip', 'glitch', 'film', 'shake', 'camcorder'];
+  const layer = (preset, index) => ({ id: `e${index}`, preset, start: index + 1, in: 0, out: 1, intensity: 1 });
+  const [file] = await kit.exports([{ tracks: [{ id: 'fx', kind: 'effect', clips: presets.map(layer) }, main([clip('a', 0, 3), clip('b', 0, 1), clip('a', 0, presets.length - 3)])] }]);
+  const mean = (data) => data.reduce((sum, value) => sum + value, 0) / data.length;
+  const spread = (data) => Math.max(...data) - Math.min(...data);
+  const at = async (index, moment) => frame(file, index + 1 + moment);
+  const plain = mean(await frame(file, 0.5));
+  assert.ok(mean(await at(0, 0.02)) > 235 && mean(await at(0, 0.9)) < plain + 8, 'the flash starts white and ends on the picture');
+  assert.ok(mean(await at(1, 0.5)) < 6 && mean(await at(1, 0.02)) > plain * 0.8, 'the dip is black in the middle');
+  const broken = await at(2, 0.5);
+  const apart = Array.from({ length: width }, (_, x) => pixel(broken, x, 48)).filter(([red, , blue]) => Math.abs(red - blue) > 80).length;
+  assert.ok(apart > 0 && apart < width / 8, `the glitch pulls the colors apart only at the edge (${apart} pixels)`);
+  assert.ok(spread(await at(3, 0.5)) > 40, 'the film has grain and dark corners');
+  assert.ok(Math.abs(mean(await at(4, 0.2)) - plain) < 3, 'the shake never shows an empty edge');
+  assert.ok(spread(await at(5, 0.2)) > 120, 'the camcorder draws its signs');
+  const [first, last] = [0.1, 0.999].map((moment) => layerLook({ clip: layer('shake', 0), track: { kind: 'effect' }, start: 0, end: 1 }, moment));
+  assert.ok(first.zoom > 1.05 && last.zoom < 1.001 && first.x >= 0 && first.x <= 1);
+});
+
+test('voice cleanup lowers the noise, evens the level and keeps the timing', async (t) => {
+  const kit = await fixtures(t);
+  // Speech-like bursts over hiss: quiet ones first, then loud ones.
+  await kit.create('v', 'wav', ['-f', 'lavfi', '-i', 'anoisesrc=d=12:a=0.012:c=white:seed=3:r=48000', '-f', 'lavfi',
+    '-i', "aevalsrc='if(lt(mod(t,1),0.5)*gt(t,1),(0.05+0.25*gt(t,6))*(sin(2*PI*220*t)+0.5*sin(2*PI*660*t)+0.3*sin(2*PI*1500*t)),0)':d=12:s=48000",
+    '-filter_complex', 'amix=inputs=2:normalize=0', '-ac', '2']);
+  const track = (id, voice) => ({ tracks: [main([]), { id, kind: 'audio', clips: [{ ...clip('v', 0, 12), start: 0, voice }] }] });
+  const files = await kit.exports([track('a1'), track('a2', true)]);
+  const level = (samples, from, to) => {
+    const part = samples.subarray(Math.round(from * 8000), Math.round(to * 8000));
+    return 20 * Math.log10(Math.sqrt(part.reduce((sum, value) => sum + value * value, 0) / part.length) + 1e-9);
+  };
+  const [raw, clean] = await Promise.all(files.map(async (file) => {
+    const data = await encode(['-i', file, '-ac', '1', '-ar', '8000', '-f', 'f32le', 'pipe:1']);
+    return new Float32Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.length - data.length % 4));
+  }));
+  const start = (samples) => { let at = 7.75 * 8000; while (level(samples, at / 8000, at / 8000 + 0.005) < level(samples, 8.1, 8.4) - 12) at += 8; return at / 8000; };
+  const report = JSON.stringify({ raw: [level(raw, 5.1, 5.4), level(raw, 9.1, 9.4), level(raw, 9.6, 9.9), start(raw)], clean: [level(clean, 5.1, 5.4), level(clean, 9.1, 9.4), level(clean, 9.6, 9.9), start(clean)] });
+  assert.ok(level(clean, 9.1, 9.4) - level(clean, 9.6, 9.9) > level(raw, 9.1, 9.4) - level(raw, 9.6, 9.9) + 5, `less noise ${report}`);
+  assert.ok(level(clean, 9.1, 9.4) - level(clean, 5.1, 5.4) < level(raw, 9.1, 9.4) - level(raw, 5.1, 5.4) - 3, `more even ${report}`);
+  assert.ok(Math.abs(start(clean) - start(raw)) < 0.015, `in time ${report}`);
+});
+
+test('the row above covers the row below, text included', async (t) => {
+  const kit = await fixtures(t);
+  await kit.create('back', 'png', ['-f', 'lavfi', '-i', `color=0x0000ff:s=${width}x${height}`, '-frames:v', '1']);
+  await kit.create('front', 'png', ['-f', 'lavfi', '-i', `color=0xff0000:s=${width}x${height}`, '-frames:v', '1']);
+  const title = (id) => ({ id, kind: 'title', clips: [{ id: `${id}1`, start: 0, in: 0, out: 1, text: '█████████', appearance: { style: 'clean', color: '#ffffff', animation: 'none', layout: { scale: 300, x: 50, y: 50, alignment: 5 } } }] });
+  // The picture in front fills the left half only.
+  const front = (opacity = 1) => ({ id: 'top', kind: 'video', clips: [{ ...clip('front', 0, 1), start: 0, transform: { right: 0.5, x: -0.25, opacity } }] });
+  const back = main([clip('back', 0, 1)]);
+  const flash = { id: 'fx', kind: 'filter', clips: [{ id: 'f1', preset: 'mono', start: 0, in: 0, out: 1, intensity: 1 }] };
+  const files = await kit.exports([[title('t'), front(), back], [front(), title('t'), back], [front(), back, title('t')], [front(0.5), title('t'), back],
+    [flash, front(), title('t'), back]].map((tracks) => ({ tracks, still: true })));
+  const seen = await Promise.all(files.map(async (file) => { const data = await frame(file, 0); return [pixel(data, 50, 48), pixel(data, 110, 48)]; }));
+  const near = (actual, wanted, why) => assert.ok(actual.every((value, index) => Math.abs(value - wanted[index]) < 14), `${why}: ${actual} instead of ${wanted}`);
+  near(seen[0][0], [255, 255, 255], 'text on the top row is in front'); near(seen[0][1], [255, 255, 255], 'text on the top row is in front');
+  near(seen[1][0], [255, 0, 0], 'the picture above covers the text'); near(seen[1][1], [255, 255, 255], 'the text shows beside the picture');
+  near(seen[2][0], [255, 0, 0], 'the picture stays'); near(seen[2][1], [0, 0, 255], 'text under the main video is covered');
+  near(seen[3][0], [255, 128, 128], 'a half transparent picture lets the text through once');
+  assert.ok(Math.max(...seen[4][0]) - Math.min(...seen[4][0]) < 8, 'a filter on top reaches the picture that covers the text');
+  near(seen[4][1], [255, 255, 255], 'and leaves the text alone');
+});
+
+test('trimming stops at the neighbour, and new rows go where they are asked to', () => {
+  const at = (id, start, length) => ({ id, start, in: 0, out: length, preset: 'mono' });
+  const track = { id: 'fl', kind: 'filter', clips: [at('a', 0, 2), at('b', 3, 2)] };
+  assert.equal(trimRoom(track, track.clips[0], 'out', 9), 3);
+  assert.equal(trimRoom(track, track.clips[1], 'in', -4), -1);
+  assert.equal(trimRoom(track, track.clips[1], 'out', 9), 9);
+  const { next, track: added } = addTrack({ tracks: [track, main([])] }, 'title', 2);
+  assert.deepEqual(next.tracks.map(({ id }) => id), ['fl', 'main', added.id]);
+});
+
+test('masks, cutouts, blend modes and clip animations come out in the export', async (t) => {
+  const kit = await fixtures(t);
+  const color = (id, value) => kit.create(id, 'png', ['-f', 'lavfi', '-i', `color=${value}:s=${width}x${height}`, '-frames:v', '1']);
+  await Promise.all([color('blue', '0x0000ff'), color('red', '0xff0000'), color('grey', '0x808080'),
+    // A yellow box in front of a green screen.
+    kit.create('screen', 'png', ['-f', 'lavfi', '-i', `color=0x10b030:s=${width}x${height}`, '-vf', 'drawbox=x=60:y=28:w=40:h=40:color=0xffff00:t=fill', '-frames:v', '1'])]);
+  const over = (id, look, still = true) => ({ still, tracks: [{ id: 'top', kind: 'video', clips: [{ ...clip(id, 0, 2), start: 0, ...look }] }, main([clip('blue', 0, 2)])] });
+  const mask = (shape, more) => ({ mask: { shape, x: 0, y: 0, width: 0.5, height: 0.5, angle: 0, feather: 0, round: 0, invert: false, ...more } });
+  const files = await kit.exports([
+    over('red', mask('circle')), over('red', mask('circle', { invert: true })), over('red', mask('box', { x: 0.25 })), over('red', mask('split')), over('red', mask('split', { angle: 90 })),
+    over('red', mask('box', { feather: 1 })), over('screen', { key: { color: 'green', strength: 0.4 } }), over('grey', { blend: 'screen' }), over('grey', { blend: 'multiply' }),
+    over('red', { ...mask('box'), blend: 'lighter', transform: { x: -0.25 } }),
+    over('red', { motionIn: { kind: 'left', duration: 0.5 }, motionOut: { kind: 'fade', duration: 1 } }, false)]);
+  const data = await Promise.all(files.slice(0, 10).map((file) => frame(file, 0)));
+  const near = (actual, wanted, why, room = 14) => assert.ok(actual.every((value, index) => Math.abs(value - wanted[index]) <= room), `${why}: ${actual} instead of ${wanted}`);
+  const [red, blue] = [[255, 0, 0], [0, 0, 255]];
+  near(pixel(data[0], 80, 48), red, 'inside the circle'); near(pixel(data[0], 44, 28), blue, 'the corner of the circle');
+  near(pixel(data[1], 80, 48), blue, 'inside the turned around circle'); near(pixel(data[1], 5, 5), red, 'outside the turned around circle');
+  near(pixel(data[2], 120, 48), red, 'the moved box'); near(pixel(data[2], 60, 48), blue, 'where the box was');
+  near(pixel(data[3], 80, 20), red, 'above the split'); near(pixel(data[3], 80, 80), blue, 'below the split');
+  near(pixel(data[4], 120, 48), red, 'right of the turned split'); near(pixel(data[4], 40, 48), blue, 'left of the turned split');
+  near(pixel(data[5], 40, 48), [128, 0, 128], 'a soft edge is half there', 30);
+  near(pixel(data[6], 80, 48), [255, 255, 0], 'yellow stays when green goes'); near(pixel(data[6], 10, 10), blue, 'the green screen is gone');
+  near(pixel(data[7], 5, 5), [128, 128, 255], 'screen'); near(pixel(data[8], 5, 5), [0, 0, 128], 'multiply');
+  near(pixel(data[9], 40, 48), [255, 0, 255], 'a mask moves with its picture and still blends'); near(pixel(data[9], 100, 48), blue, 'outside it');
+  const [early, middle, late] = await Promise.all([0.05, 1, 1.75].map((at) => frame(files[10], at)));
+  near(pixel(early, 150, 48), blue, 'it slides in from the left', 30); near(pixel(early, 5, 48), red, 'its first part is there', 30);
+  near(pixel(middle, 80, 48), red, 'then it rests', 30);
+  assert.ok(pixel(late, 80, 48)[0] < 110 && pixel(late, 80, 48)[2] > 140, `it fades at the end: ${pixel(late, 80, 48)}`);
+});
+
+test('looks are checked, and splitting keeps each animation on its own end', () => {
+  assert.deepEqual(pictureLooks({ mask: { shape: 'hexagon' }, blend: 'source-over', key: { color: 'red' }, motionIn: { kind: 'explode' } }), {});
+  assert.deepEqual(pictureLooks({ blend: 'screen', motionOut: { kind: 'pop', duration: 99 } }), { blend: 'screen', motionOut: { kind: 'pop', duration: 5 } });
+  const whole = { ...clip('a', 0, 4), motionIn: { kind: 'fade', duration: 0.5 }, motionOut: { kind: 'fade', duration: 0.5 } };
+  const track = main([whole]);
+  const { left, right } = splitClip({ tracks: [track], transitions: [] }, { clip: whole, track, start: 0, end: 4 }, { kind: 'video', fps: 25, duration: 4 }, 2);
+  assert.ok(left.motionIn && !left.motionOut && !right.motionIn && right.motionOut);
+  const title = { text: 'Hi', start: 0, end: 2 };
+  const look = normalizeCaptionAppearance({ style: 'clean', animation: 'pop', exit: 'fade' });
+  assert.deepEqual([1, 1.9].map((at) => { const { entering, animation } = textState(title, look, at); return [entering === 1, animation]; }), [[true, 'pop'], [false, 'fade']]);
+});
+
+test('bright filters make the picture brighter and keep its black and white', async (t) => {
+  const kit = await fixtures(t);
+  await kit.create('scene', 'png', ['-f', 'lavfi', '-i', `gradients=s=${width}x${height}:c0=0x000000:c1=0x9a7f63:x0=0:y0=0:x1=${width}:y1=0:n=2`, '-frames:v', '1']);
+  const names = ['bright', 'clean', 'glow', 'sunny', 'candy', 'crisp', 'garden', 'sky', 'airy', 'pastel', 'rose', 'honey', 'daylight', 'paper'];
+  const job = (preset) => ({ still: true, tracks: [...(preset ? [{ id: 'f', kind: 'filter', clips: [{ id: 'f1', preset, start: 0, in: 0, out: 1, intensity: 1 }] }] : []), main([clip('scene', 0, 1)])] });
+  const files = await kit.exports([job(), ...names.map(job)]);
+  const light = await Promise.all(files.map(async (file) => {
+    const data = await frame(file, 0);
+    return data.reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index % 3], 0) / (width * height);
+  }));
+  names.forEach((name, index) => assert.ok(light[index + 1] > light[0] * 1.12, `${name}: ${light[index + 1].toFixed(1)} from ${light[0].toFixed(1)}`));
 });

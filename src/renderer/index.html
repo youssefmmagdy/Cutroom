@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Cutroom</title>
   <link rel="stylesheet" href="text.css">
   <link rel="stylesheet" href="style.css">
@@ -25,7 +25,7 @@
         <i data-icon="film"></i><span id="project-name">Untitled project</span><i class="tiny" data-icon="chevron-down"></i>
       </button>
       <div class="popup" id="project-menu" role="menu" hidden>
-        <button role="menuitem" data-project="home"><i data-icon="library"></i>Recent projects</button>
+        <button role="menuitem" data-project="home"><i data-icon="library"></i>All projects</button>
         <button role="menuitem" data-project="new"><i data-icon="file-plus"></i>New project<kbd>Ctrl N</kbd></button>
         <button role="menuitem" data-project="open"><i data-icon="folder"></i>Open project…<kbd>Ctrl O</kbd></button>
         <button role="menuitem" data-project="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
@@ -44,23 +44,24 @@
         <button id="redo" class="icon-button" title="Redo (Ctrl Shift Z)" aria-label="Redo"><i data-icon="redo"></i></button>
       </div>
       <span class="action-divider"></span>
-      <button class="button secondary claude-button" type="button"><i data-icon="sparkles"></i>Claude</button>
+      <button id="claude-toggle" class="button secondary claude-button" type="button" aria-expanded="false" aria-controls="claude-chat"><i data-icon="sparkles"></i>Claude</button>
       <button id="export" class="button primary"><i data-icon="export"></i>Export video</button>
     </div>
   </header>
 
   <main class="project-home" id="project-home">
     <div class="home-content">
+      <button class="create-project" type="button" data-home="new"><span><i data-icon="plus"></i></span>Create project</button>
       <div class="home-heading">
-        <h1>Recent projects</h1>
+        <h1>Projects</h1>
         <div class="home-actions">
-          <button class="button secondary claude-button" type="button"><i data-icon="sparkles"></i>Claude</button>
+          <input id="project-search" type="search" placeholder="Search" aria-label="Search projects" autocomplete="off" spellcheck="false" hidden>
+          <button class="button secondary claude-button" type="button" data-claude-app><i data-icon="sparkles"></i>Claude</button>
           <button class="button secondary" data-home="open"><i data-icon="folder"></i>Open project</button>
-          <button class="button primary" data-home="new"><i data-icon="plus"></i>New project</button>
         </div>
       </div>
-      <p id="recent-empty">Your recent projects will appear here.</p>
-      <ul id="recent-projects" aria-label="Recent projects"></ul>
+      <p id="recent-empty">Your projects will appear here.</p>
+      <ul id="recent-projects" aria-label="Projects"></ul>
       <button class="button secondary" data-home="sample"><i data-icon="play-square"></i>Open sample project</button>
     </div>
   </main>
@@ -102,7 +103,7 @@
     <section class="viewer" aria-labelledby="preview-title">
       <div class="panel-heading">
         <i data-icon="monitor"></i><h2 id="preview-title">Preview</h2>
-        <div class="preview-meta"><span id="aspect" class="heading-badge" hidden>16:9</span><span id="preview-size"></span>
+        <div class="preview-meta"><span id="preview-size"></span>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
             <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (wheel down)" disabled><i data-icon="minus"></i></button>
             <button class="preview-zoom-level" id="preview-zoom-level" title="Fit preview" disabled>100%</button>
@@ -147,6 +148,22 @@
           <button class="icon-button" id="next-cut" aria-label="Next edit" title="Next edit (End / Down)"><i data-icon="skip-next"></i></button>
         </div>
         <div class="transport-right">
+          <div class="canvas-holder">
+            <button type="button" class="canvas-button" id="canvas-button" aria-expanded="false" aria-controls="canvas-settings" title="Canvas: the format and the background of the video"><i data-icon="monitor"></i><span id="aspect">16:9</span></button>
+            <div class="popup canvas-settings" id="canvas-settings" role="dialog" aria-label="Canvas" hidden>
+              <label>Canvas <select id="canvas-mode">
+                <option value="source">Match source</option><option value="landscape">16:9 Landscape</option>
+                <option value="portrait">9:16 Portrait</option><option value="square">1:1 Square</option>
+                <option value="social">4:5 Portrait</option><option value="custom">Custom</option>
+              </select></label>
+              <div id="canvas-custom" hidden>
+                <label>Width <input id="canvas-width" type="number" min="16" max="4096" step="2"></label>
+                <label>Height <input id="canvas-height" type="number" min="16" max="4096" step="2"></label>
+              </div>
+              <label>Background <select id="canvas-fill"><option value="color">Color</option><option value="blur">Blurred picture</option></select>
+                <span id="canvas-color-row"><input id="canvas-color" type="color" aria-label="Background color"></span></label>
+            </div>
+          </div>
           <button class="icon-button" id="preview-audio" aria-label="Mute preview" title="Mute preview"><i data-icon="volume"></i></button>
           <button class="icon-button" id="save-cover" aria-label="Save this frame as an image" title="Save this frame as a cover image"><i data-icon="image"></i></button>
           <button class="icon-button" id="fullscreen" aria-label="Full screen preview" title="Full screen preview"><i data-icon="expand"></i></button>
@@ -156,19 +173,7 @@
 
     <aside class="inspector" aria-labelledby="inspector-title">
       <div class="panel-heading" id="inspector-heading"><i data-icon="sliders"></i><h2 id="inspector-title">Inspector</h2></div>
-      <div class="canvas-settings">
-        <label>Canvas <select id="canvas-mode">
-          <option value="source">Match source</option><option value="landscape">16:9 Landscape</option>
-          <option value="portrait">9:16 Portrait</option><option value="square">1:1 Square</option>
-          <option value="social">4:5 Portrait</option><option value="custom">Custom</option>
-        </select></label>
-        <div id="canvas-custom" hidden>
-          <label>Width <input id="canvas-width" type="number" min="16" max="4096" step="2"></label>
-          <label>Height <input id="canvas-height" type="number" min="16" max="4096" step="2"></label>
-        </div>
-        <label>Background <select id="canvas-fill"><option value="color">Color</option><option value="blur">Blurred picture</option></select>
-          <span id="canvas-color-row"><input id="canvas-color" type="color" aria-label="Background color"></span></label>
-      </div>
+      <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Settings for the selected item" hidden></div>
       <div class="inspector-body" id="inspector-content" hidden>
         <div class="clip-summary" id="clip-summary">
           <span class="clip-cover" id="clip-cover"><i data-icon="film"></i></span>
@@ -184,11 +189,17 @@
             <label>Preset <select id="title-preset"></select></label>
             <label>Font <select id="title-font" data-look="font"></select></label>
             <label>Style <select id="title-style"></select></label>
-            <label>Animation <select id="title-animation" data-look="animation"></select></label>
             <label>Size (%) <input id="title-size" type="number" min="30" max="400" step="1"></label>
             <label>Color <input id="title-color" type="color" data-look="color"></label>
             <label>Second line <input id="title-accent" type="color" data-look="accent"></label>
             <label>Background <input id="title-box" type="color" data-look="box"></label>
+          </div>
+        </fieldset>
+        <fieldset class="clip-settings" id="title-moves" hidden>
+          <legend>Text animation</legend>
+          <div class="clip-fields">
+            <label>In <select id="title-animation" data-look="animation"></select></label>
+            <label>Out <select id="title-exit" data-look="exit"></select></label>
           </div>
         </fieldset>
         <fieldset class="clip-settings layer-settings" id="layer-settings" hidden>
@@ -207,7 +218,7 @@
           </div>
           <p class="layer-hint">Stack more by adding another; higher tracks apply on top. Drag the edges on the timeline to set when it runs.</p>
         </fieldset>
-        <section class="inspector-section">
+        <section class="inspector-section" id="trim-section">
           <h3><i data-icon="trim"></i>Trim</h3>
           <div class="trim-row">
             <label for="trim-in" id="trim-in-label">In point</label><input id="trim-in" type="text" autocomplete="off" spellcheck="false" inputmode="decimal">
@@ -234,6 +245,7 @@
             <label>Fade in (s) <input type="number" data-fade="fadeIn" min="0" step="any"></label>
             <label>Fade out (s) <input type="number" data-fade="fadeOut" min="0" step="any"></label>
           </div>
+          <label class="check-setting" id="voice-control" title="Less hum and hiss, and an even level. For speech, not for music"><input id="clean-voice" type="checkbox"> Clean up voice</label>
           <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
         </section>
         <fieldset class="clip-settings" id="speed-settings">
@@ -254,6 +266,7 @@
             <label>Rotation (°) <input type="number" data-transform="angle" min="-360" max="360" step=".1"></label>
             <label>Opacity (%) <input type="number" data-transform="opacity" data-percent min="0" max="100" step=".1"></label>
             <label>Sizing <select data-transform="fit"><option value="fit">Fit</option><option value="fill">Fill</option></select></label>
+            <label title="How the picture mixes with what is below it">Blend <select id="picture-blend"></select></label>
           </div>
           <div class="clip-fields check-settings">
             <label class="check-setting"><input type="checkbox" data-transform="flipX"> Flip horizontal</label>
@@ -276,6 +289,38 @@
             <button type="button" class="button secondary" id="keyframe-remove">Remove</button>
           </div>
           <label class="keyframe-picker">Jump to <select id="keyframe-jump"><option value="">Choose a keyframe</option></select></label>
+        </fieldset>
+        <fieldset class="clip-settings" id="mask-settings" hidden>
+          <legend>Mask</legend>
+          <div class="mask-shapes" id="mask-shapes" role="group" aria-label="Mask shape"></div>
+          <div id="mask-fields">
+            <div class="clip-fields">
+              <label>Position X (%) <input type="number" data-mask="x" data-percent min="-100" max="100" step=".1"></label>
+              <label>Position Y (%) <input type="number" data-mask="y" data-percent min="-100" max="100" step=".1"></label>
+              <label data-size>Width (%) <input type="number" data-mask="width" data-percent min="2" max="300" step=".1"></label>
+              <label data-size>Height (%) <input type="number" data-mask="height" data-percent min="2" max="300" step=".1"></label>
+              <label>Rotation (°) <input type="number" data-mask="angle" min="-360" max="360" step=".1"></label>
+            </div>
+            <label class="slider-row">Soft edge <input type="range" data-mask="feather" data-percent min="0" max="100" step="1"><output></output></label>
+            <label class="slider-row" data-round>Round corners <input type="range" data-mask="round" data-percent min="0" max="100" step="1"><output></output></label>
+            <label class="check-setting"><input type="checkbox" data-mask="invert"> Hide the inside instead</label>
+            <p class="layer-hint">Drag the mask on the preview to move it, and its corners to change its size.</p>
+          </div>
+        </fieldset>
+        <fieldset class="clip-settings" id="cutout-settings" hidden>
+          <legend>Cutout</legend>
+          <div class="clip-fields"><label>Remove <select id="key-color"><option value="">Nothing</option><option value="green">Green screen</option><option value="blue">Blue screen</option></select></label></div>
+          <label class="slider-row" id="key-strength-row">Strength <input type="range" id="key-strength" min="0" max="100" step="1"><output></output></label>
+          <p class="layer-hint">For footage filmed in front of a green or blue screen. Put it on a row above the new background.</p>
+        </fieldset>
+        <fieldset class="clip-settings" id="motion-settings" hidden>
+          <legend>Clip animation</legend>
+          <div class="clip-fields">
+            <label>In <select data-motion="motionIn"></select></label>
+            <label>In takes (s) <input type="number" data-motion-time="motionIn" min="0.1" max="5" step=".05"></label>
+            <label>Out <select data-motion="motionOut"></select></label>
+            <label>Out takes (s) <input type="number" data-motion-time="motionOut" min="0.1" max="5" step=".05"></label>
+          </div>
         </fieldset>
         <fieldset class="clip-settings" id="color-settings" hidden>
           <legend>Color</legend>
@@ -410,6 +455,44 @@
     </aside>
   </main>
 
+  <aside class="chat" id="claude-chat" aria-labelledby="chat-title" hidden>
+    <div class="panel-heading"><i data-icon="sparkles"></i><h2 id="chat-title">Claude</h2>
+      <button class="icon-button" id="chat-new" type="button" title="New chat" aria-label="New chat"><i data-icon="plus"></i></button>
+      <button class="icon-button" id="chat-settings" type="button" title="Chat settings" aria-label="Chat settings"><i data-icon="sliders"></i></button>
+      <button class="icon-button" id="chat-close" type="button" title="Close" aria-label="Close"><i data-icon="x"></i></button></div>
+    <div id="chat-options" hidden>
+      <p id="chat-ending"></p>
+      <button class="button secondary" id="chat-forget" type="button">Remove key</button>
+      <button class="button secondary" type="button" data-claude-app>Use the Claude app</button>
+    </div>
+    <form id="chat-setup" hidden>
+      <h3>Ask Claude for edits here</h3>
+      <p>Type what you want, and Claude does it on this timeline. You can change or undo everything it adds.</p>
+      <label for="chat-key">Your Claude API key</label>
+      <input id="chat-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required>
+      <p id="chat-key-problem" role="alert"></p>
+      <button class="button primary" id="chat-save">Turn on the chat</button>
+      <button class="chat-link" type="button" data-page="keys">Get a key from Anthropic</button>
+      <p>You pay Anthropic for what you use. Max, Ultra and Team plans include monthly API credits. <button class="chat-link" type="button" data-page="credits">How to claim them</button></p>
+      <p>Your messages, the project's text and the small frames Claude looks at go to Anthropic. Your video files stay on this computer. Windows encrypts the key.</p>
+      <hr>
+      <p>No key? You can also edit from the Claude app with your normal plan.</p>
+      <button class="button secondary" type="button" data-claude-app>Use the Claude app</button>
+    </form>
+    <div id="chat-log" role="log" aria-label="Chat with Claude" tabindex="0" hidden>
+      <div id="chat-ideas"><p>What should we do?</p>
+        <button type="button">Look at my video and suggest edits</button>
+        <button type="button">Write captions from what is said</button>
+        <button type="button">Add zooms and sounds at the best moments</button></div>
+    </div>
+    <form id="chat-form" hidden>
+      <textarea id="chat-text" rows="2" dir="auto" placeholder="Ask Claude for an edit" aria-label="Message to Claude"></textarea>
+      <div><select id="chat-model" aria-label="Claude model"></select><span id="chat-cost"></span>
+        <button class="icon-button" id="chat-send" title="Send (Enter)" aria-label="Send"><i data-icon="arrow-up"></i></button>
+        <button class="icon-button" id="chat-stop" type="button" title="Stop" aria-label="Stop" hidden><i data-icon="x"></i></button></div>
+    </form>
+  </aside>
+
   <section class="timeline" id="timeline" aria-labelledby="timeline-title">
     <div class="timeline-header">
       <div class="timeline-tools">
@@ -505,11 +588,21 @@
     </form>
   </dialog>
 
+  <div class="popup edit-menu" id="row-menu" role="menu" aria-label="New row" hidden>
+    <button type="button" role="menuitem" data-kind="video"><i data-icon="video"></i>Video or image row</button>
+    <button type="button" role="menuitem" data-kind="title"><i data-icon="text"></i>Text row</button>
+    <button type="button" role="menuitem" data-kind="filter"><i data-icon="sliders"></i>Filter row</button>
+    <button type="button" role="menuitem" data-kind="effect"><i data-icon="sparkles"></i>Effect row</button>
+    <button type="button" role="menuitem" data-kind="audio"><i data-icon="wave"></i>Audio row</button>
+  </div>
   <div class="popup edit-menu" id="edit-menu" role="menu" aria-label="Edit" hidden>
     <button type="button" role="menuitem" data-edit="cut">Cut<kbd>Ctrl X</kbd></button>
     <button type="button" role="menuitem" data-edit="copy">Copy<kbd>Ctrl C</kbd></button>
     <button type="button" role="menuitem" data-edit="paste">Paste<kbd>Ctrl V</kbd></button>
     <button type="button" role="menuitem" data-edit="duplicate">Duplicate<kbd>Ctrl D</kbd></button>
+    <hr>
+    <button type="button" role="menuitem" data-edit="copy-look">Copy look<kbd>Ctrl Shift C</kbd></button>
+    <button type="button" role="menuitem" data-edit="paste-look">Paste look<kbd>Ctrl Shift V</kbd></button>
     <hr>
     <button type="button" role="menuitem" data-edit="split">Split at playhead<kbd>S</kbd></button>
     <button type="button" role="menuitem" data-edit="freeze">Freeze frame<kbd>F</kbd></button>
@@ -524,6 +617,7 @@
     <dl class="shortcuts-list">
       <div><dt>Play / pause</dt><dd><kbd>Space</kbd></dd></div>
       <div><dt>Cut / copy / paste / duplicate</dt><dd><kbd>Ctrl X</kbd> <kbd>Ctrl C</kbd> <kbd>Ctrl V</kbd> <kbd>Ctrl D</kbd></dd></div>
+      <div><dt>Copy / paste the look of a clip</dt><dd><kbd>Ctrl Shift C</kbd> <kbd>Ctrl Shift V</kbd></dd></div>
       <div><dt>Select across tracks</dt><dd>Drag from empty timeline space</dd></div>
       <div><dt>Add to selection</dt><dd><kbd>Ctrl</kbd> + click or drag</dd></div>
       <div><dt>Step by one frame</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>

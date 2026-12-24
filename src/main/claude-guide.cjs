@@ -5,7 +5,10 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
 - add_filter: preset, start, end, [intensity 0-1], [track]. A color look over every video track below it.
 - add_effect: preset, start, end, [intensity], [zoom], [track]. For "zoom": zoom: {from, to (1 = full frame), x, y (0-1, the point to zoom on), ramp (seconds to get there; 0 = slow drift over the whole item), release (seconds back)}.
 - add_sound: sound (a library sound or an asset id), start, [end], [source_in], [volume 0-3], [fade_in], [fade_out], [track].
-- add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [muted], [speed], [fade_in], [fade_out], [color], [track], [move_others].
+- add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [clean_voice: true (less hum and hiss, even level; speech only)], [muted], [speed], [fade_in], [fade_out], [color], [mask], [blend], [cutout], [enter], [leave], [track], [move_others].
+  mask: {shape, x, y (the middle, as parts of the picture away from its own middle), width, height (parts of the picture), angle, feather 0-1, round 0-1, invert}. Shows one part of the picture. null removes it.
+  blend: how the picture mixes with the ones below, for example screen for light on black. cutout: {color: "green" or "blue", strength 0-1} removes a green or blue screen.
+  enter, leave: {kind, duration}. How a clip comes in and goes out.
   animate: [{at, [x], [y], [scale], [opacity]}] moves between points; x and y are parts of the canvas away from its middle.
 - change: id plus any of the fields above. source_in and source_out trim a clip.
 - remove: ids: [...], [move_others].
@@ -14,8 +17,8 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
 - set_canvas: [width, height], [background: "#rrggbb" or "blur"].
 - set_transition: after (id of a main clip), kind (null removes it), [duration].
 - set_caption_look: look, [clear_own_looks]. The look of every caption without its own.
-- set_track: track, [name], [hidden], [muted], [below: another track].
-look: {style, color, line2_color, animation, size (percent), x, y (percent of the canvas), anchor (the corner or side of the text that sits at x, y), font, bold, italic, stroke, outline, box, line2_size, highlight}.
+- set_track: track, [name], [hidden], [muted], [below or above: another track]. Any kind of track can go anywhere. A picture covers the text on the tracks below it, so text can stand behind a cut-out or a smaller picture. Filters and effects do not change text. Captions always stay on top.
+look: {style, color, line2_color, animation, exit, size (percent), x, y (percent of the canvas), anchor (the corner or side of the text that sits at x, y), font, bold, italic, stroke, outline, box, line2_size, highlight}.
 track takes an id or a name. A name that does not exist makes a new track with that name.
 When the main track gets longer or shorter, later items on other tracks move along unless move_others is false.`;
 
@@ -55,6 +58,7 @@ You and the user work on the same timeline. Their cut and their changes come fir
 - At a jump cut, change the zoom by about 0.15, so the jump looks meant.
 - Point at the face. Do not go past about 1.4 unless the source is larger than the canvas.
 - Let an opening action play in full first, then zoom with a soft sound. A freeze of about 0.3 seconds after it gives a card or a hook time to land.
+- "shake", "flash" and "glitch" are for a hit, a slam or a sudden cut: 0.3-0.7 seconds, with a sound, once or twice in a video. "dip" marks a jump in time. "film" and "camcorder" set a memory or a flashback apart.
 - One zoom at a time. Put overlays and cards on tracks above the effect track, so they do not zoom along.
 
 ## Color
@@ -63,6 +67,7 @@ You and the user work on the same timeline. Their cut and their changes come fir
 ## Sound
 - A sound effect only where something happens on screen: a zoom, a number, a message, a card. Start it on that exact frame. A few good ones beat many.
 - Effects sit under the voice. The library starts at a level that does. Go up to about 1 only for a slam.
+- Echo, hum or voices at different levels: clean_voice on the speech clips. Do it before you set the music level.
 - Music starts when the mood turns, for example when the solution arrives. Keep it around 0.1-0.15 under speech and 1.6 times that where nobody speaks. Fade it out at the end.
 - The export brings the whole video to -14 LUFS. Check loud laughs or shouts near the end on their own.
 

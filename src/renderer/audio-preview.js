@@ -1,6 +1,6 @@
 import { audioGain, clipSpeed, sourceAt } from './project-model.js';
 
-export function createAudioPreview(container, makeProxy, onFailure) {
+export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   const players = new Map();
   const proxies = new Map();
   const failed = new Set();
@@ -45,7 +45,21 @@ export function createAudioPreview(container, makeProxy, onFailure) {
     if (inside && moving && element.paused && !element.ended) element.play().catch(() => {});
   }
 
+  // Cleaned speech has its own file. If that fails, the clip plays its normal sound.
+  function useVoice(player, asset) {
+    const key = `${asset.preview} voice`;
+    if (!proxies.has(key)) proxies.set(key, makeVoice(asset.id));
+    player.voice = true;
+    proxies.get(key).then((source) => { if (players.get(player.entry.clip.id) === player) player.element.src = source; })
+      .catch(() => { proxies.delete(key); recover(player, asset); });
+  }
+
   async function recover(player, asset) {
+    if (player.voice && players.get(player.entry.clip.id) === player) {
+      player.voice = false;
+      player.element.src = asset.preview;
+      return;
+    }
     if (players.get(player.entry.clip.id) !== player) return;
     try {
       if (player.usingProxy) throw new Error('Audio preview failed.');
@@ -81,7 +95,8 @@ export function createAudioPreview(container, makeProxy, onFailure) {
     element.addEventListener('error', () => recover(player, asset));
     container.append(element);
     const proxy = proxies.get(asset.preview);
-    if (proxy) {
+    if (entry.clip.voice) useVoice(player, asset);
+    else if (proxy) {
       proxy.then((source) => {
         if (players.get(entry.clip.id) !== player) return;
         player.usingProxy = true;

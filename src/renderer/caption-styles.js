@@ -36,6 +36,8 @@ export const captionStyles = {
 export const captionAnimations = Object.freeze({
   none: 'None', pop: 'Pop', fade: 'Fade', slide: 'Slide up', words: 'Word by word'
 });
+// How a text leaves. Without one it is simply gone at its end.
+export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Shrink', slide: 'Slide down' });
 export const strokeLimit = 0.3;
 
 export const titlePresets = Object.freeze({
@@ -80,6 +82,7 @@ export function normalizeCaptionAppearance(appearance) {
     color: hexColor(appearance?.color) ?? preset.color,
     bold: typeof appearance?.bold === 'boolean' ? appearance.bold : preset.bold,
     italic: appearance?.italic === true, accent, animation,
+    ...(appearance?.exit !== 'none' && Object.hasOwn(captionExits, appearance?.exit ?? '') && { exit: appearance.exit }),
     ...(stroke !== undefined && stroke !== preset.stroke && { stroke }),
     ...(outline && outline !== preset.outline && { outline }),
     ...(box && box !== preset.box.color && { box }),
@@ -88,6 +91,7 @@ export function normalizeCaptionAppearance(appearance) {
 }
 
 export const textEntrance = 0.13;
+export const textLeave = 0.2;
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
 
 // Where a caption or title stands `elapsed` seconds after it starts. The preview draws this and the export
@@ -110,6 +114,8 @@ export function textState(item, appearance, elapsed) {
   const lit = appearance.highlight ? words.find(({ start, end }) => elapsed >= start && elapsed < end) : undefined;
   // One frame of head start, so the first frame of a caption is never empty.
   const entering = ['pop', 'fade', 'slide'].includes(animation) ? easeOut((elapsed + 1 / 30) / textEntrance) : 1;
+  const leaving = appearance.exit ? easeOut((item.end - item.start - elapsed) / textLeave) : 1;
+  if (leaving < Math.min(1, entering)) return { shown, accentFrom, lit, entering: leaving, animation: appearance.exit };
   return { shown, accentFrom, lit, entering, animation };
 }
 

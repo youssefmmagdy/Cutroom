@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { clipFades, clipSpeed, clipStep, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, sourceLimit, trackEntries } from './project-model.js';
+import { clipFades, clipSpeed, clipStep, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, roomFor, sourceLimit, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
 
@@ -8,10 +8,6 @@ const origin = 12;
 const fitZoom = 34;
 const tickSteps = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200];
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-
-// Tracks trade places only with their own kind; filter and effect tracks also trade with each other.
-export const swappable = (track, other) => Boolean(other) &&
-  (other.kind === track.kind || isLayerKind(other.kind) && isLayerKind(track.kind));
 
 export function retimeClip(clip, edge, value, asset) {
   const minimum = Math.min(clipStep(asset), clip.out - clip.in);
@@ -93,6 +89,10 @@ export function createTimeline(callbacks) {
   const marker = $('drop-marker');
   const rectangle = $('selection-rectangle');
   const timeline = $('timeline');
+  const rowMarker = node('div', 'row-marker');
+  const ghost = node('div', 'drop-ghost');
+  rowMarker.hidden = ghost.hidden = true;
+  content.append(rowMarker, ghost);
   let zoom = fitZoom;
   let pixels = 40;
   let entries = [];
@@ -242,8 +242,8 @@ export function createTimeline(callbacks) {
       ['locked', track.locked ? 'Unlock track' : 'Lock track', 'lock'],
       ...(track.kind !== 'audio' ? [['hidden', track.hidden ? 'Show track' : 'Hide track', 'eye']] : []),
       ...(track.kind !== 'title' && !isLayerKind(track.kind) ? [['muted', track.muted ? 'Unmute track' : 'Mute track', track.muted ? 'volume-off' : 'volume']] : []),
-      ['up', 'Move track up', 'arrow-up', !swappable(track, state.tracks[index - 1])],
-      ['down', 'Move track down', 'arrow-down', !swappable(track, state.tracks[index + 1])],
+      ['up', 'Move track up', 'arrow-up', !index],
+      ['down', 'Move track down', 'arrow-down', index === state.tracks.length - 1],
       ...(track.id !== mainTrackId && !track.clips.length ? [['remove', 'Remove empty track', 'trash', track.locked]] : [])
     ];
     for (const [action, label, picture, disabled] of actions) {
@@ -257,7 +257,17 @@ export function createTimeline(callbacks) {
       button.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i>`;
       controls.append(button);
     }
+    name.title = 'Drag to move this row. Click to put new items here';
     header.append(name, controls);
+    for (const [side, row, label] of [['above', index, 'New row above'], ['below', index + 1, 'New row below']]) {
+      const button = node('button', `row-add ${side}`);
+      button.type = 'button';
+      button.dataset.row = row;
+      button.title = label;
+      button.setAttribute('aria-label', `${label} ${track.name}`);
+      button.innerHTML = `<i class="dynamic-icon">${icon('plus')}</i>`;
+      header.append(button);
+    }
     return header;
   }
 
@@ -277,6 +287,7 @@ export function createTimeline(callbacks) {
       if (track && action) headers.querySelector(`[data-track="${track}"] [data-action="${action}"]`)?.focus();
       renderedTracks = state.tracks;
     }
+    for (const header of headers.children) header.classList.toggle('is-target', header.dataset.track === state.targetTrack);
     const videos = state.tracks.filter((track) => track.kind === 'video').length;
     const sounds = state.tracks.length - videos;
     document.body.style.setProperty('--extra-track-space', `${Math.min(198, (videos - 1) * 99 + Math.max(0, sounds - 1) * 53)}px`);
@@ -373,12 +384,63 @@ export function createTimeline(callbacks) {
     return nearest;
   }
 
-  function positionAt(clientX, clientY, id, time = timeAt(clientX)) {
-    const target = document.elementFromPoint(clientX, clientY)?.closest('[data-lane]');
-    const track = target?.dataset.lane;
+  // Which gap between the rows a height on screen belongs to, counted from the top.
+  const rowAt = (clientY) => [...lanes.children].filter((lane) => {
+    const { top, height } = lane.getBoundingClientRect();
+    return clientY > top + height / 2;
+  }).length;
+
+  // Where a dragged item lands: on the row under the pointer, or on a new row beside it. A new row is made near the edge
+  // of a row, on a row of another kind, and where the item has no room.
+  function positionAt(clientX, clientY, { id, kind, length = 0 }, time = timeAt(clientX)) {
+    const start = snapTime(time, id);
+    const end = snapTime(time + length, id) - length;
+    const at = Math.max(0, start === time || end !== time && Math.abs(end - time) < Math.abs(start - time) ? end : start);
+    const position = { time: at, index: dropIndex(timeAt(clientX)) };
+    const place = [...lanes.children].findIndex((lane) => {
+      const { top, bottom, height } = lane.getBoundingClientRect();
+      const edge = Math.min(12, height * 0.16);
+      return clientY >= top + edge && clientY <= bottom - edge;
+    });
+    const track = state.tracks[place];
+    if (track && track.kind === kind && !track.locked && (track.id === mainTrackId || roomFor(track.clips, { id, start: at, in: 0, out: length }))) {
+      position.track = track.id;
+    } else position.row = rowAt(clientY);
+    return position;
+  }
+
+  function showDrop({ track, row, time, index }, length = 0) {
+    clearDrop();
+    const top = content.getBoundingClientRect().top;
+    const lane = track && [...lanes.children].find((item) => item.dataset.lane === track);
+    if (lane) {
+      lane.classList.add('drop-target');
+      showMarker(track === mainTrackId ? entries[index]?.start ?? entries.at(-1)?.end ?? 0 : time);
+      if (track === mainTrackId) return;
+    } else showRow(row);
+    const edge = lane ? lane.getBoundingClientRect() : rowMarker.getBoundingClientRect();
+    Object.assign(ghost.style, { left: `${xAt(time)}px`, width: `${Math.max(4, length * pixels)}px`,
+      top: `${edge.top - top - (lane ? 0 : 6)}px`, height: `${lane ? edge.height - 1 : 15}px` });
+    ghost.hidden = false;
+  }
+
+  function showRow(row) {
+    const below = lanes.children[row]?.getBoundingClientRect();
+    const y = below ? below.top : lanes.lastElementChild.getBoundingClientRect().bottom;
+    rowMarker.style.top = `${y - content.getBoundingClientRect().top - 2}px`;
+    rowMarker.hidden = false;
+  }
+
+  function clearDrop() {
     lanes.querySelector('.drop-target')?.classList.remove('drop-target');
-    if (target) target.classList.add('drop-target');
-    return { track, index: dropIndex(timeAt(clientX)), time: Math.max(0, snapTime(time, id)) };
+    marker.hidden = rowMarker.hidden = ghost.hidden = true;
+  }
+
+  // Rows outside the view come closer while something is dragged to the upper or lower edge.
+  function scrollRows(clientY) {
+    const { top, bottom } = scroller.getBoundingClientRect();
+    if (clientY < top + ruler.offsetHeight + 14) scroller.scrollTop -= 9;
+    else if (clientY > bottom - 26) scroller.scrollTop += 9;
   }
 
   function selectionBlocks() {
@@ -481,9 +543,10 @@ export function createTimeline(callbacks) {
     if (dragging.kind === 'scrub') callbacks.seek(clamp(snapTime(timeAt(event.clientX)), 0, duration));
     if (dragging.kind === 'move' && (dragging.moved || Math.abs(delta) > 4 || Math.abs(event.clientY - dragging.clientY) > 4)) {
       dragging.moved = true;
-      const position = positionAt(event.clientX, event.clientY, dragging.clip.id, dragging.start + delta / pixels);
-      dragging.position = position;
-      showMarker(position.track === mainTrackId ? entries[position.index]?.start ?? entries.at(-1)?.end ?? 0 : position.time);
+      scrollRows(event.clientY);
+      const length = dragging.end - dragging.start;
+      dragging.position = positionAt(event.clientX, event.clientY, { id: dragging.clip.id, kind: dragging.track.kind, length }, dragging.start + delta / pixels);
+      showDrop(dragging.position, length);
       lanes.querySelector(`[data-clip="${dragging.clip.id}"]`)?.classList.add('dragging');
     }
     if (dragging.kind === 'trim' && (dragging.moved || Math.abs(delta) > 2)) {
@@ -494,7 +557,7 @@ export function createTimeline(callbacks) {
       const offset = aligned - (edge === 'in' ? start : end);
       const step = clipStep(asset);
       const value = Math.round((clip[edge] + offset * clipSpeed(clip)) / step) * step;
-      const draft = retimeClip(clip, edge, value, asset);
+      const draft = retimeClip(clip, edge, trimRoom(dragging.track, clip, edge, value), asset);
       dragging.value = draft[edge];
       render(callbacks.state(), draft, true);
       callbacks.trimPreview(clip.id, edge, dragging.value);
@@ -522,13 +585,13 @@ export function createTimeline(callbacks) {
     if (!dragging || event.pointerId !== dragging.pointerId) return;
     const gesture = dragging;
     dragging = null;
-    marker.hidden = true;
+    clearDrop();
     if (gesture.kind === 'rectangle') { finishRectangle(gesture, event); return; }
     if (event.type !== 'pointercancel' && gesture.moved) {
       if (gesture.kind === 'trim') callbacks.trim(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'caption') callbacks.trimCaption(gesture.cue.id, gesture.edge, gesture.value);
       if (gesture.kind === 'fade') callbacks.changeFade(gesture.clip.id, gesture.edge, gesture.value);
-      if (gesture.kind === 'move' && gesture.position?.track) callbacks.moveClip(gesture.clip.id, gesture.position);
+      if (gesture.kind === 'move' && gesture.position) callbacks.moveClip(gesture.clip.id, gesture.position);
     }
     if (gesture.kind !== 'scrub') {
       if (gesture.kind === 'trim') callbacks.restorePreview();
@@ -597,7 +660,41 @@ export function createTimeline(callbacks) {
     const button = event.target.closest('[data-cut]');
     if (button) callbacks.editTransition(button.dataset.cut);
   });
+  // A row moves by its name. A click on the name makes it the place for new items.
+  let carried;
+  headers.addEventListener('pointerdown', (event) => {
+    const header = event.target.closest('[data-track]');
+    if (!header || event.button !== 0 || event.target.closest('button')) return;
+    carried = { pointerId: event.pointerId, id: header.dataset.track, y: event.clientY, header };
+    headers.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  headers.addEventListener('pointermove', (event) => {
+    if (carried?.pointerId !== event.pointerId || !carried.moved && Math.abs(event.clientY - carried.y) <= 4) return;
+    carried.moved = true;
+    carried.header.classList.add('carried');
+    scrollRows(event.clientY);
+    carried.row = rowAt(event.clientY);
+    showRow(carried.row);
+  });
+  function dropRow(event) {
+    if (carried?.pointerId !== event.pointerId) return;
+    const { id, row, moved, header } = carried;
+    carried = undefined;
+    header.classList.remove('carried');
+    clearDrop();
+    if (event.type !== 'pointerup') return;
+    if (moved) callbacks.moveTrack(id, row);
+    else callbacks.aimTrack(id);
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) headers.addEventListener(type, dropRow);
   headers.addEventListener('click', (event) => {
+    const add = event.target.closest('[data-row]');
+    if (add) {
+      const { left, bottom } = add.getBoundingClientRect();
+      callbacks.rowMenu({ x: left, y: bottom + 4, row: Number(add.dataset.row) });
+      return;
+    }
     const action = event.target.closest('[data-action]')?.dataset.action;
     if (action) callbacks.trackAction(event.target.closest('[data-track]').dataset.track, action);
   });
@@ -684,32 +781,24 @@ export function createTimeline(callbacks) {
     event.dataTransfer.dropEffect = 'copy';
     if (!types.includes(mediaDragType)) return;
     timeline.classList.add('drag-over');
-    const position = positionAt(event.clientX, event.clientY);
-    showMarker(position.track && position.track !== mainTrackId || types.includes('application/x-cutroom-audio')
-      ? position.time : entries[position.index]?.start ?? entries.at(-1)?.end ?? 0);
+    const item = callbacks.dragged();
+    if (!item || !state) return;
+    scrollRows(event.clientY);
+    showDrop(positionAt(event.clientX, event.clientY, item), item.length);
   });
   timeline.addEventListener('dragleave', (event) => {
     if (timeline.contains(event.relatedTarget)) return;
     timeline.classList.remove('drag-over');
-    lanes.querySelector('.drop-target')?.classList.remove('drop-target');
-    marker.hidden = true;
+    clearDrop();
   });
   timeline.addEventListener('drop', (event) => {
     event.preventDefault();
     event.stopPropagation();
     timeline.classList.remove('drag-over');
-    marker.hidden = true;
-    lanes.querySelector('.drop-target')?.classList.remove('drop-target');
-    const libraryItems = event.dataTransfer.getData(mediaDragType);
-    if (libraryItems) {
-      let ids;
-      try { ids = JSON.parse(libraryItems); } catch { return; }
-      if (Array.isArray(ids)) {
-        const position = positionAt(event.clientX, event.clientY);
-        lanes.querySelector('.drop-target')?.classList.remove('drop-target');
-        callbacks.add(ids, position);
-      }
-    } else if (event.dataTransfer.files.length) callbacks.importFiles(Array.from(event.dataTransfer.files));
+    clearDrop();
+    const item = event.dataTransfer.types.includes(mediaDragType) && callbacks.dragged();
+    if (item) item.drop(positionAt(event.clientX, event.clientY, item));
+    else if (event.dataTransfer.files.length) callbacks.importFiles(Array.from(event.dataTransfer.files));
   });
 
   setZoom(fitZoom, true);

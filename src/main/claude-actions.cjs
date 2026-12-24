@@ -62,9 +62,9 @@ function createActions({ ask, project, media, importPaths, soundAsset, publicAss
   // Exports and transcripts take minutes, so Claude gets an answer early and asks again.
   function begin(name, work) {
     if (job?.running) throw new Error(`A ${job.name} is still running. Use check_job first.`);
-    const current = { name, running: true, progress: 0 };
+    const current = { name, running: true, progress: 0, controller: new AbortController() };
     job = current;
-    current.done = Promise.resolve().then(() => work((fraction) => { current.progress = fraction; }))
+    current.done = Promise.resolve().then(() => work((fraction) => { current.progress = fraction; }, current.controller))
       .then((result) => { current.result = result; }, (error) => { current.error = error.message; })
       .finally(() => { current.running = false; announce({ running: null }); });
     announce({ running: name });
@@ -140,9 +140,9 @@ function createActions({ ask, project, media, importPaths, soundAsset, publicAss
         cuts: [...new Set(cuts)].filter((time) => time > 0 && inside(time)).sort((a, b) => a - b) };
     },
     transcribe({ language = 'auto' }) {
-      return begin('transcript', async (advance) => {
+      return begin('transcript', async (advance, controller) => {
         const { project: current } = await project();
-        const lines = await transcribe(current, language, advance);
+        const lines = await transcribe(current, language, advance, controller);
         return { note: 'A rough machine transcript. Check the wording with the user before using it.', lines: lines.map(({ start, end, text, words = [] }) =>
           ({ start: round(start), end: round(end), text, words: words.map((word) => [text.slice(word.from, word.to), round(start + word.start), round(start + word.end)]) })) };
       });
@@ -173,8 +173,8 @@ function createActions({ ask, project, media, importPaths, soundAsset, publicAss
       for (const name of [...hide, ...show]) if (!names.has(name)) throw new Error(`There is no track "${name}".`);
       const [hidden, shown] = [hide, show].map((list) => new Set(list.map((name) => names.get(name))));
       const tracks = current.tracks.map((track) => hidden.has(track.id) ? { ...track, hidden: true, muted: true } : shown.has(track.id) ? { ...track, hidden: false, muted: false } : track);
-      return begin('export', async (advance) => {
-        await exportMovie({ ...current, tracks }, file, { size, fps, quality, captions, loudness }, advance);
+      return begin('export', async (advance, controller) => {
+        await exportMovie({ ...current, tracks }, file, { size, fps, quality, captions, loudness }, advance, controller);
         return { file };
       });
     },
@@ -196,12 +196,13 @@ function createActions({ ask, project, media, importPaths, soundAsset, publicAss
   };
 
   const quiet = new Set(['check_job', 'list_projects', 'get_project']);
-  return async (tool, args) => {
+  const act = async (tool, args) => {
     if (!Object.hasOwn(actions, tool) || tool === 'measureAll') throw new Error('This version of Cutroom does not know this request. Restart Claude to refresh the connection.');
     if (!quiet.has(tool) && !job?.running) announce({ running: tool });
     try { return await actions[tool](args); }
     finally { if (!quiet.has(tool) && !job?.running) announce({ running: null }); }
   };
+  return Object.assign(act, { stop: () => job?.controller.abort() });
 }
 
 module.exports = { createActions };

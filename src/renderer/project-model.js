@@ -29,6 +29,23 @@ export const colorProperties = Object.freeze({ brightness: [0, 2], contrast: [0,
 export const keyframeLimit = 200;
 export const neutralColor = Object.freeze({ brightness: 1, contrast: 1, saturation: 1, warmth: 0, light: 1 });
 export const filterPresets = Object.freeze({
+  // Bright looks: each one lifts the middle tones and keeps black and white in place.
+  bright: { name: 'Bright', detail: 'More light, natural color', swatch: '#fff2b8', color: { contrast: 1.02, saturation: 1.1, light: 1.3 } },
+  clean: { name: 'Clean white', detail: 'White walls, clear skin', swatch: '#ffffff', color: { brightness: 1.08, saturation: 1.04, light: 1.22 } },
+  glow: { name: 'Skin glow', detail: 'Soft, warm and bright faces', swatch: '#ffd9bd', color: { brightness: 1.03, contrast: 0.95, saturation: 1.08, warmth: 0.18, light: 1.3 } },
+  sunny: { name: 'Sunny day', detail: 'Bright, warm and rich', swatch: '#ffd75e', color: { brightness: 1.05, saturation: 1.22, warmth: 0.35, light: 1.24 } },
+  candy: { name: 'Candy', detail: 'Bright with strong color', swatch: '#ff8fb8', color: { brightness: 1.03, saturation: 1.5, light: 1.3 } },
+  crisp: { name: 'Crisp', detail: 'Bright with clear contrast', swatch: '#bfe8ff', color: { brightness: 1.06, contrast: 1.14, saturation: 1.15, light: 1.34 } },
+  garden: { name: 'Garden', detail: 'Fresh greens, lots of light', swatch: '#a9e05f',
+    color: { brightness: 0.98, light: 1.28, matrix: [[1.22, -0.05, 0.05], [0.02, 1.26, -0.03], [0.03, 0.1, 1.08]] } },
+  sky: { name: 'Clear sky', detail: 'Cool, bright blues', swatch: '#8fd0ff', color: { brightness: 1.05, saturation: 1.25, warmth: -0.25, light: 1.28 } },
+  airy: { name: 'Airy', detail: 'Very light and soft', swatch: '#eef6f2', color: { brightness: 1.12, contrast: 0.9, saturation: 1.05, light: 1.25 } },
+  pastel: { name: 'Pastel', detail: 'Pale, gentle color', swatch: '#e3d0ff', color: { brightness: 1.1, contrast: 0.82, saturation: 0.92, light: 1.22 } },
+  rose: { name: 'Rose', detail: 'Light with a touch of pink', swatch: '#ffc2d1',
+    color: { light: 1.28, matrix: [[1.1, 0.03, 0], [-0.02, 1.03, 0], [0.03, 0.02, 1.05]] } },
+  honey: { name: 'Honey', detail: 'Golden evening light', swatch: '#ffc266', color: { brightness: 1.04, saturation: 1.15, warmth: 0.65, light: 1.28 } },
+  daylight: { name: 'Bright film', detail: 'Warm film color, open shadows', swatch: '#f3dcae', color: { brightness: 1.04, contrast: 0.88, saturation: 1.18, warmth: 0.2, light: 1.25 } },
+  paper: { name: 'Bright black & white', detail: 'Light greys, no color', swatch: '#f2f2f2', color: { brightness: 1.05, contrast: 1.04, saturation: 0, light: 1.34 } },
   // Measured from a finished grade: bright middle tones, rich color, greens kept natural.
   fresh: { name: 'Fresh', detail: 'Bright, saturated spring color', swatch: '#b9d95a',
     color: { brightness: 0.872, contrast: 1.018, light: 1.18,
@@ -50,11 +67,76 @@ export const effectPresets = Object.freeze({
   zoomOut: { name: 'Slow zoom out', detail: 'Pull back across the layer', glyph: 'fit', adjustable: true },
   blur: { name: 'Blur', detail: 'Soften the whole frame', glyph: '=◌', adjustable: true },
   vignette: { name: 'Vignette', detail: 'Darken the edges', glyph: '=◍', adjustable: true },
-  mirror: { name: 'Mirror', detail: 'Flip the frame', glyph: 'transition', adjustable: false }
+  mirror: { name: 'Mirror', detail: 'Flip the frame', glyph: 'transition', adjustable: false },
+  shake: { name: 'Camera shake', detail: 'A hit or a loud moment', glyph: '=≋', adjustable: true, length: 0.6 },
+  flash: { name: 'White flash', detail: 'Bright, then back to the picture', glyph: '=✺', adjustable: true, length: 0.4 },
+  dip: { name: 'Dip to black', detail: 'Dark in the middle of the layer', glyph: '=◐', adjustable: true, length: 1 },
+  glitch: { name: 'Glitch', detail: 'Broken signal, split colors', glyph: '=▚', adjustable: true, length: 0.6 },
+  film: { name: 'Old film', detail: 'Grain, warm color, flicker', glyph: 'film', adjustable: true },
+  camcorder: { name: 'Camcorder', detail: 'REC sign, corners, scan lines', glyph: '=⏺', adjustable: false }
 });
 // Filter and effect tracks hold layers that change every video track beneath them while they run.
 export const layerPresets = Object.freeze({ filter: filterPresets, effect: effectPresets });
 export const isLayerKind = (kind) => Object.hasOwn(layerPresets, kind);
+// A mask shows one part of a picture. Its place and size are parts of the picture, so it follows every move and zoom.
+export const maskShapes = Object.freeze({ split: 'Split', strip: 'Strip', circle: 'Circle', box: 'Rectangle', heart: 'Heart', star: 'Star' });
+export const maskProperties = Object.freeze({ x: [-1, 1], y: [-1, 1], width: [0.02, 3], height: [0.02, 3], angle: [-360, 360], feather: [0, 1], round: [0, 1] });
+export const blendModes = Object.freeze({ 'source-over': 'Normal', lighten: 'Lighten', screen: 'Screen', 'color-dodge': 'Color dodge', lighter: 'Add',
+  darken: 'Darken', multiply: 'Multiply', 'color-burn': 'Color burn', overlay: 'Overlay', 'soft-light': 'Soft light', 'hard-light': 'Hard light' });
+// How a clip comes in or goes out. The same list serves both ends.
+export const clipMotions = Object.freeze({ fade: 'Fade', grow: 'Grow', shrink: 'Shrink', pop: 'Pop', left: 'Slide, left side', right: 'Slide, right side',
+  up: 'Slide, from below', down: 'Slide, from above', spin: 'Spin' });
+export const motionLimits = Object.freeze([0.1, 5]);
+
+// A new mask covers the middle of the picture; round shapes start out round.
+export function newMask(shape, asset, previous) {
+  const { width = 1, height = 1 } = asset ?? {};
+  const side = 0.7 * Math.min(width, height);
+  const even = !['split', 'strip', 'box'].includes(shape);
+  return { x: 0, y: 0, angle: 0, feather: 0, round: 0, invert: false, ...previous, shape,
+    width: even ? roundTime(side / width) : 0.7, height: even ? roundTime(side / height) : shape === 'strip' ? 0.4 : 0.7 };
+}
+
+// Keeps only what is valid of the mask, the blend mode, the cutout and the animations of a picture.
+export function pictureLooks({ mask, blend, key, motionIn, motionOut }) {
+  const number = (value, [low, high], fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
+  const motion = (value) => value && Object.hasOwn(clipMotions, value.kind) && { kind: value.kind, duration: number(value.duration, motionLimits, 0.5) };
+  const looks = {};
+  if (mask && Object.hasOwn(maskShapes, mask.shape)) {
+    const fallback = { width: 0.7, height: 0.7 };
+    looks.mask = { shape: mask.shape, ...Object.fromEntries(Object.entries(maskProperties).map(([name, limits]) => [name, number(mask[name], limits, fallback[name] ?? 0)])),
+      invert: Boolean(mask.invert) };
+  }
+  if (blend !== 'source-over' && Object.hasOwn(blendModes, blend ?? '')) looks.blend = blend;
+  if (key && ['green', 'blue'].includes(key.color)) looks.key = { color: key.color, strength: number(key.strength, [0, 1], 0.4) };
+  if (motion(motionIn)) looks.motionIn = motion(motionIn);
+  if (motion(motionOut)) looks.motionOut = motion(motionOut);
+  return looks;
+}
+
+// How far a clip is from its resting place, `since` seconds after it starts and `left` seconds before it ends.
+export function clipMotion({ motionIn, motionOut }, since, left) {
+  const rest = { x: 0, y: 0, scale: 1, angle: 0, opacity: 1 };
+  if (!motionIn && !motionOut) return rest;
+  const wanted = (motionIn?.duration ?? 0) + (motionOut?.duration ?? 0);
+  const fit = Math.min(1, Math.max(0.001, since + left) / wanted);
+  for (const [motion, elapsed] of [[motionIn, since], [motionOut, left]]) {
+    if (!motion) continue;
+    const progress = Math.min(1, Math.max(0, elapsed / (motion.duration * fit)));
+    const away = (1 - progress) ** 3;
+    if (!away) continue;
+    const { kind } = motion;
+    if (['fade', 'grow', 'shrink', 'spin'].includes(kind)) rest.opacity *= kind === 'fade' ? progress : 1 - away;
+    if (kind === 'grow') rest.scale *= 1 - 0.5 * away;
+    if (kind === 'shrink') rest.scale *= 1 + 0.6 * away;
+    if (kind === 'pop') rest.scale *= Math.max(0, 1 + 2.7 * (progress - 1) ** 3 + 1.7 * (progress - 1) ** 2);
+    if (kind === 'spin') { rest.angle -= Math.PI * away; rest.scale *= 1 - 0.6 * away; }
+    if (kind === 'left' || kind === 'right') rest.x += kind === 'left' ? -away : away;
+    if (kind === 'up' || kind === 'down') rest.y += kind === 'up' ? away : -away;
+  }
+  return rest;
+}
+
 export const isTimedKind = (kind) => kind === 'title' || isLayerKind(kind);
 
 export function propertyKeys(clip, name) {
@@ -95,7 +177,21 @@ export function scaledColor(color, intensity = 1) {
   return result;
 }
 
-// What a filter or effect layer does at a timeline moment: { color } or { zoom, blur, vignette, mirror }.
+// A steady pseudo-random number from 0 to 1, so the preview and the export show the same thing.
+export function chance(seed) {
+  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return value - Math.floor(value);
+}
+
+// A short push off the center that swings back and fades out. The small zoom keeps the edges out of sight.
+function shakeAt(elapsed, length, intensity) {
+  const force = intensity * (1 - Math.min(1, elapsed / length) ** 2);
+  const swing = (a, b, shift) => 0.6 * Math.sin(elapsed * a + shift) + 0.4 * Math.sin(elapsed * b + shift * 2);
+  return { zoom: 1 + shakeRange * force, x: 0.5 + 0.5 * swing(47, 83, 0.4), y: 0.5 + 0.5 * swing(59, 71, 1.9) };
+}
+const shakeRange = 0.09;
+
+// What a filter or effect layer does at a timeline moment: { color }, { zoom, x, y } or one of the other looks.
 export function layerLook(entry, time) {
   const { clip, track, start, end } = entry;
   const intensity = clip.intensity ?? 1;
@@ -112,6 +208,13 @@ export function layerLook(entry, time) {
     case 'blur': return intensity ? { blur: blurRange * intensity } : null;
     case 'vignette': return intensity ? { vignette: vignetteRange * intensity } : null;
     case 'mirror': return { mirror: true };
+    case 'shake': return intensity ? shakeAt(time - start, end - start, intensity) : null;
+    case 'flash': return { wash: '#ffffff', amount: intensity * (1 - Math.min(1, (time - start) / (end - start))) ** 2 };
+    case 'dip': return { wash: '#000000', amount: intensity * Math.min(1, 1.25 * Math.sin(Math.PI * Math.min(1, (time - start) / (end - start)))) };
+    case 'glitch': return intensity ? { glitch: intensity, beat: Math.floor((time - start) * 14 + 0.0001) } : null;
+    case 'film': return intensity ? { film: intensity, beat: Math.floor((time - start) * 18 + 0.0001),
+      color: scaledColor({ brightness: 1.02, contrast: 0.92, saturation: 0.68, warmth: 0.5 }, intensity) } : null;
+    case 'camcorder': return { camcorder: true, elapsed: time - start };
     default: return null;
   }
 }
@@ -212,6 +315,18 @@ export function trackEntries(track) {
   return entries.map((entry) => ({ ...entry, track }));
 }
 
+// Keeps a trimmed edge from running into the neighbour on the same row.
+export function trimRoom(track, clip, edge, value) {
+  if (track.id === mainTrackId) return value;
+  const end = clip.start + clipLength(clip);
+  if (edge === 'in') {
+    const before = Math.max(0, ...track.clips.filter((item) => item.id !== clip.id && item.start < clip.start).map((item) => item.start + clipLength(item)));
+    return Math.max(value, roundTime(clip.in - (clip.start - before) * clipSpeed(clip)));
+  }
+  const after = Math.min(...track.clips.filter((item) => item.id !== clip.id && item.start >= end - 0.000002).map((item) => item.start));
+  return Math.min(value, roundTime(clip.out + (after - end) * clipSpeed(clip)));
+}
+
 export function roomFor(clips, candidate) {
   const { start, end } = timedEntry(candidate);
   return start >= 0 && clips.every((clip) => clip.id === candidate.id ||
@@ -233,15 +348,24 @@ export function legacyTracks(clips = [], sounds = []) {
 }
 
 export function evaluate(project) {
-  const tracks = project.tracks.map((track) => ({ track, entries: trackEntries(track) }));
+  const tracks = project.tracks.map((track, row) => ({ track, entries: trackEntries(track).map((entry) => ({ ...entry, row })) }));
   const entries = tracks.flatMap((lane) => lane.entries);
   const pictures = entries.filter(({ track }) => track.kind === 'video' && !track.hidden);
   const visuals = entries.filter(({ track }) => (track.kind === 'video' || isLayerKind(track.kind)) && !track.hidden);
   const titles = entries.filter(({ track }) => track.kind === 'title' && !track.hidden).reverse()
-    .map(({ clip, start, end }, layer) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, layer,
+    .map(({ clip, start, end, row }) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, row, layer: (tracks.length - row) * 2,
       ...(clip.reveal && { reveal: clip.reveal }) }));
   const duration = entries.reduce((end, entry) => Math.max(end, entry.end), 0);
   return { tracks, entries, pictures, visuals, titles, duration };
+}
+
+// Rows are stacked: a picture covers the text in the rows below it. Splits what is on screen into groups of pictures,
+// bottom first, with text between them. Filters and effects change pictures only, so they run in every group.
+export function pictureGroups(visible, titles) {
+  const pictures = visible.filter(({ track }) => !isLayerKind(track.kind));
+  const rows = [...new Set(titles.map(({ row }) => row))].filter((row) => pictures.some((entry) => entry.row < row)).sort((a, b) => b - a);
+  return [Infinity, ...rows].map((top, index) => ({ row: top,
+    visible: rows.length ? visible.filter((entry) => isLayerKind(entry.track.kind) || entry.row < top && entry.row > (rows[index] ?? -1)) : visible }));
 }
 
 export function audioStems(entries, assets) {
@@ -377,14 +501,14 @@ export function adjustRipples(next, changes) {
 export const withClips = (project, id, clips) =>
   ({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, clips } : track) });
 
-export function addTrack(next, kind) {
+export function addTrack(next, kind, row) {
   const count = next.tracks.filter((track) => track.kind === kind && track.id !== mainTrackId).length;
   const labels = { video: 'Video', audio: 'Audio', title: 'Titles', filter: 'Filters', effect: 'Effects' };
   const plural = kind === 'title' || isLayerKind(kind);
   const track = makeTrack(crypto.randomUUID(), kind, plural && !count ? labels[kind] : `${labels[kind]} ${count + 1}`);
   const tracks = next.tracks.slice();
   // Titles sit on top; new filter and effect tracks go just below them so they cover every video track.
-  const index = kind === 'audio' ? tracks.length : kind === 'title' ? 0 : tracks.findIndex((lane) => lane.kind !== 'title');
+  const index = row !== undefined ? row : kind === 'audio' ? tracks.length : kind === 'title' ? 0 : tracks.findIndex((lane) => lane.kind !== 'title');
   tracks.splice(index, 0, track);
   return { next: { ...next, tracks }, track };
 }
@@ -398,8 +522,10 @@ export function splitClip(project, entry, asset, time) {
   const source = roundTime(between(Math.round(sourceAt(entry, time) / minimum) * minimum, clip.in + minimum, clip.out - minimum));
   const cutTime = start + (source - clip.in) / clipSpeed(clip);
   const right = { ...clip, id: crypto.randomUUID(), in: source, ...(clip.fadeIn && { fadeIn: 0 }) };
+  delete right.motionIn;
   if (right.start !== undefined) right.start = roundTime(cutTime);
   const left = { ...clip, out: source, ...(clip.fadeOut && { fadeOut: 0 }) };
+  delete left.motionOut;
   for (const piece of [left, right]) if (clip.fadeIn || clip.fadeOut) Object.assign(piece, clipFades(piece));
   const next = withClips(project, track.id, track.clips.flatMap((item) => item.id === clip.id ? [left, right] : item));
   if (track.id === mainTrackId) next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: right.id } : edit);
@@ -412,12 +538,14 @@ export function freezeClip(project, entry, asset, time, length) {
   const step = clipStep(asset);
   const source = roundTime(between(Math.round(sourceAt(entry, time) / step) * step, clip.in, clip.out));
   const cutTime = roundTime(start + (source - clip.in) / clipSpeed(clip));
-  const { speed, preservePitch, fadeIn, fadeOut, keyframes, start: placed, ...look } = clip;
+  const { speed, preservePitch, fadeIn, fadeOut, keyframes, start: placed, motionIn, motionOut, ...look } = clip;
   const still = { ...look, id: crypto.randomUUID(), in: 0, out: length, muted: true,
     freeze: roundTime(Math.min(source, asset.duration - step)), ...(keyframes && { transform: transformAt(clip, source) }) };
   const left = source - clip.in >= step - 0.000001 ? { ...clip, out: source, ...(fadeOut && { fadeOut: 0 }) } : null;
   const right = clip.out - source >= step - 0.000001
     ? { ...clip, id: left ? crypto.randomUUID() : clip.id, in: source, ...(left && fadeIn && { fadeIn: 0 }) } : null;
+  if (left) delete left.motionOut;
+  if (left && right) delete right.motionIn;
   const main = track.id === mainTrackId;
   if (!main) {
     still.start = cutTime;

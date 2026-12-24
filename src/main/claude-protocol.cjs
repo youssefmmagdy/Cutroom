@@ -100,4 +100,4 @@ function createServer({ call, send, version, started }) {
   };
 }
 
-module.exports = { createServer, tools };
+module.exports = { createServer, instructions, tools };

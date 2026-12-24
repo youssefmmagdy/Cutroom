@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, protocol, safeStorage, session, shell } = require('electron');
 const { randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
@@ -8,13 +8,14 @@ const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
 const { closePages, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createActions } = require('./claude-actions.cjs');
+const { createChat, models: chatModels } = require('./claude-chat.cjs');
 const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { titlePresets, captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
 const { animatedProperties, audioStems, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, defaultCanvas, defaultZoom, evaluate,
-  keyframeLimit, mainTrackId, neutralColor, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+  keyframeLimit, mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { soundFile, sounds } = require('../renderer/sound-library.js');
 
 const renderer = path.join(__dirname, '../renderer');
@@ -23,7 +24,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'sound-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js',
+  'picture-painter.js', 'sound-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -94,6 +95,7 @@ async function serve(request) {
       const id = Object.keys(sounds).find((name) => soundFile(name) === pathname.slice(1));
       if (id) return await streamFile(path.join(soundDir, soundFile(id)), request, mime[sounds[id].file]);
     }
+    if (hostname === 'projects') return await streamFile(await coverOf(pathname.slice(1)), request, 'image/jpeg');
     if (hostname === 'media') {
       const [, id, kind] = pathname.split('/');
       const asset = assets.get(id);
@@ -104,6 +106,7 @@ async function serve(request) {
           return await streamFile(asset.file, request, type || 'application/octet-stream');
         }
         if (kind === 'proxy') return await streamFile(asset.proxy, request, `${asset.kind}/mp4`);
+        if (kind === 'voice') return await streamFile(asset.voice, request, 'audio/mp4');
         if (kind === 'cover' && asset.kind !== 'audio') {
           const cover = await media.thumbnail(asset, cache, sampleDir);
           return await streamFile(cover, request, 'image/jpeg');
@@ -190,6 +193,7 @@ function validatedProject(project, registry) {
       if (fades.fadeIn || fades.fadeOut) Object.assign(result, fades);
     }
     if (clip.preservePitch === false) result.preservePitch = false;
+    if (clip.voice === true && asset.hasAudio) result.voice = true;
     if (clip.transform && kind === 'video') {
       const t = clip.transform;
       result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
@@ -200,6 +204,7 @@ function validatedProject(project, registry) {
       if (result.transform.left + result.transform.right >= 1 || result.transform.top + result.transform.bottom >= 1)
         throw new Error('Crop must leave part of the picture visible.');
     }
+    if (kind === 'video') Object.assign(result, pictureLooks(clip));
     if (kind === 'video' && clip.keyframes !== undefined) {
       if (!Array.isArray(clip.keyframes) || clip.keyframes.length > keyframeLimit) throw new Error('Invalid clip keyframes.');
       let previous = -1;
@@ -420,8 +425,49 @@ async function loadRecent() {
 async function listRecent() {
   return Promise.all(recent.filter((entry) => !entry.removed).sort((a, b) => b.opened - a.opened).map(async ({ file, ...entry }) => {
     const stat = await fs.stat(file).catch(() => null);
-    return { ...entry, missing: !stat?.isFile() };
+    if (!stat?.isFile()) return { ...entry, missing: true };
+    const { duration, picture } = await projectSummary(file, stat);
+    return { ...entry, missing: false, duration, cover: picture ? `cutroom://projects/${entry.id}?v=${Math.round(stat.mtimeMs)}` : null };
   }));
+}
+
+// The length of a saved project and the first picture of its edit, for the start page.
+const summaries = new Map();
+async function projectSummary(file, stat) {
+  const known = summaries.get(file);
+  if (known?.time === stat.mtimeMs) return known;
+  const summary = { time: stat.mtimeMs, duration: null, picture: null };
+  try {
+    if (stat.size > maxProjectBytes) return summary;
+    const { project, sources } = JSON.parse(await fs.readFile(file, 'utf8'));
+    const tracks = project.tracks ?? legacyTracks(project.clips, project.audioClips ?? []);
+    summary.duration = evaluate({ ...project, tracks }).duration;
+    const shown = tracks.filter(({ kind, hidden }) => kind === 'video' && !hidden);
+    const track = shown.find(({ id, clips }) => id === mainTrackId && clips.length) ?? shown.find(({ clips }) => clips.length);
+    const clip = track && (track.id === mainTrackId ? track.clips[0] : track.clips.toSorted((a, b) => a.start - b.start)[0]);
+    const source = clip && sources.find(({ id }) => id === clip.assetId);
+    if (source) {
+      const places = source.sampleKey ? [path.join(sampleDir, sampleFiles[source.sampleKey])]
+        : [source.relative && path.resolve(path.dirname(file), source.relative), source.file].filter(Boolean);
+      for (const place of places) {
+        if (!await fs.access(place).then(() => true, () => false)) continue;
+        summary.picture = { file: place, at: source.kind === 'image' ? 0 : Math.max(0, clip.freeze ?? clip.in + Math.min(0.2, (clip.out - clip.in) / 2)) };
+        break;
+      }
+    }
+  } catch {}
+  summaries.set(file, summary);
+  return summary;
+}
+
+// Covers are made one after another, so a long list does not keep the computer busy.
+let coverQueue = Promise.resolve();
+function coverOf(id) {
+  const picture = summaries.get(recentEntry(id)?.file)?.picture;
+  if (!picture) return Promise.reject(new Error('No picture.'));
+  const work = coverQueue.then(() => media.projectCover(picture, cache));
+  coverQueue = work.catch(() => {});
+  return work;
 }
 
 function setActiveProject(project, registry, file, version, time = 0) {
@@ -567,6 +613,43 @@ async function writeMovie(project, used, destination, options, controller, advan
   recentOutputs.add(destination);
 }
 
+// The chat uses a Claude API key that the user adds. Windows encrypts it for this account, and the window never gets it back.
+function connectChat(call) {
+  const file = path.join(app.getPath('userData'), 'claude-key.bin');
+  const key = async () => safeStorage.decryptString(await fs.readFile(file));
+  const url = app.isPackaged ? undefined : process.env.CUTROOM_CLAUDE_URL;
+  // Each message has a number, so the window can tell late news of an old chat from this one.
+  let round = 0;
+  // Windows has no Videos folder on some computers.
+  let folder = app.getPath('home');
+  try { folder = app.getPath('videos'); } catch {}
+  const chat = createChat({ fetch: net.fetch, url, key, call, folder, tell: (event) => tell('claude:chat', { ...event, round }) });
+  const status = async () => ({ models: chatModels, ending: await key().then((value) => value.slice(-4), () => null) });
+  handle('claude:chat-status', status);
+  handle('claude:chat-key', async (value) => {
+    const next = String(value ?? '').trim();
+    await chat.checkKey(next);
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows cannot encrypt the key on this computer, so Cutroom did not save it.');
+    await fs.writeFile(file, safeStorage.encryptString(next));
+    return status();
+  });
+  handle('claude:chat-forget', async () => { chat.fresh(); await fs.rm(file, { force: true }); return status(); });
+  // The end travels with the other events. An answer to this call could overtake the last words.
+  handle('claude:chat-send', async (text, model, next) => {
+    await chat.quiet();
+    round = next;
+    const end = await chat.send(text, model);
+    tell('claude:chat', { type: 'end', round: next, ...end });
+  });
+  handle('claude:chat-stop', () => chat.stop());
+  handle('claude:chat-new', () => chat.fresh());
+  handle('claude:chat-page', (page) => {
+    const pages = { keys: 'https://platform.claude.com/keys/api-keys', credits: 'https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers' };
+    if (Object.hasOwn(pages, page ?? '')) return shell.openExternal(pages[page]);
+  });
+  window.webContents.on('did-start-loading', () => chat.fresh());
+}
+
 // Everything Claude can reach. It is off until the user presses Connect in the Claude panel.
 function connectClaude() {
   const switchFile = path.join(app.getPath('userData'), 'claude.json');
@@ -587,10 +670,9 @@ function connectClaude() {
   }
   const call = createActions({ ask, project: current, media: () => assets, importPaths, soundAsset, recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
-    transcribe: (project, language, advance) => listen(project, language, new AbortController(), ({ fraction }) => advance(fraction)),
-    async exportMovie(project, file, options, advance) {
+    transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
+    async exportMovie(project, file, options, advance, controller) {
       busyCheck();
-      const controller = new AbortController();
       exportJob = controller;
       try { await writeMovie(project, await checkedSources(project), file, options, controller, advance); }
       finally { exportJob = null; }
@@ -626,6 +708,7 @@ function connectClaude() {
     for (const { reject } of questions.values()) reject(new Error('Cutroom restarted its window. Try again.'));
     questions.clear();
   });
+  connectChat(call);
   fs.readFile(switchFile, 'utf8').then((data) => { if (JSON.parse(data).on === true) return link.start(); }).catch(() => {});
 }
 
@@ -696,6 +779,11 @@ function connect() {
     const asset = assets.get(id);
     if (!asset || asset.missing) throw new Error('Source media unavailable.');
     return media.makePreview(asset);
+  });
+  handle('media:voice', async (id) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing || !asset.hasAudio) throw new Error('This clip has no sound to clean.');
+    return media.voicePreview(asset);
   });
   projectAction('project:save', saveProject);
   handle('captions:run', async (projectData, language) => {
@@ -778,7 +866,9 @@ app.whenReady().then(async () => {
   // A copy that was being written when the app closed is no use.
   for (const name of await fs.readdir(cache)) if (/\.[a-f\d-]{36}\.\w+$/.test(name)) await fs.rm(path.join(cache, name), { force: true }).catch(() => {});
   protocol.handle('cutroom', serve);
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  // The page may fill the screen with the preview. Everything else stays off.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, respond) =>
+    respond(permission === 'fullscreen' && contents === window?.webContents));
   session.defaultSession.setPermissionCheckHandler(() => false);
   Menu.setApplicationMenu(null);
   app.setAppUserModelId('studio.cutroom.editor');

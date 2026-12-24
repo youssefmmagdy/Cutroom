@@ -1,18 +1,21 @@
 import { fillIcons, icon } from './icons.js';
-import { createTimeline, mediaDragType, retimeClip, swappable, timecode } from './timeline.js';
+import { createTimeline, mediaDragType, retimeClip, timecode } from './timeline.js';
 import { createAudioPreview } from './audio-preview.js';
 import { createPreviewZoom } from './preview-zoom.js';
 import { createCaptionPanel } from './caption-panel.js';
 import { captionPlacement, captionStyles, defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance, titlePresets } from './caption-styles.js';
-import { animatedProperties, audioStems, canvasSize, clipFades, clipLength, clipSpeed, colorAdjustments, colorProperties, defaultCanvas, isLayerKind, isTimedKind, layerPresets, retimeCaption, splitCaption,
-  defaultTransform, evaluate, keyframeLimit, legacyTracks, mainTrackId, makeTrack, roomFor, roundTime as cleanTime,
-  sequence, sourceAt, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, isFrozen, layerZoom, placePicture, zoomProperties,
-  addTrack, adjustRipple, adjustRipples, clipStep, freezeClip, splitClip, withClips } from './project-model.js';
+import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, blendModes, canvasSize, clipFades,
+  clipLength, clipMotions, clipSpeed, clipStep, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
+  evaluate, freezeClip, isFrozen, isLayerKind, isTimedKind, keyframeLimit, layerPresets, layerZoom, legacyTracks,
+  mainTrackId, makeTrack, maskProperties, maskShapes, motionLimits, newMask, placePicture, retimeCaption, roomFor,
+  roundTime as cleanTime, sequence, sourceAt, splitCaption, splitClip, timedEntry, transformAt, transitionKinds,
+  transitionLimit, transitionWindows, trimRoom, withClips, zoomProperties } from './project-model.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview } from './picture-preview.js';
 import { createTitleEditor } from './title-editor.js';
 import { createEditingLibrary, stickers } from './editing-library.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
+import { createClaudeChat } from './claude-chat.js';
 import { createClaudePanel } from './claude-panel.js';
 
 const $ = (id) => document.getElementById(id);
@@ -67,9 +70,10 @@ let seenByClaude;
 
 fillIcons();
 
-const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy(id),
+let cleaning = false;
+const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy(id), (id) => bridge.voice(id),
   (name) => flash(`Unable to preview audio from ${name}.`, true));
-const picturePreview = createPicturePreview($('video'), (id) => bridge.proxy(id), notice,
+const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id) => bridge.proxy(id), notice,
   (name) => { if (!importBusy && !exportBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
 createPreviewZoom();
 const pictureControls = createPictureControls({
@@ -87,6 +91,12 @@ const pictureControls = createPictureControls({
     updatePreview();
     paintPictureControls();
   },
+  draftMask(entry, mask) { updatePreview({ ...entry, clip: { ...entry.clip, mask } }, sourceAt(entry, time)); },
+  finishMask(entry, mask) {
+    if (currentEntry()?.clip === entry.clip) replaceClip(entry.clip, { mask });
+    updatePreview();
+    paintPictureControls();
+  },
   cancel() { updatePreview(); paintPictureControls(); }
 });
 for (const [id, { name }] of Object.entries(transitionKinds)) $('transition-style').add(new Option(name, id));
@@ -100,12 +110,18 @@ const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 
 function state() {
   return { tracks: project.tracks, captions: project.captions, transitions: project.transitions,
-    selectedCaption: captionPanel.opened ? captionPanel.selection : null, assets, artwork, selectedClips, selectedCaptions, time };
+    selectedCaption: captionPanel.opened ? captionPanel.selection : null, assets, artwork, selectedClips, selectedCaptions, time, targetTrack };
 }
+
+// The row that new items go to first, chosen by a click on its name or by adding it.
+let targetTrack = null;
+// What is being dragged from the library: { kind, length, drop(position) }.
+let dragItem = null;
+document.addEventListener('dragend', () => { dragItem = null; });
 
 const timeline = createTimeline({
   state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveClip, trackAction, changeFade, editTransition,
-  openCaption: openTimelineCaption, editMenu,
+  openCaption: openTimelineCaption, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem,
   restorePreview: () => { seek(time); renderInspector(); }
 });
 
@@ -125,7 +141,14 @@ const editingLibrary = createEditingLibrary({
     audioLibrary = type === 'audio';
     renderMedia();
   },
-  apply: applyLibraryItem
+  apply: applyLibraryItem,
+  drag(type, id, data) {
+    const kind = { filters: 'filter', effects: 'effect', sounds: 'audio' }[type] ?? 'title';
+    const length = kind === 'audio' ? sounds[id].duration ?? 1 : layerPresets[kind]?.[id].length ?? 3;
+    data.setData(mediaDragType, '');
+    data.effectAllowed = 'copy';
+    dragItem = { kind, length, drop: (position) => applyLibraryItem(type, id, position) };
+  }
 });
 
 function setIcon(element, name) {
@@ -246,10 +269,10 @@ function renderMedia() {
     });
     card.addEventListener('dragstart', (event) => {
       const sources = selectedSources.has(id) ? selectedMediaIds() : [id];
-      event.dataTransfer.setData(mediaDragType, JSON.stringify(sources));
-      if (sources.every((assetId) => assets.get(assetId).kind === 'audio')) {
-        event.dataTransfer.setData('application/x-cutroom-audio', '');
-      }
+      event.dataTransfer.setData(mediaDragType, '');
+      const audio = sources.every((assetId) => assets.get(assetId).kind === 'audio');
+      dragItem = { kind: audio ? 'audio' : 'video', drop: (position) => add(sources, position),
+        length: sources.reduce((sum, assetId) => sum + clipLength(newClip(assets.get(assetId))), 0) };
       event.dataTransfer.effectAllowed = 'copy';
     });
     if (id === focusId) nextFocus = focus.classList.contains('media-add') ? action : pick;
@@ -306,8 +329,174 @@ function parseTrim(value) {
   return parts.reduce((value, part) => value * 60 + Number(part), 0);
 }
 
+// The settings of the selected item are sorted into tabs, and each kind of item has its own.
+const inspectorTabs = {
+  video: { Basic: ['trim-section', 'picture-settings', 'keyframe-settings', 'order-section'], Mask: ['mask-settings'], Cutout: ['cutout-settings'],
+    Audio: ['clip-audio-settings'], Speed: ['speed-settings'], Animation: ['motion-settings'], Adjust: ['color-settings'] },
+  audio: { Basic: ['trim-section', 'clip-audio-settings'], Speed: ['speed-settings'] },
+  title: { Text: ['title-settings', 'trim-section'], Animation: ['title-moves'] }
+};
+const tabbed = [...new Set(Object.values(inspectorTabs).flatMap((tabs) => Object.values(tabs).flat()))];
+const chosenTabs = {};
+
+function tabsFor({ track, clip }) {
+  const asset = assets.get(clip.assetId);
+  return Object.keys(inspectorTabs[track.kind] ?? {}).filter((name) => !(name === 'Audio' && (!asset?.hasAudio || isFrozen(clip)) || name === 'Speed' && isFrozen(clip)));
+}
+
+function openTab(entry) {
+  const tabs = tabsFor(entry);
+  return tabs.includes(chosenTabs[entry.track.kind]) ? chosenTabs[entry.track.kind] : tabs[0];
+}
+
+function renderTabs(entry) {
+  const bar = $('inspector-tabs');
+  const tabs = entry && !captionPanel.opened ? tabsFor(entry) : [];
+  bar.hidden = !tabs.length;
+  const open = tabs.length ? openTab(entry) : undefined;
+  if (bar.dataset.tabs !== tabs.join()) {
+    bar.dataset.tabs = tabs.join();
+    bar.replaceChildren(...tabs.map((name) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.role = 'tab';
+      button.dataset.tab = button.textContent = name;
+      return button;
+    }));
+  }
+  for (const button of bar.children) {
+    button.setAttribute('aria-selected', String(button.dataset.tab === open));
+    button.tabIndex = button.dataset.tab === open ? 0 : -1;
+  }
+  const shown = open ? inspectorTabs[entry.track.kind][open] : tabbed;
+  for (const id of tabbed) $(id).classList.toggle('other-tab', !shown.includes(id));
+}
+
+$('inspector-tabs').addEventListener('click', (event) => {
+  const entry = currentEntry();
+  const name = event.target.closest('[data-tab]')?.dataset.tab;
+  if (!entry || !name) return;
+  chosenTabs[entry.track.kind] = name;
+  $('inspector-content').scrollTop = 0;
+  renderTabs(entry);
+  paintPictureControls();
+});
+$('inspector-tabs').addEventListener('keydown', (event) => {
+  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+  if (!step) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const tabs = [...event.currentTarget.children];
+  const next = tabs[(tabs.indexOf(event.target) + step + tabs.length) % tabs.length];
+  next.click();
+  next.focus();
+});
+
+for (const [id, name] of Object.entries(blendModes)) $('picture-blend').add(new Option(name, id));
+for (const field of document.querySelectorAll('[data-motion]')) {
+  field.add(new Option('None', ''));
+  for (const [id, name] of Object.entries(clipMotions)) field.add(new Option(name, id));
+}
+const maskGlyphs = { '': '<path d="M5 5l14 14"/><circle cx="12" cy="12" r="9.5"/>', split: '<path d="M3 13h18" /><path d="M4 4h16v9H4z" fill="currentColor"/>',
+  strip: '<path d="M3 8h18v8H3z" fill="currentColor"/>', circle: '<circle cx="12" cy="12" r="8" fill="currentColor"/>', box: '<rect x="4" y="6" width="16" height="12" rx="1.5" fill="currentColor"/>',
+  heart: '<path d="M12 20C8 17 3 13.500 3 8.800A4.700 4.700 0 0 1 12 7a4.700 4.700 0 0 1 9 1.800C21 13.500 16 17 12 20Z" fill="currentColor"/>',
+  star: '<path d="m12 3 2.700 5.800 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.8Z" fill="currentColor"/>' };
+$('mask-shapes').append(...Object.entries({ '': 'None', ...maskShapes }).map(([id, name]) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.shape = id;
+  button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${maskGlyphs[id]}</svg><span>${name}</span>`;
+  return button;
+}));
+
+// Mask, cutout, blend mode and animations of the selected picture.
+function renderLooks({ clip, track }, asset) {
+  const locked = track.locked || asset?.missing;
+  for (const id of ['mask-settings', 'cutout-settings', 'motion-settings']) {
+    $(id).hidden = track.kind !== 'video';
+    $(id).disabled = locked;
+  }
+  if (track.kind !== 'video') return;
+  const { mask, key } = clip;
+  $('picture-blend').value = clip.blend ?? 'source-over';
+  for (const button of $('mask-shapes').children) button.setAttribute('aria-pressed', String(button.dataset.shape === (mask?.shape ?? '')));
+  $('mask-fields').hidden = !mask;
+  const slide = (input, value) => {
+    input.value = value;
+    input.style.setProperty('--fill', `${value}%`);
+    input.nextElementSibling.value = `${Math.round(value)}%`;
+  };
+  for (const input of mask ? $('mask-fields').querySelectorAll('[data-mask]') : []) {
+    const value = mask[input.dataset.mask];
+    if (input.type === 'checkbox') input.checked = value;
+    else if (input.type === 'range') slide(input, value * 100);
+    else input.value = input.dataset.percent !== undefined ? Math.round(value * 1000) / 10 : value;
+  }
+  for (const label of $('mask-fields').querySelectorAll('[data-size]')) label.hidden = mask?.shape === 'split' || mask?.shape === 'strip' && Boolean(label.querySelector('[data-mask=width]'));
+  $('mask-fields').querySelector('[data-round]').hidden = mask?.shape !== 'box';
+  $('key-color').value = key?.color ?? '';
+  $('key-strength-row').hidden = !key;
+  if (key) slide($('key-strength'), key.strength * 100);
+  for (const field of $('motion-settings').querySelectorAll('[data-motion]')) field.value = clip[field.dataset.motion]?.kind ?? '';
+  for (const field of $('motion-settings').querySelectorAll('[data-motion-time]')) {
+    field.disabled = !clip[field.dataset.motionTime];
+    field.value = clip[field.dataset.motionTime]?.duration ?? 0.5;
+  }
+}
+
+const pictureEntry = () => { const entry = currentEntry(); return entry?.track.kind === 'video' && !entry.track.locked ? entry : undefined; };
+$('mask-shapes').addEventListener('click', (event) => {
+  const shape = event.target.closest('[data-shape]')?.dataset.shape;
+  const entry = pictureEntry();
+  if (shape === undefined || !entry || (entry.clip.mask?.shape ?? '') === shape) return;
+  replaceClip(entry.clip, { mask: shape ? newMask(shape, assets.get(entry.clip.assetId), entry.clip.mask) : undefined });
+});
+function maskFrom({ clip }, field) {
+  const name = field.dataset.mask;
+  if (field.type === 'checkbox') return { ...clip.mask, [name]: field.checked };
+  if (!Number.isFinite(field.valueAsNumber)) return clip.mask;
+  return { ...clip.mask, [name]: clamp(field.valueAsNumber / (field.dataset.percent !== undefined ? 100 : 1), ...maskProperties[name]) };
+}
+$('mask-fields').addEventListener('change', (event) => {
+  const entry = pictureEntry();
+  if (entry?.clip.mask && event.target.dataset.mask) replaceClip(entry.clip, { mask: maskFrom(entry, event.target) });
+  renderInspector();
+});
+// Sliders show their result while they move.
+for (const id of ['mask-fields', 'cutout-settings']) $(id).addEventListener('input', (event) => {
+  const entry = pictureEntry();
+  if (!entry || event.target.type !== 'range') return;
+  const { value } = event.target;
+  event.target.style.setProperty('--fill', `${value}%`);
+  event.target.nextElementSibling.value = `${value}%`;
+  if (time < entry.start || time >= entry.end) return;
+  pause();
+  const look = event.target.id === 'key-strength' ? { key: { ...entry.clip.key, strength: value / 100 } } : { mask: maskFrom(entry, event.target) };
+  updatePreview({ ...entry, clip: { ...entry.clip, ...look } }, sourceAt(entry, time));
+});
+$('cutout-settings').addEventListener('change', () => {
+  const entry = pictureEntry();
+  const color = $('key-color').value;
+  if (entry) replaceClip(entry.clip, { key: color ? { color, strength: entry.clip.key ? $('key-strength').valueAsNumber / 100 : 0.4 } : undefined });
+  renderInspector();
+});
+$('picture-blend').addEventListener('change', (event) => {
+  const entry = pictureEntry();
+  if (entry) replaceClip(entry.clip, { blend: event.target.value === 'source-over' ? undefined : event.target.value });
+});
+$('motion-settings').addEventListener('change', ({ target }) => {
+  const entry = pictureEntry();
+  const name = target.dataset.motion ?? target.dataset.motionTime;
+  if (!entry || !name) return;
+  const old = entry.clip[name];
+  if (target.dataset.motion) replaceClip(entry.clip, { [name]: target.value ? { kind: target.value, duration: old?.duration ?? 0.5 } : undefined });
+  else if (old && Number.isFinite(target.valueAsNumber)) replaceClip(entry.clip, { [name]: { ...old, duration: clamp(target.valueAsNumber, ...motionLimits) } });
+  renderInspector();
+});
+
 function renderInspector() {
   const entry = currentEntry();
+  renderTabs(entry);
   $('inspector-content').hidden = !entry || captionPanel.opened;
   $('inspector-empty').hidden = Boolean(entry) || captionPanel.opened;
   if (!entry || captionPanel.opened) return;
@@ -321,6 +510,7 @@ function renderInspector() {
   if (isLayer) renderLayerSettings(entry);
   const asset = assets.get(clip.assetId);
   if (!asset && !timedOnly) return;
+  renderLooks(entry, asset);
   const independent = track.kind === 'audio';
   const cover = artwork.get(clip.assetId)?.cover;
   $('clip-cover').style.backgroundImage = cover ? `url("${cover}")` : '';
@@ -350,6 +540,9 @@ function renderInspector() {
   $('clip-audio').disabled = !asset?.hasAudio || asset.missing || track.locked;
   $('volume').disabled = !asset?.hasAudio || clip.muted || asset.missing || track.locked;
   if ($('volume') !== document.activeElement) $('volume').value = Math.round((clip.volume ?? 1) * 100);
+  $('voice-control').hidden = !asset?.hasAudio;
+  $('clean-voice').checked = Boolean(clip.voice);
+  $('clean-voice').disabled = asset?.missing || track.locked || clip.muted || cleaning;
   $('detach-audio').hidden = independent || !asset?.hasAudio;
   $('detach-audio').disabled = asset?.missing || track.locked || clip.muted;
   paintVolume($('volume').value);
@@ -510,7 +703,7 @@ function paintPictureControls() {
   const visible = entry?.track.kind === 'video' && !entry.track.hidden && !entry.track.locked &&
     asset && !asset.missing && !playing && !captionPanel.opened && time >= entry.start && time < entry.end;
   pictureControls.render(visible ? entry : null, asset, ...canvasSize(project, assets),
-    visible ? transformAt(entry.clip, keyframeTime(entry)) : undefined);
+    visible ? transformAt(entry.clip, keyframeTime(entry)) : undefined, visible && openTab(entry) === 'Mask' ? entry.clip.mask : undefined);
 }
 
 function refresh() {
@@ -534,7 +727,6 @@ function refresh() {
   for (const id of ['play', 'previous-cut', 'previous-frame', 'next-cut', 'next-frame', 'preview-audio', 'fullscreen', 'save-cover']) $(id).disabled = !allEntries.length;
   const [width, height] = canvasSize(project, assets);
   const aspect = width / height;
-  $('aspect').hidden = !allEntries.length;
   $('aspect').textContent = Math.abs(aspect - 16 / 9) < 0.015 ? '16:9'
     : Math.abs(aspect - 9 / 16) < 0.015 ? '9:16'
       : Math.abs(aspect - 1) < 0.01 ? '1:1'
@@ -554,7 +746,7 @@ function refresh() {
   $('text-stage').style.height = `${height}px`;
   fitText();
   audioPreview.setTimeline(audioStems(allEntries, assets).map(timedEntry), assets);
-  picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, transitionWindows(project, assets), background);
+  picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, transitionWindows(project, assets), background, evaluated.titles);
   titleEditor.setTimeline(evaluated.titles);
   updatePreview();
   renderMedia();
@@ -637,7 +829,16 @@ function applyEdit(next, id, at) {
   else { blockedEdit(); seek(time); renderInspector(); }
 }
 
-function addTitle(preset = 'hook', sticker) {
+// The row for a new clip: where it was dropped, the chosen row, another one with room, or a new one.
+function rowFor(kind, clips, position, next = project) {
+  const free = (lane) => lane.kind === kind && lane.id !== mainTrackId && !lane.locked && clips.every((clip) => roomFor(lane.clips, clip));
+  if (position?.row !== undefined) return addTrack(next, kind, position.row);
+  const wanted = next.tracks.find((lane) => lane.id === (position?.track ?? targetTrack) && lane.kind === kind);
+  const track = wanted && free(wanted) ? wanted : position?.track ? undefined : next.tracks.find((lane) => free(lane) && !lane.hidden);
+  return track ? { next, track } : addTrack(next, kind, wanted ? next.tracks.indexOf(wanted) : undefined);
+}
+
+function addTitle(preset = 'hook', sticker, position) {
   if (project.tracks.reduce((count, track) => count + track.clips.length, 0) >= 1500) {
     flash('This project has reached its clip limit.', true);
     return;
@@ -646,11 +847,9 @@ function addTitle(preset = 'hook', sticker) {
     text: sticker.text,
     appearance: { style: 'gold', color: sticker.color, layout: { scale: 175, x: 50, y: 46, alignment: 5 } }
   } : titlePresets[preset];
-  const clip = { id: crypto.randomUUID(), start: cleanTime(time), in: 0, out: 3, text, preset,
+  const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: 3, text, preset,
     appearance: normalizeCaptionAppearance(appearance) };
-  let next = project;
-  let track = project.tracks.find((lane) => lane.kind === 'title' && !lane.locked && !lane.hidden && roomFor(lane.clips, clip));
-  if (!track) ({ next, track } = addTrack(next, 'title'));
+  const { next, track } = rowFor('title', [clip], position);
   captionPanel.close();
   commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
   if (!sticker) {
@@ -659,20 +858,20 @@ function addTitle(preset = 'hook', sticker) {
   }
 }
 
-function applyLibraryItem(type, id) {
+function applyLibraryItem(type, id, position) {
   if (navigating) return;
-  if (type === 'text') { addTitle(id); return; }
-  if (type === 'stickers') { addTitle('hook', stickers[id]); return; }
+  if (type === 'text') { addTitle(id, undefined, position); return; }
+  if (type === 'stickers') { addTitle('hook', stickers[id], position); return; }
   if (type === 'captions') { openCaptionTool(id); return; }
-  if (type === 'sounds') { addSound(id); return; }
+  if (type === 'sounds') { addSound(id, position); return; }
   if (type === 'canvas') {
     $('canvas-mode').value = id;
     $('canvas-mode').dispatchEvent(new Event('change'));
-    if (id === 'custom') $('canvas-width').focus();
+    if (id === 'custom') { canvasMenu(true); $('canvas-width').focus(); }
     return;
   }
   if (type === 'filters' || type === 'effects') {
-    addLayer(type === 'filters' ? 'filter' : 'effect', id);
+    addLayer(type === 'filters' ? 'filter' : 'effect', id, position);
     return;
   }
   const entry = currentEntry();
@@ -705,9 +904,8 @@ function applyLibraryItem(type, id) {
   }
 }
 
-async function addSound(id) {
+async function addSound(id, position = { time }) {
   const currentGeneration = generation;
-  const position = { time };
   try {
     const asset = await bridge.sound(id);
     if (generation !== currentGeneration) return;
@@ -777,18 +975,16 @@ function placeZoomPoint({ x, y }) {
   $('zoom-point').style.top = `${y * 100}%`;
 }
 
-function addLayer(kind, preset) {
+function addLayer(kind, preset, position) {
   if (project.tracks.reduce((count, track) => count + track.clips.length, 0) >= 1500) {
     flash('This project has reached its clip limit.', true);
     return;
   }
-  const clip = { id: crypto.randomUUID(), start: cleanTime(time), in: 0, out: 3, preset, intensity: 1 };
-  let next = project;
-  let track = project.tracks.find((lane) => lane.kind === kind && !lane.locked && !lane.hidden && roomFor(lane.clips, clip));
-  if (!track) ({ next, track } = addTrack(next, kind));
+  const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: layerPresets[kind][preset].length ?? 3, preset, intensity: 1 };
+  const { next, track } = rowFor(kind, [clip], position);
   captionPanel.close();
   commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
-  flash(`Added ${layerPresets[kind][preset].name} at the playhead. Drag its edges on the timeline to change when it runs.`);
+  flash(`Added ${layerPresets[kind][preset].name}${position ? '' : ' at the playhead'}. Drag its edges on the timeline to change when it runs.`);
 }
 
 function renderLayerSettings(entry) {
@@ -851,13 +1047,55 @@ function trackAction(id, action) {
     const tracks = project.tracks.slice();
     const from = tracks.indexOf(track);
     const to = from + (action === 'up' ? -1 : 1);
-    if (!swappable(track, tracks[to])) return;
+    if (!tracks[to]) return;
     [tracks[from], tracks[to]] = [tracks[to], tracks[from]];
     commit({ ...project, tracks });
   } else if (['locked', 'hidden', 'muted'].includes(action)) {
     commit({ ...project, tracks: project.tracks.map((lane) => lane === track ? { ...lane, [action]: !lane[action] } : lane) });
   }
 }
+
+function moveTrack(id, row) {
+  const from = project.tracks.findIndex((track) => track.id === id);
+  const to = row > from ? row - 1 : row;
+  if (from < 0 || to === from) return;
+  const tracks = project.tracks.toSpliced(from, 1);
+  tracks.splice(to, 0, project.tracks[from]);
+  commit({ ...project, tracks });
+}
+
+function aimTrack(id) {
+  targetTrack = id === targetTrack || id === mainTrackId ? null : id;
+  timeline.render(state());
+}
+
+// Asks what the new row is for.
+function rowMenu({ x, y, row }) {
+  if (navigating) return;
+  const menu = $('row-menu');
+  menu.dataset.row = row;
+  menu.hidden = false;
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.querySelector('button').focus();
+}
+
+$('row-menu').addEventListener('click', (event) => {
+  const kind = event.target.closest('[data-kind]')?.dataset.kind;
+  if (!kind) return;
+  $('row-menu').hidden = true;
+  const { next, track } = addTrack(project, kind, Number($('row-menu').dataset.row));
+  targetTrack = track.id;
+  commit(next);
+});
+$('row-menu').addEventListener('keydown', (event) => {
+  const items = [...$('row-menu').querySelectorAll('button')];
+  const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+  if (step) items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+  if (event.key === 'Escape') $('row-menu').hidden = true;
+  if (step || event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); }
+});
+document.addEventListener('pointerdown', (event) => { if (!event.target.closest('#row-menu')) $('row-menu').hidden = true; }, true);
 
 function insertSources(sources, items, position) {
   const groups = { video: [], audio: [] };
@@ -868,10 +1106,11 @@ function insertSources(sources, items, position) {
   for (const [kind, clips] of Object.entries(groups)) {
     if (!clips.length) continue;
     const requested = next.tracks.find((track) => track.id === position?.track && track.kind === kind);
+    const aimed = position?.row !== undefined || !position?.track && next.tracks.some((track) => track.id === targetTrack && track.kind === kind);
     const startTime = cleanTime(position?.time ?? time);
     const cutIndex = entries.findIndex((entry) => cleanTime(entry.start) === startTime);
     const atMainCut = cutIndex >= 0 || startTime === cleanTime(entries.at(-1)?.end ?? 0);
-    let track = requested ?? (kind === 'video' && (position || atMainCut) ? mainTrack() : undefined);
+    let track = requested ?? (kind === 'video' && !aimed && (position || atMainCut) ? mainTrack() : undefined);
     if (track?.locked) { blockedEdit(); return commit({ ...project, items }); }
     const length = clips.reduce((sum, clip) => sum + clipLength(clip), 0);
     if (track?.id === mainTrackId) {
@@ -885,10 +1124,7 @@ function insertSources(sources, items, position) {
     } else {
       let start = startTime;
       for (const clip of clips) { clip.start = start; start = cleanTime(start + clipLength(clip)); }
-      const fits = (lane) => clips.every((clip) => roomFor(lane.clips, clip));
-      if (requested && !fits(requested)) { blockedEdit(); return commit({ ...project, items }); }
-      if (!track) track = next.tracks.find((lane) => lane.id !== mainTrackId && lane.kind === kind && !lane.locked && fits(lane));
-      if (!track) ({ next, track } = addTrack(next, kind));
+      ({ next, track } = rowFor(kind, clips, requested || position?.row !== undefined ? position : undefined, next));
       next = changeTrack(track.id, [...track.clips, ...clips], next);
       if (!first) { first = clips[0]; at = first.start; }
     }
@@ -961,6 +1197,7 @@ function moveClip(id, position) {
   const entry = findEntry(id);
   if (!entry || entry.track.locked) return;
   const { track: origin, clip } = entry;
+  if (position.row !== undefined) return moveToNewRow(entry, position);
   const target = project.tracks.find((track) => track.id === position.track);
   if (!target || target.kind !== origin.kind || target.locked) { blockedEdit(); return; }
   const length = clipLength(clip);
@@ -982,8 +1219,31 @@ function moveClip(id, position) {
   } else {
     const moved = { ...clip, start: cleanTime(Math.max(0, position.time)) };
     if (!roomFor(clips, moved)) return applyEdit(null);
-    applyEdit(changeTrack(target.id, [...clips, moved], next), id);
+    applyEdit(tidyRow(changeTrack(target.id, [...clips, moved], next), origin.id), id);
   }
+}
+
+// A row that a move left empty goes away, except the main one and the last one for sound.
+function tidyRow(next, id) {
+  const track = next.tracks.find((lane) => lane.id === id);
+  if (track.clips.length || id === mainTrackId || track.kind === 'audio' && next.tracks.filter(({ kind }) => kind === 'audio').length === 1) return next;
+  return { ...next, tracks: next.tracks.filter((lane) => lane !== track) };
+}
+
+function moveToNewRow({ clip, track: origin, end }, { row, time: at }) {
+  const moved = { ...clip, start: cleanTime(Math.max(0, at)) };
+  const from = project.tracks.indexOf(origin);
+  if (origin.id !== mainTrackId && origin.clips.length === 1) {
+    // The only clip of a row takes its row along.
+    const tracks = project.tracks.toSpliced(from, 1);
+    tracks.splice(row > from ? row - 1 : row, 0, { ...origin, clips: [moved] });
+    return applyEdit({ ...project, tracks }, clip.id);
+  }
+  let next = changeTrack(origin.id, origin.clips.filter((item) => item.id !== clip.id));
+  if (origin.id === mainTrackId) next = adjustRipple(next, end, -clipLength(clip));
+  if (!next) return applyEdit(null);
+  const added = addTrack(next, origin.kind, row);
+  applyEdit(changeTrack(added.track.id, [moved], added.next), clip.id);
 }
 
 function moveOne(direction) {
@@ -1023,6 +1283,44 @@ function copyClips() {
   clipboard = copy;
   const count = copy.chosen.length + copy.captions.length;
   flash(`Copied ${count} ${count === 1 ? 'item' : 'items'}.`);
+}
+
+// The look of a clip without its place, its length and its source.
+let copiedLook;
+const lookKeys = { title: ['appearance'], layer: ['intensity', 'zoom'], sound: ['volume', 'fadeIn', 'fadeOut', 'voice'], picture: ['color', 'transform', 'mask', 'blend', 'key', 'motionIn', 'motionOut'] };
+const lookKind = (kind) => isLayerKind(kind) ? 'layer' : kind;
+const looksOf = (kind) => kind === 'video' ? [...lookKeys.picture, ...lookKeys.sound] : kind === 'audio' ? lookKeys.sound : lookKeys[lookKind(kind)];
+
+function copyLook() {
+  const entry = currentEntry();
+  if (!entry) return flash('Select a clip to copy its look.', true);
+  const { clip, track } = entry;
+  copiedLook = { kind: lookKind(track.kind), preset: clip.preset, values: Object.fromEntries(looksOf(track.kind).map((key) => [key, structuredClone(clip[key])])) };
+  flash('Copied the look. Select other clips and press Ctrl+Shift+V.');
+}
+
+function pasteLook() {
+  if (!copiedLook) return flash('Copy the look of a clip first, with Ctrl+Shift+C.', true);
+  const { kind, preset, values } = copiedLook;
+  let count = 0;
+  const tracks = project.tracks.map((track) => {
+    if (track.locked) return track;
+    return { ...track, clips: track.clips.map((clip) => {
+      const wanted = lookKind(track.kind);
+      const sound = kind !== wanted && ['video', 'audio'].includes(kind) && ['video', 'audio'].includes(wanted);
+      if (!selectedClips.has(clip.id) || kind !== wanted && !sound || kind === 'layer' && preset !== clip.preset) return clip;
+      const audible = assets.get(clip.assetId)?.hasAudio;
+      const keys = looksOf(track.kind).filter((key) => key in values && (audible || !lookKeys.sound.includes(key)));
+      const next = { ...clip, ...structuredClone(Object.fromEntries(keys.map((key) => [key, values[key]]))) };
+      if (keys.includes('transform')) delete next.keyframes;
+      if (next.fadeIn || next.fadeOut) Object.assign(next, clipFades(next));
+      count++;
+      return next;
+    }) };
+  });
+  if (!count) return flash('Select clips of the same kind to paste this look.', true);
+  commit({ ...project, tracks });
+  flash(`Pasted the look on ${count} ${count === 1 ? 'clip' : 'clips'}.`);
 }
 
 function pasteClips(copy = clipboard, duplicate = false) {
@@ -1110,7 +1408,7 @@ function editMenu({ x, y, clip, caption, position }) {
   const menu = $('edit-menu');
   const onItem = Boolean(clip || caption);
   for (const button of menu.querySelectorAll('button')) {
-    button.disabled = button.dataset.edit === 'paste' ? !clipboard : ['freeze', 'detach'].includes(button.dataset.edit)
+    button.disabled = button.dataset.edit === 'paste' ? !clipboard : button.dataset.edit === 'paste-look' ? !copiedLook || !clip : button.dataset.edit === 'copy-look' ? !clip : ['freeze', 'detach'].includes(button.dataset.edit)
       ? !clip || findEntry(clip)?.track.kind !== 'video' : !onItem;
   }
   menu.hidden = false;
@@ -1204,7 +1502,7 @@ function trim(id, edge, value) {
   const asset = entry && assets.get(entry.clip.assetId);
   if (!entry || !asset && !isTimedKind(entry.track.kind) || asset?.missing || entry.track.locked || !Number.isFinite(value)) return;
   const { clip } = entry;
-  const next = retimeClip(clip, edge, value, asset);
+  const next = retimeClip(clip, edge, trimRoom(entry.track, clip, edge, value), asset);
   if (next[edge] === clip[edge] && next.start === clip.start) {
     seek(time);
     renderInspector();
@@ -1397,6 +1695,8 @@ function setProject(result) {
   project = result?.project || emptyProject();
   revision++;
   seenByClaude = undefined;
+  claudeChat.fresh();
+  targetTrack = null;
   projectToken = result?.token ?? null;
   legacyProject = Boolean(result?.legacy);
   saved = JSON.stringify(project);
@@ -1489,39 +1789,60 @@ function confirmChoice({ heading, question, discard, canSave }) {
 
 async function renderRecent() {
   const recent = await bridge.recentProjects();
-  const list = $('recent-projects');
-  list.replaceChildren();
-  $('recent-empty').hidden = recent.length > 0;
-  const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-  for (const item of recent) {
-    const row = document.createElement('li');
-    row.className = 'recent-project';
+  const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+  $('project-search').hidden = !recent.length;
+  $('recent-projects').replaceChildren(...recent.map((item) => {
+    const card = document.createElement('li');
+    card.className = 'project-card';
     const open = document.createElement('button');
+    open.type = 'button';
     open.className = 'recent-title';
     open.dataset.home = item.missing ? 'locate' : 'recent';
     open.dataset.id = item.id;
-    const mark = document.createElement('i');
-    mark.className = 'dynamic-icon';
-    mark.innerHTML = icon('film');
+    open.title = item.missing ? 'The project file was moved or deleted. Click to find it.' : item.name;
+    const cover = document.createElement('span');
+    cover.className = 'project-cover';
+    cover.innerHTML = icon(item.missing ? 'folder' : 'film');
+    if (item.cover) {
+      const picture = new Image();
+      picture.alt = '';
+      picture.loading = 'lazy';
+      picture.draggable = false;
+      picture.addEventListener('error', () => picture.remove());
+      picture.src = item.cover;
+      cover.append(picture);
+    }
     const name = document.createElement('strong');
     name.textContent = item.name;
-    const edited = document.createElement('time');
-    edited.textContent = item.missing ? 'Project moved or unavailable' : `Edited ${formatDate.format(item.edited)}`;
-    open.append(mark, name, edited);
-    row.append(open);
-    if (item.missing) {
-      for (const [action, label] of [['locate', 'Locate project'], ['remove', 'Remove from recent']]) {
-        const button = document.createElement('button');
-        button.className = 'button secondary';
-        button.dataset.home = action;
-        button.dataset.id = item.id;
-        button.textContent = label;
-        row.append(button);
-      }
-    }
-    list.append(row);
-  }
+    name.dir = 'auto';
+    const detail = document.createElement('small');
+    const length = Math.round(item.duration ?? 0);
+    const two = (value) => String(value).padStart(2, '0');
+    const clock = `${length >= 3600 ? `${Math.floor(length / 3600)}:` : ''}${two(Math.floor(length / 60) % 60)}:${two(length % 60)}`;
+    detail.textContent = item.missing ? 'File not found' : `${clock} | ${formatDate.format(item.edited)}`;
+    open.append(cover, name, detail);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'project-remove';
+    remove.dataset.home = 'remove';
+    remove.dataset.id = item.id;
+    remove.title = 'Remove from this list. The project file stays.';
+    remove.setAttribute('aria-label', `Remove ${item.name} from this list`);
+    remove.innerHTML = icon('x');
+    card.append(open, remove);
+    return card;
+  }));
+  searchProjects();
 }
+
+function searchProjects() {
+  const words = $('project-search').value.trim().toLocaleLowerCase();
+  const cards = [...$('recent-projects').children];
+  for (const card of cards) card.hidden = !card.querySelector('strong').textContent.toLocaleLowerCase().includes(words);
+  $('recent-empty').hidden = cards.some((card) => !card.hidden);
+  $('recent-empty').textContent = cards.length ? 'No project has this name.' : 'Your projects will appear here.';
+}
+$('project-search').addEventListener('input', searchProjects);
 
 function projectMenu(open, focus = false) {
   $('project-menu').hidden = !open;
@@ -1548,7 +1869,7 @@ async function projectAction(action, id) {
       navigating = true;
       if (!await save(false, true)) return;
       if (action === 'home') { setProject(null); await renderRecent(); return; }
-      if (action === 'remove') { await bridge.removeRecent(id); await renderRecent(); return; }
+      if (action === 'remove') { await bridge.removeRecent(id); await renderRecent(); flash('Removed from the list. The project file is still there.'); return; }
       const result = action === 'new' ? await bridge.newProject() : action === 'sample' ? await bridge.sample()
         : await bridge.open(id, action === 'locate');
       if (result?.missing) { await renderRecent(); flash('Project file is unavailable.', true); }
@@ -1559,6 +1880,9 @@ async function projectAction(action, id) {
 }
 
 const claudePanel = createClaudePanel({ bridge, message, status });
+const lastClaudeEdit = () => undo.at(-1)?.claude && undo.at(-1).after === project ? undo.at(-1) : undefined;
+const claudeChat = createClaudeChat({ bridge, message, flash, seek, lastEdit: lastClaudeEdit,
+  undoEdit(edit) { if (!edit || lastClaudeEdit() !== edit) return false; history(undo, redo); return true; } });
 
 // Claude waits while the user is dragging or typing, so an edit never lands under their hands.
 const hands = { down: false, key: 0 };
@@ -1568,7 +1892,7 @@ window.addEventListener('keydown', () => { hands.key = performance.now(); }, tru
 
 async function handsFree() {
   const until = performance.now() + 15000;
-  while (hands.down || performance.now() - hands.key < 1200 && document.activeElement?.matches(typingField)) {
+  while (hands.down || performance.now() - hands.key < 1200 && document.activeElement?.matches(typingField) && !document.activeElement.closest('#claude-chat')) {
     if (performance.now() > until) throw new Error('The user is in the middle of a change. Try again in a moment.');
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -1773,6 +2097,8 @@ function shortcuts(event) {
   }
   if (document.querySelector('dialog[open]') || !ready) return;
   const command = event.ctrlKey || event.metaKey;
+  // Text selected in the chat is copied as text.
+  if (command && key === 'c' && String(getSelection())) return;
   if (atHome) {
     if (command && ['n', 'o'].includes(key)) { event.preventDefault(); projectAction(key === 'n' ? 'new' : 'open'); }
     return;
@@ -1784,7 +2110,7 @@ function shortcuts(event) {
     n: () => projectAction('new'), o: () => projectAction('open'),
     s: () => projectAction(event.shiftKey ? 'save-as' : 'save'), i: () => performImport(() => bridge.import(audioLibrary)),
     z: () => event.shiftKey ? history(redo, undo) : history(undo, redo), y: () => history(redo, undo),
-    x: cutClips, c: copyClips, v: () => pasteClips(), d: duplicateClips
+    x: cutClips, c: () => event.shiftKey ? copyLook() : copyClips(), v: () => event.shiftKey ? pasteLook() : pasteClips(), d: duplicateClips
   };
   const actions = {
     ' ': togglePlayback, s: split, f: freezeFrame, i: () => mark('in'), o: () => mark('out'),
@@ -1826,7 +2152,7 @@ $('edit-menu').addEventListener('click', (event) => {
   if (!action) return;
   closeEditMenu();
   ({ cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, split,
-    freeze: freezeFrame, detach: detachAudio, delete: removeClip })[action]();
+    'copy-look': copyLook, 'paste-look': pasteLook, freeze: freezeFrame, detach: detachAudio, delete: removeClip })[action]();
 });
 $('edit-menu').addEventListener('keydown', (event) => {
   const items = [...$('edit-menu').querySelectorAll('button:not(:disabled)')];
@@ -1965,6 +2291,12 @@ $('preview-audio').addEventListener('click', () => {
   setIcon($('preview-audio'), audio.muted ? 'volume-off' : 'volume');
   title($('preview-audio'), audio.muted ? 'Unmute preview' : 'Mute preview');
 });
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape' || !document.fullscreenElement) return;
+  event.preventDefault();
+  event.stopPropagation();
+  document.exitFullscreen().catch(() => {});
+}, true);
 $('fullscreen').addEventListener('click', () => {
   const change = document.fullscreenElement ? document.exitFullscreen() : $('monitor').requestFullscreen();
   change.catch((error) => flash(message(error), true));
@@ -1973,6 +2305,23 @@ $('relink').addEventListener('click', () => { const entry = currentEntry(); if (
 $('move-left').addEventListener('click', () => moveOne(-1));
 $('move-right').addEventListener('click', () => moveOne(1));
 $('ripple-other').addEventListener('change', (event) => commit({ ...project, rippleOthers: event.target.checked }));
+function canvasMenu(open) {
+  $('canvas-settings').hidden = !open;
+  $('canvas-button').setAttribute('aria-expanded', String(open));
+}
+$('canvas-button').addEventListener('click', () => {
+  const open = $('canvas-settings').hidden;
+  canvasMenu(open);
+  if (open) $('canvas-mode').focus();
+});
+$('canvas-settings').addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  event.stopPropagation();
+  canvasMenu(false);
+  $('canvas-button').focus();
+});
+// The click that opens it from the library must not close it again.
+document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.canvas-holder')) canvasMenu(false); }, true);
 $('canvas-mode').addEventListener('change', (event) => {
   commit({ ...project, canvas: { ...project.canvas, mode: event.target.value } });
 });
@@ -2057,6 +2406,22 @@ $('color-settings').addEventListener('change', (event) => {
 $('clip-audio').addEventListener('click', () => {
   const entry = currentEntry();
   if (entry) replaceClip(entry.clip, { muted: !entry.clip.muted });
+});
+$('clean-voice').addEventListener('change', async (event) => {
+  const entry = currentEntry();
+  if (!entry) return;
+  const { id, assetId } = entry.clip;
+  if (!event.target.checked) return replaceClip(entry.clip, { voice: undefined });
+  cleaning = event.target.disabled = true;
+  status('Cleaning the voice…', true);
+  try {
+    await bridge.voice(assetId);
+    const now = findEntry(id);
+    if (now) replaceClip(now.clip, { voice: true });
+    status('Ready');
+  } catch (error) { status('Ready'); flash(message(error), true); }
+  cleaning = false;
+  refresh();
 });
 $('volume').addEventListener('input', (event) => {
   paintVolume(event.target.value);

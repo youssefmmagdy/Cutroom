@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
-const working = { editing_guide: 'reading the guide', get_project: 'reading the project', edit_project: 'editing', undo_last_edit: 'undoing its last edit',
+export const working = { editing_guide: 'reading the guide', get_project: 'reading the project', edit_project: 'editing', undo_last_edit: 'undoing its last edit',
   look: 'looking at frames', analyze: 'measuring speech and cuts', transcribe: 'listening to the sound', transcript: 'listening to the sound', import_media: 'importing files',
   add_graphic: 'drawing a graphic', export: 'exporting the video', export_video: 'exporting the video', save_cover: 'saving a cover', open_project: 'opening a project' };
 
@@ -79,7 +79,7 @@ export function createClaudePanel({ bridge, message, status }) {
     paint(problem);
   }
 
-  for (const button of document.querySelectorAll('.claude-button')) button.addEventListener('click', () => { dialog.showModal(); run('status'); });
+  for (const button of document.querySelectorAll('[data-claude-app]')) button.addEventListener('click', () => { dialog.showModal(); run('status'); });
   $('claude-connect').addEventListener('click', () => run('connect'));
   $('claude-disconnect').addEventListener('click', () => run('disconnect'));
   $('claude-manual').addEventListener('toggle', () => dialog.scrollTo({ top: dialog.scrollHeight }));

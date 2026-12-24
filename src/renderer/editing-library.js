@@ -55,7 +55,7 @@ const library = {
     ] }
 };
 
-export function createEditingLibrary({ change, apply }) {
+export function createEditingLibrary({ change, apply, drag }) {
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];
@@ -92,6 +92,10 @@ export function createEditingLibrary({ change, apply }) {
       const summary = document.createElement('small');
       summary.textContent = detail;
       button.append(summary);
+    }
+    if (['text', 'stickers', 'filters', 'effects', 'sounds'].includes(type)) {
+      button.draggable = true;
+      button.addEventListener('dragstart', (event) => { listening?.pause(); drag(type, id, event.dataTransfer); });
     }
     button.addEventListener('click', () => url ? listen(url) : apply(type, id));
     if (!url) return button;

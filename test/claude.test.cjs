@@ -158,3 +158,25 @@ test('the window link passes requests, names its clients and can be switched off
   await closed;
   assert.deepEqual(link.status(), { on: false, problem: null, clients: [] });
 });
+
+test('Claude can mask, cut out, blend and animate a clip, and sees what is set', () => {
+  const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
+  const asset = { id: 'a', kind: 'video', name: 'a.mp4', width: 1920, height: 1080, duration: 5, fps: 30, hasAudio: false };
+  const assets = new Map([['a', asset]]);
+  const project = { name: 'x', items: ['a'], captions: [], transitions: [], canvas: { mode: 'source', width: 1920, height: 1080, background: '#000000' },
+    tracks: [{ id: 'main', kind: 'video', name: 'Main video', clips: [{ id: 'c', assetId: 'a', in: 0, out: 5, volume: 1, muted: false }] },
+      { id: 't', kind: 'title', name: 'Titles', clips: [] }] };
+  const look = (next) => describeProject(next, assets).tracks.find(({ track }) => track === 'main').items[0];
+  const change = (from, edit) => applyEdits(from, assets, [{ do: 'change', id: 'c', ...edit }]).project;
+  const dressed = change(project, { mask: { shape: 'circle', feather: 0.2 }, blend: 'screen', cutout: { color: 'green' }, enter: { kind: 'pop' }, leave: { kind: 'fade', duration: 1 } });
+  const seen = look(dressed);
+  assert.equal(seen.mask.shape, 'circle');
+  assert.ok(Math.abs(seen.mask.width * 1920 - seen.mask.height * 1080) < 1, 'a new circle is round');
+  assert.deepEqual([seen.blend, seen.cutout, seen.enter, seen.leave], ['screen', { color: 'green', strength: 0.4 }, { kind: 'pop', duration: 0.5 }, { kind: 'fade', duration: 1 }]);
+  const plain = look(change(dressed, { mask: null, blend: 'normal', cutout: null, enter: null, leave: null }));
+  assert.deepEqual([plain.mask, plain.blend, plain.cutout, plain.enter, plain.leave], Array(5).fill(undefined));
+  assert.throws(() => change(project, { mask: { shape: 'hexagon' } }), /mask\.shape/);
+  assert.throws(() => change(project, { blend: 'glow' }), /Unknown blend/);
+  const moved = applyEdits(project, assets, [{ do: 'set_track', track: 'Titles', above: 'main' }]).project;
+  assert.deepEqual(moved.tracks.map(({ id }) => id), ['t', 'main']);
+});

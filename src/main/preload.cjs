@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   relink: (id, minimum) => ipcRenderer.invoke('media:relink', id, minimum),
   sound: (key) => ipcRenderer.invoke('media:sound', key),
   artwork: (id) => ipcRenderer.invoke('media:artwork', id),
+  voice: (id) => ipcRenderer.invoke('media:voice', id),
   proxy: (id) => ipcRenderer.invoke('media:proxy', id),
   save: (project, token, saveAs, time) => ipcRenderer.invoke('project:save', project, token, saveAs, time),
   open: (id, locate) => ipcRenderer.invoke('project:open', id, locate),
@@ -29,8 +30,9 @@ contextBridge.exposeInMainWorld('cutroom', {
   cancelExport: () => ipcRenderer.invoke('export:cancel'),
   reveal: (file) => ipcRenderer.invoke('export:reveal', file),
   onProgress: (callback) => listen('export:progress', callback),
-  claude: (action, ...args) => ipcRenderer.invoke(`claude:${['status', 'connect', 'disconnect', 'allow', 'copy', 'answer', 'check'].includes(action) ? action : 'unknown'}`, ...args),
-  onClaude: (channel, callback) => listen(['ask', 'activity', 'link'].includes(channel) ? `claude:${channel}` : 'claude:none', callback),
+  claude: (action, ...args) => ipcRenderer.invoke(`claude:${['status', 'connect', 'disconnect', 'allow', 'copy', 'answer', 'check',
+    'chat-status', 'chat-key', 'chat-forget', 'chat-send', 'chat-stop', 'chat-new', 'chat-page'].includes(action) ? action : 'unknown'}`, ...args),
+  onClaude: (channel, callback) => listen(['ask', 'activity', 'link', 'chat'].includes(channel) ? `claude:${channel}` : 'claude:none', callback),
   onClose: (callback) => listen('window:close-request', callback),
   close: () => ipcRenderer.invoke('window:close')
 });

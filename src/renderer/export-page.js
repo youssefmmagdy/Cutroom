@@ -1,7 +1,7 @@
 // Draws a project frame by frame in a window nobody sees, and encodes it on the graphics chip.
 import { createPainter } from './picture-painter.js';
 import { normalizeCaptionAppearance, projectCaptionAppearance, textMotion, textState } from './caption-styles.js';
-import { clipSpeed, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
+import { clipSpeed, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
 // Large enough to stay sharp while zoomed in, small enough to move through memory quickly.
@@ -47,6 +47,8 @@ function createScene({ job, project, assetList, fps, width, height }) {
   canvas.height = height;
   const paint = createPainter(canvas, { smoothing: 'high' });
   const context = canvas.getContext('2d', { alpha: false });
+  let cover;
+  let paintCover;
   const pictures = new Map();
   const drawings = new Map();
   // Floating point must not push a frame just before a cut that lands exactly on it.
@@ -162,10 +164,26 @@ function createScene({ job, project, assetList, fps, width, height }) {
     for (const entry of ahead.shown) if (!pictures.has(entry.clip.id)) open(entry, Math.max(frame, Math.ceil(span(entry).start * fps - 0.00001)));
     visibleTexts(position + 0.6);
     await Promise.all(shown.map((entry) => load(entry, frame)));
-    paint({ visible, position, transition, assets, width: canvasWidth, height: canvasHeight, background: project.background,
-      pictureOf: ({ clip }) => pictures.get(clip.id)?.current, sourceTime: (entry) => sourceAt(entry, position) });
+    const scene = { backdrop: visible, position, transition, assets, width: canvasWidth, height: canvasHeight, background: project.background,
+      pictureOf: ({ clip }) => pictures.get(clip.id)?.current, sourceTime: (entry) => sourceAt(entry, position) };
+    const words = visibleTexts(position);
+    const [lowest, ...higher] = pictureGroups(visible, words.flatMap(({ index }) => texts[index].item.row === undefined ? [] : [texts[index].item]));
+    paint({ ...scene, visible: lowest.visible });
     context.resetTransform();
-    for (const { state, drawing } of visibleTexts(position)) {
+    // Pictures above a text row go over that text.
+    function coverUntil(row) {
+      while (higher.length && higher[0].row > row) {
+        if (!cover) {
+          cover = document.createElement('canvas');
+          Object.assign(cover, { width, height });
+          paintCover = createPainter(cover, { smoothing: 'high', clear: true });
+        }
+        paintCover({ ...scene, visible: higher.shift().visible });
+        context.drawImage(cover, 0, 0);
+      }
+    }
+    for (const { state, drawing, index } of words) {
+      coverUntil(texts[index].item.row ?? -1);
       const box = await drawing;
       if (!box) continue;
       const { scale, shift } = textMotion(state.animation, state.entering);
@@ -177,6 +195,7 @@ function createScene({ job, project, assetList, fps, width, height }) {
       context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
       context.restore();
     }
+    coverUntil(-1);
     const keep = new Set([...shown, ...ahead.shown].map(({ clip }) => clip.id));
     for (const id of pictures.keys()) if (!keep.has(id)) release(id);
     return canvas;
