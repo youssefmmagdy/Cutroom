@@ -46,7 +46,7 @@ export function createClaudePanel({ bridge, message, status }) {
         : 'Install Claude from claude.ai/download and open it once. Then come back and press Connect.'
         : !link.on ? 'Editing from Claude is off in this window. Press Connect to turn it on.'
           : linked ? 'Claude is linked to this window. Ask it for an edit, for example: "Look at my open Cutroom project and add captions."'
-            : 'One last step: close Claude completely, also from the icons next to the clock, and open it again. This line changes when Claude is linked.');
+            : 'One last step: close Claude completely, also from the icons next to the clock, and open it again. You only do this once. When it works, you will see "Claude is linked" here.');
     $('claude-next').textContent = next;
     $('claude-next').classList.toggle('is-problem', Boolean(problem || link.problem));
     $('claude-next').classList.toggle('is-linked', linked && !problem);
