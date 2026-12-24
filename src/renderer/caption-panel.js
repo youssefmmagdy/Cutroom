@@ -1,0 +1,636 @@
+import { captionFonts, captionHighlight, captionLayoutLimits, captionPlacement, captionPositions, captionStyles,
+  normalizeCaptionAppearance, projectCaptionAppearance } from './caption-styles.js';
+
+const $ = (id) => document.getElementById(id);
+
+export function paintStyle(element, appearance) {
+  const style = captionStyles[appearance.style];
+  const properties = element.style;
+  properties.setProperty('--caption-color', appearance.color);
+  properties.setProperty('--caption-highlight', captionHighlight(appearance.color));
+  properties.setProperty('--caption-font', `"${appearance.font}"`);
+  properties.setProperty('--caption-font-style', appearance.italic ? 'italic' : 'normal');
+  properties.setProperty('--caption-outline', style.outline);
+  properties.setProperty('--caption-weight', appearance.bold ? 700 : 400);
+  properties.setProperty('--caption-stroke', `${style.stroke * 2}em`);
+  properties.setProperty('--caption-shadow', `${style.shadow}em`);
+  properties.setProperty('--caption-padding', `${style.box?.padding ?? 0}em`);
+  const hexAlpha = style.box ? Math.round(255 * style.box.opacity).toString(16).padStart(2, '0') : '';
+  properties.setProperty('--caption-box', style.box ? style.box.color + hexAlpha : 'transparent');
+  properties.setProperty('--caption-scale', style.size * appearance.layout.scale);
+}
+
+export function paintTextPosition(element, layout) {
+  const { left, right, horizontal, vertical } = captionPlacement(layout);
+  element.style.setProperty('--caption-left', `${left}%`);
+  element.style.setProperty('--caption-right', `${right}%`);
+  element.style.setProperty('--caption-y', `${layout.y}%`);
+  element.style.setProperty('--caption-offset-y', { top: '0%', middle: '-50%', bottom: '-100%' }[vertical]);
+  element.style.setProperty('--caption-align', horizontal);
+}
+
+export function createCaptionPanel({ bridge, project, commit, commitCaptionInput, seek, flash, message, duration, canGenerate,
+  parseTime, formatTime, updateInspector, updateTrack }) {
+  const panel = $('caption-panel');
+  const list = $('caption-list');
+  const editor = $('caption-edit');
+  const generateButton = $('caption-generate');
+  const language = $('caption-language');
+  const progressBar = $('caption-progress');
+  const overlay = $('caption-overlay');
+  const frame = $('monitor-frame');
+  const textInput = $('caption-text');
+  const startInput = $('caption-start');
+  const endInput = $('caption-end');
+  const inputError = $('caption-input-error');
+  const textMode = $('caption-text-mode');
+  const appearanceMode = $('caption-appearance-mode');
+  const appearanceControls = $('caption-appearance-controls');
+  const stylePicker = $('caption-style');
+  const fontPicker = $('caption-font');
+  const colorPicker = $('caption-color');
+  const bold = $('caption-bold');
+  const italic = $('caption-italic');
+  const highlight = $('caption-highlight');
+  const find = $('caption-find');
+  const presetPicker = $('caption-presets');
+  const presetName = $('caption-preset-name');
+  const positionPicker = $('caption-position');
+  const positionAll = $('caption-position-all');
+  positionAll.checked = localStorage.getItem('caption-position-all') === 'true';
+  positionAll.addEventListener('change', () => localStorage.setItem('caption-position-all', positionAll.checked));
+  const styleSample = $('caption-style-sample');
+  const resetAppearance = $('caption-appearance-reset');
+  const editDefaults = $('caption-track-defaults');
+  const layoutControls = Object.entries(captionLayoutLimits).map(([key, [min, max]]) => {
+    const input = $(`caption-${key}`);
+    input.min = min;
+    input.max = max;
+    return { key, input, min, max, output: input.nextElementSibling };
+  });
+  for (const [id, style] of Object.entries(captionStyles)) stylePicker.add(new Option(style.label, id));
+  for (const font of captionFonts) fontPicker.add(new Option(font, font));
+  for (const { label, alignment } of captionPositions) positionPicker.add(new Option(label, alignment));
+  const originalDefaults = normalizeCaptionAppearance();
+  let cues;
+  let selection = null;
+  let editingCue;
+  let inputSession;
+  let activeLanguage;
+  let defaults = originalDefaults;
+  let available;
+  let busy = false;
+  let stopping = false;
+  let drag;
+  let draft;
+  let previewTime = 0;
+  const visibleCues = new Map();
+  let presets = [];
+  let writingPreset = false;
+
+  function feedback(text, error = false) {
+    $('caption-message').textContent = text;
+    $('caption-message').classList.toggle('error', error);
+  }
+
+  function setOpen(open) {
+    panel.hidden = !open;
+    $('caption-heading').hidden = !open;
+    $('inspector-heading').hidden = open;
+    panel.closest('aside').setAttribute('aria-labelledby', open ? 'caption-title' : 'inspector-title');
+    $('caption-button').setAttribute('aria-pressed', String(open));
+    overlay.classList.toggle('positionable', open);
+    if (!open) endDrag();
+    else loadPresets();
+    updateInspector();
+  }
+
+  function setMode(appearance) {
+    $('caption-content').hidden = appearance;
+    $('caption-appearance').hidden = !appearance;
+    textMode.setAttribute('aria-pressed', String(!appearance));
+    appearanceMode.setAttribute('aria-pressed', String(appearance));
+    panel.scrollTop = 0;
+  }
+
+  function select(id, jump) {
+    endDrag();
+    draft = undefined;
+    inputSession = undefined;
+    selection = id;
+    render();
+    updateTrack();
+    if (editingCue) {
+      if (jump) seek(editingCue.start);
+      list.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', container: 'nearest' });
+    }
+  }
+
+  function render(live = false) {
+    const current = project();
+    defaults = projectCaptionAppearance(current);
+    if (activeLanguage !== current.captionLanguage) {
+      activeLanguage = current.captionLanguage;
+      language.value = activeLanguage;
+    }
+    const enabled = canGenerate();
+    if (available !== enabled && !current.captions.length && !busy) {
+      feedback(enabled ? 'Generate captions from the enabled timeline audio.' : 'Add spoken audio to the timeline.');
+    }
+    available = enabled;
+    generateButton.disabled = busy || !enabled;
+    generateButton.textContent = current.captions.length ? 'Regenerate' : 'Generate';
+    language.disabled = busy;
+    list.hidden = !current.captions.length;
+    $('caption-search').hidden = list.hidden;
+    find.disabled = $('caption-replace').disabled = busy;
+    $('caption-actions').hidden = list.hidden;
+    $('caption-srt').disabled = busy || !current.captions.some((cue) => cue.start < duration());
+    if (cues !== current.captions) {
+      cues = current.captions;
+      if (!busy) feedback(cues.length ? `${cues.length} ${cues.length === 1 ? 'caption' : 'captions'}`
+        : canGenerate() ? 'Generate captions from the enabled timeline audio.' : 'Add spoken audio to the timeline.');
+      paintList();
+    }
+    const currentCue = cues.find((cue) => cue.id === selection);
+    if (!currentCue) selection = null;
+    editor.hidden = !currentCue || busy;
+    for (const row of list.children) row.setAttribute('aria-pressed', String(row.dataset.cue === selection));
+    if (currentCue && (currentCue.id !== editingCue?.id || !live && (currentCue.text !== editingCue.text ||
+        currentCue.start !== editingCue.start || currentCue.end !== editingCue.end))) {
+      textInput.value = currentCue.text;
+      startInput.value = formatTime(currentCue.start);
+      endInput.value = formatTime(currentCue.end);
+      textInput.setSelectionRange(0, 0);
+      clearInputErrors();
+      inputSession = undefined;
+    }
+    editingCue = currentCue;
+    $('caption-appearance-title').textContent = editingCue ? 'Caption appearance' : 'Track defaults';
+    editDefaults.hidden = !editingCue;
+    appearanceControls.disabled = busy;
+    $('caption-replace-all').disabled = busy || !find.value || !list.children.length;
+    paintControls();
+    showTime(previewTime);
+  }
+
+  function paintList() {
+    const rows = document.createDocumentFragment();
+    for (const cue of cues) {
+      if (find.value && !cue.text.includes(find.value)) continue;
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.dataset.cue = cue.id;
+      row.setAttribute('aria-pressed', String(selection === cue.id));
+      const time = document.createElement('time');
+      time.textContent = formatTime(cue.start);
+      const label = document.createElement('span');
+      label.dir = 'auto';
+      label.textContent = cue.text;
+      row.append(time, label);
+      rows.append(row);
+    }
+    const scrollTop = list.scrollTop;
+    list.replaceChildren(rows);
+    list.scrollTop = scrollTop;
+  }
+
+  function paintControls() {
+    const appearance = draft ?? editingCue?.appearance ?? defaults;
+    const { style, layout, font, color } = appearance;
+    stylePicker.value = style;
+    fontPicker.value = font;
+    colorPicker.value = color;
+    bold.checked = appearance.bold;
+    italic.checked = appearance.italic;
+    highlight.checked = Boolean(appearance.highlight);
+    const position = captionPositions.find(({ alignment }) => alignment === layout.alignment);
+    positionPicker.value = layout.x === position.x && layout.y === position.y ? String(position.alignment) : '';
+    paintStyle(styleSample, appearance);
+    for (const { key, input, min, max, output } of layoutControls) {
+      input.value = layout[key];
+      input.style.setProperty('--fill', `${(layout[key] - min) * 100 / (max - min)}%`);
+      output.value = `${layout[key]}%`;
+    }
+    resetAppearance.textContent = editingCue ? 'Use track defaults' : 'Reset track defaults';
+    resetAppearance.disabled = editingCue ? !editingCue.appearance : JSON.stringify(appearance) === JSON.stringify(originalDefaults);
+  }
+
+  function previewAppearance(change) {
+    draft = normalizeCaptionAppearance({ ...(draft ?? editingCue?.appearance ?? defaults), ...change });
+    paintControls();
+    showTime(previewTime);
+  }
+
+  function saveAppearance(change = {}) {
+    if (busy) return;
+    const previous = editingCue?.appearance ?? defaults;
+    const next = normalizeCaptionAppearance({ ...(draft ?? previous), ...change });
+    draft = undefined;
+    if (JSON.stringify(previous) === JSON.stringify(next)) { paintControls(); showTime(previewTime); return; }
+    const moved = ['x', 'y', 'alignment'].some((key) => next.layout[key] !== previous.layout[key]);
+    if (positionAll.checked && moved) positionEveryCaption(previous, next);
+    else if (editingCue) replaceCue({ ...editingCue, appearance: next });
+    else commit({ ...project(), captionStyle: next.style, captionLayout: next.layout, captionAppearance: next });
+  }
+
+  // Moves the track defaults and every caption with its own look to one position, as a single undo step.
+  function positionEveryCaption(previous, next) {
+    const { x, y, alignment } = next.layout;
+    const place = (appearance) => normalizeCaptionAppearance({ ...appearance, layout: { ...appearance.layout, x, y, alignment } });
+    // The selected caption only needs its own look if something besides the position changed.
+    const restyled = editingCue && JSON.stringify(place(previous)) !== JSON.stringify(next);
+    const captions = project().captions.map((cue) => {
+      if (cue.id === editingCue?.id && restyled) return { ...cue, appearance: next };
+      return cue.appearance ? { ...cue, appearance: place(cue.appearance) } : cue;
+    });
+    const track = place(defaults);
+    commit({ ...project(), captions, captionStyle: track.style, captionLayout: track.layout, captionAppearance: track });
+  }
+
+  function replaceCue(replacement, following, inputGroup) {
+    const current = project();
+    const captions = current.captions.map((cue) => cue.id === replacement.id ? replacement : cue);
+    if (following) captions.push(following);
+    captions.sort((a, b) => a.start - b.start);
+    if (inputGroup) commitCaptionInput(captions, inputGroup);
+    else commit({ ...current, captions });
+  }
+
+  function endDrag(save = false) {
+    if (!drag) return;
+    const { id } = drag;
+    drag = null;
+    if (frame.hasPointerCapture(id)) frame.releasePointerCapture(id);
+    overlay.classList.remove('dragging');
+    if (save && draft) saveAppearance();
+    else {
+      draft = undefined;
+      paintControls();
+      showTime(previewTime);
+    }
+  }
+
+  for (const { key, input } of layoutControls) {
+    const change = () => ({ layout: { ...(draft ?? editingCue?.appearance ?? defaults).layout, [key]: input.valueAsNumber } });
+    input.addEventListener('input', () => previewAppearance(change()));
+    input.addEventListener('change', () => saveAppearance(change()));
+  }
+  resetAppearance.addEventListener('click', () => {
+    if (!editingCue) { saveAppearance({ ...originalDefaults, highlight: false }); return; }
+    const cue = { ...editingCue };
+    delete cue.appearance;
+    replaceCue(cue);
+  });
+  editDefaults.addEventListener('click', () => select(null, false));
+  overlay.addEventListener('pointerdown', (event) => {
+    const target = event.target.closest('.caption-ink');
+    if (!target || panel.hidden || busy || event.button !== 0 || drag) return;
+    const { width, height } = frame.getBoundingClientRect();
+    if (!width || !height) return;
+    event.preventDefault();
+    select(target.parentElement.dataset.cue, false);
+    seek(previewTime);
+    const anchor = (editingCue?.appearance ?? defaults).layout;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor };
+    frame.setPointerCapture(event.pointerId);
+    overlay.classList.add('dragging');
+  });
+  document.addEventListener('pointermove', (event) => {
+    if (event.pointerId !== drag?.id) return;
+    if (!(event.buttons & 1)) { endDrag(); return; }
+    const { x, y, width, height, anchor } = drag;
+    previewAppearance({ layout: { ...anchor, x: anchor.x + 100 * (event.clientX - x) / width,
+      y: anchor.y + 100 * (event.clientY - y) / height } });
+  });
+  document.addEventListener('pointerup', (event) => { if (event.pointerId === drag?.id) endDrag(true); });
+  document.addEventListener('pointercancel', (event) => { if (event.pointerId === drag?.id) endDrag(); });
+  window.addEventListener('blur', () => endDrag());
+  overlay.addEventListener('dblclick', (event) => event.stopPropagation());
+
+  function showTime(time) {
+    previewTime = time;
+    const visible = project().captions.filter((cue) => time >= cue.start && time < cue.end);
+    const activeIds = new Set(visible.map((cue) => cue.id));
+    for (const [id, item] of visibleCues) {
+      if (activeIds.has(id)) continue;
+      item.element.remove();
+      visibleCues.delete(id);
+    }
+    for (const [index, cue] of visible.entries()) {
+      const editing = draft && (selection ? cue.id === selection : !cue.appearance);
+      const appearance = editing ? draft : cue.appearance ?? defaults;
+      let item = visibleCues.get(cue.id);
+      if (!item) {
+        const element = document.createElement('div');
+        element.className = 'caption-positioned caption-look';
+        element.dataset.cue = cue.id;
+        const ink = document.createElement('span');
+        ink.className = 'caption-ink';
+        ink.title = 'Drag to move this caption';
+        element.append(ink);
+        item = { element, ink };
+        visibleCues.set(cue.id, item);
+      }
+      if (overlay.children[index] !== item.element) overlay.insertBefore(item.element, overlay.children[index] ?? null);
+      const elapsed = time - cue.start;
+      const word = appearance.highlight ? cue.words?.find(({ start, end }) => elapsed >= start && elapsed < end) : undefined;
+      if (item.text !== cue.text || item.word !== word) {
+        item.text = cue.text;
+        item.word = word;
+        if (!word) item.ink.textContent = cue.text;
+        else {
+          const span = document.createElement('span');
+          span.className = 'caption-word';
+          span.textContent = cue.text.slice(word.from, word.to);
+          item.ink.replaceChildren(cue.text.slice(0, word.from), span, cue.text.slice(word.to));
+        }
+      }
+      if (item.appearance === appearance) continue;
+      item.appearance = appearance;
+      paintStyle(item.element, appearance);
+      paintTextPosition(item.element, appearance.layout);
+    }
+  }
+
+  async function generate() {
+    if (busy || !canGenerate()) return;
+    const original = project();
+    const selectedLanguage = language.value;
+    busy = true;
+    stopping = false;
+    $('caption-progress-row').hidden = false;
+    $('caption-cancel').disabled = false;
+    progressBar.value = 0;
+    render();
+    feedback('Preparing timeline audio…');
+    try {
+      const result = await bridge.generateCaptions(original, selectedLanguage);
+      if (result.canceled) { feedback('Caption generation stopped.'); return; }
+      const current = project();
+      if (current.tracks !== original.tracks) {
+        feedback('The timeline changed. Generate again to caption the current edit.', true);
+        return;
+      }
+      if (!result.captions.length) { feedback('No speech was detected in the enabled audio.'); return; }
+      selection = result.captions[0].id;
+      commit({ ...current, captions: result.captions, captionLanguage: selectedLanguage });
+      if (!panel.hidden) select(selection, true);
+      feedback(`${result.captions.length} ${result.captions.length === 1 ? 'caption' : 'captions'} generated.`);
+      flash('Captions generated.');
+    } catch (error) { feedback(message(error), true); }
+    finally {
+      busy = false;
+      stopping = false;
+      $('caption-progress-row').hidden = true;
+      render();
+    }
+  }
+
+  function cancel() {
+    if (!busy || stopping) return;
+    stopping = true;
+    $('caption-cancel').disabled = true;
+    feedback('Stopping caption generation…');
+    bridge.cancelCaptions().catch((error) => feedback(message(error), true));
+  }
+
+  function setProgress({ fraction, phase }) {
+    if (!busy || stopping) return;
+    progressBar.value = Math.max(progressBar.value, fraction);
+    feedback(phase === 'audio' ? 'Preparing timeline audio…' : `Transcribing speech… ${Math.floor(progressBar.value * 100)}%`);
+  }
+
+  generateButton.addEventListener('click', generate);
+  stylePicker.addEventListener('change', () => {
+    saveAppearance({ style: stylePicker.value, color: undefined, bold: undefined });
+  });
+  fontPicker.addEventListener('change', () => saveAppearance({ font: fontPicker.value }));
+  colorPicker.addEventListener('input', () => previewAppearance({ color: colorPicker.value }));
+  colorPicker.addEventListener('change', () => saveAppearance({ color: colorPicker.value }));
+  bold.addEventListener('change', () => saveAppearance({ bold: bold.checked }));
+  italic.addEventListener('change', () => saveAppearance({ italic: italic.checked }));
+  highlight.addEventListener('change', () => saveAppearance({ highlight: highlight.checked }));
+  positionPicker.addEventListener('change', () => {
+    const position = captionPositions.find(({ alignment }) => alignment === Number(positionPicker.value));
+    if (!position) return;
+    const { x, y, alignment } = position;
+    saveAppearance({ layout: { ...(editingCue?.appearance ?? defaults).layout, x, y, alignment } });
+  });
+  $('caption-cancel').addEventListener('click', cancel);
+  textMode.addEventListener('click', () => setMode(false));
+  appearanceMode.addEventListener('click', () => setMode(true));
+  $('caption-button').addEventListener('click', () => {
+    setOpen(panel.hidden);
+    render();
+  });
+  $('caption-close').addEventListener('click', () => setOpen(false));
+  list.addEventListener('click', (event) => {
+    const row = event.target.closest('[data-cue]');
+    if (row) select(row.dataset.cue, true);
+  });
+  find.addEventListener('input', () => {
+    paintList();
+    $('caption-replace-all').disabled = busy || !find.value || !list.children.length;
+    feedback(find.value ? `${list.children.length} matching captions` : `${cues.length} captions`);
+  });
+  $('caption-search').addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (busy || !find.value) return;
+    const current = project();
+    const replacement = $('caption-replace').value;
+    let count = 0;
+    const captions = current.captions.map((cue) => {
+      if (!cue.text.includes(find.value)) return cue;
+      const text = cue.text.split(find.value).join(replacement).trim();
+      if (text === cue.text) return cue;
+      count++;
+      const { words, ...rest } = cue;
+      return { ...rest, text };
+    });
+    if (captions.some((cue) => !cue.text || cue.text.length > 1000)) {
+      feedback('Each caption must contain 1 to 1,000 characters after replacement.', true);
+      return;
+    }
+    if (count) commit({ ...current, captions });
+    feedback(count ? `Updated ${count} ${count === 1 ? 'caption' : 'captions'}.` : 'No caption text changed.');
+  });
+
+  function paintPresetButtons() {
+    $('caption-preset-apply').disabled = $('caption-preset-remove').disabled = writingPreset || !presetPicker.value;
+    $('caption-preset-save').disabled = writingPreset || !presetName.value.trim();
+    $('caption-preset-save').textContent = presets.some(({ name }) => name === presetName.value.trim())
+      ? 'Update preset' : 'Save appearance';
+  }
+
+  function paintPresets(name) {
+    presetPicker.replaceChildren(new Option('Choose a preset', ''), ...presets.map((preset) => new Option(preset.name, preset.name)));
+    presetPicker.value = presets.some((preset) => preset.name === name) ? name : '';
+    paintPresetButtons();
+  }
+
+  async function loadPresets() {
+    if (writingPreset) return;
+    try {
+      const result = await bridge.captionPresets('list');
+      if (writingPreset) return;
+      presets = result;
+      paintPresets(presetPicker.value);
+    } catch (error) { $('caption-preset-status').textContent = message(error); }
+  }
+
+  async function writePreset(action) {
+    if (busy || writingPreset) return;
+    const name = action === 'save' ? presetName.value.trim() : presetPicker.value;
+    if (!name) return;
+    writingPreset = true;
+    paintPresetButtons();
+    try {
+      presets = await bridge.captionPresets(action, name, editingCue?.appearance ?? defaults);
+      paintPresets(action === 'save' ? name : '');
+      $('caption-preset-status').textContent = action === 'save' ? 'Preset saved.' : 'Preset deleted.';
+    } catch (error) { $('caption-preset-status').textContent = message(error); }
+    finally { writingPreset = false; paintPresetButtons(); }
+  }
+
+  presetName.addEventListener('input', paintPresetButtons);
+  presetPicker.addEventListener('change', paintPresetButtons);
+  $('caption-preset-save').addEventListener('click', () => writePreset('save'));
+  $('caption-preset-remove').addEventListener('click', () => writePreset('remove'));
+  $('caption-preset-apply').addEventListener('click', () => {
+    const preset = presets.find(({ name }) => name === presetPicker.value);
+    if (!preset) return;
+    saveAppearance({ ...preset.appearance, highlight: Boolean(preset.appearance.highlight) });
+    $('caption-preset-status').textContent = 'Preset applied.';
+  });
+  paintPresetButtons();
+  function timingValues() {
+    const start = startInput.value === formatTime(editingCue.start) ? editingCue.start : parseTime(startInput.value);
+    const end = endInput.value === formatTime(editingCue.end) ? editingCue.end : parseTime(endInput.value);
+    const limit = duration();
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= Math.min(end, limit) || end > limit + 0.005) return;
+    return { start, end: Math.min(end, limit) };
+  }
+
+  function showInputError(field, invalid = false) {
+    if (invalid) {
+      field.setAttribute('aria-invalid', 'true');
+      field.setAttribute('aria-describedby', inputError.id);
+    } else {
+      field.removeAttribute('aria-invalid');
+      field.removeAttribute('aria-describedby');
+    }
+    const error = textInput.hasAttribute('aria-invalid') ? 'Enter caption text.'
+      : startInput.hasAttribute('aria-invalid') || endInput.hasAttribute('aria-invalid')
+        ? 'Enter a start and end within the timeline, with the start first.' : '';
+    if (inputError.textContent !== error) inputError.textContent = error;
+    inputError.hidden = !error;
+  }
+
+  function clearInputErrors() {
+    for (const field of [textInput, startInput, endInput]) showInputError(field);
+  }
+
+  function applyInput(field) {
+    if (!editingCue || busy) return;
+    const cue = editingCue;
+    let change;
+    if (field === textInput) {
+      const text = textInput.value.trim();
+      showInputError(textInput, !text);
+      if (!text || text === cue.text) return;
+      change = { text };
+    } else {
+      change = timingValues();
+      if (!change) {
+        showInputError(field, true);
+        return;
+      }
+      showInputError(startInput);
+      showInputError(endInput);
+      if (cue.start === change.start && cue.end === change.end) return;
+    }
+    if (inputSession?.field !== field) inputSession = { field };
+    const next = { ...cue, ...change };
+    delete next.words;
+    const wasVisible = previewTime >= cue.start && previewTime < cue.end;
+    replaceCue(next, undefined, inputSession);
+    if (wasVisible && (previewTime < next.start || previewTime >= next.end)) seek(next.start);
+  }
+
+  for (const field of [textInput, startInput, endInput]) {
+    field.addEventListener('input', (event) => { if (!event.isComposing) applyInput(field); });
+    field.addEventListener('compositionend', () => applyInput(field));
+    field.addEventListener('blur', () => {
+      inputSession = undefined;
+      if (!editingCue || busy) return;
+      if (field === textInput) {
+        if (field.value !== editingCue.text) {
+          const leading = field.value.length - field.value.trimStart().length;
+          const { selectionStart, selectionEnd } = field;
+          field.value = editingCue.text;
+          field.setSelectionRange(Math.max(0, selectionStart - leading), Math.max(0, selectionEnd - leading));
+        }
+        showInputError(field);
+      } else if (timingValues()) {
+        field.value = formatTime(field === startInput ? editingCue.start : editingCue.end);
+      }
+    });
+    if (field !== textInput) field.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) field.blur();
+    });
+  }
+
+  $('caption-split').addEventListener('click', () => {
+    if (!editingCue || busy) return;
+    const cue = { ...editingCue };
+    if (project().captions.length >= 20000) { feedback('This project has reached its caption limit.', true); return; }
+    const cursor = textInput.selectionStart;
+    const first = textInput.value.slice(0, cursor).trim();
+    const second = textInput.value.slice(cursor).trim();
+    if (!first || !second) { feedback('Place the text cursor between the parts you want to split.', true); return; }
+    const estimate = cue.start + (cue.end - cue.start) * first.length / (first.length + second.length);
+    const rounded = Math.round(estimate * 100) / 100;
+    const boundary = rounded > cue.start && rounded < cue.end ? rounded : estimate;
+    if (boundary <= cue.start || boundary >= cue.end) { feedback('Extend the caption before splitting it.', true); return; }
+    const following = { ...cue, id: crypto.randomUUID(), start: boundary, text: second };
+    delete cue.words;
+    delete following.words;
+    selection = following.id;
+    replaceCue({ ...cue, end: boundary, text: first }, following);
+    select(following.id, true);
+    feedback('Caption split.');
+  });
+  $('caption-remove').addEventListener('click', () => {
+    if (!selection || busy) return;
+    const current = project();
+    commit({ ...current, captions: current.captions.filter((cue) => cue.id !== selection) });
+  });
+  $('caption-srt').addEventListener('click', async () => {
+    try { if (await bridge.saveSubtitles(project())) flash('SRT saved.'); }
+    catch (error) { feedback(message(error), true); }
+  });
+
+  return {
+    get opened() { return !panel.hidden; },
+    get selection() { return selection; },
+    get busy() { return busy; },
+    render, showTime, setProgress, cancel,
+    open(id) { setOpen(true); select(id, false); },
+    close() { setOpen(false); },
+    clearSelection() { if (selection) select(null, false); },
+    reset() {
+      endDrag();
+      draft = undefined;
+      selection = null;
+      inputSession = undefined;
+      clearInputErrors();
+      activeLanguage = null;
+      find.value = $('caption-replace').value = '';
+      cues = undefined;
+      setMode(false);
+      if (busy) cancel();
+      render();
+    }
+  };
+}

@@ -1,0 +1,122 @@
+import { audioGain, clipSpeed, sourceAt } from './project-model.js';
+
+export function createAudioPreview(container, makeProxy, onFailure) {
+  const players = new Map();
+  const proxies = new Map();
+  const failed = new Set();
+  let entries = [];
+  let assets = new Map();
+  let position = 0;
+  let moving = false;
+  let masterMuted = false;
+
+  function release(player) {
+    player.element.pause();
+    player.element.remove();
+    player.element.removeAttribute('src');
+    player.element.load();
+    players.delete(player.entry.clip.id);
+  }
+
+  function sync(player, seek = false) {
+    const { element, entry } = player;
+    const inside = position >= entry.start && position < entry.end;
+    if (!inside || !moving) element.pause();
+    element.muted = masterMuted || entry.clip.muted;
+    element.volume = (player.volume ?? entry.clip.volume) * audioGain(entry.clip, position - entry.start);
+    if (element.readyState < HTMLMediaElement.HAVE_METADATA) return;
+    const target = Math.max(entry.clip.in, sourceAt(entry, position));
+    const tolerance = seek || element.paused ? 0.005 : 0.12;
+    if (Math.abs(element.currentTime - target) > tolerance) element.currentTime = target;
+    if (inside && moving && element.paused && !element.ended) element.play().catch(() => {});
+  }
+
+  async function recover(player, asset) {
+    if (players.get(player.entry.clip.id) !== player) return;
+    try {
+      if (player.usingProxy) throw new Error('Audio preview failed.');
+      let request = proxies.get(asset.preview);
+      if (!request) {
+        request = makeProxy(asset.id);
+        proxies.set(asset.preview, request);
+      }
+      const source = await request;
+      if (players.get(player.entry.clip.id) !== player) return;
+      player.usingProxy = true;
+      player.element.src = source;
+    } catch {
+      if (players.get(player.entry.clip.id) !== player) return;
+      if (!failed.has(asset.preview)) onFailure(asset.name);
+      failed.add(asset.preview);
+      release(player);
+    }
+  }
+
+  function prepare(entry, asset) {
+    const element = document.createElement('audio');
+    const player = { element, entry, usingProxy: false };
+    players.set(entry.clip.id, player);
+    element.preload = 'auto';
+    element.volume = entry.clip.volume;
+    element.playbackRate = clipSpeed(entry.clip);
+    element.preservesPitch = entry.clip.preservePitch !== false;
+    element.addEventListener('loadedmetadata', () => {
+      if (players.get(entry.clip.id) === player) sync(player, true);
+    });
+    element.addEventListener('error', () => recover(player, asset));
+    container.append(element);
+    const proxy = proxies.get(asset.preview);
+    if (proxy) {
+      proxy.then((source) => {
+        if (players.get(entry.clip.id) !== player) return;
+        player.usingProxy = true;
+        element.src = source;
+      }).catch(() => {
+        if (players.get(entry.clip.id) !== player) return;
+        failed.add(asset.preview);
+        release(player);
+      });
+    } else element.src = asset.preview;
+    return player;
+  }
+
+  return {
+    setTimeline(nextEntries, nextAssets) {
+      for (const player of players.values()) release(player);
+      entries = nextEntries;
+      assets = nextAssets;
+    },
+    update(time, playing, muted, seek = false) {
+      position = time;
+      moving = playing;
+      masterMuted = muted;
+      const needed = new Set();
+      for (const entry of entries) {
+        if (time >= entry.end || time + 0.65 < entry.start) continue;
+        const asset = assets.get(entry.clip.assetId);
+        if (!asset?.preview || failed.has(asset.preview)) continue;
+        needed.add(entry.clip.id);
+        const player = players.get(entry.clip.id) ?? prepare(entry, asset);
+        sync(player, seek);
+      }
+      for (const [id, player] of players) {
+        if (!needed.has(id)) release(player);
+      }
+    },
+    setVolume(id, value) {
+      const player = players.get(id);
+      if (player) {
+        player.volume = value;
+        player.element.volume = value * audioGain(player.entry.clip, position - player.entry.start);
+      }
+    },
+    setMuted(muted) {
+      masterMuted = muted;
+      for (const { element, entry } of players.values()) element.muted = muted || entry.clip.muted;
+    },
+    pause() {
+      moving = false;
+      for (const { element } of players.values()) element.pause();
+    }
+  };
+}

@@ -1,0 +1,62 @@
+const strokes = {
+  'sticker': '<path d="M21 13V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h6l8-8Zm0 0h-5a3 3 0 0 0-3 3v5M8 9h.01M14 9h.01M8 13q2 2 4 0"/>',
+  'sparkles': '<path d="M10 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6Zm9 11v6m-3-3h6m-3-13v4m-2-2h4"/>',
+  'text': '<path d="M4 7V4h16v3M12 4v16m-4 0h8"/>',
+  'transition': '<path d="m3 6 9 6-9 6V6Zm18 0-9 6 9 6V6Z"/>',
+  'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+  'film': '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 3v18M17 3v18M3 8h4m10 0h4M3 16h4m10 0h4"/>',
+  'captions': '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M7 11h4m3 0h3M7 15h2m3 0h5"/>',
+  'file-plus': '<path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM13 2v7h7M9 15h6m-3-3v6"/>',
+  'folder': '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  'save': '<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h9V3M7 21v-7h10v7"/>',
+  'copy': '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  'edit': '<path d="m14 6 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>',
+  'play-square': '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 8 6 4-6 4z"/>',
+  'undo': '<path d="M9 5 4 10l5 5M4 10h10a5 5 0 0 1 0 10h-2"/>',
+  'redo': '<path d="m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2"/>',
+  'export': '<path d="M12 16V3m-5 5 5-5 5 5M4 13v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/>',
+  'library': '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14m-3-8h.01m6-2h6m-6 5h6"/>',
+  'plus': '<path d="M12 5v14M5 12h14"/>',
+  'minus': '<path d="M5 12h14"/>',
+  'monitor': '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  'skip-back': '<path d="M5 5v14m14-13-9 6 9 6V6Z" fill="currentColor"/>',
+  'skip-next': '<path d="M19 5v14M5 6l9 6-9 6V6Z" fill="currentColor"/>',
+  'frame-back': '<path d="M5 5v14m11-12-6 5 6 5"/>',
+  'frame-next': '<path d="M19 5v14M8 7l6 5-6 5"/>',
+  'play': '<path d="M8 5.5v13l11-6.5L8 5.5Z" fill="currentColor"/>',
+  'pause': '<path d="M9 5v14m6-14v14" stroke-width="3.3"/>',
+  'volume': '<path d="M3 9v6h4l5 4V5L7 9H3Zm13 0a4.2 4.2 0 0 1 0 6m2.5-8.5a7.6 7.6 0 0 1 0 11"/>',
+  'volume-off': '<path d="M3 9v6h4l5 4V5L7 9H3Zm13 1 5 5m0-5-5 5"/>',
+  'expand': '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+  'sliders': '<path d="M4 7h5m5 0h6M4 17h9m5 0h2"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
+  'trim': '<path d="M8 5H5v14h3m8-14h3v14h-3M9 12h6"/>',
+  'mark-in': '<path d="M9 5H5v14h4m2-7h8m-4-4 4 4-4 4"/>',
+  'mark-out': '<path d="M15 5h4v14h-4m-2-7H5m4-4-4 4 4 4"/>',
+  'layers': '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  'arrow-left': '<path d="M19 12H5m6-6-6 6 6 6"/>',
+  'arrow-right': '<path d="M5 12h14m-6-6 6 6-6 6"/>',
+  'arrow-up': '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  'arrow-down': '<path d="M12 5v14m-6-6 6 6 6-6"/>',
+  'lock': '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/>',
+  'eye': '<path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.6"/>',
+  'mouse': '<path d="M5 3l14 10-7 1.5-3 6.5L5 3Z"/>',
+  'timeline': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-14 4h4m2 3h4"/>',
+  'scissors': '<circle cx="5.5" cy="6" r="3"/><circle cx="5.5" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/>',
+  'trash': '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+  'magnet': '<path d="M4 12v-4a8 8 0 0 1 16 0v4h-5V8a3 3 0 0 0-6 0v4H4Zm0 3v4h5v-4m6 0v4h5v-4"/>',
+  'fit': '<path d="M8 5H4v14h4m8-14h4v14h-4M8 12h8m-6-2-2 2 2 2m4-4 2 2-2 2"/>',
+  'video': '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-4v12l-6-4"/>',
+  'wave': '<path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/>',
+  'keyboard': '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 10h.01m4 0h.01m4 0h.01m4 0h.01M7 14h10"/>',
+  'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
+  'check': '<path d="m5 12 4 4L19 6"/>',
+  'x': '<path d="m6 6 12 12m0-12L6 18"/>'
+};
+
+export function icon(name) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${strokes[name] || ''}</svg>`;
+}
+
+export function fillIcons(root = document) {
+  for (const element of root.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
+}

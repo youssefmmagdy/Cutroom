@@ -1,0 +1,697 @@
+import { icon } from './icons.js';
+import { clipFades, clipSpeed, isLayerKind, layerPresets, mainTrackId, retimeCaption, trackEntries } from './project-model.js';
+
+export const mediaDragType = 'application/x-cutroom-assets';
+
+const $ = (id) => document.getElementById(id);
+const origin = 12;
+const fitZoom = 34;
+const tickSteps = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200];
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+// Tracks trade places only with their own kind; filter and effect tracks also trade with each other.
+export const swappable = (track, other) => Boolean(other) &&
+  (other.kind === track.kind || isLayerKind(other.kind) && isLayerKind(track.kind));
+
+export function clipStep(asset) {
+  return asset?.kind === 'audio' || asset?.kind === 'image' ? 0.01 : 1 / (asset?.fps || 30);
+}
+
+export function retimeClip(clip, edge, value, asset) {
+  const minimum = Math.min(clipStep(asset), clip.out - clip.in);
+  const first = clip.start === undefined ? 0 : Math.max(asset ? 0 : -Infinity, clip.in - clip.start * clipSpeed(clip));
+  const next = edge === 'in' ? clamp(value, first, clip.out - minimum) : clamp(value, clip.in + minimum, asset?.duration ?? 1e6);
+  const result = { ...clip, [edge]: Number(next.toFixed(6)) };
+  if (clip.start !== undefined && edge === 'in') {
+    result.start = Number(Math.max(0, clip.start + (result.in - clip.in) / clipSpeed(clip)).toFixed(6));
+  }
+  return result;
+}
+
+export function timecode(seconds, fps = 30) {
+  const frames = Math.floor(Math.max(0, seconds) * fps + 0.0001);
+  const whole = Math.floor(frames / fps);
+  const fields = [Math.floor(whole / 60) % 60, whole % 60, frames % fps];
+  if (whole >= 3600) fields.unshift(Math.floor(whole / 3600));
+  return fields.map((value) => String(value).padStart(2, '0')).join(':');
+}
+
+function rulerLabel(value, step) {
+  const floor = Math.floor(value);
+  const minutes = Math.floor(floor / 60);
+  const seconds = String(floor % 60).padStart(2, '0');
+  const fraction = step < 1 ? (value - floor).toFixed(2).slice(1).replace(/0$/, '') : '';
+  return `${String(minutes).padStart(2, '0')}:${seconds}${fraction}`;
+}
+
+function node(tag, classes) {
+  const element = document.createElement(tag);
+  element.className = classes;
+  return element;
+}
+
+function drawWave(canvas, peaks, clip, asset, width, selected) {
+  if (!peaks.length || width < 2) return;
+  const pixels = Math.min(3200, Math.round(width * devicePixelRatio));
+  if (pixels < 1) return;
+  canvas.width = pixels;
+  const independent = asset.kind === 'audio';
+  canvas.height = (independent ? 22 : 19) * devicePixelRatio;
+  const ctx = canvas.getContext('2d');
+  const height = canvas.height;
+  const step = Math.max(1, Math.round(2.5 * devicePixelRatio));
+  const peak = peaks.reduce((max, value) => Math.max(max, value), 0.03);
+  ctx.fillStyle = independent ? '#7bc5d1' : selected ? '#a9c784' : '#819e71';
+  for (let x = 0; x < pixels; x += step) {
+    const time = clip.in + x / pixels * (clip.out - clip.in);
+    const value = peaks[Math.min(peaks.length - 1, Math.floor(time / asset.duration * peaks.length))];
+    const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.8, value / peak * height * 0.78 * clip.volume));
+    ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - 1), amplitude);
+  }
+}
+
+export function createTimeline(callbacks) {
+  const scroller = $('timeline-scroll');
+  const content = $('timeline-content');
+  const ruler = $('ruler');
+  const lanes = $('media-lanes');
+  const headers = $('media-tracks');
+  const captionLane = $('caption-lane');
+  const marker = $('drop-marker');
+  const rectangle = $('selection-rectangle');
+  const timeline = $('timeline');
+  let zoom = fitZoom;
+  let pixels = 40;
+  let entries = [];
+  let all = [];
+  let renderedTracks;
+  let duration = 0;
+  let state;
+  let dragging;
+  let sheetWidth = 0;
+  let rulerWindow;
+  let programmaticScroll = 0;
+  let browsing = false;
+  let wheelFrame;
+  let wheelZoom = 0;
+  let selectionFrame = 0;
+
+  const xAt = (time) => origin + time * pixels;
+  const timeAt = (clientX) => (clientX - content.getBoundingClientRect().left - origin) / pixels;
+  const dropIndex = (time) => entries.filter((entry) => time >= (entry.start + entry.end) / 2).length;
+  const viewportWidth = () => scroller.clientWidth - $('tracks').offsetWidth;
+
+  function setScrollLeft(left) {
+    scroller.scrollLeft = Math.max(0, left);
+    programmaticScroll = scroller.scrollLeft;
+  }
+
+  function drawPlayhead(time) {
+    $('playhead').style.left = `${xAt(time)}px`;
+  }
+
+  function updateTime(time, follow = false) {
+    drawPlayhead(time);
+    if (!follow) {
+      browsing = false;
+    } else if (!browsing) {
+      const left = xAt(time);
+      if (left > scroller.scrollLeft + viewportWidth() - 22) setScrollLeft(left - 65);
+      else if (left < scroller.scrollLeft) setScrollLeft(left - 45);
+    }
+  }
+
+  function renderRuler() {
+    if (!sheetWidth) return;
+    const pageWidth = Math.max(1, viewportWidth());
+    const page = Math.floor(scroller.scrollLeft / pageWidth);
+    if (rulerWindow?.width === sheetWidth && rulerWindow.pixels === pixels &&
+        rulerWindow.pageWidth === pageWidth && rulerWindow.page === page) return;
+    rulerWindow = { width: sheetWidth, pixels, pageWidth, page };
+    const major = tickSteps.find((step) => step * pixels >= 77) || Math.ceil(100 / pixels / 7200) * 7200;
+    const count = major === 15 ? 3 : 5;
+    const minor = major / count;
+    const first = Math.max(0, Math.floor(((page - 1) * pageWidth - origin) / (minor * pixels)));
+    const last = Math.ceil((Math.min(sheetWidth, (page + 3) * pageWidth) - origin) / (minor * pixels));
+    const fragment = document.createDocumentFragment();
+    for (let index = first; index < last; index++) {
+      const majorTick = index % count === 0;
+      const tick = node('div', majorTick ? 'tick major' : 'tick');
+      tick.style.left = `${xAt(index * minor)}px`;
+      if (majorTick) {
+        const label = document.createElement('span');
+        label.textContent = rulerLabel(index * minor, major);
+        tick.append(label);
+      }
+      fragment.append(tick);
+    }
+    ruler.replaceChildren(fragment);
+    content.style.setProperty('--grid-px', `${major * pixels}px`);
+  }
+
+  function makeClip(entry) {
+    const { clip, start, end, track } = entry;
+    const asset = state.assets.get(clip.assetId);
+    const title = track.kind === 'title';
+    const layer = isLayerKind(track.kind) ? layerPresets[track.kind][clip.preset] : null;
+    if (!asset && !title && !layer) return;
+    const name = title ? clip.text : layer ? layer.name : asset.name;
+    const artwork = state.artwork.get(clip.assetId);
+    const selected = state.selectedClips.has(clip.id);
+    const independent = asset?.kind === 'audio';
+    const width = Math.max(1, (end - start) * pixels - 2);
+    const variant = title ? ' title-clip' : layer ? ` layer-clip ${track.kind}-clip` : independent ? ' audio-clip' : '';
+    const block = node('div', `timeline-clip${variant}${selected ? ' selected' : ''}`);
+    block.dataset.clip = clip.id;
+    block.tabIndex = 0;
+    block.setAttribute('role', 'button');
+    block.setAttribute('aria-pressed', String(selected));
+    block.setAttribute('aria-label', name);
+    block.title = name;
+    block.style.left = `${xAt(start)}px`;
+    block.style.width = `${width}px`;
+    const label = node('span', 'timeline-label');
+    const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film';
+    label.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i><span></span>`;
+    label.lastElementChild.textContent = clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
+    block.append(label);
+    if (layer && (track.kind === 'filter' || layer.adjustable)) {
+      const strength = node('span', 'layer-strength');
+      strength.textContent = `${Math.round((clip.intensity ?? 1) * 100)}%`;
+      block.append(strength);
+    }
+    if (!independent && !title && !layer) {
+      const filmstrip = node('span', 'filmstrip');
+      if (artwork?.cover) filmstrip.style.backgroundImage = `url("${artwork.cover}")`;
+      block.append(filmstrip);
+    }
+    if (asset?.hasAudio) {
+      const canvas = node('canvas', `clip-wave${clip.muted || track.muted ? ' muted' : ''}`);
+      canvas.title = clip.muted || track.muted ? 'Clip audio muted' : 'Clip audio waveform';
+      drawWave(canvas, artwork?.peaks || [], clip, asset, width, selected);
+      block.append(canvas);
+      if (!asset.missing && !track.locked) {
+        for (const [edge, duration] of Object.entries(clipFades(clip))) {
+          const handle = node('span', 'fade-handle');
+          handle.dataset.fade = edge;
+          handle.title = edge === 'fadeIn' ? 'Drag to set fade in' : 'Drag to set fade out';
+          handle.style[edge === 'fadeIn' ? 'left' : 'right'] = `${Math.max(0, Math.min(width - 20, duration * pixels)) + 5}px`;
+          block.append(handle);
+        }
+      }
+    }
+    if (!asset?.missing && !track.locked) {
+      for (const kind of ['in', 'out']) {
+        const handle = node('span', `trim-handle ${kind}`);
+        handle.dataset.trim = kind;
+        handle.title = kind === 'in' ? 'Drag to trim the start' : 'Drag to trim the end';
+        block.append(handle);
+      }
+    }
+    return block;
+  }
+
+  function makeTrack(track, index) {
+    const header = node('div', `track media-track ${track.kind}-track`);
+    header.dataset.track = track.id;
+    const name = node('div', 'track-name');
+    const glyph = { title: 'text', audio: 'wave', filter: 'sliders', effect: 'sparkles' }[track.kind] ?? 'video';
+    name.innerHTML = `<i class="dynamic-icon">${icon(glyph)}</i><span></span>`;
+    name.lastElementChild.textContent = track.name;
+    const controls = node('div', 'track-controls');
+    const actions = [
+      ['locked', track.locked ? 'Unlock track' : 'Lock track', 'lock'],
+      ...(track.kind !== 'audio' ? [['hidden', track.hidden ? 'Show track' : 'Hide track', 'eye']] : []),
+      ...(track.kind !== 'title' && !isLayerKind(track.kind) ? [['muted', track.muted ? 'Unmute track' : 'Mute track', track.muted ? 'volume-off' : 'volume']] : []),
+      ['up', 'Move track up', 'arrow-up', !swappable(track, state.tracks[index - 1])],
+      ['down', 'Move track down', 'arrow-down', !swappable(track, state.tracks[index + 1])],
+      ...(track.id !== mainTrackId && !track.clips.length ? [['remove', 'Remove empty track', 'trash', track.locked]] : [])
+    ];
+    for (const [action, label, picture, disabled] of actions) {
+      const button = node('button', 'icon-button');
+      button.type = 'button';
+      button.dataset.action = action;
+      button.title = label;
+      button.setAttribute('aria-label', `${label} — ${track.name}`);
+      if (action in track) button.setAttribute('aria-pressed', String(track[action]));
+      button.disabled = Boolean(disabled);
+      button.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i>`;
+      controls.append(button);
+    }
+    header.append(name, controls);
+    return header;
+  }
+
+  function render(nextState, draft, keepScale = false) {
+    state = nextState;
+    const evaluated = state.tracks.map((track) => ({ track,
+      items: trackEntries(draft ? { ...track, clips: track.clips.map((clip) => clip.id === draft.id ? draft : clip) } : track)
+    }));
+    entries = evaluated.find(({ track }) => track.id === mainTrackId).items;
+    all = evaluated.flatMap(({ items }) => items);
+    duration = all.reduce((end, item) => Math.max(end, item.end), 0);
+    if (renderedTracks !== state.tracks) {
+      const focus = headers.contains(document.activeElement) ? document.activeElement : null;
+      const track = focus?.closest('[data-track]')?.dataset.track;
+      const action = focus?.dataset.action;
+      headers.replaceChildren(...state.tracks.map(makeTrack));
+      if (track && action) headers.querySelector(`[data-track="${track}"] [data-action="${action}"]`)?.focus();
+      renderedTracks = state.tracks;
+    }
+    const videos = state.tracks.filter((track) => track.kind === 'video').length;
+    const sounds = state.tracks.length - videos;
+    document.body.style.setProperty('--extra-track-space', `${Math.min(198, (videos - 1) * 99 + Math.max(0, sounds - 1) * 53)}px`);
+    if (!keepScale) {
+      const ceiling = Math.min(600, 8_000_000 / Math.max(1, duration));
+      const fit = Math.min(ceiling, Math.max(1, viewportWidth() - origin * 2) / Math.max(12, duration * 1.13));
+      pixels = zoom <= fitZoom ? fit * 2 ** ((zoom - fitZoom) / 15)
+        : fit * (ceiling / fit) ** ((zoom - fitZoom) / (100 - fitZoom));
+    }
+    sheetWidth = Math.max(viewportWidth(), Math.ceil(xAt(duration) + Math.max(origin * 2, viewportWidth() * 0.18)));
+    content.style.width = `${sheetWidth}px`;
+    renderRuler();
+    lanes.replaceChildren(...evaluated.map(({ track, items }) => {
+      const lane = node('div', `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`);
+      lane.dataset.lane = track.id;
+      lane.append(...items.map(makeClip).filter(Boolean));
+      if (track.id === mainTrackId && !track.hidden) {
+        for (const [index, left] of items.slice(0, -1).entries()) {
+          const right = items[index + 1];
+          const edit = state.transitions.find(({ from, to }) => from === left.clip.id && to === right.clip.id);
+          const button = node('button', `transition-marker${edit ? ' is-set' : ''}`);
+          button.type = 'button';
+          button.dataset.cut = left.clip.id;
+          button.style.left = `${xAt(left.end)}px`;
+          button.disabled = track.locked;
+          button.title = edit ? 'Edit transition' : 'Add transition';
+          button.setAttribute('aria-label', `${button.title} at ${timecode(left.end)}`);
+          button.innerHTML = `<i class="dynamic-icon">${icon('transition')}</i>`;
+          lane.append(button);
+        }
+      }
+      if (!items.length) {
+        const hint = node('div', track.id === mainTrackId ? 'timeline-empty' : 'audio-lane-empty');
+        hint.textContent = track.kind === 'title' ? 'Add a title at the playhead' :
+          track.kind === 'filter' ? 'Add a filter from the Filters tab' : track.kind === 'effect' ? 'Add an effect from the Effects tab' : track.kind === 'audio' ? 'Drop audio here' : 'Drop video or images here';
+        lane.append(hint);
+      }
+      return lane;
+    }));
+    renderCaptions(nextState);
+    $('playhead').hidden = !duration;
+    drawPlayhead(clamp(state.time, 0, duration));
+  }
+
+  function renderCaptions(nextState) {
+    state = nextState;
+    const captions = state.captions.filter((cue) => cue.start < duration);
+    document.body.style.setProperty('--caption-space', captions.length ? '35px' : '0px');
+    $('caption-track').hidden = !captions.length;
+    captionLane.hidden = !captions.length;
+    const captionBlocks = document.createDocumentFragment();
+    for (const cue of captions) {
+      const selected = state.selectedCaptions.has(cue.id) || state.selectedCaption === cue.id;
+      const block = node('button', `caption-block${selected ? ' selected' : ''}`);
+      block.type = 'button';
+      block.dir = 'auto';
+      block.dataset.caption = cue.id;
+      block.textContent = cue.text;
+      block.title = cue.text;
+      block.setAttribute('aria-pressed', String(selected));
+      block.style.left = `${xAt(cue.start)}px`;
+      block.style.width = `${Math.max(1, (Math.min(cue.end, duration) - cue.start) * pixels - 2)}px`;
+      for (const kind of ['in', 'out']) {
+        const handle = node('span', `trim-handle ${kind}`);
+        handle.dataset.trim = kind;
+        handle.title = kind === 'in' ? 'Drag to change when the caption starts' : 'Drag to change when the caption ends';
+        block.append(handle);
+      }
+      captionBlocks.append(block);
+    }
+    captionLane.replaceChildren(captionBlocks);
+    if (dragging?.kind === 'rectangle' && dragging.moved) paintRectangle(dragging);
+  }
+
+  function showMarker(time) {
+    marker.style.left = `${xAt(time)}px`;
+    marker.hidden = false;
+  }
+
+  function snapTime(time, excludeId) {
+    if (!$('snap').classList.contains('is-on')) return time;
+    const points = all.filter(({ clip }) => clip.id !== excludeId).flatMap(({ start, end }) => [start, end]);
+    points.push(0);
+    if (excludeId) points.push(state.time);
+    let nearest = time;
+    let distance = 7 / pixels;
+    for (const point of points) {
+      if (Math.abs(point - time) <= distance) {
+        nearest = point;
+        distance = Math.abs(point - time);
+      }
+    }
+    return nearest;
+  }
+
+  function positionAt(clientX, clientY, id, time = timeAt(clientX)) {
+    const target = document.elementFromPoint(clientX, clientY)?.closest('[data-lane]');
+    const track = target?.dataset.lane;
+    lanes.querySelector('.drop-target')?.classList.remove('drop-target');
+    if (target) target.classList.add('drop-target');
+    return { track, index: dropIndex(timeAt(clientX)), time: Math.max(0, snapTime(time, id)) };
+  }
+
+  function selectionBlocks() {
+    const origin = content.getBoundingClientRect();
+    return [...content.querySelectorAll('[data-clip], [data-caption]')].map((node) => {
+      const bounds = node.getBoundingClientRect();
+      return { node, left: bounds.left - origin.left, right: bounds.right - origin.left,
+        top: bounds.top - origin.top, bottom: bounds.bottom - origin.top };
+    });
+  }
+
+  function selectionViewport() {
+    const bounds = scroller.getBoundingClientRect();
+    return { left: bounds.left + $('tracks').offsetWidth, right: bounds.left + scroller.clientWidth,
+      top: bounds.top + (scroller.scrollTop < ruler.offsetHeight ? ruler.offsetHeight - scroller.scrollTop : 0),
+      bottom: bounds.top + scroller.clientHeight };
+  }
+
+  function paintRectangle(gesture) {
+    const viewport = selectionViewport();
+    const origin = content.getBoundingClientRect();
+    const x = clamp(clamp(gesture.x, viewport.left, viewport.right) - origin.left, 0, origin.width - 1);
+    const y = clamp(clamp(gesture.y, viewport.top, viewport.bottom) - origin.top, 0, origin.height - 1);
+    const left = Math.min(gesture.originX, x);
+    const top = Math.min(gesture.originY, y);
+    const width = Math.max(1, Math.abs(x - gesture.originX));
+    const height = Math.max(1, Math.abs(y - gesture.originY));
+    Object.assign(rectangle.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    const clips = new Set(gesture.baseClips);
+    const captions = new Set(gesture.baseCaptions);
+    if (!gesture.blocks?.every(({ node }) => node.isConnected)) gesture.blocks = selectionBlocks();
+    for (const { node, left: x1, right: x2, top: y1, bottom: y2 } of gesture.blocks) {
+      const id = node.dataset.clip ?? node.dataset.caption;
+      const group = node.dataset.clip ? clips : captions;
+      if (x1 < left + width && x2 > left && y1 < top + height && y2 > top) group.add(id);
+      const selected = group.has(id);
+      node.classList.toggle('selected', selected);
+      if (node.getAttribute('aria-pressed') !== String(selected)) node.setAttribute('aria-pressed', String(selected));
+    }
+    return { clips, captions };
+  }
+
+  function scrollSelection() {
+    selectionFrame = 0;
+    if (dragging?.kind !== 'rectangle' || !dragging.moved) return;
+    const { x, y } = dragging;
+    const { left, right, top, bottom } = selectionViewport();
+    const speed = (point, start, end) => {
+      const margin = 22;
+      if (point < start + margin) return -Math.ceil(clamp((start + margin - point) / 3, 0, 20));
+      return Math.ceil(clamp((point - (end - margin)) / 3, 0, 20));
+    };
+    const scrollLeft = scroller.scrollLeft;
+    const scrollTop = scroller.scrollTop;
+    scroller.scrollLeft += speed(x, left, right);
+    scroller.scrollTop += speed(y, top, bottom);
+    if (scrollLeft === scroller.scrollLeft && scrollTop === scroller.scrollTop) return;
+    paintRectangle(dragging);
+    selectionFrame = requestAnimationFrame(scrollSelection);
+  }
+
+  function moveRectangle(event) {
+    dragging.x = event.clientX;
+    dragging.y = event.clientY;
+    if (!dragging.moved) {
+      if (Math.max(Math.abs(event.clientX - dragging.clientX), Math.abs(event.clientY - dragging.clientY)) <= 4) return;
+      dragging.moved = true;
+      callbacks.pause();
+      rectangle.hidden = false;
+      content.classList.add('selecting');
+    }
+    paintRectangle(dragging);
+    if (!selectionFrame) selectionFrame = requestAnimationFrame(scrollSelection);
+  }
+
+  function finishRectangle(gesture, event) {
+    if (selectionFrame) cancelAnimationFrame(selectionFrame);
+    selectionFrame = 0;
+    rectangle.hidden = true;
+    content.classList.remove('selecting');
+    if (event.type !== 'pointerup') {
+      render(callbacks.state());
+      return;
+    }
+    if (gesture.moved) {
+      gesture.x = event.clientX;
+      gesture.y = event.clientY;
+      const { clips, captions } = paintRectangle(gesture);
+      callbacks.selectRegion(clips, captions);
+    } else {
+      if (!gesture.additive) callbacks.selectRegion(new Set(), new Set());
+      callbacks.seek(clamp(snapTime(timeAt(event.clientX)), 0, duration));
+    }
+  }
+
+  function movePointer(event) {
+    if (!dragging || event.pointerId !== dragging.pointerId) return;
+    if (dragging.kind === 'rectangle') { moveRectangle(event); return; }
+    const delta = event.clientX - dragging.clientX + scroller.scrollLeft - dragging.scrollLeft;
+    if (dragging.kind === 'scrub') callbacks.seek(clamp(snapTime(timeAt(event.clientX)), 0, duration));
+    if (dragging.kind === 'move' && (dragging.moved || Math.abs(delta) > 4 || Math.abs(event.clientY - dragging.clientY) > 4)) {
+      dragging.moved = true;
+      const position = positionAt(event.clientX, event.clientY, dragging.clip.id, dragging.start + delta / pixels);
+      dragging.position = position;
+      showMarker(position.track === mainTrackId ? entries[position.index]?.start ?? entries.at(-1)?.end ?? 0 : position.time);
+      lanes.querySelector(`[data-clip="${dragging.clip.id}"]`)?.classList.add('dragging');
+    }
+    if (dragging.kind === 'trim' && (dragging.moved || Math.abs(delta) > 2)) {
+      dragging.moved = true;
+      const { clip, edge, start, end, asset, playhead } = dragging;
+      const boundary = (edge === 'in' ? start : end) + delta / pixels;
+      const aligned = $('snap').classList.contains('is-on') && Math.abs(boundary - playhead) * pixels <= 7 ? playhead : boundary;
+      const offset = aligned - (edge === 'in' ? start : end);
+      const step = clipStep(asset);
+      const value = Math.round((clip[edge] + offset * clipSpeed(clip)) / step) * step;
+      const draft = retimeClip(clip, edge, value, asset);
+      dragging.value = draft[edge];
+      render(callbacks.state(), draft, true);
+      callbacks.trimPreview(clip.id, edge, dragging.value);
+    }
+    if (dragging.kind === 'caption' && (dragging.moved || Math.abs(delta) > 2)) {
+      dragging.moved = true;
+      const { cue, edge, captions } = dragging;
+      const boundary = (edge === 'in' ? cue.start : Math.min(cue.end, duration)) + delta / pixels;
+      const draft = retimeCaption(cue, edge, snapTime(boundary, cue.id), captions, duration);
+      dragging.value = edge === 'in' ? draft.start : draft.end;
+      renderCaptions({ ...callbacks.state(), captions: captions.map((item) => item.id === cue.id ? draft : item) });
+    }
+    if (dragging.kind === 'fade' && (dragging.moved || Math.abs(delta) > 2)) {
+      const { clip, edge, start, end } = dragging;
+      const other = edge === 'fadeIn' ? 'fadeOut' : 'fadeIn';
+      const fades = clipFades(clip);
+      const length = end - start;
+      dragging.moved = true;
+      dragging.value = clamp(fades[edge] + (edge === 'fadeIn' ? delta : -delta) / pixels, 0, length - fades[other]);
+      render(callbacks.state(), { ...clip, [edge]: dragging.value }, true);
+    }
+  }
+
+  function endPointer(event) {
+    if (!dragging || event.pointerId !== dragging.pointerId) return;
+    const gesture = dragging;
+    dragging = null;
+    marker.hidden = true;
+    if (gesture.kind === 'rectangle') { finishRectangle(gesture, event); return; }
+    if (event.type !== 'pointercancel' && gesture.moved) {
+      if (gesture.kind === 'trim') callbacks.trim(gesture.clip.id, gesture.edge, gesture.value);
+      if (gesture.kind === 'caption') callbacks.trimCaption(gesture.cue.id, gesture.edge, gesture.value);
+      if (gesture.kind === 'fade') callbacks.changeFade(gesture.clip.id, gesture.edge, gesture.value);
+      if (gesture.kind === 'move' && gesture.position?.track) callbacks.moveClip(gesture.clip.id, gesture.position);
+    }
+    if (gesture.kind !== 'scrub') {
+      if (gesture.kind === 'trim') callbacks.restorePreview();
+      render(callbacks.state());
+    }
+  }
+
+  content.addEventListener('pointerdown', (event) => {
+    if (dragging || event.button !== 0 || !duration || event.target.closest('[data-cut]')) return;
+    const caption = event.target.closest('[data-caption]');
+    if (caption) {
+      const edge = event.target.dataset.trim;
+      if (!edge || event.ctrlKey || event.metaKey) return;
+      const id = caption.dataset.caption;
+      callbacks.openCaption(id, false);
+      const { captions } = callbacks.state();
+      dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft,
+        kind: 'caption', edge, captions, cue: captions.find((item) => item.id === id) };
+      content.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+    const block = event.target.closest('[data-clip]');
+    const entry = block && all.find(({ clip }) => clip.id === block.dataset.clip);
+    const edge = event.target.dataset.trim;
+    const fade = event.target.dataset.fade;
+    if (entry && (event.ctrlKey || event.metaKey)) {
+      callbacks.select(entry.clip.id, true);
+      event.preventDefault();
+      return;
+    }
+    dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft, kind: 'scrub' };
+    content.setPointerCapture(event.pointerId);
+    if (entry) {
+      callbacks.select(entry.clip.id);
+      if (entry.track.locked) { dragging = null; return; }
+      if (fade) Object.assign(dragging, { kind: 'fade', ...entry, edge: fade });
+      else if (edge) Object.assign(dragging, { kind: 'trim', ...entry, edge, asset: state.assets.get(entry.clip.assetId), playhead: callbacks.state().time });
+      else Object.assign(dragging, { kind: 'move', ...entry });
+    } else if (event.target.closest('#ruler') || event.pointerType === 'touch') {
+      callbacks.seek(clamp(snapTime(timeAt(event.clientX)), 0, duration));
+    } else {
+      const origin = content.getBoundingClientRect();
+      const additive = event.ctrlKey || event.metaKey || event.shiftKey;
+      const baseCaptions = additive ? [...state.selectedCaptions] : [];
+      if (additive && state.selectedCaption) baseCaptions.push(state.selectedCaption);
+      Object.assign(dragging, { kind: 'rectangle', originX: event.clientX - origin.left, originY: event.clientY - origin.top,
+        additive, baseClips: additive ? state.selectedClips : [], baseCaptions });
+    }
+    event.preventDefault();
+  });
+  content.addEventListener('pointermove', movePointer);
+  content.addEventListener('pointerup', endPointer);
+  content.addEventListener('pointercancel', endPointer);
+  content.addEventListener('lostpointercapture', (event) => {
+    if (dragging?.kind === 'rectangle') endPointer(event);
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || dragging?.kind !== 'rectangle') return;
+    const { pointerId } = dragging;
+    endPointer({ type: 'pointercancel', pointerId });
+    if (content.hasPointerCapture(pointerId)) content.releasePointerCapture(pointerId);
+    event.preventDefault();
+  });
+  content.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-cut]');
+    if (button) callbacks.editTransition(button.dataset.cut);
+  });
+  headers.addEventListener('click', (event) => {
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (action) callbacks.trackAction(event.target.closest('[data-track]').dataset.track, action);
+  });
+  $('add-video-track').addEventListener('click', () => callbacks.trackAction(null, 'video'));
+  $('add-audio-track').addEventListener('click', () => callbacks.trackAction(null, 'audio'));
+  captionLane.addEventListener('click', (event) => {
+    const caption = event.target.closest('[data-caption]');
+    if (caption) callbacks.openCaption(caption.dataset.caption, event.ctrlKey || event.metaKey);
+  });
+  content.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    if (dragging || !duration) return;
+    callbacks.editMenu({ x: event.clientX, y: event.clientY, clip: event.target.closest('[data-clip]')?.dataset.clip,
+      caption: event.target.closest('[data-caption]')?.dataset.caption,
+      position: clamp(snapTime(timeAt(event.clientX)), 0, duration) });
+  });
+  content.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && event.target.dataset.clip) {
+      callbacks.select(event.target.dataset.clip, event.ctrlKey || event.metaKey);
+      event.preventDefault();
+    }
+  });
+
+  function setZoom(value, fit = false) {
+    const next = Math.round(clamp(Number(value), 0, 100) * 10) / 10;
+    if (!fit && next === zoom) return;
+    zoom = next;
+    $('zoom').value = zoom;
+    $('zoom').style.setProperty('--fill', `${zoom}%`);
+    $('zoom-in').disabled = zoom === 100;
+    $('zoom-out').disabled = zoom === 0;
+    if (!state) return;
+    const nextState = callbacks.state();
+    const width = viewportWidth();
+    const playhead = xAt(nextState.time) - scroller.scrollLeft;
+    const anchor = playhead >= 0 && playhead < width ? playhead : width / 2;
+    render(nextState);
+    setScrollLeft(fit ? 0 : xAt(nextState.time) - anchor);
+    browsing = !fit;
+    renderRuler();
+  }
+  $('zoom').addEventListener('input', (event) => setZoom(event.target.value));
+  $('zoom-in').addEventListener('click', () => setZoom(zoom + 8));
+  $('zoom-out').addEventListener('click', () => setZoom(zoom - 8));
+  $('zoom-fit').addEventListener('click', () => setZoom(fitZoom, true));
+  scroller.addEventListener('scroll', () => {
+    if (scroller.scrollLeft !== programmaticScroll) browsing = true;
+    renderRuler();
+    if (dragging?.kind === 'rectangle' && dragging.moved) paintRectangle(dragging);
+  }, { passive: true });
+  timeline.addEventListener('wheel', (event) => {
+    const { deltaX, deltaY } = event;
+    if (!deltaX && !deltaY) return;
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewportWidth() : 1;
+    if (event.ctrlKey) {
+      event.preventDefault();
+      if (!state || dragging) return;
+      wheelZoom -= clamp((deltaY || deltaX) * units / 15, -12, 12);
+      if (!wheelFrame) {
+        wheelFrame = requestAnimationFrame(() => {
+          const nextZoom = zoom + wheelZoom;
+          wheelFrame = null;
+          wheelZoom = 0;
+          if (!dragging) setZoom(nextZoom);
+        });
+      }
+    } else if (event.altKey || (deltaX && !scroller.contains(event.target))) {
+      event.preventDefault();
+      const pan = Math.abs(deltaX) > Math.abs(deltaY) || !event.altKey ? deltaX : deltaY;
+      browsing = true;
+      setScrollLeft(scroller.scrollLeft + pan * units);
+    } else if (deltaX) browsing = true;
+  }, { passive: false });
+  $('snap').addEventListener('click', () => {
+    const enabled = $('snap').classList.toggle('is-on');
+    $('snap').setAttribute('aria-pressed', String(enabled));
+  });
+  new ResizeObserver(() => { if (state && !dragging) render(callbacks.state()); }).observe(scroller);
+
+  timeline.addEventListener('dragover', (event) => {
+    const types = event.dataTransfer.types;
+    if (!types.includes('Files') && !types.includes(mediaDragType)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    if (!types.includes(mediaDragType)) return;
+    timeline.classList.add('drag-over');
+    const position = positionAt(event.clientX, event.clientY);
+    showMarker(position.track && position.track !== mainTrackId || types.includes('application/x-cutroom-audio')
+      ? position.time : entries[position.index]?.start ?? entries.at(-1)?.end ?? 0);
+  });
+  timeline.addEventListener('dragleave', (event) => {
+    if (timeline.contains(event.relatedTarget)) return;
+    timeline.classList.remove('drag-over');
+    lanes.querySelector('.drop-target')?.classList.remove('drop-target');
+    marker.hidden = true;
+  });
+  timeline.addEventListener('drop', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    timeline.classList.remove('drag-over');
+    marker.hidden = true;
+    lanes.querySelector('.drop-target')?.classList.remove('drop-target');
+    const libraryItems = event.dataTransfer.getData(mediaDragType);
+    if (libraryItems) {
+      let ids;
+      try { ids = JSON.parse(libraryItems); } catch { return; }
+      if (Array.isArray(ids)) {
+        const position = positionAt(event.clientX, event.clientY);
+        lanes.querySelector('.drop-target')?.classList.remove('drop-target');
+        callbacks.add(ids, position);
+      }
+    } else if (event.dataTransfer.files.length) callbacks.importFiles(Array.from(event.dataTransfer.files));
+  });
+
+  setZoom(fitZoom, true);
+  return { render, renderCaptions, updateTime, fit: () => setZoom(fitZoom, true) };
+}

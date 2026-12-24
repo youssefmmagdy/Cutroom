@@ -1,0 +1,65 @@
+# Cutroom
+
+Cutroom is a local Windows video editor. Each video card includes its source audio, and imported audio sits on separate tracks. Cutroom opens to **Recent projects**, with options to create a new project, open a project file, or edit **The North Coast** sample.
+
+## Open the app
+
+- Install **Cutroom-Setup-1.8.0-x64.exe**, then open Cutroom from the Start menu.
+- To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media and caption engines and their models if needed.
+- To rebuild the Windows installer, run `npm run package`.
+- Run `npm test` for media export and timeline tests after setting up the media engine.
+
+## Make your first edit
+
+1. Choose **New project** and import media from disk into the library. Select the files you want and click **Add to timeline**, or drag a media card onto a track.
+2. Scrub the ruler or click an empty area of the timeline to move the playhead. Click clips to select them and drag to reorder them. Drag either edge of a clip to trim it, or enter precise In and Out points in the Inspector. Press **S** to split at the playhead.
+3. Choose **Video track** or **Audio track** and drag media onto it. Use the track controls to lock, mute, hide video, or change track order. Trimming or deleting a main-track clip closes the gap on that track. Enable **Ripple other tracks** to move later clips and captions along with the main edit.
+4. Set the project **Canvas** and select a clip to edit its transform, playback speed, or duration in the Inspector. Enable **Preserve pitch** to keep the original pitch when changing speed.
+5. Cutroom saves projects automatically. Use **Ctrl+S** for an immediate save, **Save as** for a copy, or **Recent projects** in the project menu to return home. New projects are stored in Cutroom’s app data. Edited projects from earlier releases are saved as upgraded copies. Use **Locate file** if a source moves.
+6. Click **Export video**, choose the resolution, frame rate, and quality, then save an H.264 MP4. Export composites the visible picture tracks in order and mixes the enabled audio.
+
+Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP stills, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
+
+## Selecting and navigating
+
+- **Ctrl-click** media cards to select sources. Drag a selected card to add the selection at a timeline position, or use **Add to timeline** to add the group from the library.
+- Drag from empty timeline space to select clips, titles, and captions across tracks. Hold **Ctrl** to add to the selection by dragging or clicking. Use **Ctrl+X**, **Ctrl+C**, **Ctrl+V**, **Ctrl+D**, or **Delete** to act on the selection, or right-click the timeline for the same actions. Right-click a text field to cut, copy, or paste its text. A sound plays when an export finishes.
+- Use **Ctrl + mouse wheel** over the timeline, the zoom slider, or **+** and **−** to zoom around the playhead. Click **Fit** to see the whole timeline.
+- Use a horizontal scroll gesture or **Alt + mouse wheel** over the timeline to move left and right.
+
+## Titles, transitions, and adjustments
+
+- Click **Add title** at the playhead and choose **Hook**, **Lower Third**, or **End Card** in the Inspector. Edit the text and appearance, then drag it into position in the preview. Titles export with the video.
+- Click the transition marker between two main-track clips to choose **Dissolve** or **Fade through black**. Dissolves use available source footage beyond the cut. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
+- Select a picture clip to drag its position and resize it in the preview. Use **Transform keyframes** to animate position, scale, and opacity. Use **Color** to adjust a clip's brightness, contrast, saturation, and warmth.
+- **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type and intensity in the inspector, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
+
+## Automatic captions
+
+Open **Captions** above the timeline, choose Arabic, German, English, or **Auto detect**, then click **Generate**. Whisper Large V3 Turbo transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane.
+
+Select a caption in the list or timeline. Text and valid timing changes appear as you type, and Cutroom saves them automatically. To turn one caption into two, place the text cursor between the parts and choose **Split at cursor**. Cutroom estimates the split time from the text.
+
+On the timeline, drag either edge of a caption to change when it starts or ends; it stops at the neighbouring caption. With a caption selected, move the playhead inside it and press **S** to split it there.
+
+Open **Appearance** to change the selected caption's alignment, scale, font, color, and style. Use the **Horizontal** and **Vertical** sliders for fine positioning, or drag the caption in the preview while the Captions panel is open. Tick **Apply position changes to all captions** to move every caption at once. Use **Edit track defaults** to change the appearance inherited by captions without their own settings.
+
+Enable **Highlight spoken words** in **Appearance** and save the look as a named preset to reuse it in other projects. Use **Find** and **Replace all** in **Text & timing** to correct repeated text. Regenerate captions when you want fresh word timings.
+
+Use **Regenerate** after changing cuts that affect speech timing. **Burn captions into the video** preserves each caption's appearance in the exported MP4. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
+
+## Bundled sample
+
+`assets/sample` contains three MP4s and JPEG covers. The built-in ImageGen tool generated the stills using these prompts. The sample MP4s animate the stills and include synthesized surf ambience.
+
+- **Basalt coast** — Create one single wide 16:9 1920x1080 cinematic photorealistic landscape video keyframe to be bundled as the sample clip for a professional indie desktop video editor. An Icelandic coastal sea stack at sunset: tall jagged dark sea stacks on the left and left-center rising out of a black volcanic beach, foamy teal Atlantic water winds from the lower right toward the cliffs, black pebbled shoreline across the foreground, a slim distant grassy headland on far right, cloudy golden peach sunset sky. High-end travel film 35mm still, deep black volcanic stone, cyan-gray water, muted orange sky, soft atmospheric sea mist, realistic small details, moody dramatic color grade, strong silhouettes, no people. Low wide camera from the shore, grounded composition with sky on top 40 percent and banded surf below. Fill entire frame, photo only, no text, no logos, no borders.
+- **Atlantic surf** — Create one wide 16:9 cinematic photorealistic Iceland travel film keyframe, an aerial drone shot looking steeply down at dark teal Atlantic waves breaking in tight white foam bands across a black volcanic sand beach, diagonal shoreline from bottom left to upper right. A few dark basalt boulders scattered on black beach upper left. Evening after sunset, muted petrol-blue teal, slate, charcoal; realistic small textures and moving-looking surf; dramatic moody professional landscape grade. Single wide photograph, no collage, no text, no lettering.
+- **Golden headland** — Create one wide 16:9 cinematic photorealistic Iceland travel film keyframe showing a long mossy green cliff jutting into the Atlantic, golden sunset light at the edge of a cloudy sky, seen from a high coastal overlook. Distant solitary sea stack at the horizon, long white surf below, black volcanic rocks, natural mist, deep forest greens and warm amber. Elegant understated travel film color grade, grounded camera and visible layered depth. Single wide full-bleed photo, no collage, no text or logos.
+
+## Media engine
+
+The app bundles the Gyan.dev FFmpeg and FFprobe 9.1 Windows essentials binaries with their upstream license and build information under `resources/ffmpeg`. [Windows builds and sources](https://www.gyan.dev/ffmpeg/builds/) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
+
+The caption engine bundles whisper.cpp, the 1.08 GB Whisper Large V3 model (Q5_0), and the Silero voice detector with their licenses under `resources/whisper`. [whisper.cpp release](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.6) · [Whisper model](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin) · [Silero model](https://huggingface.co/ggml-org/whisper-vad)
+
+The Windows speech engine uses the Microsoft Visual C++ x64 runtime. [Microsoft runtime downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)

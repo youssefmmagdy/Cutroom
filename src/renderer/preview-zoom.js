@@ -1,0 +1,91 @@
+// View-only magnification of the preview frame; the project and export are unaffected.
+export function createPreviewZoom() {
+  const monitor = document.getElementById('monitor');
+  const frame = document.getElementById('monitor-frame');
+  const label = document.getElementById('preview-zoom-level');
+  const zoomOut = document.getElementById('preview-zoom-out');
+  const zoomIn = document.getElementById('preview-zoom-in');
+  const minimum = 0.25;
+  const maximum = 8;
+  const step = 1.25;
+  let zoom = 1;
+  let x = 0;
+  let y = 0;
+  let panning;
+
+  const bound = (value, limit) => Math.min(limit, Math.max(-limit, value));
+
+  function paint() {
+    // The frame can only be dragged as far as it overflows the monitor.
+    const limitX = Math.max(0, (frame.offsetWidth * zoom - monitor.clientWidth) / 2);
+    const limitY = Math.max(0, (frame.offsetHeight * zoom - monitor.clientHeight) / 2);
+    if (!frame.hidden) { x = bound(x, limitX); y = bound(y, limitY); }
+    frame.style.transform = zoom === 1 && !x && !y ? '' : `translate(${x}px, ${y}px) scale(${zoom})`;
+    frame.style.setProperty('--preview-zoom', zoom);
+    monitor.classList.toggle('pannable', Boolean(limitX || limitY));
+    label.textContent = `${Math.round(zoom * 100)}%`;
+    zoomOut.disabled = frame.hidden || zoom <= minimum;
+    zoomIn.disabled = frame.hidden || zoom >= maximum;
+    label.disabled = frame.hidden;
+  }
+
+  // Keeps whatever is under (clientX, clientY) in place; defaults to the middle of the monitor.
+  function zoomTo(next, clientX, clientY) {
+    next = Math.min(maximum, Math.max(minimum, next));
+    if (Math.abs(next - 1) < 0.01) next = 1;
+    const rect = monitor.getBoundingClientRect();
+    const dx = clientX === undefined ? 0 : clientX - rect.left - rect.width / 2;
+    const dy = clientY === undefined ? 0 : clientY - rect.top - rect.height / 2;
+    x = dx - (dx - x) * next / zoom;
+    y = dy - (dy - y) * next / zoom;
+    zoom = next;
+    paint();
+  }
+
+  function reset() {
+    zoom = 1;
+    x = 0;
+    y = 0;
+    paint();
+  }
+
+  zoomOut.addEventListener('click', () => zoomTo(zoom / step));
+  zoomIn.addEventListener('click', () => zoomTo(zoom * step));
+  label.addEventListener('click', reset);
+  monitor.addEventListener('wheel', (event) => {
+    event.preventDefault();
+    if (frame.hidden || !event.deltaY) return;
+    zoomTo(event.deltaY < 0 ? zoom * step : zoom / step, event.clientX, event.clientY);
+  }, { passive: false });
+
+  // Left-drag pans from the picture itself; clip handles, titles and captions keep their own dragging.
+  monitor.addEventListener('pointerdown', (event) => {
+    const background = event.button === 0 && (event.target === monitor || event.target.id === 'video');
+    if (!monitor.classList.contains('pannable') || panning || !(background || event.button === 1)) return;
+    event.preventDefault();
+    panning = { id: event.pointerId, x: event.clientX - x, y: event.clientY - y };
+    monitor.setPointerCapture(event.pointerId);
+    monitor.classList.add('panning');
+  });
+  monitor.addEventListener('pointermove', (event) => {
+    if (panning?.id !== event.pointerId) return;
+    x = event.clientX - panning.x;
+    y = event.clientY - panning.y;
+    paint();
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    monitor.addEventListener(type, (event) => {
+      if (panning?.id !== event.pointerId) return;
+      panning = undefined;
+      monitor.classList.remove('panning');
+    });
+  }
+
+  const observer = new ResizeObserver(paint);
+  observer.observe(monitor);
+  observer.observe(frame);
+  document.addEventListener('fullscreenchange', reset);
+  paint();
+
+  return { reset };
+}

@@ -1,0 +1,32 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+function listen(channel, callback) {
+  const listener = (_event, data) => callback(data);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+contextBridge.exposeInMainWorld('cutroom', {
+  sample: () => ipcRenderer.invoke('sample:load'),
+  import: (audioOnly = false) => ipcRenderer.invoke('media:choose', audioOnly),
+  importDropped: (files) => ipcRenderer.invoke('media:drop', files.map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
+  relink: (id, minimum) => ipcRenderer.invoke('media:relink', id, minimum),
+  artwork: (id) => ipcRenderer.invoke('media:artwork', id),
+  proxy: (id) => ipcRenderer.invoke('media:proxy', id),
+  save: (project, token, saveAs, time) => ipcRenderer.invoke('project:save', project, token, saveAs, time),
+  open: (id, locate) => ipcRenderer.invoke('project:open', id, locate),
+  newProject: () => ipcRenderer.invoke('project:new'),
+  recentProjects: () => ipcRenderer.invoke('project:recent'),
+  removeRecent: (id) => ipcRenderer.invoke('project:remove', id),
+  generateCaptions: (project, language) => ipcRenderer.invoke('captions:run', project, language),
+  cancelCaptions: () => ipcRenderer.invoke('captions:cancel'),
+  saveSubtitles: (project) => ipcRenderer.invoke('captions:save', project),
+  captionPresets: (action, name, appearance) => ipcRenderer.invoke('captions:presets', action, name, appearance),
+  onCaptionProgress: (callback) => listen('captions:progress', callback),
+  export: (project, options) => ipcRenderer.invoke('export:run', project, options),
+  cancelExport: () => ipcRenderer.invoke('export:cancel'),
+  reveal: (file) => ipcRenderer.invoke('export:reveal', file),
+  onProgress: (callback) => listen('export:progress', callback),
+  onClose: (callback) => listen('window:close-request', callback),
+  close: () => ipcRenderer.invoke('window:close')
+});

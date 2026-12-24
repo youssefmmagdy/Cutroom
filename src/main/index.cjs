@@ -1,0 +1,683 @@
+const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, session, shell } = require('electron');
+const { randomUUID } = require('node:crypto');
+const { createReadStream } = require('node:fs');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { Readable } = require('node:stream');
+const { pathToFileURL } = require('node:url');
+const media = require('./media.cjs');
+const captionEngine = require('./captions.cjs');
+const subtitles = require('./subtitles.cjs');
+const { captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
+const { animatedProperties, audioStems, clipFades, colorProperties, isLayerKind, layerPresets, legacyTracks, roomFor, defaultCanvas, evaluate, keyframeLimit,
+  mainTrackId, transitionWindows } = require('../renderer/project-model.js');
+
+const renderer = path.join(__dirname, '../renderer');
+const sampleDir = app.isPackaged ? path.join(process.resourcesPath, 'sample') : path.join(__dirname, '../../assets/sample');
+const appURL = 'cutroom://editor/index.html';
+const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
+  'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js']);
+const projectVersion = 9;
+const maxProjectBytes = 32_000_000;
+const sampleFiles = { basalt: 'Basalt coast.mp4', surf: 'Atlantic surf.mp4', headland: 'Golden headland.mp4' };
+const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+  mkv: 'video/x-matroska', avi: 'video/x-msvideo', mpeg: 'video/mpeg', mpg: 'video/mpeg',
+  mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
+  ogg: 'audio/ogg', opus: 'audio/ogg', aiff: 'audio/aiff', aif: 'audio/aiff', wma: 'audio/x-ms-wma',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+const assets = new Map();
+const analysis = new Map();
+const recentOutputs = new Set();
+const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
+const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value);
+const projectType = { name: 'Cutroom project', extensions: ['cutroom'] };
+const mediaType = { name: 'Video, audio and image files', extensions: media.extensions };
+const subtitleType = { name: 'SubRip subtitle file', extensions: ['srt'] };
+let window;
+let cache;
+let exportJob;
+let captionJob;
+let allowedToClose = false;
+let routeQueue = Promise.resolve();
+let artworkQueue = Promise.resolve();
+let projectSession;
+let projectDirectory;
+let recentFile;
+let captionPresetFile;
+let captionPresetQueue = Promise.resolve();
+let recent = [];
+let recentQueue = Promise.resolve();
+let projectQueue = Promise.resolve();
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'cutroom', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }]);
+
+async function streamFile(file, request, type) {
+  const { size } = await fs.stat(file);
+  const range = request.headers.get('range');
+  const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+  let start = 0;
+  let end = size - 1;
+  if (range) {
+    const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (!match || (!match[1] && !match[2])) return new Response(null, { status: 416 });
+    start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+    end = match[1] && match[2] ? Math.min(end, Number(match[2])) : end;
+    if (start > end || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)) {
+      return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+    }
+    headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+  }
+  headers['Content-Length'] = String(Math.max(0, end - start + 1));
+  const body = request.method === 'HEAD' || size === 0 ? null : Readable.toWeb(createReadStream(file, { start, end }));
+  return new Response(body, { status: range ? 206 : 200, headers });
+}
+
+async function serve(request) {
+  const { hostname, pathname } = new URL(request.url);
+  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
+  try {
+    if (hostname === 'editor' && appFiles.has(pathname.slice(1))) {
+      return net.fetch(pathToFileURL(path.join(renderer, pathname.slice(1))).href);
+    }
+    if (hostname === 'media') {
+      const [, id, kind] = pathname.split('/');
+      const asset = assets.get(id);
+      if (asset && !asset.missing) {
+        if (kind === 'original') {
+          const extension = path.extname(asset.file).slice(1).toLowerCase();
+          const type = asset.kind === 'audio' && ['mp4', 'm4v', 'mov'].includes(extension) ? 'audio/mp4' : mime[extension];
+          return await streamFile(asset.file, request, type || 'application/octet-stream');
+        }
+        if (kind === 'proxy') return await streamFile(asset.proxy, request, `${asset.kind}/mp4`);
+        if (kind === 'cover' && asset.kind !== 'audio') {
+          const cover = await media.thumbnail(asset, cache, sampleDir);
+          return await streamFile(cover, request, 'image/jpeg');
+        }
+      }
+    }
+  } catch {}
+  return new Response(null, { status: 404 });
+}
+
+function handle(channel, action) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (event.sender !== window?.webContents || event.senderFrame?.url !== appURL) throw new Error('Invalid request.');
+    return action(...args);
+  });
+}
+
+function validatedProject(project, registry) {
+  const captions = project?.captions ?? [];
+  if (!project || typeof project.name !== 'string' || !Array.isArray(project.items) ||
+      !Array.isArray(captions) || captions.length > 20000 || project.items.length > 500) {
+    throw new Error('This project is invalid or too large.');
+  }
+  let tracks = project.tracks;
+  if (tracks === undefined && Array.isArray(project.clips) && Array.isArray(project.audioClips ?? []) &&
+      project.clips.length + (project.audioClips?.length ?? 0) <= 1500) {
+    if ((project.audioClips ?? []).some((clip) => !clip || !Number.isFinite(clip.start))) throw new Error('Invalid audio clip.');
+    tracks = legacyTracks(project.clips, project.audioClips);
+  }
+  if (!Array.isArray(tracks) || tracks.length > 1501 || !tracks.some((track) => track?.id === mainTrackId) ||
+      tracks.some((track) => !Array.isArray(track?.clips)) ||
+      tracks.reduce((sum, track) => sum + track.clips.length, 0) > 1500) throw new Error('This project has invalid tracks.');
+  const items = [...new Set(project.items)];
+  if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
+  const used = new Set(items);
+  const clipIds = new Set();
+  function bounded(value, low, high, fallback) {
+    if (value === undefined) return fallback;
+    if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
+    return value;
+  }
+  function validateClip(clip, kind, timed) {
+    if (isLayerKind(kind)) {
+      if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !Object.hasOwn(layerPresets[kind], clip.preset) ||
+          !Number.isFinite(clip.in) || !Number.isFinite(clip.out) || clip.out <= clip.in || clip.out - clip.in > 1e6 ||
+          !Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
+        throw new Error(`This project has an invalid ${kind}.`);
+      clipIds.add(clip.id);
+      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset,
+        intensity: bounded(clip.intensity, 0, 1, 1) };
+    }
+    if (kind === 'title') {
+      if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || typeof clip.text !== 'string' ||
+          !clip.text.trim() || clip.text.length > 1000 || !Number.isFinite(clip.in) ||
+          !Number.isFinite(clip.out) || clip.out <= clip.in || !Number.isFinite(clip.start) || clip.start < 0 ||
+          !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
+        throw new Error('This project has an invalid title.');
+      clipIds.add(clip.id);
+      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text,
+        preset: ['hook', 'lower', 'end'].includes(clip.preset) ? clip.preset : 'hook',
+        appearance: normalizeCaptionAppearance(clip.appearance) };
+    }
+    const asset = registry.get(clip?.assetId);
+    if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !used.has(clip.assetId) ||
+        (kind === 'video' ? !['video', 'image'].includes(asset?.kind) : asset?.kind !== 'audio') ||
+        !Number.isFinite(clip.in) || !Number.isFinite(clip.out) || clip.in < 0 || clip.out <= clip.in ||
+        clip.out > asset.duration + 0.002 ||
+        !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > 1) throw new Error('This project has an invalid clip.');
+    clipIds.add(clip.id);
+    const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted) };
+    if (clip.speed !== undefined) result.speed = bounded(clip.speed, 0.25, 4, 1);
+    if (clip.fadeIn !== undefined || clip.fadeOut !== undefined) {
+      const fades = clipFades({ ...result, fadeIn: bounded(clip.fadeIn, 0, 1e6, 0), fadeOut: bounded(clip.fadeOut, 0, 1e6, 0) });
+      if (fades.fadeIn || fades.fadeOut) Object.assign(result, fades);
+    }
+    if (clip.preservePitch === false) result.preservePitch = false;
+    if (clip.transform && kind === 'video') {
+      const t = clip.transform;
+      result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
+        scale: bounded(t.scale, 0.05, 4, 1), angle: bounded(t.angle, -360, 360, 0), opacity: bounded(t.opacity, 0, 1, 1),
+        fit: t.fit === 'fill' ? 'fill' : 'fit', flipX: Boolean(t.flipX), flipY: Boolean(t.flipY),
+        left: bounded(t.left, 0, 0.95, 0), top: bounded(t.top, 0, 0.95, 0),
+        right: bounded(t.right, 0, 0.95, 0), bottom: bounded(t.bottom, 0, 0.95, 0) };
+      if (result.transform.left + result.transform.right >= 1 || result.transform.top + result.transform.bottom >= 1)
+        throw new Error('Crop must leave part of the picture visible.');
+    }
+    if (kind === 'video' && clip.keyframes !== undefined) {
+      if (!Array.isArray(clip.keyframes) || clip.keyframes.length > keyframeLimit) throw new Error('Invalid clip keyframes.');
+      let previous = -1;
+      const points = clip.keyframes.map((point) => {
+        if (!point || !Number.isFinite(point.time) || point.time < 0 || point.time <= previous ||
+            point.time > asset.duration + 0.002) throw new Error('Invalid keyframe position.');
+        previous = point.time;
+        const transform = Object.fromEntries(Object.entries(animatedProperties)
+          .map(([key, [low, high]]) => [key, bounded(point[key], low, high, key === 'scale' || key === 'opacity' ? 1 : 0)]));
+        return { time: point.time, ...transform };
+      });
+      if (points.length) result.keyframes = points;
+    }
+    if (kind === 'video' && clip.color) {
+      const color = Object.fromEntries(Object.entries(colorProperties)
+        .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, key === 'warmth' ? 0 : 1)]));
+      if (Object.entries(color).some(([key, value]) => value !== (key === 'warmth' ? 0 : 1))) result.color = color;
+    }
+    if (timed) {
+      if (!Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + clip.out) * 1e6))) {
+        throw new Error('A clip has an invalid timeline position.');
+      }
+      result.start = clip.start;
+    }
+    return result;
+  }
+  const trackIds = new Set();
+  tracks = tracks.map((track) => {
+    const main = track.id === mainTrackId;
+    if (trackIds.has(track.id) || (!main && !clipId(track.id)) || !['video', 'audio', 'title', 'filter', 'effect'].includes(track.kind) ||
+        main && track.kind !== 'video') throw new Error('This project has an invalid track.');
+    trackIds.add(track.id);
+    const clips = track.clips.map((clip) => validateClip(clip, track.kind, !main));
+    if (!main && clips.some((clip) => !roomFor(clips, clip))) throw new Error('Clips on the same track overlap.');
+    return { id: track.id, kind: track.kind, name: String(track.name || (main ? 'Main video' : track.kind)).slice(0, 60),
+      locked: Boolean(track.locked), hidden: track.kind !== 'audio' && Boolean(track.hidden),
+      muted: !isLayerKind(track.kind) && Boolean(track.muted), clips };
+  });
+  const config = project.canvas ?? defaultCanvas;
+  const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
+  const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920) / 2) * 2,
+    height: Math.round(bounded(config.height, 16, 4096, 1080) / 2) * 2 };
+  const cueIds = new Set();
+  function validateCue(cue) {
+    if (!cue || !clipId(cue.id) || cueIds.has(cue.id) || !Number.isFinite(cue.start) || cue.start < 0 ||
+        !Number.isSafeInteger(Math.round(cue.end * 1e6)) || cue.end <= cue.start ||
+        typeof cue.text !== 'string' || cue.text.length > 1000 || !cue.text.trim()) throw new Error('This project has an invalid caption.');
+    cueIds.add(cue.id);
+    const words = captionWords(cue);
+    return { id: cue.id, start: cue.start, end: cue.end, text: cue.text,
+      ...(words.length && { words }),
+      ...(cue.appearance && { appearance: normalizeCaptionAppearance(cue.appearance) }) };
+  }
+  const captionAppearance = projectCaptionAppearance(project);
+  const transitions = project.transitions ?? [];
+  const transitionCuts = new Set();
+  if (!Array.isArray(transitions) || transitions.length > 1500 || transitions.some((edit) => {
+    if (!edit || !clipId(edit.from) || !clipId(edit.to) || transitionCuts.has(edit.from) ||
+        !['dissolve', 'black'].includes(edit.kind) || !Number.isFinite(edit.duration) || edit.duration < 0.08 || edit.duration > 2) return true;
+    transitionCuts.add(edit.from);
+    return false;
+  })) throw new Error('This project has an invalid transition.');
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items,
+    tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
+    transitions: transitionWindows({ tracks, transitions }, registry).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })),
+    captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
+    captionLanguage: captionEngine.languages.has(project.captionLanguage) ? project.captionLanguage : 'auto',
+    captionStyle: captionAppearance.style,
+    captionLayout: captionAppearance.layout,
+    ...(project.captionAppearance && { captionAppearance }) };
+}
+
+async function loadSample() {
+  const entries = await Promise.all(Object.entries(sampleFiles).map(([key, file]) => media.inspect(path.join(sampleDir, file), key, cache)));
+  const cuts = [[0.4, 12.8], [0, 7.4], [0.6, 6.8]];
+  return createProject({ name: 'The North Coast', items: entries.map(({ id }) => id),
+      clips: entries.map(({ id, duration }, index) => ({ id: randomUUID(), assetId: id, in: cuts[index][0],
+        out: Math.min(duration, cuts[index][1]), volume: 1, muted: false })), audioClips: [], captions: [],
+      captionLanguage: 'auto', captionStyle: defaultCaptionStyle }, new Map(entries.map((asset) => [asset.id, asset])), 4.2);
+}
+
+function importPaths(files) {
+  if (!Array.isArray(files) || files.length > 100) throw new Error('Import up to 100 files at a time.');
+  const work = routeQueue.catch(() => {}).then(async () => {
+    const imported = [];
+    const errors = [];
+    for (const file of [...new Set(files)]) {
+      if (typeof file !== 'string') continue;
+      try {
+        const asset = await media.inspect(file, null, cache);
+        const previous = assets.get(asset.id);
+        if (!previous || previous.missing) assets.set(asset.id, asset);
+        else if (previous.revision !== asset.revision) {
+          throw new Error('The file changed on disk. Reopen the project to refresh its source.');
+        }
+        imported.push(media.publicAsset(assets.get(asset.id)));
+      } catch (error) { errors.push(`${path.basename(file)} · ${error.code ? 'File unavailable.' : error.message}`); }
+    }
+    return { imported, errors };
+  });
+  routeQueue = work;
+  return work;
+}
+
+function nameForFile(name) {
+  const safe = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
+  return safe.replace(/[. ]+$/, '') || 'Cutroom project';
+}
+
+async function writeText(file, content) {
+  const temp = path.join(path.dirname(file), `.cutroom-${randomUUID()}.tmp`);
+  try {
+    await fs.writeFile(temp, content, { encoding: 'utf8', flag: 'wx', flush: true });
+    await fs.rename(temp, file);
+  } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
+}
+
+async function writeProject(project, file, registry, position) {
+  const sourceList = project.items.map((id) => {
+    const asset = registry.get(id);
+    const source = asset.sampleKey ? { sampleKey: asset.sampleKey } : { file: asset.file };
+    if (source.file && path.isAbsolute(source.file)) {
+      const relative = path.relative(path.dirname(file), source.file);
+      if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) source.relative = relative;
+    }
+    const { preview, ...metadata } = media.publicAsset(asset);
+    return { ...metadata, ...source };
+  });
+  await writeText(file, JSON.stringify({ version: projectVersion, project, sources: sourceList, position }, null, 2));
+}
+
+const managedPath = () => path.join(projectDirectory, `${randomUUID()}.cutroom`);
+const samePath = (a, b) => a?.toLowerCase() === b?.toLowerCase();
+const recentEntry = (id) => recent.find((entry) => entry.id === id && !entry.removed);
+
+function writeRecent() {
+  const content = JSON.stringify(recent);
+  recentQueue = recentQueue.then(() => writeText(recentFile, content)).catch((error) => {
+    console.warn('Could not update recent projects:', error.message);
+  });
+  return recentQueue;
+}
+
+async function readCaptionPresets() {
+  try {
+    const presets = JSON.parse(await fs.readFile(captionPresetFile, 'utf8'));
+    if (Array.isArray(presets)) return presets.slice(0, 100)
+      .filter((entry) => typeof entry?.name === 'string' && entry.name.trim() && entry.name.length <= 40)
+      .map(({ name, appearance }) => ({ name, appearance: normalizeCaptionAppearance(appearance) }));
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  return [];
+}
+
+function captionPresets(action, name, appearance) {
+  if (action === 'list') return captionPresetQueue.then(readCaptionPresets);
+  const label = typeof name === 'string' ? name.trim() : '';
+  if (!label || label.length > 40 || !['save', 'remove'].includes(action)) throw new Error('Enter a preset name of up to 40 characters.');
+  const work = captionPresetQueue.then(async () => {
+    const presets = (await readCaptionPresets()).filter((preset) => preset.name !== label);
+    if (action === 'save') {
+      if (presets.length >= 100) throw new Error('Delete a caption preset before saving another.');
+      presets.push({ name: label, appearance: normalizeCaptionAppearance(appearance) });
+    }
+    presets.sort((a, b) => a.name.localeCompare(b.name));
+    await writeText(captionPresetFile, JSON.stringify(presets));
+    return presets;
+  });
+  captionPresetQueue = work.catch(() => {});
+  return work;
+}
+
+function remember(file, name, edited, opened = false, previousFile) {
+  const existing = recent.find((entry) => samePath(entry.file, file));
+  recent = recent.filter((entry) => entry !== existing && (!previousFile || !samePath(entry.file, previousFile)));
+  recent.push({ id: existing?.id ?? randomUUID(), file, name,
+    edited: edited ?? existing?.edited ?? Date.now(), opened: opened ? Date.now() : existing?.opened ?? Date.now() });
+  return writeRecent();
+}
+
+async function loadRecent() {
+  try {
+    const entries = JSON.parse(await fs.readFile(recentFile, 'utf8'));
+    if (Array.isArray(entries)) recent = entries.filter((entry) => entry && clipId(entry.id) &&
+      typeof entry.file === 'string' && path.isAbsolute(entry.file) && typeof entry.name === 'string' &&
+      Number.isFinite(entry.edited) && Number.isFinite(entry.opened));
+  } catch {}
+  const known = new Map(recent.map((entry) => [entry.file.toLowerCase(), entry]));
+  for (const name of await fs.readdir(projectDirectory)) {
+    if (path.extname(name) !== '.cutroom') continue;
+    const file = path.join(projectDirectory, name);
+    const current = known.get(file.toLowerCase());
+    if (current?.removed) continue;
+    try {
+      const stat = await fs.stat(file);
+      if (stat.size > maxProjectBytes || current && stat.mtimeMs <= current.edited) continue;
+      const data = JSON.parse(await fs.readFile(file, 'utf8'));
+      if (!Number.isInteger(data?.version) || data.version < 5 || data.version > projectVersion || typeof data.project?.name !== 'string') continue;
+      if (current) Object.assign(current, { name: data.project.name, edited: stat.mtimeMs });
+      else recent.push({ id: randomUUID(), file, name: data.project.name, edited: stat.mtimeMs, opened: stat.mtimeMs });
+    } catch {}
+  }
+  await writeRecent();
+}
+
+async function listRecent() {
+  return Promise.all(recent.filter((entry) => !entry.removed).sort((a, b) => b.opened - a.opened).map(async ({ file, ...entry }) => {
+    const stat = await fs.stat(file).catch(() => null);
+    return { ...entry, missing: !stat?.isFile() };
+  }));
+}
+
+function setActiveProject(project, registry, file, version, time = 0) {
+  assets.clear();
+  for (const [id, asset] of registry) assets.set(id, asset);
+  projectSession = { token: randomUUID(), file, version };
+  return { project, assets: project.items.map((id) => media.publicAsset(registry.get(id))),
+    token: projectSession.token, file, time, legacy: version < projectVersion };
+}
+
+async function createProject(data = { name: 'Untitled', items: [], clips: [], audioClips: [] }, registry = new Map(), time = 0) {
+  const project = validatedProject(data, registry);
+  const file = managedPath();
+  await writeProject(project, file, registry, time);
+  await remember(file, project.name, Date.now(), true);
+  return setActiveProject(project, registry, file, projectVersion, time);
+}
+
+async function saveProject(projectData, token, saveAs, position) {
+  const active = projectSession;
+  if (!active || active.token !== token) throw new Error('This project is no longer open.');
+  const registry = new Map(assets);
+  const project = validatedProject(projectData, registry);
+  const upgrade = active.version < projectVersion;
+  let file = upgrade ? managedPath() : active.file;
+  if (saveAs) {
+    const result = await dialog.showSaveDialog(window, { title: 'Save project as',
+      defaultPath: `${nameForFile(project.name)}.cutroom`, filters: [projectType] });
+    if (result.canceled || !result.filePath) return null;
+    file = withExtension(result.filePath, '.cutroom');
+    if (upgrade && samePath(file, active.file)) throw new Error('Choose a different filename for the upgraded project.');
+  }
+  const same = samePath(file, active.file);
+  try {
+    await writeProject(project, file, registry, Number.isFinite(position) && position >= 0 ? position : 0);
+  } catch (error) {
+    if (error.code === 'ENOSPC') throw new Error('The destination disk is full. Retry or save to another drive.');
+    if (error.code === 'ENOENT') throw new Error('The project folder is unavailable. Retry or choose Save as.');
+    if (['EACCES', 'EPERM', 'EBUSY'].includes(error.code))
+      throw new Error('Cutroom could not replace the project file. Retry or choose Save as.');
+    throw error;
+  }
+  await remember(file, project.name, Date.now(), !same, upgrade && !saveAs ? active.file : undefined);
+  Object.assign(active, { file, version: projectVersion });
+  return { file };
+}
+
+async function chooseProject() {
+  const result = await dialog.showOpenDialog(window, { title: 'Open Cutroom project', filters: [projectType], properties: ['openFile'] });
+  return result.canceled ? null : result.filePaths[0];
+}
+
+async function openProject(file, previousFile) {
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat?.isFile()) return { missing: true };
+  if (stat.size > maxProjectBytes) throw new Error('This project file is too large.');
+  let data;
+  try { data = JSON.parse(await fs.readFile(file, 'utf8')); } catch { throw new Error('This is not a readable Cutroom project.'); }
+  if (!Number.isInteger(data?.version) || data.version < 1 || data.version > projectVersion ||
+      !Array.isArray(data.sources) || data.sources.length > 500) {
+    throw new Error('This project version is unsupported.');
+  }
+  const used = [...(Array.isArray(data.project?.clips) ? data.project.clips : []),
+    ...(Array.isArray(data.project?.audioClips) ? data.project.audioClips : []),
+    ...(Array.isArray(data.project?.tracks) ? data.project.tracks.flatMap((track) => Array.isArray(track?.clips) ? track.clips : []) : [])];
+  const registry = new Map();
+  for (const source of data.sources) {
+    if (!source || !assetId(source.id) || registry.has(source.id) || typeof source.name !== 'string' ||
+        !Number.isFinite(source.duration) || source.duration <= 0) throw new Error('This project has invalid source information.');
+    const sampleKey = Object.hasOwn(sampleFiles, source.sampleKey) ? source.sampleKey : null;
+    const kind = ['audio', 'image'].includes(source.kind) ? source.kind : 'video';
+    const directory = path.dirname(file);
+    const relative = typeof source.relative === 'string' && !path.isAbsolute(source.relative) ? path.resolve(directory, source.relative) : null;
+    const fallback = typeof source.file === 'string' && path.isAbsolute(source.file) ? source.file : null;
+    const candidates = sampleKey ? [path.join(sampleDir, sampleFiles[sampleKey])] : [relative, fallback];
+    let asset;
+    for (const candidate of candidates.filter(Boolean)) {
+      try {
+        const found = await media.inspect(candidate, sampleKey, cache);
+        if (found.kind === kind && !used.some((clip) => clip?.assetId === source.id && clip.out > found.duration + 0.002)) {
+          asset = { ...found, id: source.id };
+          break;
+        }
+      } catch {}
+    }
+    registry.set(source.id, asset || {
+      id: source.id, name: source.name.slice(0, 250), file: fallback || relative,
+      kind, duration: source.duration, width: Number(source.width) || 1920, height: Number(source.height) || 1080,
+      fps: Number(source.fps) || 30, sampleRate: Number(source.sampleRate) || 0,
+      hasAudio: Boolean(source.hasAudio), sample: Boolean(sampleKey), sampleKey, missing: true
+    });
+  }
+  const project = validatedProject(data.project, registry);
+  await remember(file, project.name, stat.mtimeMs, true, previousFile);
+  return setActiveProject(project, registry, file, data.version, Number.isFinite(data.position) ? data.position : 0);
+}
+
+function withExtension(file, extension) {
+  return file.toLowerCase().endsWith(extension) ? file : file + extension;
+}
+
+async function checkedSources(project, audioOnly = false) {
+  const { entries, pictures } = evaluate(project);
+  if (!entries.length) throw new Error('Add media to the timeline first.');
+  const used = new Map(assets);
+  const stems = audioStems(entries, used);
+  const affected = new Set(transitionWindows(project, used).filter(({ left }) => !left.track.hidden).flatMap(({ from, to }) => [from, to]));
+  const visual = audioOnly ? [] : pictures.filter(({ clip }) => clip.transform?.opacity !== 0 ||
+    clip.keyframes?.some(({ opacity }) => opacity > 0) || affected.has(clip.id)).map(({ clip }) => clip);
+  for (const id of new Set([...stems, ...visual].map((clip) => clip.assetId))) {
+    const asset = used.get(id);
+    if (asset.missing) throw new Error(`Locate ${asset.name} before continuing.`);
+    let stat;
+    try { stat = await fs.stat(asset.file); } catch { throw new Error(`The source ${asset.name} is unavailable.`); }
+    if (`${stat.size}:${stat.mtimeMs}` !== asset.revision) throw new Error(`The source ${asset.name} changed. Reopen the project first.`);
+  }
+  return used;
+}
+
+function connect() {
+  function projectAction(channel, action) {
+    handle(channel, (...args) => {
+      const work = projectQueue.then(() => action(...args));
+      projectQueue = work.catch(() => {});
+      return work;
+    });
+  }
+  projectAction('sample:load', loadSample);
+  projectAction('project:new', () => createProject());
+  projectAction('project:recent', listRecent);
+  projectAction('project:remove', async (id) => {
+    const entry = recentEntry(id);
+    if (entry) { entry.removed = true; await writeRecent(); }
+  });
+  projectAction('project:open', async (id, locate) => {
+    if (id == null) {
+      const file = await chooseProject();
+      return file ? openProject(file) : null;
+    }
+    const entry = recentEntry(id);
+    if (!entry) return null;
+    if (!locate) return openProject(entry.file);
+    const file = await chooseProject();
+    return file ? openProject(file, entry.file) : null;
+  });
+  handle('media:choose', async (audioOnly) => {
+    const audio = audioOnly === true;
+    const result = await dialog.showOpenDialog(window, { title: audio ? 'Import audio' : 'Import media',
+      filters: audio ? [{ name: 'Audio files', extensions: media.audioExtensions }] : [mediaType],
+      properties: ['openFile', 'multiSelections'] });
+    return result.canceled ? { imported: [], errors: [] } : importPaths(result.filePaths);
+  });
+  handle('media:drop', importPaths);
+  handle('media:relink', async (id, minimumDuration) => {
+    const original = assets.get(id);
+    if (!original?.missing || !Number.isFinite(minimumDuration) || minimumDuration < 0) return null;
+    const result = await dialog.showOpenDialog(window, { title: 'Locate source media',
+      filters: [mediaType], properties: ['openFile'] });
+    if (result.canceled) return null;
+    const asset = await media.inspect(result.filePaths[0], null, cache);
+    if (asset.kind !== original.kind) throw new Error(`Choose a replacement ${original.kind} file.`);
+    if (asset.duration + 0.002 < minimumDuration) throw new Error('The replacement is shorter than the timeline trim points.');
+    asset.id = id;
+    assets.set(id, asset);
+    return media.publicAsset(asset);
+  });
+  handle('media:artwork', async (id) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing) return { cover: null, peaks: [] };
+    if (!analysis.has(asset.fingerprint)) {
+      const work = artworkQueue.then(() => Promise.allSettled([
+        asset.kind !== 'audio' ? media.thumbnail(asset, cache, sampleDir) : null, media.waveform(asset, cache)
+      ])).then(([cover, wave]) => ({ available: Boolean(cover.value), peaks: wave.status === 'fulfilled' ? wave.value : [] }));
+      artworkQueue = work;
+      analysis.set(asset.fingerprint, work);
+    }
+    const { available, peaks } = await analysis.get(asset.fingerprint);
+    return { cover: available ? `cutroom://media/${id}/cover?v=${asset.fingerprint}` : null, peaks };
+  });
+  handle('media:proxy', async (id) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing) throw new Error('Source media unavailable.');
+    return media.makePreview(asset);
+  });
+  projectAction('project:save', saveProject);
+  handle('captions:run', async (projectData, language) => {
+    if (captionJob || exportJob) throw new Error('Wait for the current caption generation or video export to finish.');
+    const project = validatedProject(projectData, assets);
+    const controller = new AbortController();
+    captionJob = controller;
+    try {
+      const used = await checkedSources(project, true);
+      const captions = await captionEngine.generate({ project, assets: used, language, signal: controller.signal,
+        advance: (progress) => { if (!window?.isDestroyed()) window.webContents.send('captions:progress', progress); } });
+      return controller.signal.aborted ? { canceled: true } : { captions };
+    } catch (error) {
+      if (controller.signal.aborted) return { canceled: true };
+      throw error;
+    } finally { captionJob = null; }
+  });
+  handle('captions:cancel', () => captionJob?.abort());
+  handle('captions:presets', captionPresets);
+  handle('captions:save', async (projectData) => {
+    const project = validatedProject(projectData, assets);
+    const { duration } = evaluate(project);
+    if (!project.captions.some((cue) => cue.start < duration)) throw new Error('There are no captions in the current timeline.');
+    const result = await dialog.showSaveDialog(window, { title: 'Save captions as SRT',
+      defaultPath: `${nameForFile(project.name)}.srt`, filters: [subtitleType] });
+    if (result.canceled || !result.filePath) return null;
+    await writeText(withExtension(result.filePath, '.srt'), subtitles.srt(project.captions, duration));
+    return true;
+  });
+  handle('export:run', async (projectData, options) => {
+    if (captionJob || exportJob) throw new Error('Wait for the current caption generation or video export to finish.');
+    const project = validatedProject(projectData, assets);
+    const controller = new AbortController();
+    exportJob = controller;
+    try {
+      const used = await checkedSources(project);
+      const result = await dialog.showSaveDialog(window, { title: 'Export MP4 video', defaultPath: `${nameForFile(project.name)}.mp4`,
+        filters: [{ name: 'MP4 video', extensions: ['mp4'] }] });
+      if (result.canceled || !result.filePath || controller.signal.aborted) return { canceled: true };
+      const destination = withExtension(result.filePath, '.mp4');
+      const resolved = await fs.realpath(destination).catch(() => destination);
+      if ([...used.values()].some((asset) => asset.file?.toLowerCase() === resolved.toLowerCase())) {
+        throw new Error('Choose a destination other than an imported source video.');
+      }
+      window.webContents.send('export:progress', { fraction: 0 });
+      await media.renderMovie({
+        ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal: controller.signal,
+        size: ['source', '720', '1080'].includes(options?.size) ? options.size : 'source',
+        fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : 30,
+        quality: options?.quality,
+        advance: (fraction) => { if (!window?.isDestroyed()) window.webContents.send('export:progress', { fraction }); }
+      });
+      recentOutputs.add(destination);
+      return { file: destination, name: path.basename(destination) };
+    } catch (error) {
+      if (controller.signal.aborted) return { canceled: true };
+      throw error;
+    } finally { exportJob = null; }
+  });
+  handle('export:cancel', () => exportJob?.abort());
+  handle('export:reveal', (file) => { if (recentOutputs.has(file)) shell.showItemInFolder(file); });
+  handle('window:close', () => {
+    allowedToClose = true;
+    exportJob?.abort();
+    captionJob?.abort();
+    window.close();
+  });
+}
+
+app.whenReady().then(async () => {
+  cache = path.join(app.getPath('userData'), 'media-cache');
+  projectDirectory = path.join(app.getPath('userData'), 'projects');
+  recentFile = path.join(app.getPath('userData'), 'recent-projects.json');
+  captionPresetFile = path.join(app.getPath('userData'), 'caption-presets.json');
+  await Promise.all([fs.mkdir(cache, { recursive: true }), fs.mkdir(projectDirectory, { recursive: true })]);
+  await loadRecent();
+  protocol.handle('cutroom', serve);
+  session.defaultSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  Menu.setApplicationMenu(null);
+  app.setAppUserModelId('studio.cutroom.editor');
+  connect();
+  window = new BrowserWindow({
+    width: 1440, height: 900, minWidth: 940, minHeight: 680, show: false,
+    title: 'Cutroom', backgroundColor: '#151613',
+    ...(process.platform === 'win32' && { titleBarStyle: 'hidden',
+      titleBarOverlay: { color: '#181a16', symbolColor: '#dadcd2', height: 54 } }),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false }
+  });
+  // Electron shows no right-click menu of its own, so offer one for text fields and selected text.
+  window.webContents.on('context-menu', (_event, { isEditable, selectionText, editFlags }) => {
+    if (!isEditable && !selectionText) return;
+    const item = (role, enabled) => ({ role, enabled });
+    Menu.buildFromTemplate(isEditable ? [item('cut', editFlags.canCut), item('copy', editFlags.canCopy),
+      item('paste', editFlags.canPaste), { type: 'separator' }, item('selectAll', editFlags.canSelectAll)]
+      : [item('copy', editFlags.canCopy)]).popup({ window });
+  });
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.on('close', (event) => {
+    if (allowedToClose || window.webContents.isCrashed()) return;
+    event.preventDefault();
+    window.webContents.send('window:close-request');
+  });
+  window.once('ready-to-show', () => window.show());
+  await window.loadURL(appURL);
+}).catch((error) => {
+  dialog.showErrorBox('Cutroom could not start', error.message);
+  app.exit(1);
+});
+
+app.on('window-all-closed', () => app.quit());

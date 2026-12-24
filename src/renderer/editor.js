@@ -1,0 +1,1905 @@
+import { fillIcons, icon } from './icons.js';
+import { clipStep, createTimeline, mediaDragType, retimeClip, swappable, timecode } from './timeline.js';
+import { createAudioPreview } from './audio-preview.js';
+import { createPreviewZoom } from './preview-zoom.js';
+import { createCaptionPanel } from './caption-panel.js';
+import { defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
+import { animatedProperties, audioStems, canvasSize, clipFades, clipLength, clipSpeed, colorAdjustments, colorProperties, defaultCanvas, isLayerKind, isTimedKind, layerPresets, retimeCaption, splitCaption,
+  defaultTransform, evaluate, keyframeLimit, legacyTracks, mainTrackId, makeTrack, roomFor, roundTime as cleanTime,
+  sequence, sourceAt, timedEntry, transformAt, transitionLimit, transitionWindows } from './project-model.js';
+import { createPictureControls, createPicturePreview } from './picture-preview.js';
+import { createTitleEditor } from './title-editor.js';
+import { createEditingLibrary, stickers } from './editing-library.js';
+
+const $ = (id) => document.getElementById(id);
+const bridge = window.cutroom;
+const emptyProject = () => ({ name: 'Untitled', items: [], tracks: legacyTracks(), canvas: defaultCanvas, rippleOthers: false, captions: [], transitions: [],
+  captionLanguage: 'auto', captionStyle: defaultCaptionStyle, captionLayout: defaultCaptionLayout });
+const clamp = (value, low, high) => Math.max(low, Math.min(value, high));
+const bareTime = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+const audio = { muted: false };
+const selectedSources = new Set();
+let project = emptyProject();
+let projectToken = null;
+let legacyProject = false;
+let saved = JSON.stringify(project);
+let saveTimer;
+let saving;
+let saveError;
+let atHome = true;
+let assets = new Map();
+let artwork = new Map();
+let coversRequested = new Set();
+let undo = [];
+let redo = [];
+let captionInputGroup;
+let entries = [];
+let allEntries = [];
+let selected = null;
+let selectedClips = new Set();
+let selectedCaptions = new Set();
+let clipboard;
+let time = 0;
+let total = 0;
+let generation = 0;
+let active = null;
+let playing = false;
+let playbackFrame;
+let clock;
+let ready = false;
+let importBusy = false;
+let projectBusy = false;
+let navigating = false;
+let closeBusy = false;
+let exportBusy = false;
+let exported = null;
+let toastTimer;
+let transitionCut;
+let keyframeOptions;
+let audioLibrary = false;
+
+fillIcons();
+
+const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy(id),
+  (name) => flash(`Unable to preview audio from ${name}.`, true));
+const picturePreview = createPicturePreview($('video'), (id) => bridge.proxy(id), notice);
+createPreviewZoom();
+const pictureControls = createPictureControls({
+  pause, refresh: paintPictureControls,
+  draft(entry, transform) {
+    updatePreview({ ...entry, clip: { ...entry.clip, transform, keyframes: undefined } }, sourceAt(entry, time));
+  },
+  finish(entry, transform) {
+    if (currentEntry()?.clip === entry.clip) {
+      const before = transformAt(entry.clip, keyframeTime(entry));
+      const changes = Object.fromEntries(Object.keys(animatedProperties)
+        .filter((key) => transform[key] !== before[key]).map((key) => [key, transform[key]]));
+      editPictureTransform(entry, changes);
+    }
+    updatePreview();
+    paintPictureControls();
+  },
+  cancel() { updatePreview(); paintPictureControls(); }
+});
+const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
+
+function state() {
+  return { tracks: project.tracks, captions: project.captions, transitions: project.transitions,
+    selectedCaption: captionPanel.opened ? captionPanel.selection : null, assets, artwork, selectedClips, selectedCaptions, time };
+}
+
+const timeline = createTimeline({
+  state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveClip, trackAction, changeFade, editTransition,
+  openCaption: openTimelineCaption, editMenu,
+  restorePreview: () => { seek(time); renderInspector(); }
+});
+
+const captionPanel = createCaptionPanel({
+  bridge, project: () => project, commit, commitCaptionInput, seek, flash, message, duration: () => total,
+  canGenerate: () => allEntries.some(({ clip, track }) => {
+    const source = assets.get(clip.assetId);
+    return source?.hasAudio && !source.missing && !track.muted && !clip.muted && clip.volume > 0;
+  }),
+  parseTime: parseTrim, formatTime: trimTime,
+  updateInspector: () => { renderInspector(); paintPictureControls(); }, updateTrack: () => timeline.render(state())
+});
+const titleEditor = createTitleEditor({ selection: currentEntry, update: replaceClip, select, pause,
+  invalid: (message) => flash(message, true) });
+const editingLibrary = createEditingLibrary({
+  change(type) {
+    audioLibrary = type === 'audio';
+    renderMedia();
+  },
+  apply: applyLibraryItem
+});
+
+function setIcon(element, name) {
+  element.querySelector('i').innerHTML = icon(name);
+}
+
+function title(element, label, tip = label) {
+  element.setAttribute('aria-label', label);
+  element.title = tip;
+}
+
+function status(message, busy = false) {
+  $('status-text').textContent = message;
+  $('status-dot').classList.toggle('busy', busy);
+}
+
+function message(error) {
+  return String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+}
+
+function flash(text, error = false) {
+  const toast = $('toast');
+  toast.replaceChildren();
+  const glyph = document.createElement('i');
+  glyph.className = 'dynamic-icon';
+  glyph.innerHTML = icon(error ? 'info' : 'check');
+  const label = document.createElement('span');
+  label.textContent = text.length > 530 ? `${text.slice(0, 527)}…` : text;
+  toast.append(glyph, label);
+  toast.classList.toggle('error', error);
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, error ? 7500 : 3400);
+}
+
+function loadArt(asset) {
+  if (asset.missing || coversRequested.has(asset.id)) return;
+  const currentGeneration = generation;
+  coversRequested.add(asset.id);
+  bridge.artwork(asset.id).then((images) => {
+    if (generation !== currentGeneration || assets.get(asset.id) !== asset) return;
+    artwork.set(asset.id, images);
+    renderMedia();
+    renderInspector();
+    timeline.render(state());
+  }).catch(() => {});
+}
+
+function renderMedia() {
+  const grid = $('media-grid');
+  const focus = grid.contains(document.activeElement) ? document.activeElement : null;
+  const focusId = focus?.closest('.media-card')?.dataset.asset;
+  const current = active?.clip.assetId;
+  const fragment = document.createDocumentFragment();
+  let nextFocus;
+  const ids = librarySourceIds();
+  for (const id of ids) {
+    const asset = assets.get(id);
+    if (!asset) continue;
+    const independent = asset.kind === 'audio';
+    const card = document.createElement('div');
+    card.className = `media-card${id === current ? ' active' : ''}`;
+    card.dataset.asset = id;
+    card.setAttribute('role', 'group');
+    card.setAttribute('aria-label', asset.name);
+    card.draggable = !asset.missing;
+    card.title = asset.missing ? `${asset.name} · Source missing` : `${asset.name} · Double-click to add to timeline`;
+    card.innerHTML = `<button class="media-select" type="button">
+        <span class="media-card-cover${independent ? ' audio-cover' : ''}"><i class="dynamic-icon">${icon(independent ? 'wave' : 'film')}</i><span class="media-card-time"></span></span>
+        <span class="media-card-name"></span>
+      </button>
+      <span class="media-check" aria-hidden="true" hidden><i class="dynamic-icon">${icon('check')}</i></span>
+      <button class="media-add" type="button"><i class="dynamic-icon">${icon(asset.missing ? 'folder' : 'plus')}</i></button>`;
+    const pick = card.querySelector('.media-select');
+    pick.setAttribute('aria-label', asset.name);
+    const cover = artwork.get(id)?.cover;
+    if (cover) {
+      const img = document.createElement('img');
+      img.src = cover;
+      img.alt = '';
+      img.draggable = false;
+      card.querySelector('.media-card-cover').prepend(img);
+    }
+    card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
+    card.querySelector('.media-card-name').textContent = asset.name;
+    const action = card.querySelector('.media-add');
+    title(action, asset.missing ? `Locate ${asset.name}` : `Add ${asset.name} at the playhead`);
+    action.addEventListener('click', () => asset.missing ? relink(id) : add(id));
+    pick.addEventListener('click', (event) => {
+      if (event.ctrlKey || event.metaKey) {
+        if (selectedSources.has(id)) selectedSources.delete(id);
+        else selectedSources.add(id);
+      } else {
+        selectedSources.clear();
+        selectedSources.add(id);
+      }
+      paintMediaSelection();
+    });
+    pick.addEventListener('dblclick', (event) => {
+      if (!event.ctrlKey && !event.metaKey) asset.missing ? relink(id) : add(id);
+    });
+    pick.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      if (asset.missing) relink(id);
+      else add(id);
+    });
+    card.addEventListener('dragstart', (event) => {
+      const sources = selectedSources.has(id) ? selectedMediaIds() : [id];
+      event.dataTransfer.setData(mediaDragType, JSON.stringify(sources));
+      if (sources.every((assetId) => assets.get(assetId).kind === 'audio')) {
+        event.dataTransfer.setData('application/x-cutroom-audio', '');
+      }
+      event.dataTransfer.effectAllowed = 'copy';
+    });
+    if (id === focusId) nextFocus = focus.classList.contains('media-add') ? action : pick;
+    fragment.append(card);
+  }
+  grid.replaceChildren(fragment);
+  nextFocus?.focus({ preventScroll: true });
+  $('media-count').textContent = ids.length;
+  $('media-tip').hidden = !ids.length;
+  $('media-caption').hidden = !ids.length;
+  const inLibrary = new Set(project.items);
+  for (const id of selectedSources) if (!inLibrary.has(id)) selectedSources.delete(id);
+  paintMediaSelection();
+}
+
+function librarySourceIds() {
+  return project.items.filter((id) => !audioLibrary || assets.get(id)?.kind === 'audio');
+}
+
+function selectedMediaIds() {
+  return librarySourceIds().filter((id) => selectedSources.has(id) && assets.has(id) && !assets.get(id).missing);
+}
+
+function paintMediaSelection() {
+  for (const card of $('media-grid').children) {
+    const selected = selectedSources.has(card.dataset.asset);
+    card.classList.toggle('selected', selected);
+    card.querySelector('.media-select').setAttribute('aria-pressed', String(selected));
+    card.querySelector('.media-check').hidden = !selected;
+  }
+  const count = librarySourceIds().filter((id) => selectedSources.has(id)).length;
+  $('media-caption-label').textContent = count ? `${count} selected` : audioLibrary ? 'PROJECT AUDIO' : 'PROJECT MEDIA';
+  $('add-selected-media').hidden = !count;
+  $('add-selected-media').disabled = !selectedMediaIds().length;
+}
+
+function currentEntry() {
+  return findEntry(selected);
+}
+
+function findEntry(id) {
+  return allEntries.find(({ clip }) => clip.id === id);
+}
+
+function trimTime(seconds) {
+  const centiseconds = Math.round(seconds * 100);
+  const minutes = String(Math.floor(centiseconds / 6000)).padStart(2, '0');
+  return `${minutes}:${String(Math.floor(centiseconds / 100) % 60).padStart(2, '0')}.${String(centiseconds % 100).padStart(2, '0')}`;
+}
+
+function parseTrim(value) {
+  const parts = value.trim().split(':');
+  if (parts.length > 3 || !parts.every((part, index) => (index < parts.length - 1 ? /^\d+$/ : /^\d+(?:\.\d+)?$/).test(part))) return NaN;
+  return parts.reduce((value, part) => value * 60 + Number(part), 0);
+}
+
+function renderInspector() {
+  const entry = currentEntry();
+  $('inspector-content').hidden = !entry || captionPanel.opened;
+  $('inspector-empty').hidden = Boolean(entry) || captionPanel.opened;
+  if (!entry || captionPanel.opened) return;
+  const { clip, track } = entry;
+  const isTitle = track.kind === 'title';
+  const isLayer = isLayerKind(track.kind);
+  const timedOnly = isTitle || isLayer;
+  titleEditor.render(isTitle ? entry : null);
+  $('clip-audio-settings').hidden = timedOnly;
+  $('speed-settings').hidden = timedOnly;
+  $('layer-settings').hidden = !isLayer;
+  if (isLayer) renderLayerSettings(entry);
+  const asset = assets.get(clip.assetId);
+  if (!asset && !timedOnly) return;
+  const independent = asset?.kind === 'audio';
+  const cover = artwork.get(clip.assetId)?.cover;
+  $('clip-cover').style.backgroundImage = cover ? `url("${cover}")` : '';
+  $('clip-cover').classList.toggle('has-image', Boolean(cover));
+  setIcon($('clip-cover'), isTitle ? 'text' : isLayer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film');
+  $('clip-name').textContent = isTitle ? clip.text : isLayer ? layerPresets[track.kind][clip.preset].name : asset.name;
+  $('clip-name').title = $('clip-name').textContent;
+  $('clip-spec').textContent = isTitle ? 'Title' : isLayer ? (track.kind === 'filter' ? 'Filter · changes every video track below it'
+    : 'Effect · changes every video track below it') : independent ? (asset.sampleRate ? `Audio · ${asset.sampleRate / 1000} kHz` : 'Audio')
+    : `${asset.width} × ${asset.height}${asset.kind === 'image' ? '' : ` · ${Number(asset.fps.toFixed(2))} fps`}`;
+  $('missing-source').hidden = !asset?.missing;
+  $('start-row').hidden = track.id === mainTrackId;
+  $('timed-start-label').textContent = timedOnly ? 'Move to' : 'Timeline start';
+  $('order-section').hidden = track.id !== mainTrackId;
+  $('audio-start').disabled = track.locked;
+  if ($('audio-start') !== document.activeElement) $('audio-start').value = trimTime(entry.start);
+  for (const edge of ['in', 'out']) {
+    const field = $(`trim-${edge}`);
+    $(`trim-${edge}-label`).textContent = timedOnly ? (edge === 'in' ? 'Start' : 'End') : (edge === 'in' ? 'In point' : 'Out point');
+    if (field !== document.activeElement) field.value = trimTime(trimPoint(entry, edge));
+    field.disabled = asset?.missing || track.locked;
+  }
+  $('trim-duration').textContent = `${clipLength(clip).toFixed(2)} s`;
+  $('clip-audio').setAttribute('aria-checked', String(Boolean(asset?.hasAudio && !clip.muted)));
+  $('clip-audio').disabled = !asset?.hasAudio || asset.missing || track.locked;
+  $('volume').disabled = !asset?.hasAudio || clip.muted || asset.missing || track.locked;
+  if ($('volume') !== document.activeElement) $('volume').value = Math.round((clip.volume ?? 1) * 100);
+  paintVolume($('volume').value);
+  const fades = clipFades(clip);
+  for (const field of $('audio-fade-fields').querySelectorAll('[data-fade]')) {
+    field.disabled = !asset?.hasAudio || asset.missing || track.locked;
+    field.value = Number(fades[field.dataset.fade].toFixed(3));
+  }
+  const index = entries.findIndex((item) => item.clip.id === clip.id);
+  $('move-left').disabled = track.locked || index < 1;
+  $('move-right').disabled = track.locked || index < 0 || index >= entries.length - 1;
+  $('speed').value = clipSpeed(clip);
+  $('speed-duration').value = Number(clipLength(clip).toFixed(3));
+  $('preserve-pitch').checked = clip.preservePitch !== false;
+  $('pitch-control').hidden = !asset?.hasAudio;
+  $('speed-settings').disabled = track.locked || asset?.missing;
+  $('picture-settings').hidden = independent || timedOnly;
+  $('picture-settings').disabled = track.locked || asset?.missing;
+  const transform = transformAt(clip, keyframeTime(entry));
+  for (const input of $('picture-settings').querySelectorAll('[data-transform]')) {
+    const value = transform[input.dataset.transform];
+    if (input.type === 'checkbox') input.checked = value;
+    else input.value = input.dataset.percent !== undefined ? Math.round(value * 1000) / 10 : value;
+  }
+  $('keyframe-settings').hidden = $('color-settings').hidden = track.kind !== 'video';
+  $('keyframe-settings').disabled = $('color-settings').disabled = track.locked || asset?.missing;
+  for (const field of $('color-settings').querySelectorAll('[data-color]')) {
+    field.value = Math.round(colorAdjustments(clip)[field.dataset.color] * 100);
+  }
+  paintKeyframes(entry);
+}
+
+function trimPoint(entry, edge) {
+  if (!isTimedKind(entry.track.kind)) return entry.clip[edge];
+  return edge === 'in' ? entry.start : entry.end;
+}
+
+function keyframeTime(entry) {
+  return cleanTime(clamp(sourceAt(entry, time), entry.clip.in, entry.clip.out));
+}
+
+function keyframeNear(clip, position) {
+  return clip.keyframes?.find((point) => Math.abs(point.time - position) < 0.00001);
+}
+
+function paintKeyframes(entry) {
+  if (entry?.track.kind !== 'video' || captionPanel.opened) return;
+  const { clip, start, end } = entry;
+  const position = keyframeTime(entry);
+  const existing = keyframeNear(clip, position);
+  const atPlayhead = time >= start - 0.000001 && time <= end + 0.000001;
+  $('keyframe-add').disabled = !atPlayhead || Boolean(existing) || (clip.keyframes?.length ?? 0) >= keyframeLimit;
+  $('keyframe-remove').disabled = !atPlayhead || !existing;
+  const picker = $('keyframe-jump');
+  if (keyframeOptions !== clip) {
+    keyframeOptions = clip;
+    const usable = (clip.keyframes ?? []).filter(({ time }) => time >= clip.in - 0.000001 && time <= clip.out + 0.000001);
+    picker.replaceChildren(new Option('Choose a keyframe', ''), ...usable.map((point) =>
+      new Option(trimTime(start + (point.time - clip.in) / clipSpeed(clip)), point.time)));
+    picker.disabled = !usable.length;
+  }
+  picker.value = atPlayhead && existing ? String(existing.time) : '';
+  if (!clip.keyframes?.length) return;
+  const transform = transformAt(clip, position);
+  for (const key of Object.keys(animatedProperties)) {
+    const input = $('picture-settings').querySelector(`[data-transform="${key}"]`);
+    if (input !== document.activeElement) input.value = Math.round(transform[key] * 1000) / 10;
+  }
+}
+
+function storeKeyframe(entry, transform) {
+  const { clip } = entry;
+  const position = keyframeTime(entry);
+  const existing = keyframeNear(clip, position);
+  if (!existing && (clip.keyframes?.length ?? 0) >= keyframeLimit) {
+    flash('This clip has reached its keyframe limit.', true);
+    return;
+  }
+  const point = { time: existing?.time ?? position, ...Object.fromEntries(Object.keys(animatedProperties)
+    .map((key) => [key, transform[key]])) };
+  const keyframes = [...(clip.keyframes ?? []).filter((item) => item !== existing), point].sort((a, b) => a.time - b.time);
+  replaceClip(clip, { keyframes });
+}
+
+function editPictureTransform(entry, changes) {
+  if (!Object.keys(changes).length || entry.track.locked || entry.track.kind !== 'video') return;
+  const { clip } = entry;
+  if (clip.keyframes?.length && Object.keys(changes).some((key) => Object.hasOwn(animatedProperties, key))) {
+    storeKeyframe(entry, { ...transformAt(clip, keyframeTime(entry)), ...changes });
+    return;
+  }
+  const transform = { ...defaultTransform, ...clip.transform, ...changes };
+  if (transform.left + transform.right >= 1 || transform.top + transform.bottom >= 1)
+    flash('Crop must leave part of the picture visible.', true);
+  else replaceClip(clip, { transform });
+}
+
+function paintVolume(value) {
+  $('volume').style.setProperty('--fill', `${value}%`);
+  $('volume-value').value = `${value}%`;
+}
+
+function availableSplit(entry) {
+  if (!entry) return false;
+  const asset = assets.get(entry.clip.assetId);
+  const frame = clipStep(asset) / clipSpeed(entry.clip);
+  return !entry.track.locked && !asset?.missing && time - entry.start >= frame - 0.000001 && entry.end - time >= frame - 0.000001;
+}
+
+function entryToSplit() {
+  const choice = currentEntry();
+  return choice?.clip.start !== undefined ? choice : allEntries.find((entry) =>
+    entry.track.id === mainTrackId && time >= entry.start && time < entry.end);
+}
+
+// The caption that Split acts on, if the current selection is a caption.
+function captionToSplit() {
+  const id = (captionPanel.opened && captionPanel.selection) ||
+    (!selectedClips.size && selectedCaptions.size === 1 ? [...selectedCaptions][0] : null);
+  return id ? project.captions.find((cue) => cue.id === id) : undefined;
+}
+
+function splitPieces(cue) {
+  if (captionPanel.busy || project.captions.length >= 20000) return null;
+  return splitCaption(cue, time, crypto.randomUUID());
+}
+
+function paintSplit() {
+  const cue = captionToSplit();
+  $('split').disabled = cue ? !splitPieces(cue) : !availableSplit(entryToSplit());
+}
+
+function paintTime(follow) {
+  $('current-time').textContent = timecode(time);
+  $('total-time').textContent = timecode(total);
+  timeline.updateTime(time, follow);
+  captionPanel.showTime(time);
+  titleEditor.showTime(time);
+  paintPictureControls();
+  const selection = currentEntry();
+  paintKeyframes(selection);
+  const asset = selection && assets.get(selection.clip.assetId);
+  paintSplit();
+  const trimEnabled = selection && (asset || isTimedKind(selection.track.kind)) && !asset?.missing && !selection.track.locked;
+  $('mark-in').disabled = !trimEnabled || time < selection.start || time >= selection.end;
+  $('mark-out').disabled = !trimEnabled || time <= selection.start || time > selection.end + 0.000001;
+}
+
+function paintPictureControls() {
+  const entry = currentEntry();
+  const asset = entry && assets.get(entry.clip.assetId);
+  const visible = entry?.track.kind === 'video' && !entry.track.hidden && !entry.track.locked &&
+    asset && !asset.missing && !playing && !captionPanel.opened && time >= entry.start && time < entry.end;
+  pictureControls.render(visible ? entry : null, asset, ...canvasSize(project, assets),
+    visible ? transformAt(entry.clip, keyframeTime(entry)) : undefined);
+}
+
+function refresh() {
+  const evaluated = evaluate(project);
+  entries = evaluated.tracks.find(({ track }) => track.id === mainTrackId).entries;
+  allEntries = evaluated.entries;
+  total = evaluated.duration;
+  time = clamp(time, 0, total);
+  selectedClips = new Set([...selectedClips].filter((id) => findEntry(id)));
+  if (selected && !selectedClips.has(selected)) selected = [...selectedClips].at(-1) ?? null;
+  if (selectedCaptions.size) {
+    const visibleCaptions = new Set(project.captions.filter(({ start }) => start < total).map(({ id }) => id));
+    selectedCaptions = new Set([...selectedCaptions].filter((id) => visibleCaptions.has(id)));
+  }
+  $('project-name').textContent = project.name;
+  paintSaveStatus();
+  $('undo').disabled = !undo.length;
+  $('redo').disabled = !redo.length;
+  paintSelection();
+  $('export').disabled = !allEntries.length;
+  for (const id of ['play', 'previous-cut', 'previous-frame', 'next-cut', 'next-frame', 'preview-audio', 'fullscreen']) $(id).disabled = !allEntries.length;
+  const [width, height] = canvasSize(project, assets);
+  const aspect = width / height;
+  $('aspect').hidden = !allEntries.length;
+  $('aspect').textContent = Math.abs(aspect - 16 / 9) < 0.015 ? '16:9'
+    : Math.abs(aspect - 9 / 16) < 0.015 ? '9:16'
+      : Math.abs(aspect - 1) < 0.01 ? '1:1'
+        : Math.abs(aspect - 4 / 5) < 0.01 ? '4:5' : `${Number(aspect.toFixed(2))}:1`;
+  $('preview-size').textContent = allEntries.length ? `${width} × ${height}` : '';
+  $('canvas-mode').value = project.canvas.mode;
+  $('canvas-custom').hidden = project.canvas.mode !== 'custom';
+  $('canvas-width').value = project.canvas.width;
+  $('canvas-height').value = project.canvas.height;
+  $('ripple-other').checked = project.rippleOthers;
+  $('monitor-frame').style.setProperty('--aspect', aspect);
+  audioPreview.setTimeline(audioStems(allEntries, assets).map(timedEntry), assets);
+  picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, transitionWindows(project, assets));
+  titleEditor.setTimeline(evaluated.titles);
+  updatePreview();
+  renderMedia();
+  renderInspector();
+  captionPanel.render();
+  timeline.render(state());
+  paintTime(false);
+}
+
+function dirty() {
+  return JSON.stringify(project) !== saved;
+}
+
+function snapshot() {
+  return { project, selected, selectedClips, selectedCaptions, time };
+}
+
+function commit(nextProject, selection = selected, nextTime = time,
+  group = selection === selected ? selectedClips : new Set(selection ? [selection] : []),
+  captionGroup = selection === selected ? selectedCaptions : new Set(), inputGroup) {
+  if (navigating) return;
+  if (nextProject.tracks !== project.tracks || nextProject.transitions !== project.transitions) {
+    nextProject = { ...nextProject, transitions: transitionWindows(nextProject, assets)
+      .map(({ from, to, kind, duration }) => ({ from, to, kind, duration })) };
+  }
+  if (!inputGroup && JSON.stringify(project) === JSON.stringify(nextProject)) return;
+  pause();
+  if (!inputGroup || inputGroup !== captionInputGroup) {
+    undo.push(snapshot());
+    if (undo.length > 100) undo.shift();
+  }
+  captionInputGroup = inputGroup;
+  redo = [];
+  project = nextProject;
+  selected = selection;
+  selectedClips = group;
+  selectedCaptions = captionGroup;
+  time = nextTime;
+  if (inputGroup) {
+    paintSaveStatus();
+    $('undo').disabled = false;
+    $('redo').disabled = true;
+    captionPanel.render(true);
+    timeline.renderCaptions(state());
+    paintPictureControls();
+  } else refresh();
+  scheduleSave();
+}
+
+function commitCaptionInput(captions, inputGroup) {
+  commit({ ...project, captions }, selected, time, selectedClips, selectedCaptions, inputGroup);
+}
+
+function history(source, destination) {
+  if (navigating || !source.length) return;
+  pause();
+  destination.push(snapshot());
+  const previous = source.pop();
+  captionInputGroup = undefined;
+  ({ project, selected, selectedClips, selectedCaptions, time } = previous);
+  refresh();
+  scheduleSave();
+}
+
+function newClip(asset) {
+  return { id: crypto.randomUUID(), assetId: asset.id, in: 0, out: asset.kind === 'image' ? 3 : asset.duration,
+    volume: 1, muted: false };
+}
+
+function blockedEdit() {
+  flash('There is no room for this edit on the track. Move the clip or unlock the track first.', true);
+}
+
+function adjustRipple(next, boundary, delta) {
+  return adjustRipples(next, [{ boundary, delta }]);
+}
+
+function adjustRipples(next, changes) {
+  if (!next.rippleOthers || !changes.length) return next;
+  const shift = (time) => cleanTime(changes.reduce((sum, { boundary, delta }) => time >= boundary - 0.000001 ? sum + delta : sum, 0));
+  const tracks = next.tracks.map((track) => track.id === mainTrackId || track.locked ? track : {
+    ...track, clips: track.clips.map((clip) => {
+      const delta = shift(clip.start);
+      return delta ? { ...clip, start: cleanTime(clip.start + delta) } : clip;
+    })
+  });
+  if (tracks.some((track) => track.id !== mainTrackId && track.clips.some((clip) => !roomFor(track.clips, clip)))) return null;
+  const shifts = next.captions.map((cue) => shift(cue.start));
+  const captions = next.captions.map((cue, index) => shifts[index]
+    ? { ...cue, start: cleanTime(cue.start + shifts[index]), end: cleanTime(cue.end + shifts[index]) } : cue);
+  const overlaps = (a, b) => a.start < b.end - 0.000002 && b.start < a.end - 0.000002;
+  if (captions.some((cue, index) => cue.start < 0 || cue !== next.captions[index] &&
+      captions.some((other, otherIndex) => shifts[index] !== shifts[otherIndex] &&
+        overlaps(cue, other) && !overlaps(next.captions[index], next.captions[otherIndex])))) return null;
+  return { ...next, tracks, captions };
+}
+
+function changeTrack(id, clips, next = project) {
+  return { ...next, tracks: next.tracks.map((track) => track.id === id ? { ...track, clips } : track) };
+}
+
+function applyEdit(next, id, at) {
+  if (next) commit(next, id, at);
+  else { blockedEdit(); seek(time); renderInspector(); }
+}
+
+function addTrack(next, kind) {
+  const count = next.tracks.filter((track) => track.kind === kind && track.id !== mainTrackId).length;
+  const labels = { video: 'Video', audio: 'Audio', title: 'Titles', filter: 'Filters', effect: 'Effects' };
+  const plural = kind === 'title' || isLayerKind(kind);
+  const track = makeTrack(crypto.randomUUID(), kind, plural && !count ? labels[kind] : `${labels[kind]} ${count + 1}`);
+  const tracks = next.tracks.slice();
+  // Titles sit on top; new filter and effect tracks go just below them so they cover every video track.
+  const index = kind === 'audio' ? tracks.length : kind === 'title' ? 0 : tracks.findIndex((lane) => lane.kind !== 'title');
+  tracks.splice(index, 0, track);
+  return { next: { ...next, tracks }, track };
+}
+
+function addTitle(preset = 'hook', sticker) {
+  if (project.tracks.reduce((count, track) => count + track.clips.length, 0) >= 1500) {
+    flash('This project has reached its clip limit.', true);
+    return;
+  }
+  const { text, appearance } = sticker ? {
+    text: sticker.text,
+    appearance: { style: 'gold', color: sticker.color, layout: { scale: 175, x: 50, y: 46, alignment: 5 } }
+  } : titlePresets[preset];
+  const clip = { id: crypto.randomUUID(), start: cleanTime(time), in: 0, out: 3, text, preset,
+    appearance: normalizeCaptionAppearance(appearance) };
+  let next = project;
+  let track = project.tracks.find((lane) => lane.kind === 'title' && !lane.locked && !lane.hidden && roomFor(lane.clips, clip));
+  if (!track) ({ next, track } = addTrack(next, 'title'));
+  captionPanel.close();
+  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
+  if (!sticker) {
+    $('title-text').focus();
+    $('title-text').select();
+  }
+}
+
+function applyLibraryItem(type, id) {
+  if (navigating) return;
+  if (type === 'text') { addTitle(id); return; }
+  if (type === 'stickers') { addTitle('hook', stickers[id]); return; }
+  if (type === 'captions') { openCaptionTool(id); return; }
+  if (type === 'canvas') {
+    $('canvas-mode').value = id;
+    $('canvas-mode').dispatchEvent(new Event('change'));
+    if (id === 'custom') $('canvas-width').focus();
+    return;
+  }
+  if (type === 'filters' || type === 'effects') {
+    addLayer(type === 'filters' ? 'filter' : 'effect', id);
+    return;
+  }
+  const entry = currentEntry();
+  if (type === 'transitions') {
+    const cuts = entries.slice(0, -1);
+    const cut = cuts.find(({ clip }) => clip.id === entry?.clip.id) ??
+      cuts.reduce((closest, candidate) => Math.abs(candidate.end - time) < Math.abs((closest?.end ?? Infinity) - time)
+        ? candidate : closest, null);
+    if (!cut || (cut.clip.id !== entry?.clip.id && Math.abs(cut.end - time) > 1) || mainTrack().locked) {
+      flash('Choose a cut on the unlocked main track.', true);
+      return;
+    }
+    editTransition(cut.clip.id, id);
+    return;
+  }
+  const source = assets.get(entry?.clip.assetId);
+  const eligible = type === 'audio' ? source?.hasAudio : entry?.track.kind === 'video' && source;
+  if (!eligible || source.missing || entry.track.locked) {
+    flash(type === 'audio' ? 'Select an unlocked clip with sound.' : 'Select an unlocked video or image clip.', true);
+    return;
+  }
+  const { clip } = entry;
+  captionPanel.close();
+  if (type === 'audio') {
+    if (id === 'bed' || id === 'full') replaceClip(clip, { volume: id === 'bed' ? 0.25 : 1 });
+    else {
+      const fade = id === 'fade' ? cleanTime(Math.min(0.5, clipLength(clip) / 2)) : 0;
+      replaceClip(clip, { fadeIn: fade, fadeOut: fade });
+    }
+  }
+}
+
+function addLayer(kind, preset) {
+  if (project.tracks.reduce((count, track) => count + track.clips.length, 0) >= 1500) {
+    flash('This project has reached its clip limit.', true);
+    return;
+  }
+  const clip = { id: crypto.randomUUID(), start: cleanTime(time), in: 0, out: 3, preset, intensity: 1 };
+  let next = project;
+  let track = project.tracks.find((lane) => lane.kind === kind && !lane.locked && !lane.hidden && roomFor(lane.clips, clip));
+  if (!track) ({ next, track } = addTrack(next, kind));
+  captionPanel.close();
+  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
+  flash(`Added ${layerPresets[kind][preset].name} at the playhead. Drag its edges on the timeline to change when it runs.`);
+}
+
+function renderLayerSettings(entry) {
+  const { clip, track } = entry;
+  const presets = layerPresets[track.kind];
+  const choice = $('layer-preset');
+  choice.replaceChildren(...Object.entries(presets).map(([id, { name }]) => new Option(name, id)));
+  choice.value = clip.preset;
+  $('layer-settings-legend').textContent = track.kind === 'filter' ? 'Filter' : 'Effect';
+  $('layer-intensity-row').hidden = track.kind === 'effect' && !presets[clip.preset].adjustable;
+  $('layer-intensity').value = String(Math.round((clip.intensity ?? 1) * 100));
+  $('layer-intensity-value').textContent = $('layer-intensity').value;
+  $('layer-settings').disabled = track.locked;
+}
+
+function openCaptionTool(id) {
+  const selection = captionPanel.selection;
+  if (id !== 'manual') {
+    captionPanel.open(selection);
+    $(id === 'appearance' ? 'caption-appearance-mode' : 'caption-text-mode').click();
+    if (id === 'auto') $('caption-language').focus();
+    if (id === 'srt') {
+      if ($('caption-srt').disabled) flash('There are no captions ready to save.');
+      else $('caption-srt').click();
+    }
+    return;
+  }
+  const start = cleanTime(time);
+  const next = project.captions.find((cue) => cue.start > start);
+  const end = Math.min(start + 2, next?.start ?? total, total);
+  if (captionPanel.busy || project.captions.length >= 20000 || end <= start ||
+      project.captions.some((cue) => cue.start <= start && cue.end > start)) {
+    flash(captionPanel.busy ? 'Wait for caption generation to finish.' : project.captions.length >= 20000
+      ? 'This project has reached its caption limit.' : 'Move the playhead to an unused part of the caption track.', true);
+    return;
+  }
+  const cue = { id: crypto.randomUUID(), start, end, text: 'New caption' };
+  const captions = [...project.captions, cue].sort((a, b) => a.start - b.start);
+  commit({ ...project, captions }, null, start, new Set(), new Set([cue.id]));
+  captionPanel.open(cue.id);
+  $('caption-text-mode').click();
+  $('caption-text').focus();
+  $('caption-text').select();
+}
+
+function trackAction(id, action) {
+  if (action === 'video' || action === 'audio') { commit(addTrack(project, action).next); return; }
+  const track = project.tracks.find((lane) => lane.id === id);
+  if (!track) return;
+  if (action === 'remove') {
+    if (!track.locked && !track.clips.length && id !== mainTrackId)
+      commit({ ...project, tracks: project.tracks.filter((lane) => lane.id !== id) });
+  } else if (action === 'up' || action === 'down') {
+    const tracks = project.tracks.slice();
+    const from = tracks.indexOf(track);
+    const to = from + (action === 'up' ? -1 : 1);
+    if (!swappable(track, tracks[to])) return;
+    [tracks[from], tracks[to]] = [tracks[to], tracks[from]];
+    commit({ ...project, tracks });
+  } else if (['locked', 'hidden', 'muted'].includes(action)) {
+    commit({ ...project, tracks: project.tracks.map((lane) => lane === track ? { ...lane, [action]: !lane[action] } : lane) });
+  }
+}
+
+function insertSources(sources, items, position) {
+  const groups = { video: [], audio: [] };
+  for (const asset of sources) groups[asset.kind === 'audio' ? 'audio' : 'video'].push(newClip(asset));
+  let next = { ...project, items };
+  let first;
+  let at = time;
+  for (const [kind, clips] of Object.entries(groups)) {
+    if (!clips.length) continue;
+    const requested = next.tracks.find((track) => track.id === position?.track && track.kind === kind);
+    const startTime = cleanTime(position?.time ?? time);
+    const cutIndex = entries.findIndex((entry) => cleanTime(entry.start) === startTime);
+    const atMainCut = cutIndex >= 0 || startTime === cleanTime(entries.at(-1)?.end ?? 0);
+    let track = requested ?? (kind === 'video' && (position || atMainCut) ? mainTrack() : undefined);
+    if (track?.locked) { blockedEdit(); return commit({ ...project, items }); }
+    const length = clips.reduce((sum, clip) => sum + clipLength(clip), 0);
+    if (track?.id === mainTrackId) {
+      const index = clamp(position?.index ?? (cutIndex >= 0 ? cutIndex : track.clips.length), 0, track.clips.length);
+      const boundary = entries[index]?.start ?? entries.at(-1)?.end ?? 0;
+      next = changeTrack(track.id, [...track.clips.slice(0, index), ...clips, ...track.clips.slice(index)], next);
+      next = adjustRipple(next, boundary, length);
+      if (!next) { blockedEdit(); return commit({ ...project, items }); }
+      first ??= clips[0];
+      at = boundary;
+    } else {
+      let start = startTime;
+      for (const clip of clips) { clip.start = start; start = cleanTime(start + clipLength(clip)); }
+      const fits = (lane) => clips.every((clip) => roomFor(lane.clips, clip));
+      if (requested && !fits(requested)) { blockedEdit(); return commit({ ...project, items }); }
+      if (!track) track = next.tracks.find((lane) => lane.id !== mainTrackId && lane.kind === kind && !lane.locked && fits(lane));
+      if (!track) ({ next, track } = addTrack(next, kind));
+      next = changeTrack(track.id, [...track.clips, ...clips], next);
+      if (!first) { first = clips[0]; at = first.start; }
+    }
+  }
+  commit(next, first?.id ?? selected, at);
+}
+
+function add(ids, position) {
+  const known = new Set(project.items);
+  const sources = [...new Set(Array.isArray(ids) ? ids : [ids])]
+    .filter((id) => known.has(id)).map((id) => assets.get(id)).filter((asset) => asset && !asset.missing);
+  if (sources.length) insertSources(sources, project.items, position);
+}
+
+function select(id, toggle = false) {
+  const entry = findEntry(id);
+  if (!entry) return;
+  const group = new Set(toggle ? selectedClips : []);
+  if (group.has(id)) group.delete(id);
+  else group.add(id);
+  selectedClips = group;
+  if (!toggle) {
+    selectedCaptions = new Set();
+    captionPanel.clearSelection();
+  }
+  selected = group.has(id) ? id : [...group].at(-1) ?? null;
+  if (entry.track.kind === 'title' && captionPanel.opened) captionPanel.close();
+  pause();
+  renderInspector();
+  paintSelection();
+  timeline.render(state());
+  paintTime(false);
+}
+
+function paintSelection() {
+  const count = selectedClips.size + selectedCaptions.size;
+  $('delete').disabled = !count || allEntries.some(({ clip, track }) => selectedClips.has(clip.id) && track.locked);
+  const summary = count > 1 ? `${count} selected` : `${allEntries.length} ${allEntries.length === 1 ? 'clip' : 'clips'}`;
+  $('edit-summary').textContent = `${summary}  ·  ${total.toFixed(2)} s`;
+}
+
+function selectRegion(clips, captions) {
+  selectedClips = clips;
+  selectedCaptions = captions;
+  if (!clips.has(selected)) selected = [...clips][0] ?? null;
+  captionPanel.clearSelection();
+  if (clips.size && captionPanel.opened) captionPanel.close();
+  renderInspector();
+  paintSelection();
+  timeline.render(state());
+  paintTime(false);
+}
+
+function openTimelineCaption(id, toggle) {
+  if (toggle) {
+    const captions = new Set(selectedCaptions);
+    if (captionPanel.opened && captionPanel.selection) captions.add(captionPanel.selection);
+    if (captions.has(id)) captions.delete(id);
+    else captions.add(id);
+    selectRegion(selectedClips, captions);
+  } else {
+    pause();
+    selectRegion(new Set(), new Set([id]));
+    captionPanel.open(id);
+    paintSplit();
+  }
+}
+
+function moveClip(id, position) {
+  const entry = findEntry(id);
+  if (!entry || entry.track.locked) return;
+  const { track: origin, clip } = entry;
+  const target = project.tracks.find((track) => track.id === position.track);
+  if (!target || target.kind !== origin.kind || target.locked) { blockedEdit(); return; }
+  const length = clipLength(clip);
+  const same = target.id === origin.id;
+  let next = changeTrack(origin.id, origin.clips.filter((item) => item.id !== id));
+  if (!same && origin.id === mainTrackId) next = adjustRipple(next, entry.end, -length);
+  if (!next) return applyEdit(null);
+  const destination = next.tracks.find((track) => track.id === target.id);
+  const clips = destination.clips.slice();
+  if (target.id === mainTrackId) {
+    const from = same ? origin.clips.indexOf(clip) : -1;
+    const index = clamp(position.index - (from >= 0 && position.index > from ? 1 : 0), 0, clips.length);
+    const boundary = sequence(clips)[index]?.start ?? clips.reduce((end, item) => end + clipLength(item), 0);
+    const { start, ...untimed } = clip;
+    clips.splice(index, 0, untimed);
+    next = changeTrack(target.id, clips, next);
+    if (!same) next = adjustRipple(next, boundary, length);
+    applyEdit(next, id);
+  } else {
+    const moved = { ...clip, start: cleanTime(Math.max(0, position.time)) };
+    if (!roomFor(clips, moved)) return applyEdit(null);
+    applyEdit(changeTrack(target.id, [...clips, moved], next), id);
+  }
+}
+
+function moveOne(direction) {
+  const index = entries.findIndex(({ clip }) => clip.id === selected);
+  if (index < 0 || index + direction < 0 || index + direction >= entries.length) return;
+  moveClip(selected, { track: mainTrackId, index: index + (direction > 0 ? 2 : -1) });
+}
+
+function removeClip() {
+  if (!selectedClips.size && !selectedCaptions.size) return;
+  const chosen = allEntries.filter(({ clip }) => selectedClips.has(clip.id));
+  if (chosen.some(({ track }) => track.locked)) return blockedEdit();
+  const changes = chosen.filter(({ track }) => track.id === mainTrackId)
+    .map(({ start, end }) => ({ boundary: end, delta: start - end }));
+  const tracks = project.tracks.map((track) => track.clips.some(({ id }) => selectedClips.has(id))
+    ? { ...track, clips: track.clips.filter(({ id }) => !selectedClips.has(id)) } : track);
+  const captions = project.captions.filter(({ id }) => !selectedCaptions.has(id));
+  const next = adjustRipples({ ...project, tracks, captions }, changes);
+  if (!next) return blockedEdit();
+  commit(next, null, time, new Set(), new Set());
+}
+
+function copySelection() {
+  const chosen = allEntries.filter(({ clip }) => selectedClips.has(clip.id));
+  const captions = project.captions.filter(({ id }) => selectedCaptions.has(id));
+  const items = [...chosen, ...captions];
+  if (!items.length) return;
+  const main = chosen.filter(({ track }) => track.id === mainTrackId);
+  const anchor = main[0]?.start ?? Math.min(...items.map(({ start }) => start));
+  const end = Math.max(...items.map(({ end }) => end));
+  return { chosen, captions, main, anchor, end, transitions: project.transitions.filter(({ from, to }) => selectedClips.has(from) && selectedClips.has(to)) };
+}
+
+function copyClips() {
+  const copy = copySelection();
+  if (!copy) return;
+  clipboard = copy;
+  const count = copy.chosen.length + copy.captions.length;
+  flash(`Copied ${count} ${count === 1 ? 'item' : 'items'}.`);
+}
+
+function pasteClips(copy = clipboard, duplicate = false) {
+  if (!copy) return;
+  if (allEntries.length + copy.chosen.length > 1500) return flash('This project has reached its clip limit.', true);
+  if (project.captions.length + copy.captions.length > 20000) return flash('This project has reached its caption limit.', true);
+  let at = duplicate ? copy.end : time;
+  let next = project;
+  const ids = new Map(copy.chosen.map(({ clip }) => [clip.id, crypto.randomUUID()]));
+  const clone = (clip) => ({ ...clip, id: ids.get(clip.id) });
+  if (copy.main.length) {
+    const track = mainTrack();
+    if (track.locked) return blockedEdit();
+    const cuts = [0, ...entries.map(({ end }) => end)];
+    const index = duplicate ? entries.findIndex(({ clip }) => clip.id === copy.main.at(-1).clip.id) + 1
+      : cuts.reduce((best, cut, i) => Math.abs(cut - at) <= Math.abs(cuts[best] - at) ? i : best, 0);
+    at = cuts[index];
+    const inserted = copy.main.map(({ clip }) => clone(clip));
+    const clips = [...track.clips.slice(0, index), ...inserted, ...track.clips.slice(index)];
+    next = adjustRipple(changeTrack(track.id, clips, next), at, inserted.reduce((sum, clip) => sum + clipLength(clip), 0));
+    if (!next) return blockedEdit();
+  }
+  const groups = new Map();
+  for (const { track, clip, start } of copy.chosen) {
+    if (track.id === mainTrackId) continue;
+    if (!groups.has(track.id)) groups.set(track.id, { kind: track.kind, clips: [] });
+    groups.get(track.id).clips.push({ ...clone(clip), start: cleanTime(at + start - copy.anchor) });
+  }
+  // Use the original track when it has room, otherwise another free one of the same kind or a new one.
+  for (const [source, { kind, clips }] of groups) {
+    const fits = (lane) => lane && lane.id !== mainTrackId && lane.kind === kind && !lane.locked &&
+      clips.every((clip) => roomFor(lane.clips, clip));
+    let lane = next.tracks.find((track) => track.id === source);
+    if (!fits(lane)) lane = next.tracks.find((track) => !track.hidden && fits(track));
+    if (!lane) ({ next, track: lane } = addTrack(next, kind));
+    next = changeTrack(lane.id, [...lane.clips, ...clips], next);
+  }
+  const addedCaptions = new Set();
+  if (copy.captions.length) {
+    const duration = evaluate(next).duration;
+    let shift = at - copy.anchor;
+    if (!copy.chosen.length) {
+      // Captions cannot overlap, so take the first free spot from the playhead onwards.
+      const free = [shift, ...next.captions.map(({ end }) => end - copy.anchor).filter((value) => value > shift)
+        .sort((a, b) => a - b)].find((value) => copy.captions.every((cue) => cue.end + value <= duration + 0.000001 &&
+          next.captions.every((other) => cue.start + value >= other.end - 0.000002 || other.start >= cue.end + value - 0.000002)));
+      if (free === undefined) return flash('There is no free space for these captions after the playhead.', true);
+      shift = free;
+      at = cleanTime(copy.anchor + free);
+    }
+    const captions = copy.captions.map((cue) => ({ ...cue, id: crypto.randomUUID(),
+      start: cleanTime(cue.start + shift), end: cleanTime(cue.end + shift) }));
+    if (captions.some(({ start, end }) => start < 0 || end > duration + 0.000001))
+      return flash('Paste the selection where all captions fit on the timeline.', true);
+    for (const { id } of captions) addedCaptions.add(id);
+    next = { ...next, captions: [...next.captions, ...captions].sort((a, b) => a.start - b.start) };
+  }
+  const transitions = [...next.transitions, ...copy.transitions.map((edit) => ({ ...edit, from: ids.get(edit.from), to: ids.get(edit.to) }))];
+  const added = new Set(ids.values());
+  commit({ ...next, transitions }, [...added][0] ?? null, at, added, addedCaptions);
+}
+
+function cutClips() {
+  const copy = copySelection();
+  if (!copy || copy.chosen.some(({ track }) => track.locked)) return copy && blockedEdit();
+  clipboard = copy;
+  removeClip();
+}
+
+function duplicateClips() {
+  const copy = copySelection();
+  if (copy) pasteClips(copy, true);
+}
+
+function closeEditMenu() {
+  $('edit-menu').hidden = true;
+}
+
+// Right-click on the timeline: acts on what was clicked, or pastes where an empty spot was clicked.
+function editMenu({ x, y, clip, caption, position }) {
+  if (navigating) return;
+  if (clip && !selectedClips.has(clip)) select(clip);
+  else if (caption && !selectedCaptions.has(caption)) openTimelineCaption(caption, false);
+  else if (!clip && !caption) { selectRegion(new Set(), new Set()); seek(position); }
+  const menu = $('edit-menu');
+  const onItem = Boolean(clip || caption);
+  for (const button of menu.querySelectorAll('button')) {
+    button.disabled = button.dataset.edit === 'paste' ? !clipboard : !onItem;
+  }
+  menu.hidden = false;
+  menu.style.left = `${Math.min(x, innerWidth - menu.offsetWidth - 8)}px`;
+  menu.style.top = `${Math.min(y, innerHeight - menu.offsetHeight - 8)}px`;
+  menu.querySelector('button:not(:disabled)')?.focus();
+}
+
+// A short two-note chime, generated here so no sound file is needed.
+function chime() {
+  const context = new AudioContext();
+  [[880, 0], [1318.5, 0.16]].forEach(([frequency, delay]) => {
+    const tone = context.createOscillator();
+    const volume = context.createGain();
+    const start = context.currentTime + delay;
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0, start);
+    volume.gain.linearRampToValueAtTime(0.25, start + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.001, start + 0.55);
+    tone.connect(volume).connect(context.destination);
+    tone.start(start);
+    tone.stop(start + 0.6);
+  });
+  setTimeout(() => context.close(), 1200);
+}
+
+function replaceClip(clip, changes, nextTime = time) {
+  const entry = findEntry(clip.id);
+  if (!entry || entry.track.locked) return;
+  const { track } = entry;
+  const updated = { ...clip, ...changes };
+  if (clip.fadeIn || clip.fadeOut || changes.fadeIn || changes.fadeOut) Object.assign(updated, clipFades(updated));
+  if (track.id !== mainTrackId && !roomFor(track.clips, updated)) return applyEdit(null);
+  const clips = track.clips.map((item) => item.id === clip.id ? updated : item);
+  const next = changeTrack(track.id, clips);
+  applyEdit(track.id === mainTrackId ? adjustRipple(next, entry.end, clipLength(updated) - clipLength(clip)) : next,
+    clip.id, nextTime);
+}
+
+function changeFade(id, edge, value) {
+  const entry = findEntry(id);
+  if (!entry || entry.track.locked || !assets.get(entry.clip.assetId)?.hasAudio || !Number.isFinite(value)) return;
+  const { clip } = entry;
+  const fades = clipFades(clip);
+  const other = edge === 'fadeIn' ? 'fadeOut' : 'fadeIn';
+  replaceClip(clip, { ...fades, [edge]: cleanTime(clamp(value, 0, clipLength(clip) - fades[other])) });
+}
+
+function refreshTransitionLimit() {
+  const [left, right] = transitionCut;
+  const current = $('transition-duration');
+  const limit = transitionLimit(left, right, $('transition-style').value, assets);
+  current.max = limit;
+  if (limit >= 0.08) current.value = Math.min(limit, current.valueAsNumber || 0.5);
+  current.disabled = $('transition-apply').disabled = limit < 0.08;
+  $('transition-limit').textContent = limit < 0.08
+    ? ($('transition-style').value === 'dissolve' ? 'Trim more source footage at both sides of the cut or choose fade through black.' : 'The adjacent clips are too short.')
+    : `Up to ${Number(limit.toFixed(3))} seconds. The cut stays at ${trimTime(left.end)}.`;
+}
+
+function editTransition(id, kind) {
+  const index = entries.findIndex(({ clip }) => clip.id === id);
+  if (index < 0 || !entries[index + 1] || mainTrack().locked) return;
+  transitionCut = [entries[index], entries[index + 1]];
+  const existing = project.transitions.find(({ from }) => from === id);
+  $('transition-style').value = kind ?? existing?.kind ?? 'dissolve';
+  $('transition-duration').value = existing?.duration ?? 0.5;
+  $('transition-remove').hidden = !existing;
+  refreshTransitionLimit();
+  seek(transitionCut[0].end);
+  $('transition-dialog').showModal();
+}
+
+function applyTransition(remove) {
+  const [left, right] = transitionCut;
+  const transitions = project.transitions.filter(({ from }) => from !== left.clip.id);
+  if (!remove) transitions.push({ from: left.clip.id, to: right.clip.id, kind: $('transition-style').value,
+    duration: $('transition-duration').valueAsNumber });
+  commit({ ...project, transitions });
+  $('transition-dialog').close();
+}
+
+function moveTimedClip(id, position) {
+  const entry = findEntry(id);
+  if (entry?.clip.start === undefined || !Number.isSafeInteger(Math.round((position + entry.clip.out) * 1e6))) return;
+  moveClip(id, { track: entry.track.id, time: position });
+}
+
+function trim(id, edge, value) {
+  const entry = findEntry(id);
+  const asset = entry && assets.get(entry.clip.assetId);
+  if (!entry || !asset && !isTimedKind(entry.track.kind) || asset?.missing || entry.track.locked || !Number.isFinite(value)) return;
+  const { clip } = entry;
+  const next = retimeClip(clip, edge, value, asset);
+  if (next[edge] === clip[edge] && next.start === clip.start) {
+    seek(time);
+    renderInspector();
+    return;
+  }
+  replaceClip(clip, next);
+}
+
+function trimPreview(id, edge, value) {
+  const entry = findEntry(id);
+  if (!entry || entry.track.locked) return;
+  pause();
+  const frame = clipStep(assets.get(entry.clip.assetId));
+  if (entry.track.kind === 'video') {
+    const visual = edge === 'in' ? value : Math.max(entry.clip.in, value - frame);
+    updatePreview(entry, visual);
+  }
+  if (edge === 'in' && entry.clip.start !== undefined)
+    $('audio-start').value = trimTime(Math.max(0, entry.start + (value - entry.clip.in) / clipSpeed(entry.clip)));
+  $(`trim-${edge}`).value = trimTime(isTimedKind(entry.track.kind) ? entry.start + value - entry.clip.in : value);
+  $('trim-duration').textContent = `${(clipLength({ ...entry.clip, [edge]: value })).toFixed(2)} s`;
+}
+
+function mark(edge) {
+  const entry = currentEntry();
+  if (!entry || $(`mark-${edge}`).disabled) return;
+  trim(entry.clip.id, edge, sourceAt(entry, time));
+}
+
+function splitSelectedCaption(cue) {
+  const pieces = splitPieces(cue);
+  if (!pieces) return;
+  const [left, right] = pieces;
+  const captions = project.captions.flatMap((item) => item.id === cue.id ? [left, right] : item)
+    .sort((a, b) => a.start - b.start);
+  commit({ ...project, captions }, selected, time, selectedClips, new Set([right.id]));
+  if (captionPanel.opened) captionPanel.open(right.id);
+  paintSplit();
+}
+
+function trimCaption(id, edge, value) {
+  const cue = project.captions.find((item) => item.id === id);
+  if (!cue || captionPanel.busy || !Number.isFinite(value)) return;
+  const next = retimeCaption(cue, edge, value, project.captions, total);
+  if (next === cue) return;
+  const captions = project.captions.map((item) => item === cue ? next : item).sort((a, b) => a.start - b.start);
+  commit({ ...project, captions }, selected, time, selectedClips, new Set([id]));
+}
+
+function split() {
+  const cue = captionToSplit();
+  if (cue) { splitSelectedCaption(cue); return; }
+  const entry = entryToSplit();
+  if (!availableSplit(entry)) return;
+  const { clip, start } = entry;
+  const asset = assets.get(clip.assetId);
+  const minimum = clipStep(asset);
+  const source = cleanTime(clamp(Math.round(sourceAt(entry, time) / minimum) * minimum, clip.in + minimum, clip.out - minimum));
+  const cutTime = start + (source - clip.in) / clipSpeed(clip);
+  const right = { ...clip, id: crypto.randomUUID(), in: source, ...(clip.fadeIn && { fadeIn: 0 }) };
+  if (right.start !== undefined) right.start = cleanTime(cutTime);
+  const left = { ...clip, out: source, ...(clip.fadeOut && { fadeOut: 0 }) };
+  for (const piece of [left, right]) if (clip.fadeIn || clip.fadeOut) Object.assign(piece, clipFades(piece));
+  const clips = entry.track.clips.flatMap((item) => item.id === clip.id ? [left, right] : item);
+  const next = changeTrack(entry.track.id, clips);
+  if (entry.track.id === mainTrackId) next.transitions = next.transitions.map((edit) =>
+    edit.from === clip.id ? { ...edit, from: right.id } : edit);
+  commit(next, right.id, cutTime);
+}
+
+function entryAt(position) {
+  const last = entries.at(-1);
+  return entries.find(({ end }) => position < end - 0.000001) || (last && last.end >= total - 0.000001 ? last : undefined);
+}
+
+function seek(position, keepPlaying = false) {
+  if (!keepPlaying) pause();
+  time = clamp(position, 0, total);
+  updatePreview();
+  paintTime(keepPlaying);
+}
+
+function notice(text) {
+  const notice = $('preview-notice');
+  if (notice.textContent === text) return;
+  notice.textContent = text;
+  notice.hidden = !text;
+}
+
+function updatePreview(entry, sourceTime) {
+  const previous = active?.clip.id;
+  active = entry ?? entryAt(time);
+  $('monitor-frame').hidden = !total;
+  $('preview-empty').hidden = Boolean(total);
+  picturePreview.update(time, playing, entry && sourceTime !== undefined ? { entry, sourceTime } : null);
+  if (previous !== active?.clip.id) {
+    for (const card of $('media-grid').children) card.classList.toggle('active', card.dataset.asset === active?.clip.assetId);
+  }
+  audioPreview.update(time, playing, audio.muted, !playing);
+}
+
+function syncMotion(now) {
+  if (!playing) return;
+  time = Math.min(total, clock.position + (now - clock.at) / 1000);
+  if (time >= total) pause();
+  updatePreview();
+  paintTime(true);
+  if (playing) playbackFrame = requestAnimationFrame(syncMotion);
+}
+
+function setPlaying(value) {
+  playing = value;
+  setIcon($('play'), value ? 'pause' : 'play');
+  title($('play'), value ? 'Pause' : 'Play', value ? 'Pause (Space)' : 'Play (Space)');
+}
+
+function pause() {
+  if (playing) setPlaying(false);
+  cancelAnimationFrame(playbackFrame);
+  picturePreview.pause();
+  audioPreview.pause();
+}
+
+function togglePlayback() {
+  if (!allEntries.length) return;
+  if (playing) { pause(); return; }
+  if (time >= total - 0.000001) seek(0);
+  clock = { position: time, at: performance.now() };
+  setPlaying(true);
+  updatePreview();
+  playbackFrame = requestAnimationFrame(syncMotion);
+}
+
+function cut(direction) {
+  const cuts = allEntries.flatMap(({ start, end }) => [start, end]).sort((a, b) => a - b);
+  const target = direction < 0 ? cuts.findLast((cut) => cut < time - 0.025) ?? 0
+    : cuts.find((cut) => cut > time + 0.025) ?? total;
+  seek(target);
+  timeline.updateTime(time, true);
+}
+
+function step(direction) {
+  const entry = entryAt(time);
+  const frame = 1 / ((assets.get(entry?.clip.assetId)?.fps || 30) * (entry ? clipSpeed(entry.clip) : 1));
+  seek(time + direction * frame);
+  timeline.updateTime(time, true);
+}
+
+async function performImport(work) {
+  if (importBusy || !ready || navigating) return;
+  importBusy = true;
+  const currentGeneration = generation;
+  $('import').disabled = true;
+  status('Importing media…', true);
+  try {
+    const { imported, errors } = await work();
+    if (currentGeneration !== generation) return;
+    const items = new Set(project.items);
+    for (const asset of imported) {
+      if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
+      items.add(asset.id);
+    }
+    commit({ ...project, items: [...items] });
+    for (const asset of imported) loadArt(assets.get(asset.id));
+    if (errors.length) flash(errors.join('\n'), true);
+    else if (imported.length) flash(`Imported ${imported.length} ${imported.length === 1 ? 'file' : 'files'}.`);
+  } catch (error) { flash(message(error), true); }
+  finally {
+    importBusy = false;
+    $('import').disabled = false;
+    status('Ready');
+  }
+}
+
+function importFiles(files) {
+  return performImport(() => bridge.importDropped(files));
+}
+
+async function relink(id) {
+  if (importBusy || navigating) return;
+  importBusy = true;
+  try {
+    const inUse = allEntries.map(({ clip }) => clip).filter((clip) => clip.assetId === id);
+    const result = await bridge.relink(id, Math.max(0, ...inUse.map((clip) => clip.out)));
+    if (!result || !project.items.includes(id)) return;
+    assets.set(id, result);
+    artwork.delete(id);
+    coversRequested.delete(id);
+    saved = '';
+    refresh();
+    scheduleSave();
+    loadArt(result);
+  } catch (error) { flash(message(error), true); }
+  finally { importBusy = false; }
+}
+
+function setProject(result) {
+  pause();
+  clearTimeout(saveTimer);
+  saveError = null;
+  generation++;
+  project = result?.project || emptyProject();
+  projectToken = result?.token ?? null;
+  legacyProject = Boolean(result?.legacy);
+  saved = JSON.stringify(project);
+  atHome = !result;
+  document.body.classList.toggle('at-home', atHome);
+  $('project-home').hidden = !atHome;
+  assets = new Map((result?.assets || []).map((asset) => [asset.id, asset]));
+  artwork = new Map();
+  coversRequested = new Set();
+
+
+  selectedSources.clear();
+  undo = [];
+  redo = [];
+  captionInputGroup = undefined;
+  selected = mainTrack().clips[0]?.id ?? project.tracks.find((track) => track.clips.length)?.clips[0]?.id ?? null;
+  selectedClips = new Set(selected ? [selected] : []);
+  selectedCaptions = new Set();
+  clipboard = undefined;
+  time = result?.time ?? 0;
+  editingLibrary.select('media');
+  refresh();
+  captionPanel.reset();
+  timeline.fit();
+  for (const asset of assets.values()) loadArt(asset);
+}
+
+function paintSaveStatus() {
+  const field = $('project-status');
+  field.textContent = projectToken ? saveError ? 'Save failed' : saving || dirty() ? 'Saving…' : 'Saved' : '';
+  field.title = saveError || '';
+  field.classList.toggle('save-error', Boolean(saveError));
+  $('retry-save').hidden = $('recover-save').hidden = !saveError;
+}
+
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  if (projectToken && dirty()) saveTimer = setTimeout(() => save(), 750);
+}
+
+async function save(saveAs = false, flush = false, force = false) {
+  clearTimeout(saveTimer);
+  if (saving) await saving;
+  if (saving) return save(saveAs, flush, force);
+  if (!projectToken) return true;
+  if (!dirty() && !saveAs && (!force || legacyProject)) {
+    saveError = null;
+    paintSaveStatus();
+    return true;
+  }
+  const pending = project;
+  const serialized = JSON.stringify(pending);
+  saveError = null;
+  saving = (async () => {
+    try {
+      const result = await bridge.save(pending, projectToken, saveAs, time);
+      if (!result) return false;
+      saved = serialized;
+      legacyProject = false;
+      return true;
+    } catch (error) {
+      saveError = message(error);
+      flash(saveError, true);
+      return false;
+    }
+  })();
+  paintSaveStatus();
+  const success = await saving;
+  saving = null;
+  paintSaveStatus();
+  if (success && dirty()) {
+    if (flush) return save(false, true);
+    scheduleSave();
+  }
+  return success;
+}
+
+function confirmChoice({ heading, question, discard, canSave }) {
+  const dialog = $('confirm-dialog');
+  $('confirm-title').textContent = heading;
+  $('confirm-message').textContent = question;
+  $('confirm-discard').textContent = discard;
+  $('confirm-save').hidden = !canSave;
+  dialog.returnValue = 'cancel';
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue), { once: true });
+  });
+}
+
+async function renderRecent() {
+  const recent = await bridge.recentProjects();
+  const list = $('recent-projects');
+  list.replaceChildren();
+  $('recent-empty').hidden = recent.length > 0;
+  const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  for (const item of recent) {
+    const row = document.createElement('li');
+    row.className = 'recent-project';
+    const open = document.createElement('button');
+    open.className = 'recent-title';
+    open.dataset.home = item.missing ? 'locate' : 'recent';
+    open.dataset.id = item.id;
+    const mark = document.createElement('i');
+    mark.className = 'dynamic-icon';
+    mark.innerHTML = icon('film');
+    const name = document.createElement('strong');
+    name.textContent = item.name;
+    const edited = document.createElement('time');
+    edited.textContent = item.missing ? 'Project moved or unavailable' : `Edited ${formatDate.format(item.edited)}`;
+    open.append(mark, name, edited);
+    row.append(open);
+    if (item.missing) {
+      for (const [action, label] of [['locate', 'Locate project'], ['remove', 'Remove from recent']]) {
+        const button = document.createElement('button');
+        button.className = 'button secondary';
+        button.dataset.home = action;
+        button.dataset.id = item.id;
+        button.textContent = label;
+        row.append(button);
+      }
+    }
+    list.append(row);
+  }
+}
+
+function projectMenu(open, focus = false) {
+  $('project-menu').hidden = !open;
+  $('project-button').setAttribute('aria-expanded', String(open));
+  if (open && focus) $('project-menu').querySelector('button').focus();
+}
+
+async function projectAction(action, id) {
+  projectMenu(false);
+  if (!ready || projectBusy || importBusy) return;
+  projectBusy = true;
+  try {
+    if (action === 'save' || action === 'save-as') {
+      if (await save(action === 'save-as', true, true)) flash('Project saved.');
+      return;
+    }
+    if (action === 'rename') {
+      $('rename-value').value = project.name;
+      $('rename-dialog').showModal();
+      $('rename-value').select();
+    }
+    if (['new', 'open', 'sample', 'home', 'recent', 'locate', 'remove'].includes(action)) {
+      if (exportBusy || captionPanel.busy) { flash('Finish the current export or caption job first.'); return; }
+      navigating = true;
+      if (!await save(false, true)) return;
+      if (action === 'home') { setProject(null); await renderRecent(); return; }
+      if (action === 'remove') { await bridge.removeRecent(id); await renderRecent(); return; }
+      const result = action === 'new' ? await bridge.newProject() : action === 'sample' ? await bridge.sample()
+        : await bridge.open(id, action === 'locate');
+      if (result?.missing) { await renderRecent(); flash('Project file is unavailable.', true); }
+      else if (result) setProject(result);
+    }
+  } catch (error) { flash(message(error), true); }
+  finally { projectBusy = navigating = false; }
+}
+
+function showExport() {
+  if (!allEntries.length) return;
+  pause();
+  exported = null;
+  $('export-summary').textContent = `${project.name} · ${total.toFixed(2)} seconds`;
+  const [width, height] = canvasSize(project, assets);
+  const fps = Math.round(assets.get(entries[0]?.clip.assetId)?.fps || 30);
+  $('export-size').value = 'source';
+  $('export-size').options[0].text = `Canvas (${width} × ${height})`;
+  $('export-fps').value = [24, 25, 30, 50, 60].includes(fps) ? fps : 30;
+  $('export-caption-row').hidden = !project.captions.some((cue) => cue.start < total);
+  $('export-captions').checked = true;
+  $('export-progress').hidden = true;
+  $('export-submit').hidden = false;
+  $('export-reveal').hidden = true;
+  $('export-cancel').textContent = 'Cancel';
+  $('export-dialog').showModal();
+}
+
+async function exportMovie(event) {
+  event.preventDefault();
+  if (exportBusy) return;
+  exportBusy = true;
+  const fields = [...$('export-form').querySelectorAll('select, input')];
+  for (const field of fields) field.disabled = true;
+  $('export-submit').disabled = true;
+  $('export-progress').hidden = false;
+  $('progress').value = 0;
+  $('export-percent').textContent = '';
+  $('export-progress-label').textContent = 'Choose a destination…';
+  $('export-cancel').textContent = 'Cancel export';
+  status('Exporting video…', true);
+  try {
+    const result = await bridge.export(project, {
+      size: $('export-size').value, fps: Number($('export-fps').value), quality: $('export-quality').value,
+      captions: $('export-captions').checked
+    });
+    if (result.canceled) {
+      $('export-progress').hidden = true;
+      $('export-cancel').textContent = 'Cancel';
+      return;
+    }
+    exported = result.file;
+    $('export-progress-label').textContent = `Saved ${result.name}`;
+    $('export-submit').hidden = true;
+    $('export-reveal').hidden = false;
+    $('export-cancel').textContent = 'Done';
+    flash('Video exported.');
+    chime();
+  } catch (error) {
+    $('export-progress-label').textContent = message(error).split('\n').at(0).slice(0, 190);
+    $('export-cancel').textContent = 'Close';
+    flash(message(error), true);
+  } finally {
+    exportBusy = false;
+    $('export-submit').disabled = false;
+    for (const field of fields) field.disabled = false;
+    status('Ready');
+  }
+}
+
+function closeExport() {
+  if (exportBusy) {
+    $('export-progress-label').textContent = 'Cancelling…';
+    bridge.cancelExport();
+  } else $('export-dialog').close();
+}
+
+// Fields where Space types a character or opens a list; anywhere else Space plays and pauses.
+const typingField = 'textarea,select,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=button])';
+const spaceTakesPlayback = (event) => event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+  !atHome && ready && !document.querySelector('dialog[open]') && $('project-menu').hidden && !event.target.closest(typingField);
+
+function shortcuts(event) {
+  if (event.defaultPrevented) return;
+  if (spaceTakesPlayback(event)) {
+    // Stop the focused button, checkbox or slider from also reacting to Space.
+    event.preventDefault();
+    if (!event.repeat) togglePlayback();
+    return;
+  }
+  if (event.repeat && event.key === ' ') return;
+  // Letter shortcuts follow the physical key when the keyboard layout is not Latin, such as Arabic.
+  const key = /^Key[A-Z]$/.test(event.code) && !/^[a-z]$/i.test(event.key)
+    ? event.code.slice(3).toLowerCase() : event.key.toLowerCase();
+  if (key === 'escape' && !$('edit-menu').hidden) { closeEditMenu(); return; }
+  if (key === 'escape' && !$('project-menu').hidden) {
+    projectMenu(false);
+    $('project-button').focus();
+    return;
+  }
+  if (document.querySelector('dialog[open]') || !ready) return;
+  const command = event.ctrlKey || event.metaKey;
+  if (atHome) {
+    if (command && ['n', 'o'].includes(key)) { event.preventDefault(); projectAction(key === 'n' ? 'new' : 'open'); }
+    return;
+  }
+  // Sliders and checkboxes keep their own keys but still let Ctrl shortcuts through.
+  if (event.target.matches(command ? typingField : 'input,textarea,select,[contenteditable]') &&
+      !(command && key === 's' && event.target.closest('#caption-edit'))) return;
+  const commands = {
+    n: () => projectAction('new'), o: () => projectAction('open'),
+    s: () => projectAction(event.shiftKey ? 'save-as' : 'save'), i: () => performImport(() => bridge.import(audioLibrary)),
+    z: () => event.shiftKey ? history(redo, undo) : history(undo, redo), y: () => history(redo, undo),
+    x: cutClips, c: copyClips, v: () => pasteClips(), d: duplicateClips
+  };
+  const actions = {
+    ' ': togglePlayback, s: split, i: () => mark('in'), o: () => mark('out'),
+    delete: removeClip, arrowleft: () => step(-1), arrowright: () => step(1),
+    home: () => seek(0), end: () => seek(total), arrowup: () => cut(-1), arrowdown: () => cut(1),
+    '?': () => $('shortcuts-dialog').showModal()
+  };
+  const action = (command ? commands : actions)[key];
+  if (action && !event.altKey) { event.preventDefault(); action(); }
+}
+
+$('project-button').addEventListener('click', () => projectMenu($('project-menu').hidden, true));
+$('project-button').addEventListener('keydown', (event) => {
+  if (event.key === 'ArrowDown') { event.preventDefault(); projectMenu(true, true); }
+});
+$('project-menu').addEventListener('click', (event) => {
+  const action = event.target.closest('[data-project]')?.dataset.project;
+  if (action) projectAction(action);
+});
+$('project-menu').addEventListener('keydown', (event) => {
+  const items = [...$('project-menu').querySelectorAll('button')];
+  const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+  if (direction) {
+    event.preventDefault();
+    items[(items.indexOf(event.target) + direction + items.length) % items.length].focus();
+  }
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!event.target.closest('.project-control')) projectMenu(false);
+  if (!event.target.closest('#edit-menu')) closeEditMenu();
+});
+// The timeline does not take focus on click, so leave the text field here or Ctrl+C would still copy from it.
+$('timeline').addEventListener('pointerdown', () => {
+  if (document.activeElement?.matches(typingField)) document.activeElement.blur();
+}, true);
+window.addEventListener('blur', closeEditMenu);
+$('edit-menu').addEventListener('click', (event) => {
+  const action = event.target.closest('[data-edit]')?.dataset.edit;
+  if (!action) return;
+  closeEditMenu();
+  ({ cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, delete: removeClip })[action]();
+});
+$('edit-menu').addEventListener('keydown', (event) => {
+  const items = [...$('edit-menu').querySelectorAll('button:not(:disabled)')];
+  const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+  if (!direction) return;
+  event.preventDefault();
+  items[(items.indexOf(event.target) + direction + items.length) % items.length].focus();
+});
+document.addEventListener('keydown', shortcuts);
+// Buttons fire their click on Space keyup, so swallow that too when Space is playback.
+document.addEventListener('keyup', (event) => { if (spaceTakesPlayback(event)) event.preventDefault(); });
+$('project-home').addEventListener('click', (event) => {
+  const button = event.target.closest('[data-home]');
+  if (button) projectAction(button.dataset.home, button.dataset.id);
+});
+$('retry-save').addEventListener('click', () => projectAction('save'));
+$('recover-save').addEventListener('click', () => projectAction('save-as'));
+$('import').addEventListener('click', () => performImport(() => bridge.import(audioLibrary)));
+const mediaPanel = document.querySelector('.media-panel');
+$('add-selected-media').addEventListener('click', () => add(selectedMediaIds()));
+mediaPanel.addEventListener('click', (event) => {
+  if (event.target.closest('.media-card, button') || !selectedSources.size) return;
+  selectedSources.clear();
+  paintMediaSelection();
+});
+$('media-grid').addEventListener('keydown', (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+    event.preventDefault();
+    for (const id of librarySourceIds()) selectedSources.add(id);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    selectedSources.clear();
+  } else return;
+  paintMediaSelection();
+});
+mediaPanel.addEventListener('dragover', (event) => {
+  if (event.dataTransfer.types.includes('Files')) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    mediaPanel.classList.add('drag-over');
+  }
+});
+mediaPanel.addEventListener('dragleave', (event) => {
+  if (!mediaPanel.contains(event.relatedTarget)) mediaPanel.classList.remove('drag-over');
+});
+mediaPanel.addEventListener('drop', (event) => {
+  event.preventDefault();
+  mediaPanel.classList.remove('drag-over');
+  if (event.dataTransfer.files.length) importFiles(Array.from(event.dataTransfer.files));
+});
+document.addEventListener('dragover', (event) => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); });
+document.addEventListener('drop', (event) => event.preventDefault());
+
+$('undo').addEventListener('click', () => history(undo, redo));
+$('redo').addEventListener('click', () => history(redo, undo));
+$('split').addEventListener('click', split);
+$('add-title').addEventListener('click', () => addTitle());
+$('transition-style').addEventListener('change', refreshTransitionLimit);
+$('transition-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  applyTransition(false);
+});
+$('transition-remove').addEventListener('click', () => applyTransition(true));
+$('audio-fade-fields').addEventListener('change', (event) => {
+  if (!selected) return;
+  changeFade(selected, event.target.dataset.fade, event.target.valueAsNumber);
+  renderInspector();
+});
+$('delete').addEventListener('click', removeClip);
+$('play').addEventListener('click', togglePlayback);
+$('monitor-frame').addEventListener('dblclick', () => $('fullscreen').click());
+$('previous-cut').addEventListener('click', () => cut(-1));
+$('next-cut').addEventListener('click', () => cut(1));
+$('previous-frame').addEventListener('click', () => step(-1));
+$('next-frame').addEventListener('click', () => step(1));
+$('preview-audio').addEventListener('click', () => {
+  audio.muted = !audio.muted;
+  audioPreview.setMuted(audio.muted);
+  setIcon($('preview-audio'), audio.muted ? 'volume-off' : 'volume');
+  title($('preview-audio'), audio.muted ? 'Unmute preview' : 'Mute preview');
+});
+$('fullscreen').addEventListener('click', () => {
+  const change = document.fullscreenElement ? document.exitFullscreen() : $('monitor').requestFullscreen();
+  change.catch((error) => flash(message(error), true));
+});
+$('relink').addEventListener('click', () => { const entry = currentEntry(); if (entry) relink(entry.clip.assetId); });
+$('move-left').addEventListener('click', () => moveOne(-1));
+$('move-right').addEventListener('click', () => moveOne(1));
+$('ripple-other').addEventListener('change', (event) => commit({ ...project, rippleOthers: event.target.checked }));
+$('canvas-mode').addEventListener('change', (event) => {
+  commit({ ...project, canvas: { ...project.canvas, mode: event.target.value } });
+});
+for (const dimension of ['width', 'height']) {
+  const field = $(`canvas-${dimension}`);
+  field.addEventListener('change', () => {
+    const value = field.valueAsNumber;
+    if (Number.isFinite(value)) commit({
+      ...project, canvas: { ...project.canvas, [dimension]: Math.round(clamp(value, 16, 4096) / 2) * 2 }
+    });
+    field.value = project.canvas[dimension];
+  });
+}
+for (const id of ['speed', 'speed-duration', 'preserve-pitch']) {
+  $(id).addEventListener('change', (event) => {
+    const entry = currentEntry();
+    if (!entry || entry.track.locked) return;
+    const { clip, start } = entry;
+    const field = event.target;
+    if (id === 'preserve-pitch') replaceClip(clip, { preservePitch: field.checked });
+    else {
+      const speed = id === 'speed' ? field.valueAsNumber : (clip.out - clip.in) / field.valueAsNumber;
+      if (Number.isFinite(speed) && speed >= 0.25 && speed <= 4)
+        replaceClip(clip, { speed }, start + (clamp(sourceAt(entry, time), clip.in, clip.out) - clip.in) / speed);
+      else flash('Choose a speed between 0.25× and 4×.', true);
+    }
+    renderInspector();
+  });
+}
+$('picture-settings').addEventListener('change', (event) => {
+  const entry = currentEntry();
+  const field = event.target;
+  const key = field.dataset.transform;
+  if (!entry || entry.track.locked || !key) return;
+  let value;
+  if (field.type === 'checkbox') value = field.checked;
+  else if (field.tagName === 'SELECT') value = field.value;
+  else if (Number.isFinite(field.valueAsNumber)) {
+    value = clamp(field.valueAsNumber, Number(field.min), Number(field.max));
+    if (field.dataset.percent !== undefined) value /= 100;
+  }
+  if (value !== undefined) editPictureTransform(entry, { [key]: value });
+  renderInspector();
+});
+$('keyframe-add').addEventListener('click', () => {
+  const entry = currentEntry();
+  if (entry?.track.kind === 'video' && !$('keyframe-add').disabled) storeKeyframe(entry, transformAt(entry.clip, keyframeTime(entry)));
+});
+$('keyframe-remove').addEventListener('click', () => {
+  const entry = currentEntry();
+  if (entry?.track.kind !== 'video' || $('keyframe-remove').disabled) return;
+  const { clip } = entry;
+  const position = keyframeTime(entry);
+  const existing = keyframeNear(clip, position);
+  const keyframes = clip.keyframes.filter((point) => point !== existing);
+  replaceClip(clip, keyframes.length ? { keyframes } : { keyframes: undefined, transform: transformAt(clip, position) });
+});
+$('keyframe-jump').addEventListener('change', (event) => {
+  const entry = currentEntry();
+  if (entry?.track.kind !== 'video' || !event.target.value) return;
+  seek(entry.start + (Number(event.target.value) - entry.clip.in) / clipSpeed(entry.clip));
+});
+$('layer-intensity').addEventListener('input', (event) => { $('layer-intensity-value').textContent = event.target.value; });
+$('layer-settings').addEventListener('change', (event) => {
+  const entry = currentEntry();
+  if (!isLayerKind(entry?.track.kind)) return;
+  if (event.target.id === 'layer-preset' && Object.hasOwn(layerPresets[entry.track.kind], event.target.value)) {
+    replaceClip(entry.clip, { preset: event.target.value });
+  } else if (event.target.id === 'layer-intensity' && Number.isFinite(event.target.valueAsNumber)) {
+    replaceClip(entry.clip, { intensity: clamp(event.target.valueAsNumber / 100, 0, 1) });
+  }
+  renderInspector();
+});
+$('color-settings').addEventListener('change', (event) => {
+  const entry = currentEntry();
+  const { valueAsNumber, dataset } = event.target;
+  if (entry?.track.kind !== 'video' || !dataset.color) return;
+  if (Number.isFinite(valueAsNumber)) replaceClip(entry.clip, { color: { ...colorAdjustments(entry.clip),
+    [dataset.color]: clamp(valueAsNumber / 100, ...colorProperties[dataset.color]) } });
+  renderInspector();
+});
+$('clip-audio').addEventListener('click', () => {
+  const entry = currentEntry();
+  if (entry) replaceClip(entry.clip, { muted: !entry.clip.muted });
+});
+$('volume').addEventListener('input', (event) => {
+  paintVolume(event.target.value);
+  const value = Number(event.target.value) / 100;
+  audioPreview.setVolume(selected, value);
+
+});
+$('audio-start').addEventListener('focus', (event) => event.target.select());
+$('audio-start').addEventListener('change', (event) => {
+  const entry = currentEntry();
+  if (entry?.clip.start === undefined) return;
+  const result = parseTrim(event.target.value);
+  if (Number.isSafeInteger(Math.round((result + entry.clip.out) * 1e6))) moveTimedClip(entry.clip.id, result);
+  else flash('Enter seconds or a time such as 00:04.50.', true);
+  event.target.value = trimTime(currentEntry().start);
+});
+$('audio-start').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') event.target.blur();
+  if (event.key === 'Escape') {
+    event.target.value = trimTime(currentEntry()?.start ?? 0);
+    event.target.blur();
+  }
+});
+$('volume').addEventListener('change', (event) => {
+  const entry = currentEntry();
+  if (entry) replaceClip(entry.clip, { volume: Number(event.target.value) / 100 });
+});
+for (const edge of ['in', 'out']) {
+  const field = $(`trim-${edge}`);
+  $(`mark-${edge}`).addEventListener('click', () => mark(edge));
+  field.addEventListener('focus', () => field.select());
+  field.addEventListener('change', () => {
+    const entry = currentEntry();
+    if (!entry) return;
+    const result = parseTrim(field.value);
+    if (Number.isFinite(result)) trim(entry.clip.id, edge, isTimedKind(entry.track.kind) ? entry.clip.in + result - entry.start : result);
+    else flash('Enter seconds or a time such as 00:04.50.', true);
+    field.value = currentEntry() ? trimTime(trimPoint(currentEntry(), edge)) : '';
+  });
+  field.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') field.blur();
+    if (event.key === 'Escape') { field.value = currentEntry() ? trimTime(trimPoint(currentEntry(), edge)) : ''; field.blur(); }
+  });
+}
+$('shortcuts').addEventListener('click', () => $('shortcuts-dialog').showModal());
+$('rename-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const name = $('rename-value').value.trim();
+  if (!name) return;
+  commit({ ...project, name });
+  $('rename-dialog').close();
+});
+for (const button of document.querySelectorAll('[data-close]')) {
+  button.addEventListener('click', () => button.dataset.close === 'export-dialog' ? closeExport() : $(button.dataset.close).close());
+}
+$('export').addEventListener('click', showExport);
+$('export-form').addEventListener('submit', exportMovie);
+$('export-cancel').addEventListener('click', closeExport);
+$('export-reveal').addEventListener('click', () => { if (exported) bridge.reveal(exported); });
+$('export-dialog').addEventListener('cancel', (event) => { if (exportBusy) { event.preventDefault(); closeExport(); } });
+
+async function initialize() {
+  const overlay = navigator.windowControlsOverlay;
+  function windowGeometry() {
+    const dimensions = overlay?.getTitlebarAreaRect();
+    const reserve = overlay?.visible ? innerWidth - dimensions.x - dimensions.width : 0;
+    document.documentElement.style.setProperty('--window-controls', `${Math.max(0, reserve)}px`);
+  }
+  windowGeometry();
+  overlay?.addEventListener('geometrychange', windowGeometry);
+  refresh();
+  if (!bridge) { status('Open Cutroom using the desktop launcher.'); return; }
+  bridge.onCaptionProgress(captionPanel.setProgress);
+  bridge.onProgress(({ fraction }) => {
+    $('progress').value = fraction;
+    $('export-percent').textContent = `${Math.round(fraction * 100)}%`;
+    $('export-progress-label').textContent = fraction >= 0.94 ? 'Finalizing MP4…' : 'Rendering timeline…';
+  });
+  bridge.onClose(async () => {
+    if (closeBusy) return;
+    closeBusy = true;
+    try {
+      if (exportBusy) {
+        const choice = await confirmChoice({ heading: 'Stop exporting?', question: 'Closing Cutroom will cancel the export.',
+          discard: 'Stop and close', canSave: false });
+        if (choice !== 'discard') return;
+      }
+      if (captionPanel.busy) {
+        const choice = await confirmChoice({ heading: 'Stop generating captions?',
+          question: 'Closing Cutroom will stop the current transcription.', discard: 'Stop and close', canSave: false });
+        if (choice !== 'discard') return;
+      }
+      if (projectBusy || importBusy) return;
+      if (await save(false, true)) await bridge.close();
+    } finally { closeBusy = false; }
+  });
+  try { await renderRecent(); status('Ready'); }
+  catch (error) { status('Ready'); flash(message(error), true); }
+  finally { ready = true; }
+}
+
+initialize();
