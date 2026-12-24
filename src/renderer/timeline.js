@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { clipFades, clipSpeed, clipStep, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, roomFor, sourceLimit, trackEntries, trimRoom } from './project-model.js';
+import { captionRows, clipFades, clipSpeed, clipStep, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, roomFor, sourceLimit, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
 
@@ -79,6 +79,8 @@ function drawFilmstrip(canvas, { image, count }, clip, asset, width) {
   }
 }
 
+const captionRow = 29;
+
 export function createTimeline(callbacks) {
   const scroller = $('timeline-scroll');
   const content = $('timeline-content');
@@ -98,6 +100,7 @@ export function createTimeline(callbacks) {
   let entries = [];
   let all = [];
   let renderedTracks;
+  let held;
   let duration = 0;
   let state;
   let dragging;
@@ -111,7 +114,7 @@ export function createTimeline(callbacks) {
 
   const xAt = (time) => origin + time * pixels;
   const timeAt = (clientX) => (clientX - content.getBoundingClientRect().left - origin) / pixels;
-  const dropIndex = (time) => entries.filter((entry) => time >= (entry.start + entry.end) / 2).length;
+  const dropIndex = (time) => (held?.entries ?? entries).filter((entry) => time >= (entry.start + entry.end) / 2).length;
   const viewportWidth = () => scroller.clientWidth - $('tracks').offsetWidth;
 
   function setScrollLeft(left) {
@@ -271,7 +274,7 @@ export function createTimeline(callbacks) {
     return header;
   }
 
-  function render(nextState, draft, keepScale = false) {
+  function render(nextState, draft, keepScale = false, trial = false) {
     state = nextState;
     const evaluated = state.tracks.map((track) => ({ track,
       items: trackEntries(draft ? { ...track, clips: track.clips.map((clip) => clip.id === draft.id ? draft : clip) } : track)
@@ -290,7 +293,8 @@ export function createTimeline(callbacks) {
     for (const header of headers.children) header.classList.toggle('is-target', header.dataset.track === state.targetTrack);
     const videos = state.tracks.filter((track) => track.kind === 'video').length;
     const sounds = state.tracks.length - videos;
-    document.body.style.setProperty('--extra-track-space', `${Math.min(198, (videos - 1) * 99 + Math.max(0, sounds - 1) * 53)}px`);
+    // The panel keeps its height during a drag, so nothing moves away from the pointer.
+    if (!trial) document.body.style.setProperty('--extra-track-space', `${Math.min(198, (videos - 1) * 99 + Math.max(0, sounds - 1) * 53)}px`);
     if (!keepScale) {
       const ceiling = Math.min(600, 8_000_000 / Math.max(1, duration));
       const fit = Math.min(ceiling, Math.max(1, viewportWidth() - origin * 2) / Math.max(12, duration * 1.13));
@@ -321,7 +325,7 @@ export function createTimeline(callbacks) {
       }
       if (!items.length) {
         const hint = node('div', track.id === mainTrackId ? 'timeline-empty' : 'audio-lane-empty');
-        hint.textContent = track.kind === 'title' ? 'Add a title at the playhead' :
+        hint.textContent = track.kind === 'title' ? 'Add text from the Text tab' :
           track.kind === 'filter' ? 'Add a filter from the Filters tab' : track.kind === 'effect' ? 'Add an effect from the Effects tab' : track.kind === 'audio' ? 'Drop audio here' : 'Drop video or images here';
         lane.append(hint);
       }
@@ -335,11 +339,14 @@ export function createTimeline(callbacks) {
   function renderCaptions(nextState) {
     state = nextState;
     const captions = state.captions.filter((cue) => cue.start < duration);
-    document.body.style.setProperty('--caption-space', captions.length ? '35px' : '0px');
+    const rows = captionRows(captions);
+    const count = rows.reduce((most, row) => Math.max(most, row + 1), 1);
+    document.body.style.setProperty('--caption-rows', count);
+    document.body.style.setProperty('--caption-space', captions.length ? `${35 + captionRow * (Math.min(count, 3) - 1)}px` : '0px');
     $('caption-track').hidden = !captions.length;
     captionLane.hidden = !captions.length;
     const captionBlocks = document.createDocumentFragment();
-    for (const cue of captions) {
+    for (const [index, cue] of captions.entries()) {
       const selected = state.selectedCaptions.has(cue.id) || state.selectedCaption === cue.id;
       const block = node('button', `caption-block${selected ? ' selected' : ''}`);
       block.type = 'button';
@@ -349,6 +356,7 @@ export function createTimeline(callbacks) {
       block.title = cue.by === 'claude' ? `${cue.text} · added by Claude` : cue.text;
       if (cue.by === 'claude') block.classList.add('by-claude');
       block.setAttribute('aria-pressed', String(selected));
+      block.style.top = `${4 + captionRow * (count - 1 - rows[index])}px`;
       block.style.left = `${xAt(cue.start)}px`;
       block.style.width = `${Math.max(1, (Math.min(cue.end, duration) - cue.start) * pixels - 2)}px`;
       for (const kind of ['in', 'out']) {
@@ -370,7 +378,8 @@ export function createTimeline(callbacks) {
 
   function snapTime(time, excludeId) {
     if (!$('snap').classList.contains('is-on')) return time;
-    const points = all.filter(({ clip }) => clip.id !== excludeId).flatMap(({ start, end }) => [start, end]);
+    const points = (held?.all ?? all).filter(({ clip }) => clip.id !== excludeId).flatMap(({ start, end }) => [start, end]);
+    if (dragging?.cue) points.push(...dragging.captions.filter(({ id }) => id !== excludeId).flatMap(({ start, end }) => [start, end]));
     points.push(0);
     if (excludeId) points.push(state.time);
     let nearest = time;
@@ -385,10 +394,58 @@ export function createTimeline(callbacks) {
   }
 
   // Which gap between the rows a height on screen belongs to, counted from the top.
-  const rowAt = (clientY) => [...lanes.children].filter((lane) => {
-    const { top, height } = lane.getBoundingClientRect();
-    return clientY > top + height / 2;
-  }).length;
+  const measureRows = () => {
+    const from = content.getBoundingClientRect().top;
+    return [...lanes.children].map((lane) => {
+      const { top, bottom } = lane.getBoundingClientRect();
+      return { id: lane.dataset.lane, top: top - from, bottom: bottom - from };
+    });
+  };
+  const rowsNow = () => held?.rows ?? measureRows();
+  const rowAt = (clientY) => {
+    const y = clientY - content.getBoundingClientRect().top;
+    return rowsNow().filter(({ top, bottom }) => y > (top + bottom) / 2).length;
+  };
+
+  // Rows and clips as they were when a drag began. Places are read from these, so the picture of the result
+  // can change under the pointer without changing where the pointer is.
+  function hold() {
+    if (held) return;
+    held = { entries, all, tracks: state.tracks, rows: measureRows() };
+    content.style.minHeight = `${content.offsetHeight}px`;
+  }
+
+  function letGo() {
+    held = undefined;
+    content.style.minHeight = '';
+    content.querySelector(':scope > .timeline-clip')?.remove();
+  }
+
+  // Takes a clip out of its row to go along with the pointer.
+  function lift(item) {
+    const from = content.getBoundingClientRect();
+    const { left, top, width, height } = item.getBoundingClientRect();
+    item.classList.add('dragging');
+    item.removeAttribute('data-clip');
+    Object.assign(item.style, { left: `${left - from.left}px`, top: `${top - from.top}px`, bottom: 'auto', width: `${width}px`, height: `${height}px` });
+    content.append(item);
+    return { item, top: top - from.top };
+  }
+
+  // Draws the rows as they would be after a drop at `position`. False when the edit cannot tell yet.
+  function preview(position, action, id) {
+    const key = JSON.stringify(position);
+    if (held.key === key) return held.shown;
+    held.key = key;
+    const result = callbacks.simulate(action);
+    held.shown = Boolean(result);
+    if (!result) held.key = undefined;
+    render(result ?? callbacks.state(), undefined, true, true);
+    const before = new Set(held.all.map(({ clip }) => clip.id));
+    for (const block of lanes.querySelectorAll('[data-clip]'))
+      block.classList.toggle('landing', result ? block.dataset.clip === id || !before.has(block.dataset.clip) : block.dataset.clip === id);
+    return held.shown;
+  }
 
   // Where a dragged item lands: on the row under the pointer, or on a new row beside it. A new row is made near the edge
   // of a row, on a row of another kind, and where the item has no room.
@@ -397,12 +454,16 @@ export function createTimeline(callbacks) {
     const end = snapTime(time + length, id) - length;
     const at = Math.max(0, start === time || end !== time && Math.abs(end - time) < Math.abs(start - time) ? end : start);
     const position = { time: at, index: dropIndex(timeAt(clientX)) };
-    const place = [...lanes.children].findIndex((lane) => {
-      const { top, bottom, height } = lane.getBoundingClientRect();
+    const y = clientY - content.getBoundingClientRect().top;
+    const { tracks } = held ?? state;
+    const place = rowsNow().findIndex(({ id: lane, top, bottom }) => {
+      const height = bottom - top;
       const edge = Math.min(12, height * 0.16);
-      return clientY >= top + edge && clientY <= bottom - edge;
+      // A new video dropped on the upper part of the main row goes on top of the main video.
+      const above = !id && kind === 'video' && lane === mainTrackId && tracks.some(({ id: row, clips }) => row === mainTrackId && clips.length);
+      return y >= top + (above ? height * 0.35 : edge) && y <= bottom - edge;
     });
-    const track = state.tracks[place];
+    const track = tracks[place];
     if (track && track.kind === kind && !track.locked && (track.id === mainTrackId || roomFor(track.clips, { id, start: at, in: 0, out: length }))) {
       position.track = track.id;
     } else position.row = rowAt(clientY);
@@ -543,11 +604,18 @@ export function createTimeline(callbacks) {
     if (dragging.kind === 'scrub') callbacks.seek(clamp(snapTime(timeAt(event.clientX)), 0, duration));
     if (dragging.kind === 'move' && (dragging.moved || Math.abs(delta) > 4 || Math.abs(event.clientY - dragging.clientY) > 4)) {
       dragging.moved = true;
+      hold();
       scrollRows(event.clientY);
       const length = dragging.end - dragging.start;
       dragging.position = positionAt(event.clientX, event.clientY, { id: dragging.clip.id, kind: dragging.track.kind, length }, dragging.start + delta / pixels);
-      showDrop(dragging.position, length);
-      lanes.querySelector(`[data-clip="${dragging.clip.id}"]`)?.classList.add('dragging');
+      // The item goes along with the pointer, while the rows already show how it will be after the drop.
+      dragging.floating ??= lift(lanes.querySelector(`[data-clip="${dragging.clip.id}"]`));
+      const { item, top } = dragging.floating;
+      const down = clamp(event.clientY - dragging.clientY + scroller.scrollTop - dragging.scrollTop, ruler.offsetHeight - top, Math.max(0, content.offsetHeight - top - item.offsetHeight));
+      item.style.transform = `translate(${delta}px, ${down}px)`;
+      const { clip, position } = dragging;
+      if (preview(position, () => callbacks.moveClip(clip.id, position), clip.id)) clearDrop();
+      else showDrop(position, length);
     }
     if (dragging.kind === 'trim' && (dragging.moved || Math.abs(delta) > 2)) {
       dragging.moved = true;
@@ -566,9 +634,27 @@ export function createTimeline(callbacks) {
       dragging.moved = true;
       const { cue, edge, captions } = dragging;
       const boundary = (edge === 'in' ? cue.start : Math.min(cue.end, duration)) + delta / pixels;
-      const draft = retimeCaption(cue, edge, snapTime(boundary, cue.id), captions, duration);
+      const draft = retimeCaption(cue, edge, snapTime(boundary, cue.id), duration);
       dragging.value = edge === 'in' ? draft.start : draft.end;
       renderCaptions({ ...callbacks.state(), captions: captions.map((item) => item.id === cue.id ? draft : item) });
+    }
+    if (dragging.kind === 'caption-move' && (dragging.moved || Math.abs(delta) > 4)) {
+      const { cue, captions } = dragging;
+      if (!dragging.moved) content.setPointerCapture(event.pointerId);
+      dragging.moved = true;
+      const length = cue.end - cue.start;
+      const wanted = cue.start + delta / pixels;
+      const snapped = snapTime(wanted, cue.id);
+      const start = clamp(snapped === wanted ? snapTime(wanted + length, cue.id) - length : snapped, 0, Math.max(0, duration - length));
+      dragging.value = start;
+      renderCaptions({ ...callbacks.state(), captions: captions.map((item) => item === cue ? { ...cue, start, end: start + length } : item)
+        .sort((a, b) => a.start - b.start) });
+      const block = captionLane.querySelector(`[data-caption="${cue.id}"]`);
+      if (block) {
+        block.classList.add('dragging');
+        const top = event.clientY - captionLane.getBoundingClientRect().top - dragging.grabbed;
+        block.style.top = `${clamp(top, 1, Math.max(1, captionLane.offsetHeight - block.offsetHeight - 2))}px`;
+      }
     }
     if (dragging.kind === 'fade' && (dragging.moved || Math.abs(delta) > 2)) {
       const { clip, edge, start, end } = dragging;
@@ -586,9 +672,13 @@ export function createTimeline(callbacks) {
     const gesture = dragging;
     dragging = null;
     clearDrop();
+    letGo();
     if (gesture.kind === 'rectangle') { finishRectangle(gesture, event); return; }
+    // The click that follows selects the caption, so its block has to stay.
+    if (gesture.kind === 'caption-move' && !gesture.moved) return;
     if (event.type !== 'pointercancel' && gesture.moved) {
       if (gesture.kind === 'trim') callbacks.trim(gesture.clip.id, gesture.edge, gesture.value);
+      if (gesture.kind === 'caption-move') callbacks.moveCaption(gesture.cue.id, gesture.value);
       if (gesture.kind === 'caption') callbacks.trimCaption(gesture.cue.id, gesture.edge, gesture.value);
       if (gesture.kind === 'fade') callbacks.changeFade(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'move' && gesture.position) callbacks.moveClip(gesture.clip.id, gesture.position);
@@ -604,12 +694,14 @@ export function createTimeline(callbacks) {
     const caption = event.target.closest('[data-caption]');
     if (caption) {
       const edge = event.target.dataset.trim;
-      if (!edge || event.ctrlKey || event.metaKey) return;
+      if (event.ctrlKey || event.metaKey) return;
       const id = caption.dataset.caption;
-      callbacks.openCaption(id, false);
+      const grabbed = event.clientY - caption.getBoundingClientRect().top;
+      if (edge) callbacks.openCaption(id, false);
       const { captions } = callbacks.state();
       dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft,
-        kind: 'caption', edge, captions, cue: captions.find((item) => item.id === id) };
+        kind: edge ? 'caption' : 'caption-move', edge, grabbed, captions, cue: captions.find((item) => item.id === id) };
+      if (!edge) return;
       content.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
@@ -623,7 +715,7 @@ export function createTimeline(callbacks) {
       event.preventDefault();
       return;
     }
-    dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft, kind: 'scrub' };
+    dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft, scrollTop: scroller.scrollTop, kind: 'scrub' };
     content.setPointerCapture(event.pointerId);
     if (entry) {
       callbacks.select(entry.clip.id);
@@ -698,8 +790,6 @@ export function createTimeline(callbacks) {
     const action = event.target.closest('[data-action]')?.dataset.action;
     if (action) callbacks.trackAction(event.target.closest('[data-track]').dataset.track, action);
   });
-  $('add-video-track').addEventListener('click', () => callbacks.trackAction(null, 'video'));
-  $('add-audio-track').addEventListener('click', () => callbacks.trackAction(null, 'audio'));
   captionLane.addEventListener('click', (event) => {
     const caption = event.target.closest('[data-caption]');
     if (caption) callbacks.openCaption(caption.dataset.caption, event.ctrlKey || event.metaKey);
@@ -772,8 +862,15 @@ export function createTimeline(callbacks) {
     const enabled = $('snap').classList.toggle('is-on');
     $('snap').setAttribute('aria-pressed', String(enabled));
   });
-  new ResizeObserver(() => { if (state && !dragging) render(callbacks.state()); }).observe(scroller);
+  new ResizeObserver(() => { if (state && !dragging && !held) render(callbacks.state()); }).observe(scroller);
 
+  function stopPreview() {
+    clearDrop();
+    timeline.classList.remove('previewing');
+    if (!held || dragging) return;
+    letGo();
+    render(callbacks.state());
+  }
   timeline.addEventListener('dragover', (event) => {
     const types = event.dataTransfer.types;
     if (!types.includes('Files') && !types.includes(mediaDragType)) return;
@@ -783,24 +880,33 @@ export function createTimeline(callbacks) {
     timeline.classList.add('drag-over');
     const item = callbacks.dragged();
     if (!item || !state) return;
+    // Rows are redrawn during the drag, so the drop has to reach something that stays.
+    timeline.classList.add('previewing');
+    if (lanes.contains(event.target) || headers.contains(event.target)) return;
+    hold();
     scrollRows(event.clientY);
-    showDrop(positionAt(event.clientX, event.clientY, item), item.length);
+    const position = positionAt(event.clientX, event.clientY, item);
+    if (preview(position, () => item.drop(position))) clearDrop();
+    else showDrop(position, item.length);
   });
   timeline.addEventListener('dragleave', (event) => {
     if (timeline.contains(event.relatedTarget)) return;
     timeline.classList.remove('drag-over');
-    clearDrop();
+    stopPreview();
   });
+  document.addEventListener('dragend', stopPreview);
   timeline.addEventListener('drop', (event) => {
     event.preventDefault();
     event.stopPropagation();
     timeline.classList.remove('drag-over');
-    clearDrop();
     const item = event.dataTransfer.types.includes(mediaDragType) && callbacks.dragged();
-    if (item) item.drop(positionAt(event.clientX, event.clientY, item));
+    const position = item && positionAt(event.clientX, event.clientY, item);
+    stopPreview();
+    if (item) item.drop(position);
     else if (event.dataTransfer.files.length) callbacks.importFiles(Array.from(event.dataTransfer.files));
   });
 
   setZoom(fitZoom, true);
-  return { render, renderCaptions, updateTime, fit: () => setZoom(fitZoom, true) };
+  // A drag in progress draws the timeline itself and shows the latest state when it ends.
+  return { render: (next) => { if (!held) render(next); }, renderCaptions, updateTime, fit: () => setZoom(fitZoom, true) };
 }

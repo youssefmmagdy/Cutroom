@@ -1,11 +1,11 @@
 import { captionAnimations, captionFonts, captionLayoutLimits, captionPositions, captionStyles,
-  normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit } from './caption-styles.js';
+  normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption } from './caption-styles.js';
 import { createTextBlock, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 
 export function createCaptionPanel({ bridge, project, commit, commitCaptionInput, seek, flash, message, duration, canGenerate,
-  parseTime, formatTime, updateInspector, updateTrack }) {
+  parseTime, formatTime, updateInspector, updateTrack, aspect }) {
   const panel = $('caption-panel');
   const list = $('caption-list');
   const editor = $('caption-edit');
@@ -38,9 +38,9 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   const presetPicker = $('caption-presets');
   const presetName = $('caption-preset-name');
   const positionPicker = $('caption-position');
-  const positionAll = $('caption-position-all');
-  positionAll.checked = localStorage.getItem('caption-position-all') === 'true';
-  positionAll.addEventListener('change', () => localStorage.setItem('caption-position-all', positionAll.checked));
+  const applyAll = $('caption-apply-all');
+  applyAll.checked = localStorage.getItem('caption-apply-all') === 'true';
+  applyAll.addEventListener('change', () => localStorage.setItem('caption-apply-all', applyAll.checked));
   const styleSample = $('caption-style-sample');
   const resetAppearance = $('caption-appearance-reset');
   const editDefaults = $('caption-track-defaults');
@@ -81,7 +81,6 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     $('caption-heading').hidden = !open;
     $('inspector-heading').hidden = open;
     panel.closest('aside').setAttribute('aria-labelledby', open ? 'caption-title' : 'inspector-title');
-    $('caption-button').setAttribute('aria-pressed', String(open));
     overlay.classList.toggle('positionable', open);
     if (!open) endDrag();
     else loadPresets();
@@ -214,30 +213,16 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     showTime(previewTime);
   }
 
-  function saveAppearance(change = {}) {
+  function saveAppearance(change = {}, whole = false) {
     if (busy) return;
     const previous = editingCue?.appearance ?? defaults;
     const next = normalizeCaptionAppearance({ ...(draft ?? previous), ...change });
     draft = undefined;
-    if (JSON.stringify(previous) === JSON.stringify(next)) { paintControls(); showTime(previewTime); return; }
-    const moved = ['x', 'y', 'alignment'].some((key) => next.layout[key] !== previous.layout[key]);
-    if (positionAll.checked && moved) positionEveryCaption(previous, next);
+    const every = applyAll.checked || whole === 'all';
+    if (JSON.stringify(previous) === JSON.stringify(next) && !(every && whole)) { paintControls(); showTime(previewTime); return; }
+    if (every) commit(styleEveryCaption(project(), whole ? null : previous, next, aspect(), editingCue?.id));
     else if (editingCue) replaceCue({ ...editingCue, appearance: next });
     else commit({ ...project(), captionStyle: next.style, captionLayout: next.layout, captionAppearance: next });
-  }
-
-  // Moves the track defaults and every caption with its own look to one position, as a single undo step.
-  function positionEveryCaption(previous, next) {
-    const { x, y, alignment } = next.layout;
-    const place = (appearance) => normalizeCaptionAppearance({ ...appearance, layout: { ...appearance.layout, x, y, alignment } });
-    // The selected caption only needs its own look if something besides the position changed.
-    const restyled = editingCue && JSON.stringify(place(previous)) !== JSON.stringify(next);
-    const captions = project().captions.map((cue) => {
-      if (cue.id === editingCue?.id && restyled) return { ...cue, appearance: next };
-      return cue.appearance ? { ...cue, appearance: place(cue.appearance) } : cue;
-    });
-    const track = place(defaults);
-    commit({ ...project(), captions, captionStyle: track.style, captionLayout: track.layout, captionAppearance: track });
   }
 
   function replaceCue(replacement, following, inputGroup) {
@@ -269,10 +254,14 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     input.addEventListener('change', () => saveAppearance(change()));
   }
   resetAppearance.addEventListener('click', () => {
-    if (!editingCue) { saveAppearance({ ...originalDefaults, highlight: false }); return; }
+    if (!editingCue) { saveAppearance({ accentScale: undefined, stroke: undefined, outline: undefined, box: undefined, exit: undefined, ...originalDefaults, highlight: false }); return; }
     const cue = { ...editingCue };
     delete cue.appearance;
     replaceCue(cue);
+  });
+  $('caption-copy-all').addEventListener('click', () => {
+    saveAppearance({}, 'all');
+    flash('All captions have this look now. Ctrl+Z brings the old looks back.');
   });
   editDefaults.addEventListener('click', () => select(null, false));
   overlay.addEventListener('pointerdown', (event) => {
@@ -408,10 +397,6 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   $('caption-cancel').addEventListener('click', cancel);
   textMode.addEventListener('click', () => setMode(false));
   appearanceMode.addEventListener('click', () => setMode(true));
-  $('caption-button').addEventListener('click', () => {
-    setOpen(panel.hidden);
-    render();
-  });
   $('caption-close').addEventListener('click', () => setOpen(false));
   list.addEventListener('click', (event) => {
     const row = event.target.closest('[data-cue]');
@@ -488,8 +473,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   $('caption-preset-apply').addEventListener('click', () => {
     const preset = presets.find(({ name }) => name === presetPicker.value);
     if (!preset) return;
-    saveAppearance({ ...preset.appearance, highlight: Boolean(preset.appearance.highlight) });
-    $('caption-preset-status').textContent = 'Preset applied.';
+    saveAppearance({ ...preset.appearance, highlight: Boolean(preset.appearance.highlight) }, true);
+    $('caption-preset-status').textContent = applyAll.checked ? 'Preset applied to all captions.' : 'Preset applied.';
   });
   paintPresetButtons();
   function timingValues() {

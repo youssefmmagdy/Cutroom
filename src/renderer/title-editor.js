@@ -1,5 +1,5 @@
-import { captionAnimations, captionExits, captionFonts, captionStyles, normalizeCaptionAppearance, titlePresets } from './caption-styles.js';
-import { createTextBlock, paintTextPosition } from './text-layer.js';
+import { captionAnimations, captionExits, captionFonts, captionStyles, normalizeCaptionAppearance } from './caption-styles.js';
+import { createTextBlock, paintStyle, paintTextPosition } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -7,20 +7,34 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
   const settings = $('title-settings');
   const overlay = $('title-overlay');
   const text = $('title-text');
-  const preset = $('title-preset');
   const font = $('title-font');
   const color = $('title-color');
   const scale = $('title-size');
-  const style = $('title-style');
+  const styles = $('title-styles');
   const accent = $('title-accent');
   const animation = $('title-animation');
   const exit = $('title-exit');
   const moves = $('title-moves');
   const box = $('title-box');
-  for (const [id, { label }] of Object.entries(captionStyles)) style.add(new Option(label, id));
+  for (const [id, { label }] of Object.entries(captionStyles)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.style = id;
+    const sample = document.createElement('span');
+    sample.className = 'caption-style-sample caption-look';
+    sample.setAttribute('aria-hidden', 'true');
+    const ink = document.createElement('span');
+    ink.className = 'caption-ink';
+    ink.textContent = 'Text';
+    sample.append(ink);
+    paintStyle(sample, normalizeCaptionAppearance({ style: id }));
+    const name = document.createElement('small');
+    name.textContent = label;
+    button.append(sample, name);
+    styles.append(button);
+  }
   for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
   for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
-  for (const [id, entry] of Object.entries(titlePresets)) preset.add(new Option(entry.label, id));
   for (const family of captionFonts) font.add(new Option(family, family));
   const blocks = new Map();
   let timeline = [];
@@ -34,11 +48,10 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     const appearance = normalizeCaptionAppearance(clip.appearance);
     if (text !== document.activeElement || text.dataset.clip !== clip.id) text.value = clip.text;
     text.dataset.clip = clip.id;
-    preset.value = clip.preset;
     font.value = appearance.font;
     color.value = appearance.color;
     scale.value = appearance.layout.scale;
-    style.value = appearance.style;
+    for (const button of styles.children) button.setAttribute('aria-pressed', String(button.dataset.style === appearance.style));
     animation.value = appearance.animation;
     exit.value = appearance.exit ?? 'none';
     accent.value = appearance.accent ?? appearance.color;
@@ -74,18 +87,22 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     const appearance = normalizeCaptionAppearance(clip.appearance);
     if (event.target === text) {
       if (text.value.trim()) update(clip, { text: text.value.trim() });
-      else { text.value = clip.text; invalid('Enter title text.'); }
-    } else if (event.target === preset) {
-      update(clip, { preset: preset.value, appearance: normalizeCaptionAppearance(titlePresets[preset.value].appearance) });
+      else { text.value = clip.text; invalid('Enter some text.'); }
     } else {
       const next = event.target === scale ? { layout: { ...appearance.layout, scale: scale.valueAsNumber } }
-        : event.target === style ? { style: style.value, color: undefined, bold: undefined, font: undefined, accent: undefined,
-          animation: undefined, stroke: undefined, outline: undefined, box: undefined }
-          : { [event.target.dataset.look]: event.target.value };
+        : { [event.target.dataset.look]: event.target.value };
       update(clip, { appearance: normalizeCaptionAppearance({ ...appearance, ...next }) });
     }
   }
   settings.addEventListener('change', change);
+  // A style brings its own colors, font and animation. The text keeps its place and size.
+  styles.addEventListener('click', (event) => {
+    const chosen = event.target.closest('[data-style]')?.dataset.style;
+    const entry = selection();
+    if (!chosen || !entry || entry.track.locked) return;
+    const { layout } = normalizeCaptionAppearance(entry.clip.appearance);
+    update(entry.clip, { appearance: normalizeCaptionAppearance({ style: chosen, layout }) });
+  });
   moves.addEventListener('change', change);
   text.addEventListener('keydown', (event) => {
     if (event.ctrlKey && event.key === 'Enter') { event.preventDefault(); text.blur(); }

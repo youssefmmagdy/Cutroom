@@ -251,6 +251,23 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .picture-corner.bottom-left { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .picture-corner.bottom-right { right: -5px; bottom: -5px; cursor: nwse-resize; }
 .picture-move { left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; cursor: move; }
+.sticker-search { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #151813; color: var(--text); }
+.sticker-jumps { position: sticky; top: -14px; z-index: 2; display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0 12px; padding: 4px 0; background: var(--panel); }
+.sticker-jumps button { width: 27px; height: 27px; padding: 0; border-radius: 5px; background: none; color: var(--text); font-size: 14px; overflow: hidden; white-space: nowrap; }
+.sticker-jumps button:hover { background: var(--hover); }
+#library-tools section { margin-bottom: 18px; scroll-margin-top: 48px; content-visibility: auto; contain-intrinsic-size: auto 260px; }
+.sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; }
+.sticker-grid.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.sticker { display: grid; place-items: center; min-width: 0; height: 42px; padding: 0; overflow: hidden; border-radius: 7px; background: #2a3025; font-size: 25px; cursor: grab; }
+.sticker-grid.wide .sticker { height: 46px; background: #59604f; font-size: 14px; white-space: nowrap; }
+.sticker:hover { background: #45503a; }
+.text-styles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 2px 0 11px; }
+.text-styles button { min-width: 0; padding: 0; background: none; text-align: center; color: var(--muted); }
+.text-styles small { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.text-styles .caption-style-sample { height: 42px; overflow: hidden; background: #6b7164; }
+.text-styles button:hover .caption-style-sample, .text-styles [aria-pressed=true] .caption-style-sample { border-color: var(--lime); }
+.text-styles [aria-pressed=true] { color: var(--lime); }
+.text-styles [aria-pressed=true] .caption-style-sample { box-shadow: 0 0 0 1px var(--lime); }
 .title-settings > label { display: grid; gap: 4px; margin-bottom: 8px; }
 .title-settings textarea { resize: vertical; min-height: 46px; width: 100%; font: inherit; color: var(--text); background: #131612; border: 1px solid #3a4135; border-radius: 5px; padding: 5px; }
 .caption-overlay.positionable .caption-ink { pointer-events: auto; cursor: grab; touch-action: none; }
@@ -321,6 +338,7 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .caption-generate-row .button { min-height: 31px; font-size: 11px; }
 .caption-appearance { flex-shrink: 0; }
 .caption-appearance-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 8px; }
+.caption-all { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; }
 .caption-appearance-heading h3 { margin: 0; font-size: 12px; }
 .caption-appearance .text-button { font-size: 11px; }
 .caption-appearance fieldset { display: grid; gap: 8px; min-width: 0; padding: 0; margin: 0; border: 0; }
@@ -383,13 +401,13 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .track small { margin-left: auto; color: #a3af99; font: 9px var(--mono); background: #2a3326; border: 1px solid #394535; padding: 2px 3px; border-radius: 3px; }
 .video-track { height: var(--video-height); }
 .audio-track, .title-track { height: var(--audio-height); }
-.caption-track, .clip-lane.caption-lane { height: var(--caption-height); }
-.caption-block { position: absolute; inset: 4px auto; min-width: 1px; border: 1px solid #795f8b; border-radius: 4px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #42324d; color: #f0e4ff; font-size: 11px; text-align: start; }
+.caption-track, .clip-lane.caption-lane { height: calc(var(--caption-height) + (var(--caption-rows, 1) - 1) * 29px); }
+.caption-block { position: absolute; top: 4px; height: 26px; cursor: grab; touch-action: none; min-width: 1px; border: 1px solid #795f8b; border-radius: 4px; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #42324d; color: #f0e4ff; font-size: 11px; text-align: start; }
 .caption-block:hover, .caption-block.selected { background: #614877; border-color: #b695cb; }
+.caption-block.dragging { z-index: 3; cursor: grabbing; box-shadow: 0 5px 15px #0009; }
 .caption-block .trim-handle { top: 0; width: 7px; }
 .caption-block .trim-handle::after { height: 9px; background: #f0e4ff; }
 .caption-block:not(.selected):not(:hover) .trim-handle::after { display: none; }
-#caption-button[aria-pressed=true] { color: #ecd8ff; background: #3a2e45; }
 .timeline-scroll { height: 100%; overflow: auto; scrollbar-gutter: stable; overscroll-behavior-x: contain; }
 .timeline-content { position: relative; min-height: calc(var(--ruler-height) + var(--video-height) + var(--audio-height)); background-image: repeating-linear-gradient(to right, #30372a 0 1px, transparent 1px var(--grid-px, 100px)); background-position-x: 12px; }
 .ruler { position: relative; height: var(--ruler-height); overflow: hidden; border-bottom: 1px solid #343c30; background-color: #1a1e17; cursor: col-resize; }
@@ -404,7 +422,9 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .timeline-clip:active { cursor: grabbing; }
 .timeline-clip:hover { border-color: #a6bf85; }
 .timeline-clip.selected { z-index: 1; border-color: var(--lime); box-shadow: inset 0 0 0 1px var(--lime), 0 0 0 1px #bfed7344; }
-.timeline-clip.dragging { opacity: .5; }
+.previewing :is(#media-lanes, #media-tracks) { pointer-events: none; }
+.timeline-clip.landing { opacity: .6; outline: 2px dashed #eaffc0; outline-offset: -2px; }
+.timeline-clip.dragging { z-index: 6; opacity: .82; pointer-events: none; cursor: grabbing; box-shadow: 0 7px 20px #0009; }
 .timeline-label { position: relative; z-index: 1; flex: 0 0 21px; display: flex; align-items: center; gap: 5px; padding: 0 8px; font-size: 10px; font-weight: 650; color: #e3eadc; background: #516047; }
 .timeline-label i { width: 12px; height: 12px; }
 .timeline-label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

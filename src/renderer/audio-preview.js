@@ -1,4 +1,4 @@
-import { audioGain, clipSpeed, sourceAt } from './project-model.js';
+import { audioGain, clipSpeed, continues, mustJump, readyAhead, rollIn, sourceAt } from './project-model.js';
 
 export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   const players = new Map();
@@ -35,14 +35,19 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   function sync(player, seek = false) {
     const { element, entry } = player;
     const inside = position >= entry.start && position < entry.end;
-    if (!inside || !moving) element.pause();
-    element.muted = masterMuted || entry.clip.muted;
+    // Shortly before its turn a clip already runs without sound.
+    const early = position < entry.start ? rollIn(entry) : 0;
+    const running = moving && position >= entry.start - early && position < entry.end;
+    if (!running) element.pause();
+    element.muted = masterMuted || entry.clip.muted || !inside;
     setLevel(player, (player.volume ?? entry.clip.volume) * audioGain(entry.clip, position - entry.start));
     if (element.readyState < HTMLMediaElement.HAVE_METADATA) return;
-    const target = Math.max(entry.clip.in, sourceAt(entry, position));
-    const tolerance = seek || element.paused ? 0.005 : 0.12;
-    if (Math.abs(element.currentTime - target) > tolerance) element.currentTime = target;
-    if (inside && moving && element.paused && !element.ended) element.play().catch(() => {});
+    const target = early ? entry.clip.in - Math.min(early, entry.start - position) * clipSpeed(entry.clip) : Math.max(entry.clip.in, sourceAt(entry, position));
+    const rate = clipSpeed(entry.clip) * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1);
+    if (element.playbackRate !== rate) element.playbackRate = rate;
+    const tolerance = seek || element.paused && !(early && running) ? 0.005 : 0.12;
+    if (mustJump(element, target, tolerance, moving && !seek)) element.currentTime = target;
+    if (running && element.paused && !element.ended) element.play().catch(() => {});
   }
 
   // Cleaned speech has its own file. If that fails, the clip plays its normal sound.
@@ -80,6 +85,19 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     }
   }
 
+  // The other half of a split goes on with the player that is already running, without a gap.
+  const alike = (a, b) => continues(a, b) && Boolean(a.clip.voice) === Boolean(b.clip.voice) && (a.clip.preservePitch !== false) === (b.clip.preservePitch !== false);
+  function takeOver(entry) {
+    const donor = entries.find((other) => players.has(other.clip.id) && (position >= other.end || position < other.start) && (alike(other, entry) || alike(entry, other)));
+    if (!donor) return;
+    const player = players.get(donor.clip.id);
+    players.delete(donor.clip.id);
+    player.entry = entry;
+    player.volume = undefined;
+    players.set(entry.clip.id, player);
+    return player;
+  }
+
   function prepare(entry, asset) {
     const element = document.createElement('audio');
     const player = { element, entry, usingProxy: false };
@@ -90,7 +108,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     element.playbackRate = clipSpeed(entry.clip);
     element.preservesPitch = entry.clip.preservePitch !== false;
     element.addEventListener('loadedmetadata', () => {
-      if (players.get(entry.clip.id) === player) sync(player, true);
+      if (players.get(player.entry.clip.id) === player) sync(player, true);
     });
     element.addEventListener('error', () => recover(player, asset));
     container.append(element);
@@ -98,11 +116,11 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     if (entry.clip.voice) useVoice(player, asset);
     else if (proxy) {
       proxy.then((source) => {
-        if (players.get(entry.clip.id) !== player) return;
+        if (players.get(player.entry.clip.id) !== player) return;
         player.usingProxy = true;
         element.src = source;
       }).catch(() => {
-        if (players.get(entry.clip.id) !== player) return;
+        if (players.get(player.entry.clip.id) !== player) return;
         failed.add(asset.preview);
         release(player);
       });
@@ -122,11 +140,12 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
       masterMuted = muted;
       const needed = new Set();
       for (const entry of entries) {
-        if (time >= entry.end || time + 0.65 < entry.start) continue;
+        if (time >= entry.end || time + readyAhead < entry.start) continue;
+        if (time < entry.start && entries.some((other) => other.end > time && alike(other, entry))) continue;
         const asset = assets.get(entry.clip.assetId);
         if (!asset?.preview || failed.has(asset.preview)) continue;
         needed.add(entry.clip.id);
-        const player = players.get(entry.clip.id) ?? prepare(entry, asset);
+        const player = players.get(entry.clip.id) ?? (time >= entry.start && takeOver(entry) || prepare(entry, asset));
         sync(player, seek);
       }
       for (const [id, player] of players) {
@@ -142,7 +161,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     },
     setMuted(muted) {
       masterMuted = muted;
-      for (const { element, entry } of players.values()) element.muted = muted || entry.clip.muted;
+      for (const { element, entry } of players.values()) element.muted = muted || entry.clip.muted || position < entry.start || position >= entry.end;
     },
     pause() {
       moving = false;

@@ -1,6 +1,6 @@
 // What Claude sees of a project, and the edits it can make. Every edit becomes ordinary timeline items.
 // All times here are seconds on the finished timeline.
-import { captionAnimations, captionExits, captionFonts, captionPositions, captionStyles, normalizeCaptionAppearance,
+import { captionAnimations, captionExits, captionFonts, captionPositions, captionsCollide, captionStyles, normalizeCaptionAppearance,
   projectCaptionAppearance, titlePresets } from './caption-styles.js';
 import { addTrack, adjustRipple, animatedProperties, blendModes, canvasSize, clipLength, clipMotions, clipSpeed, clipStep,
   colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, freezeClip, isFrozen, isLayerKind,
@@ -310,10 +310,7 @@ export function applyEdits(original, assets, edits) {
           ...(item.look && { appearance: readLook(item.look, defaults) }) };
       });
       const all = [...project.captions, ...added].sort((a, b) => a.start - b.start);
-      for (let index = 1; index < all.length; index++) {
-        const [left, right] = [all[index - 1], all[index]];
-        if (right.start < left.end - 0.002) fail(`Captions cannot overlap: "${left.text.replaceAll('\n', ' / ')}" ends at ${round(left.end)} but "${right.text.replaceAll('\n', ' / ')}" starts at ${round(right.start)}. Use add_text for a second language or a second speaker at the same time.`);
-      }
+      for (const cue of added) separate(cue, all);
       project = { ...project, captions: all };
       return added.map((cue) => cue.id);
     },
@@ -513,10 +510,21 @@ export function applyEdits(original, assets, edits) {
   function addLayer(kind, edit) {
     const { start, length } = span(edit, layerPresets[kind][preset(kind, edit.preset)].length ?? 3);
     const clip = { id: id(), start, in: 0, out: length, preset: edit.preset, intensity: number(edit.intensity ?? 1, 'intensity', 0, 1), by: 'claude' };
-    if (clip.preset === 'zoom') clip.zoom = zoom(edit.zoom ?? {}, layerZoom(clip));
+    if (clip.preset === 'zoom') {
+      const base = layerZoom(clip);
+      clip.zoom = zoom(edit.zoom ?? {}, { ...base, release: edit.zoom?.ramp ?? base.release });
+    }
     else if (edit.zoom) fail('zoom settings are only for the "zoom" effect.');
     placeOnTrack(kind, clip, edit.track);
     return [clip.id];
+  }
+
+  // Captions may share time when each has its own place on screen.
+  function separate(cue, captions) {
+    const [width, height] = canvasSize(project, assets);
+    const name = ({ text: words, start, end }) => `"${words.replaceAll('\n', ' / ')}" (${round(start)} to ${round(end)})`;
+    const other = captions.find((item) => item.id !== cue.id && captionsCollide(cue, item, projectCaptionAppearance(project), width / height));
+    if (other) fail(`The caption ${name(cue)} would cover ${name(other)}. End one before the other starts, or give one its own place with look.y.`);
   }
 
   function changeCaption(cue, edit) {
@@ -530,8 +538,7 @@ export function applyEdits(original, assets, edits) {
     const line2At = edit.line2_at === undefined ? reveal && next.text.includes('\n') ? start + reveal : null : edit.line2_at;
     Object.assign(next, line2(line2At, start, end, next.text));
     if (edit.look !== undefined) next.appearance = edit.look === null ? undefined : readLook(edit.look, cue.appearance ? normalizeCaptionAppearance(cue.appearance) : projectCaptionAppearance(project));
-    const clash = project.captions.find((other) => other.id !== cue.id && other.start < end - 0.002 && start < other.end - 0.002);
-    if (clash) fail(`This would overlap the caption "${clash.text.replaceAll('\n', ' / ')}" (${round(clash.start)} to ${round(clash.end)}).`);
+    if (start !== cue.start || end !== cue.end || edit.look !== undefined) separate(next, project.captions);
     project = { ...project, captions: project.captions.map((item) => item.id === cue.id ? next : item).sort((a, b) => a.start - b.start) };
     return [];
   }

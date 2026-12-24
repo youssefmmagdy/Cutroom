@@ -11,9 +11,9 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Make your first edit
 
-1. Choose **Create project** and import media from disk into the library. Select the files you want and click **Add to timeline**, or drag a media card onto a track.
-2. Scrub the ruler or click an empty area of the timeline to move the playhead. Click clips to select them and drag to reorder them. Drag either edge of a clip to trim it, or enter precise In and Out points in the Inspector. Press **S** to split at the playhead.
-3. Choose **Video track** or **Audio track** and drag media onto it. Use the track controls to lock, mute, hide video, or change the order of the rows. Trimming or deleting a main-track clip closes the gap on that track. Enable **Ripple other tracks** to move later clips and captions along with the main edit.
+1. Choose **Create project** and import media from disk into the library. Click **+** on a card to add it at the playhead, or drag it to any place on the timeline. Rows appear by themselves.
+2. Scrub the ruler or click an empty area of the timeline to move the playhead. Click clips to select them and drag to reorder them. Drag either edge of a clip to trim it, or enter precise In and Out points in the Inspector. Press **Ctrl+B** or **S** to split at the playhead, **Q** to remove everything left of it in the clip, and **W** to remove everything right of it. These act on the selected clip or caption, or on the main video when nothing is selected.
+3. To put a video on top of another, move the playhead over the main video and click **+** on the new one, or drop it on the upper part of the main row. With the playhead at the end of the main video, **+** continues it. Click the name of the main row first to add between its clips. Use the track controls to lock, mute, hide video, or change the order of the rows. Trimming or deleting a main-track clip closes the gap on that track. Enable **Ripple other tracks** to move later clips and captions along with the main edit.
 4. Set the format and the background of the video with the **Canvas** button under the preview, next to the mute button. Then select a clip to edit its transform, playback speed, or duration in the Inspector. Enable **Preserve pitch** to keep the original pitch when changing speed.
 5. Cutroom saves projects automatically. Use **Ctrl+S** for an immediate save, **Save as** for a copy, or **All projects** in the project menu to return home. New projects are stored in Cutroom’s app data. Edited projects from earlier releases are saved as upgraded copies. Use **Locate file** if a source moves.
 6. Click **Export video**, choose the resolution, frame rate, and quality, then save an H.264 MP4. Export composites the visible picture tracks in order and mixes the enabled audio.
@@ -24,6 +24,7 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 
 Rows work like layers: the row above covers the row below, in the preview and in the export. Video, text, filter, effect and audio rows can stand in any order.
 
+- While you drag, the timeline already shows the result: clips make room, and the dashed item is where yours will land.
 - Drag a clip, or a card from the library, onto the line between two rows to make a new row there. The same happens when it has no room on the row, or when the row is for something else.
 - Point at a row and click **+** at its top or bottom to add an empty row above or below it. New items of that kind go there. Click the name of a row to choose it, or to let it go.
 - Drag a row by its name, or use its arrows, to move it.
@@ -76,13 +77,14 @@ Claude can work on the project that is open in Cutroom: read it, look at frames,
 - The connection to the Claude app stays between Cutroom and the Claude apps of your Windows account, with no network port. What Claude reads from the project, including the frames it looks at, goes to Claude like anything else you share in a chat.
 - **Disconnect** in the same window removes the entry and closes the link. **Set it up by hand** shows the command and the settings for other setups.
 
-## Titles, transitions, and adjustments
+## Text, transitions, and adjustments
 
-- Click **Add title** at the playhead and choose **Hook**, **Lower Third**, or **End Card** in the Inspector. Edit the text and appearance, then drag it into position in the preview. Titles export with the video.
+- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. Drag the text into position in the preview.
+- **Stickers** has several hundred emoji, words in English and Arabic, and symbols, in groups with a search. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
 - Click the transition marker between two main-track clips to choose **Dissolve** or **Fade through black**. Dissolves use available source footage beyond the cut. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
 - Select a picture clip to drag its position and resize it in the preview. Use **Transform keyframes** to animate position, scale, and opacity. Use **Color** to adjust a clip's brightness, contrast, saturation, and warmth.
 - Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
-- The **Zoom** effect moves in on a point you drag in the preview. Set how strong it is, how fast it starts, and how it ends.
+- The **Zoom** effect moves in on a point you drag in the preview. At its end it zooms back out the same way. Set how strong it is and how long each way takes. **Zoom back** at 0 keeps the zoom until the end.
 - **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part.
 - **Clean up voice**, under **Clip audio**, lowers hum and hiss and evens the level. Use it for speech, not for music.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
@@ -93,13 +95,13 @@ Claude can work on the project that is open in Cutroom: read it, look at frames,
 
 ## Automatic captions
 
-Open **Captions** above the timeline, choose Arabic, German, English, or **Auto detect**, then click **Generate**. Whisper Large V3 Turbo transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane.
+Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. Whisper Large V3 Turbo transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane.
 
 Select a caption in the list or timeline. Text and valid timing changes appear as you type, and Cutroom saves them automatically. To turn one caption into two, place the text cursor between the parts and choose **Split at cursor**. Cutroom estimates the split time from the text.
 
-On the timeline, drag either edge of a caption to change when it starts or ends; it stops at the neighbouring caption. With a caption selected, move the playhead inside it and press **S** to split it there.
+On the timeline, drag a caption to move it, or drag either edge to change when it starts or ends. Captions can run at the same time: they get rows above each other on the timeline, and a caption that joins another moves to a free place on screen so both can be read. Drag it in the preview to put it anywhere else. With a caption selected, move the playhead inside it and press **S** to split it there.
 
-Open **Appearance** to change the selected caption's alignment, scale, font, color, and style. Use the **Horizontal** and **Vertical** sliders for fine positioning, or drag the caption in the preview while the Captions panel is open. Tick **Apply position changes to all captions** to move every caption at once. Use **Edit track defaults** to change the appearance inherited by captions without their own settings.
+Open **Appearance** to change the selected caption's alignment, scale, font, color, and style. Use the **Horizontal** and **Vertical** sliders for fine positioning, or drag the caption in the preview while the Captions panel is open. Tick **Apply to all captions** and each change goes to every caption: style, font, color, size, position, animation and presets. Only the setting you change is copied, so captions keep the rest of their own look. **Copy look to all** gives every caption exactly the look of the selected one. Use **Edit track defaults** to change the appearance inherited by captions without their own settings.
 
 Enable **Highlight spoken words** in **Appearance** and save the look as a named preset to reuse it in other projects. Use **Find** and **Replace all** in **Text & timing** to correct repeated text. Regenerate captions when you want fresh word timings.
 

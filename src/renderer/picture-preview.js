@@ -1,5 +1,5 @@
 import { createPainter } from './picture-painter.js';
-import { clipSpeed, defaultTransform, maskProperties, pictureGeometry, pictureGroups, sourceAt, transitionKinds } from './project-model.js';
+import { clipSpeed, continues, defaultTransform, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
 
 // Moves and scales the selected picture on the preview, or its mask while the mask settings are open.
 export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel }) {
@@ -155,9 +155,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   function prepare(clip, asset) {
     const image = asset.kind === 'image';
     const element = document.createElement(image ? 'img' : 'video');
-    const player = { element, asset, failed: false, proxy: proxies.has(asset.preview) };
+    const player = { id: clip.id, element, asset, failed: false, proxy: proxies.has(asset.preview) };
     players.set(clip.id, player);
-    const valid = () => players.get(clip.id) === player;
+    const valid = () => players.get(player.id) === player;
     const redraw = () => { if (valid()) draw(); };
     const seekReady = () => { if (valid() && !moving) update(position, moving, override); };
     if (image) element.addEventListener('load', redraw);
@@ -174,6 +174,12 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
         element.requestVideoFrameCallback(presented);
       };
       element.requestVideoFrameCallback(presented);
+      // The frame can also come before the move is reported as done, while it cannot be drawn yet.
+      element.addEventListener('seeked', () => {
+        if (!valid() || moving) return;
+        draw();
+        requestAnimationFrame(() => { if (valid() && !moving) draw(); });
+      });
     }
     element.addEventListener('error', async () => {
       if (!valid()) return;
@@ -197,6 +203,17 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
         if (valid()) { player.failed = true; draw(); }
       });
     } else element.src = asset.preview;
+    return player;
+  }
+
+  // The other half of a split goes on with the player that is already running.
+  function takeOver(entry, busy) {
+    const donor = entries.find((other) => players.has(other.clip.id) && !busy.has(other.clip.id) && (continues(other, entry) || continues(entry, other)));
+    if (!donor) return;
+    const player = players.get(donor.clip.id);
+    players.delete(donor.clip.id);
+    player.id = entry.clip.id;
+    players.set(player.id, player);
     return player;
   }
 
@@ -262,28 +279,34 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     const visible = activeEntries();
     const transition = transitionAt(time);
     const crossing = transition && transitionKinds[transition.kind].overlap ? [transition.left, transition.right] : [];
-    const upcoming = entries.filter((entry) => time < entry.start && time + 0.65 >= entry.start);
+    const upcoming = entries.filter((entry) => time < entry.start && time + readyAhead >= entry.start &&
+      !entries.some((other) => other.end > time && continues(other, entry)));
     for (const edit of transitions) {
-      if (transitionKinds[edit.kind].overlap && !edit.left.track.hidden && time < edit.start && time + 0.65 >= edit.start) upcoming.push(edit.right);
+      if (transitionKinds[edit.kind].overlap && !edit.left.track.hidden && time < edit.start && time + readyAhead >= edit.start) upcoming.push(edit.right);
     }
     const needed = new Set();
+    const onScreen = new Set([...crossing, ...visible].map(({ clip }) => clip.id));
     for (const entry of [...crossing, ...visible, ...upcoming]) {
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
       if (!asset?.preview || needed.has(clip.id)) continue;
       needed.add(clip.id);
-      const player = players.get(clip.id) ?? prepare(clip, asset);
+      const player = players.get(clip.id) ?? takeOver(entry, onScreen) ?? prepare(clip, asset);
       const { element } = player;
       if (!(element instanceof HTMLVideoElement) || element.readyState < 1 || player.failed) continue;
       const extend = crossing.includes(entry);
       const frozen = clip.freeze !== undefined;
-      const running = playing && !frozen && (extend || time >= entry.start && time < entry.end);
-      if (element.playbackRate !== clipSpeed(clip)) element.playbackRate = clipSpeed(clip);
+      const early = !extend && time < entry.start && override?.entry.clip.id !== clip.id ? rollIn(entry) : 0;
+      const running = playing && !frozen && (extend || time >= entry.start - early && time < entry.end);
       if (!running) element.pause();
-      const exact = override?.entry.clip.id === clip.id ? override.sourceTime : sourceAt(entry, time);
+      const exact = override?.entry.clip.id === clip.id ? override.sourceTime
+        : early ? clip.in - Math.min(early, entry.start - time) * clipSpeed(clip) : sourceAt(entry, time);
       const target = frozen ? Math.min(clip.freeze, element.duration - 0.0001)
-        : Math.max(extend ? 0 : clip.in, Math.min(exact, extend ? Infinity : clip.out - 0.0001, element.duration - 0.0001));
-      if (Math.abs(element.currentTime - target) > (running && !element.paused ? 0.12 : 0.002)) element.currentTime = target;
+        : Math.max(extend || early ? 0 : clip.in, Math.min(exact, extend ? Infinity : clip.out - 0.0001, element.duration - 0.0001));
+      // A player that started a little late catches up while it is still unseen.
+      const rate = clipSpeed(clip) * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1);
+      if (element.playbackRate !== rate) element.playbackRate = rate;
+      if (mustJump(element, target, running && (early || !element.paused) ? 0.12 : 0.002, playing)) element.currentTime = target;
       if (running && element.paused) element.play().catch(() => {});
     }
     for (const id of players.keys()) if (!needed.has(id)) release(id);

@@ -90,6 +90,72 @@ export function normalizeCaptionAppearance(appearance) {
     ...(appearance?.highlight === true && { highlight: true }) };
 }
 
+// Roughly the part of the picture a caption covers, in percent. `aspect` is the canvas width over its height.
+function captionBox(text, appearance, aspect) {
+  const { left, right, vertical } = captionPlacement(appearance.layout);
+  const size = captionStyles[appearance.style].size * appearance.layout.scale * Math.min(1, 1 / aspect);
+  const letters = Math.max(1, (100 - left - right) / (size * 0.5));
+  const lines = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / letters)), 0);
+  const height = lines * size * aspect * (captionStyles[appearance.style].lineHeight ?? 1.2);
+  const top = appearance.layout.y - { top: 0, middle: height / 2, bottom: height }[vertical];
+  return { left, right: 100 - right, top, bottom: top + height };
+}
+
+const boxesTouch = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+const sameTime = (a, b) => a.start < b.end - 0.002 && b.start < a.end - 0.002;
+
+// Whether two captions are on screen together and cover each other.
+export function captionsCollide(a, b, defaults, aspect) {
+  return sameTime(a, b) && boxesTouch(captionBox(a.text, a.appearance ?? defaults, aspect), captionBox(b.text, b.appearance ?? defaults, aspect));
+}
+
+// Moves a caption up, or down when there is no room above, until it covers none of the captions shown at the same time.
+export function clearCaption(cue, captions, defaults, aspect) {
+  const look = cue.appearance ?? defaults;
+  const taken = captions.filter((other) => other.id !== cue.id && sameTime(cue, other))
+    .map((other) => captionBox(other.text, other.appearance ?? defaults, aspect));
+  for (const up of [true, false]) {
+    let { y } = look.layout;
+    for (let step = 0; step <= taken.length; step++) {
+      const box = captionBox(cue.text, { ...look, layout: { ...look.layout, y } }, aspect);
+      if (step && (box.top < 0 || box.bottom > 100)) break;
+      const hits = taken.filter((other) => boxesTouch(box, other));
+      if (!hits.length) return y === look.layout.y ? cue : { ...cue, appearance: normalizeCaptionAppearance({ ...look, layout: { ...look.layout, y } }) };
+      y = up ? Math.floor(y + Math.min(...hits.map(({ top }) => top)) - box.bottom - 1)
+        : Math.ceil(y + Math.max(...hits.map(({ bottom }) => bottom)) - box.top + 1);
+    }
+  }
+  return cue;
+}
+
+// Gives the track defaults and every caption the parts of a look that differ between `previous` and `next`, or all of it
+// without `previous`. Captions shown together stay apart; the one with the id `keep` stays exactly where it was put.
+export function styleEveryCaption(project, previous, next, aspect, keep) {
+  const whole = !previous || previous.style !== next.style;
+  const keys = [...new Set([...Object.keys(previous ?? {}), ...Object.keys(next)])]
+    .filter((key) => key !== 'layout' && (whole || previous[key] !== next[key]));
+  const places = Object.keys(next.layout).filter((key) => !previous || previous.layout[key] !== next.layout[key]);
+  const change = (look) => normalizeCaptionAppearance({ ...(whole ? {} : look), ...Object.fromEntries(keys.map((key) => [key, next[key]])),
+    layout: { ...look.layout, ...Object.fromEntries(places.map((key) => [key, next.layout[key]])) } });
+  const defaults = change(projectCaptionAppearance(project));
+  const plain = JSON.stringify(defaults);
+  let captions = project.captions.map(({ appearance, ...cue }) => {
+    const own = appearance && change(normalizeCaptionAppearance(appearance));
+    return own && JSON.stringify(own) !== plain ? { ...cue, appearance: own } : cue;
+  });
+  if (places.length) {
+    const kept = captions.find(({ id }) => id === keep);
+    let shown = [];
+    captions = captions.map((cue) => {
+      shown = shown.filter((other) => other === kept || other.end > cue.start);
+      const placed = cue === kept ? cue : clearCaption(cue, kept ? [kept, ...shown] : shown, defaults, aspect);
+      if (placed !== kept) shown.push(placed);
+      return placed;
+    });
+  }
+  return { ...project, captions, captionStyle: defaults.style, captionLayout: defaults.layout, captionAppearance: defaults };
+}
+
 export const textEntrance = 0.13;
 export const textLeave = 0.2;
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;

@@ -1,17 +1,9 @@
 import { icon } from './icons.js';
-import { captionStyles, titlePresets } from './caption-styles.js';
 import { effectPresets, filterPresets, transitionKinds } from './project-model.js';
 import { sounds, soundUrl } from './sound-library.js';
-
-export const stickers = {
-  star: { name: 'Star', text: '★', color: '#ffd866' },
-  heart: { name: 'Heart', text: '♥', color: '#ff829a' },
-  arrow: { name: 'Arrow', text: '➜', color: '#d5f887' },
-  check: { name: 'Check mark', text: '✓', color: '#9bf0bd' },
-  sparkle: { name: 'Sparkle', text: '✦', color: '#cbb4ff' },
-  alert: { name: 'Exclamation', text: '!', color: '#ffab76' }
-};
-
+import { stickerGroups } from './sticker-library.js';
+import { normalizeCaptionAppearance } from './caption-styles.js';
+import { paintStyle } from './text-layer.js';
 
 const card = (id, name, detail, glyph, color) => ({ id, name, detail, glyph, color });
 const library = {
@@ -27,10 +19,9 @@ const library = {
       card('bed', 'Background level', 'Set volume to 25%', 'volume'),
       card('full', 'Full level', 'Set volume to 100%', 'volume')
     ] },
-  text: { title: 'Text templates', hint: 'Add an editable title at the playhead.',
-    cards: Object.entries(titlePresets).map(([id, { label, text }]) => card(id, label, text, '=Aa')) },
-  stickers: { title: 'Stickers', hint: 'Add a symbol at the playhead. Move, scale, or recolor it in the title editor.',
-    cards: Object.entries(stickers).map(([id, { name, text, color }]) => card(id, name, '', '=' + text, color)) },
+  text: { title: 'Text', hint: 'Click to add text at the playhead, or drag it to the timeline. Choose its style at the top right.',
+    cards: [card('text', 'Add text', 'At the playhead', 'text')] },
+  stickers: { title: 'Stickers', groups: stickerGroups },
   transitions: { title: 'Transitions', hint: 'Select the outgoing clip on the main track, or move the playhead near a cut.',
     cards: Object.entries(transitionKinds).map(([id, { name, detail, overlap }]) => card(id, name, detail, overlap ? 'transition' : '=◐')) },
   captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
@@ -84,7 +75,6 @@ export function createEditingLibrary({ change, apply, drag }) {
     if (glyph.startsWith('=')) art.textContent = glyph.slice(1);
     else art.innerHTML = icon(glyph);
     if (color) art.style.color = color;
-    if (type === 'text') art.style.color = captionStyles[titlePresets[id].appearance.style].color;
     const label = document.createElement('strong');
     label.textContent = name;
     button.append(art, label);
@@ -93,9 +83,9 @@ export function createEditingLibrary({ change, apply, drag }) {
       summary.textContent = detail;
       button.append(summary);
     }
-    if (['text', 'stickers', 'filters', 'effects', 'sounds'].includes(type)) {
+    if (url || ['text', 'stickers', 'filters', 'effects'].includes(type)) {
       button.draggable = true;
-      button.addEventListener('dragstart', (event) => { listening?.pause(); drag(type, id, event.dataTransfer); });
+      button.addEventListener('dragstart', (event) => { listening?.pause(); drag(url ? 'sounds' : type, id, event.dataTransfer); });
     }
     button.addEventListener('click', () => url ? listen(url) : apply(type, id));
     if (!url) return button;
@@ -128,6 +118,66 @@ export function createEditingLibrary({ change, apply, drag }) {
     return [...parts, description, grid];
   }
 
+  // Many small buttons in groups, with a search over all of them.
+  function showStickers(groups) {
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'sticker-search';
+    search.placeholder = 'Search stickers';
+    search.setAttribute('aria-label', 'Search stickers');
+    const jumps = document.createElement('div');
+    jumps.className = 'sticker-jumps';
+    const nothing = document.createElement('p');
+    nothing.textContent = 'No sticker has this name.';
+    nothing.hidden = true;
+    const parts = groups.map(({ name, items, wide }) => {
+      const part = document.createElement('section');
+      const heading = document.createElement('h2');
+      heading.textContent = name;
+      const grid = document.createElement('div');
+      grid.className = `sticker-grid${wide ? ' wide' : ''}`;
+      grid.append(...items.map((item) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'sticker caption-look';
+        button.title = item.name;
+        button.dataset.search = item.name.toLowerCase();
+        button.draggable = true;
+        const ink = document.createElement('span');
+        ink.className = 'caption-ink';
+        ink.textContent = item.text;
+        button.append(ink);
+        paintStyle(button, normalizeCaptionAppearance(item.look));
+        button.addEventListener('click', () => apply('stickers', item.id));
+        button.addEventListener('dragstart', (event) => drag('stickers', item.id, event.dataTransfer));
+        return button;
+      }));
+      part.append(heading, grid);
+      const jump = document.createElement('button');
+      jump.type = 'button';
+      jump.textContent = items[0].text;
+      jump.title = name;
+      jump.setAttribute('aria-label', name);
+      jump.addEventListener('click', () => part.scrollIntoView({ block: 'start' }));
+      jumps.append(jump);
+      return part;
+    });
+    search.addEventListener('input', () => {
+      const wanted = search.value.trim().toLowerCase();
+      for (const part of parts) {
+        let found = 0;
+        for (const button of part.querySelectorAll('.sticker')) {
+          button.hidden = !button.dataset.search.includes(wanted);
+          if (!button.hidden) found++;
+        }
+        part.hidden = !found;
+      }
+      jumps.hidden = Boolean(wanted);
+      nothing.hidden = parts.some((part) => !part.hidden);
+    });
+    return [search, jumps, nothing, ...parts];
+  }
+
   function select(tab) {
     if (tab === active) return;
     active.setAttribute('aria-selected', 'false');
@@ -136,15 +186,15 @@ export function createEditingLibrary({ change, apply, drag }) {
     active.setAttribute('aria-selected', 'true');
     active.tabIndex = 0;
     const type = tab.dataset.library;
-    const { title, sections = [], ...own } = library[type];
+    const { title, sections = [], groups, ...own } = library[type];
     listening?.pause();
     content.setAttribute('aria-labelledby', tab.id);
     content.scrollTop = 0;
     get('media-title').textContent = title;
     get('library-sources').hidden = get('media-count').hidden = type !== 'media' && type !== 'audio';
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
-    tools.hidden = !own.cards;
-    tools.replaceChildren(...own.cards ? [...sections, own].flatMap((section) => showSection(type, section)) : []);
+    tools.hidden = !own.cards && !groups;
+    tools.replaceChildren(...groups ? showStickers(groups) : own.cards ? [...sections, own].flatMap((section) => showSection(type, section)) : []);
     change(type);
     content.scrollTop = 0;
   }

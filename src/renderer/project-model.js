@@ -62,7 +62,7 @@ export const filterPresets = Object.freeze({
 });
 // Effects change the picture beneath them; `adjustable` effects scale with intensity.
 export const effectPresets = Object.freeze({
-  zoom: { name: 'Zoom to point', detail: 'Punch in on a face or detail', glyph: 'expand', adjustable: false },
+  zoom: { name: 'Zoom to point', detail: 'Zoom in on a face or detail, then back out', glyph: 'expand', adjustable: false },
   zoomIn: { name: 'Slow zoom in', detail: 'Push in across the layer', glyph: 'expand', adjustable: true },
   zoomOut: { name: 'Slow zoom out', detail: 'Pull back across the layer', glyph: 'fit', adjustable: true },
   blur: { name: 'Blur', detail: 'Soften the whole frame', glyph: '=◌', adjustable: true },
@@ -220,14 +220,15 @@ export function layerLook(entry, time) {
 }
 
 export const zoomProperties = Object.freeze({ from: [1, 4], to: [1, 4], x: [0, 1], y: [0, 1], ramp: [0, 10], release: [0, 10] });
-export const defaultZoom = Object.freeze({ from: 1, to: 1.4, x: 0.5, y: 0.35, ramp: 0.35, release: 0 });
+export const defaultZoom = Object.freeze({ from: 1, to: 1.4, x: 0.5, y: 0.35, ramp: 0.35, release: 0.35 });
 
-// The zoom a layer makes: from one scale to another around a point of the frame. A ramp of 0 drifts across the whole layer.
+// The zoom a layer makes: from one scale to another around a point of the frame, and back the same way before the layer ends.
+// A ramp of 0 drifts across the whole layer. A release of 0 stays zoomed until the end.
 export function layerZoom(clip) {
   const range = zoomRange * (clip.intensity ?? 1);
   if (clip.preset === 'zoom') return { ...defaultZoom, ...clip.zoom };
-  if (clip.preset === 'zoomIn') return { ...defaultZoom, from: 1, to: 1 + range, y: 0.5, ramp: 0 };
-  if (clip.preset === 'zoomOut') return { ...defaultZoom, from: 1 + range, to: 1, y: 0.5, ramp: 0 };
+  if (clip.preset === 'zoomIn') return { ...defaultZoom, from: 1, to: 1 + range, y: 0.5, ramp: 0, release: 0 };
+  if (clip.preset === 'zoomOut') return { ...defaultZoom, from: 1 + range, to: 1, y: 0.5, ramp: 0, release: 0 };
   return null;
 }
 
@@ -327,6 +328,25 @@ export function trimRoom(track, clip, edge, value) {
   return Math.min(value, roundTime(clip.out + (after - end) * clipSpeed(clip)));
 }
 
+// Whether one clip goes on exactly where another stops, as both halves of a split do. One player can then play both.
+export function continues(before, after) {
+  const [a, b] = [before.clip, after.clip];
+  return a.assetId !== undefined && a.assetId === b.assetId && a.freeze === undefined && b.freeze === undefined &&
+    Math.abs(before.end - after.start) < 0.002 && Math.abs(a.out - b.in) < 0.002 && clipSpeed(a) === clipSpeed(b);
+}
+
+// How long before its start a clip can already run unseen, so that it is moving when its turn comes.
+export const rollIn = ({ clip }) => clip.freeze === undefined ? Math.min(0.4, clip.in / clipSpeed(clip)) : 0;
+
+// How long before its turn a clip is loaded and moved to its first picture.
+export const readyAhead = 1.5;
+
+// Whether a player has to jump to `target`. A jump takes a moment, and a new one would start that over.
+export const mustJump = (element, target, tolerance, playing) => {
+  const off = Math.abs(element.currentTime - target);
+  return off > (playing && element.seeking ? 1 : tolerance);
+};
+
 export function roomFor(clips, candidate) {
   const { start, end } = timedEntry(candidate);
   return start >= 0 && clips.every((clip) => clip.id === candidate.id ||
@@ -406,20 +426,28 @@ function shiftedWords(words, shift, length, offset = 0) {
     .filter((word) => word.end > word.start);
 }
 
-// Moves one edge of a caption, stopping at the neighbouring captions and the ends of the timeline.
-export function retimeCaption(cue, edge, value, captions, duration) {
+// Moves one edge of a caption, stopping at the ends of the timeline. Captions may run over each other.
+export function retimeCaption(cue, edge, value, duration) {
   const minimum = Math.min(captionMinimum, cue.end - cue.start);
-  const others = captions.filter((other) => other.id !== cue.id);
   let { start, end } = cue;
   if (edge === 'in') {
-    const floor = others.reduce((limit, other) => other.end <= cue.start + 0.000001 ? Math.max(limit, other.end) : limit, 0);
-    start = roundTime(Math.max(floor, Math.min(value, cue.end - minimum)));
+    start = roundTime(Math.max(0, Math.min(value, cue.end - minimum)));
   } else {
-    const ceiling = others.reduce((limit, other) => other.start >= cue.end - 0.000001 ? Math.min(limit, other.start) : limit, duration);
-    end = roundTime(Math.min(ceiling, Math.max(value, cue.start + minimum)));
+    end = roundTime(Math.min(duration, Math.max(value, cue.start + minimum)));
   }
   if (start === cue.start && end === cue.end) return cue;
   return { ...cue, start, end, ...(cue.words && { words: shiftedWords(cue.words, start - cue.start, end - start) }) };
+}
+
+// The row of each caption on the timeline, counted from the bottom, so captions shown together sit above each other.
+export function captionRows(captions, most = 6) {
+  const ends = [];
+  return captions.map((cue) => {
+    let row = ends.findIndex((end) => end <= cue.start + 0.002);
+    if (row < 0) row = Math.min(ends.length, most - 1);
+    ends[row] = Math.max(ends[row] ?? 0, cue.end);
+    return row;
+  });
 }
 
 // Splits a caption at a timeline position, dividing its text at the nearest space. A single word stays on both halves.

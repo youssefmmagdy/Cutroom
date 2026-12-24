@@ -183,12 +183,11 @@
           <p>Source file is missing.</p><button class="button secondary" id="relink"><i data-icon="folder"></i>Locate file</button>
         </div>
         <fieldset class="clip-settings title-settings" id="title-settings" hidden>
-          <legend>Title</legend>
+          <legend>Text</legend>
           <label>Text <textarea id="title-text" maxlength="1000" dir="auto"></textarea></label>
+          <div class="text-styles" id="title-styles" role="group" aria-label="Text styles"></div>
           <div class="clip-fields">
-            <label>Preset <select id="title-preset"></select></label>
             <label>Font <select id="title-font" data-look="font"></select></label>
-            <label>Style <select id="title-style"></select></label>
             <label>Size (%) <input id="title-size" type="number" min="30" max="400" step="1"></label>
             <label>Color <input id="title-color" type="color" data-look="color"></label>
             <label>Second line <input id="title-accent" type="color" data-look="accent"></label>
@@ -403,6 +402,10 @@
             <button type="button" class="text-button" id="caption-track-defaults" hidden>Edit track defaults</button>
           </div>
           <fieldset id="caption-appearance-controls">
+            <div class="caption-all">
+              <label class="check-setting" title="Every change below goes to all captions: style, font, color, size, position, animation and presets"><input id="caption-apply-all" type="checkbox"> Apply to all captions</label>
+              <button type="button" class="text-button" id="caption-copy-all" title="Give every caption exactly this look">Copy look to all</button>
+            </div>
             <div class="caption-style-row">
               <label for="caption-style">Style<select id="caption-style"></select></label>
               <span class="caption-style-sample caption-look" id="caption-style-sample" aria-hidden="true"><span class="caption-ink">Aa</span></span>
@@ -424,7 +427,6 @@
               <label class="check-setting"><input id="caption-accent-on" type="checkbox"> Color second line</label>
             </div>
             <label class="check-setting"><input id="caption-highlight" type="checkbox"> Highlight spoken words</label>
-            <label class="check-setting"><input id="caption-position-all" type="checkbox"> Apply position changes to all captions</label>
             <label class="caption-position-label" for="caption-position">Alignment<select id="caption-position"><option value="" disabled>Custom position</option></select></label>
             <div class="caption-layout-controls">
               <label for="caption-scale">Scale</label>
@@ -497,14 +499,10 @@
     <div class="timeline-header">
       <div class="timeline-tools">
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
-        <button class="button toolbar-button" id="split" title="Split at playhead (S)"><i data-icon="scissors"></i>Split</button>
+        <button class="button toolbar-button" id="split" title="Split at playhead (Ctrl+B or S)"><i data-icon="scissors"></i>Split</button>
         <button class="button toolbar-button" id="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
         <button class="icon-button" id="delete" title="Remove clip (Delete)" aria-label="Remove clip"><i data-icon="trash"></i></button>
         <span class="action-divider"></span>
-        <button class="button toolbar-button" id="caption-button" aria-controls="caption-panel" aria-pressed="false"><i data-icon="captions"></i>Captions</button>
-        <button class="button toolbar-button" id="add-title"><i data-icon="text"></i>Add title</button>
-        <button class="button toolbar-button" id="add-video-track" title="Add a video track"><i data-icon="plus"></i>Video track</button>
-        <button class="button toolbar-button" id="add-audio-track" title="Add an audio track"><i data-icon="plus"></i>Audio track</button>
         <label class="check-setting" title="Move clips and captions after main track edits"><input id="ripple-other" type="checkbox"> Ripple other tracks</label>
       </div>
       <div class="timeline-options">
@@ -604,7 +602,9 @@
     <button type="button" role="menuitem" data-edit="copy-look">Copy look<kbd>Ctrl Shift C</kbd></button>
     <button type="button" role="menuitem" data-edit="paste-look">Paste look<kbd>Ctrl Shift V</kbd></button>
     <hr>
-    <button type="button" role="menuitem" data-edit="split">Split at playhead<kbd>S</kbd></button>
+    <button type="button" role="menuitem" data-edit="split">Split at playhead<kbd>Ctrl B</kbd></button>
+    <button type="button" role="menuitem" data-edit="remove-left">Remove left of playhead<kbd>Q</kbd></button>
+    <button type="button" role="menuitem" data-edit="remove-right">Remove right of playhead<kbd>W</kbd></button>
     <button type="button" role="menuitem" data-edit="freeze">Freeze frame<kbd>F</kbd></button>
     <button type="button" role="menuitem" data-edit="detach">Detach audio</button>
     <hr>
@@ -623,7 +623,8 @@
       <div><dt>Step by one frame</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
       <div><dt>Previous / next cut</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
       <div><dt>Set in / out point</dt><dd><kbd>I</kbd> <kbd>O</kbd></dd></div>
-      <div><dt>Split at playhead</dt><dd><kbd>S</kbd></dd></div>
+      <div><dt>Split at playhead</dt><dd><kbd>Ctrl B</kbd> or <kbd>S</kbd></dd></div>
+      <div><dt>Remove left / right of the playhead</dt><dd><kbd>Q</kbd> <kbd>W</kbd></dd></div>
       <div><dt>Freeze the frame at the playhead</dt><dd><kbd>F</kbd></dd></div>
       <div><dt>Remove selected clip</dt><dd><kbd>Delete</kbd></dd></div>
       <div><dt>Import media</dt><dd><kbd>Ctrl I</kbd></dd></div>

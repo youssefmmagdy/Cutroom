@@ -1,9 +1,9 @@
 // What Claude reads before it edits. The method and the numbers come from a finished, approved reel.
 const editHelp = `All times are seconds on the finished timeline. Fields in [brackets] are optional.
-- add_captions: captions: [{start, end, text, [line2_at], [look]}]. Two lines are split by a line break; line2_at is when the second line appears.
+- add_captions: captions: [{start, end, text, [line2_at], [look]}]. Two lines are split by a line break; line2_at is when the second line appears. Captions can share time when each has its own place (look.y).
 - add_text: text, start, end, [line2_at], [preset], [look], [track]. Hooks, name tags, cards, chat bubbles, a second language.
 - add_filter: preset, start, end, [intensity 0-1], [track]. A color look over every video track below it.
-- add_effect: preset, start, end, [intensity], [zoom], [track]. For "zoom": zoom: {from, to (1 = full frame), x, y (0-1, the point to zoom on), ramp (seconds to get there; 0 = slow drift over the whole item), release (seconds back)}.
+- add_effect: preset, start, end, [intensity], [zoom], [track]. For "zoom": zoom: {from, to (1 = full frame), x, y (0-1, the point to zoom on), ramp (seconds to get there; 0 = slow drift over the whole item), release (seconds to zoom back out before the item ends; the same as ramp when left out; 0 = stay zoomed, for example up to a cut)}.
 - add_sound: sound (a library sound or an asset id), start, [end], [source_in], [volume 0-3], [fade_in], [fade_out], [track].
 - add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [clean_voice: true (less hum and hiss, even level; speech only)], [muted], [speed], [fade_in], [fade_out], [color], [mask], [blend], [cutout], [enter], [leave], [track], [move_others].
   mask: {shape, x, y (the middle, as parts of the picture away from its own middle), width, height (parts of the picture), angle, feather 0-1, round 0-1, invert}. Shows one part of the picture. null removes it.
@@ -52,6 +52,9 @@ You and the user work on the same timeline. Their cut and their changes come fir
 - White captions vanish on a white card. Give them a box, or end them before the card.
 - Keep faces, hands and products clear. On a phone video, sit captions on the chest, around y 60 to 68.
 - Second language: add_text on its own track, for example track "English", smaller and under the first one. Translate the meaning, one line each, and leave it up longer. Export two files with hide_tracks. Keep the original version.
+
+## Stickers
+- An emoji is a sticker: add_text with just the emoji, look.style "plain", look.size about 260 and look.x and look.y for its place. One at a time, next to what it is about.
 
 ## Zooms
 - Zooms carry the attention, so tie each one to a moment: a slow drift from 1.0 to about 1.04-1.10 over a calm line (ramp 0), or a quick push over 0.18-0.22 seconds to about 1.2-1.3 on the punch word.

@@ -9,6 +9,7 @@ const { inspect, run } = require('../src/main/media.cjs');
 const { timedWords, whisperDiagnostics } = require('../src/main/captions.cjs');
 const { srt } = require('../src/main/subtitles.cjs');
 const { normalizeCaptionAppearance, textRuns, textState } = require('../src/renderer/caption-styles.js');
+const { stickers } = require('../src/renderer/sticker-library.js');
 const { addTrack, audioStems, clipFades, colorAdjustments, evaluate, layerLook, pictureLooks, placePicture, pictureGeometry, splitClip, transformAt, transitionWindows, trimRoom, zoomAt } = require('../src/renderer/project-model.js');
 
 const ffmpeg = path.resolve(__dirname, '../vendor/ffmpeg/ffmpeg.exe');
@@ -233,17 +234,18 @@ test('effect layers mirror, zoom, vignette and blur the picture beneath them', a
 });
 
 test('captions trim against their neighbours and split at the playhead', () => {
-  const { retimeCaption, splitCaption } = require('../src/renderer/project-model.js');
+  const { captionRows, retimeCaption, splitCaption } = require('../src/renderer/project-model.js');
   const before = { id: 'a', start: 0, end: 1, text: 'Before' };
   const cue = { id: 'b', start: 2, end: 4, text: 'one two', words: [
     { from: 0, to: 3, start: 0, end: 0.8 }, { from: 4, to: 7, start: 1.2, end: 2 }
   ] };
   const after = { id: 'c', start: 5, end: 6, text: 'After' };
   const all = [before, cue, after];
-  assert.equal(retimeCaption(cue, 'in', 0, all, 10).start, 1);
-  assert.equal(retimeCaption(cue, 'out', 9, all, 10).end, 5);
-  assert.equal(retimeCaption(cue, 'out', 0, all, 10).end, 2.1);
-  assert.deepEqual(retimeCaption(cue, 'in', 3, all, 10).words, [{ from: 4, to: 7, start: 0.2, end: 1 }]);
+  assert.equal(retimeCaption(cue, 'in', 0.5, 10).start, 0.5, 'captions may run over each other');
+  assert.equal(retimeCaption(cue, 'out', 19, 10).end, 10);
+  assert.equal(retimeCaption(cue, 'out', 0, 10).end, 2.1);
+  assert.deepEqual(captionRows([...all, { id: 'd', start: 2.5, end: 5.5 }].sort((a, b) => a.start - b.start)), [0, 0, 1, 0]);
+  assert.deepEqual(retimeCaption(cue, 'in', 3, 10).words, [{ from: 4, to: 7, start: 0.2, end: 1 }]);
   const [left, right] = splitCaption(cue, 3, 'd');
   assert.deepEqual([left.text, left.start, left.end, right.text, right.start, right.end], ['one', 2, 3, 'two', 3, 4]);
   assert.deepEqual(right.words, [{ from: 0, to: 3, start: 0.2, end: 1 }]);
@@ -284,6 +286,10 @@ test('new editing helpers keep their promises', () => {
   const zoom = { from: 1, to: 1.5, ramp: 0.2, release: 0.2 };
   assert.deepEqual([0, 0.2, 1, 2].map((time) => Number(zoomAt(zoom, time, 2).toFixed(3))), [1, 1.5, 1.5, 1]);
   assert.equal(zoomAt({ from: 1, to: 2, ramp: 0, release: 0 }, 1, 2), 1.5);
+  const look = (preset, time) => layerLook({ clip: { id: 'z', preset, start: 0, in: 0, out: 3, intensity: 1 }, track: { kind: 'effect' }, start: 0, end: 3 }, time).zoom;
+  assert.deepEqual([0, 1.5, 3].map((time) => Number(look('zoom', time).toFixed(3))), [1, 1.4, 1], 'a new zoom goes in and back out');
+  assert.ok(Math.abs(look('zoom', 0.1) + look('zoom', 2.75) - 2.4) < 1e-6, 'the way out has the same curve as the way in');
+  assert.ok(look('zoomIn', 3) > 1.19, 'a slow zoom in stays in');
   const phone = { width: 2160, height: 3840 };
   for (const where of ['top', 'bottom', 'left', 'right', 'corner', 'full']) {
     const g = pictureGeometry(placePicture(where, phone, 1080, 1920), phone.width, phone.height, 1080, 1920);
@@ -425,4 +431,25 @@ test('bright filters make the picture brighter and keep its black and white', as
     return data.reduce((sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index % 3], 0) / (width * height);
   }));
   names.forEach((name, index) => assert.ok(light[index + 1] > light[0] * 1.12, `${name}: ${light[index + 1].toFixed(1)} from ${light[0].toFixed(1)}`));
+});
+
+test('stickers come out in the exported video, emoji in their own colors', async (t) => {
+  const media = await fixtures(t);
+  await media.create('a', 'mp4', ['-f', 'lavfi', '-i', `color=c=gray:s=${width}x${height}:r=24:d=1`, '-c:v', 'libx264']);
+  const named = (name) => Object.values(stickers).find((sticker) => sticker.name === name);
+  const row = (name, x) => {
+    const { id, text, look, scale } = named(name);
+    return { id: `row-${id}`, kind: 'title', clips: [{ id, start: 0, in: 0, out: 1, text,
+      appearance: normalizeCaptionAppearance({ ...look, layout: { scale, alignment: 5, x, y: 50 } }) }] };
+  };
+  const [file] = await media.exports([{ tracks: [row('Fire hot', 20), row('SALE', 75), main([clip('a', 0, 1)])], transitions: [] }]);
+  if (process.env.STICKER_PICTURE) await encode(['-ss', '0.5', '-i', file, '-frames:v', '1', process.env.STICKER_PICTURE]);
+  const data = await frame(file, 0.5);
+  const count = (from, to, wanted) => {
+    let found = 0;
+    for (let y = 0; y < height; y++) for (let x = from; x < to; x++) if (wanted(...pixel(data, x, y))) found++;
+    return found;
+  };
+  assert.ok(count(0, 70, (r, g, b) => r > 190 && g > 70 && b < 110) > 25, 'the flame is orange');
+  assert.ok(count(80, width, (r, g, b) => r > 170 && g < 110 && b < 130) > 60, 'the sale sign is red');
 });
