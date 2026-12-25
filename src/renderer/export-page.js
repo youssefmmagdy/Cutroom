@@ -87,7 +87,7 @@ function createScene({ job, project, assetList, fps, width, height }) {
     // The largest the picture gets: at its keyframes, and between them, where a curve can go past both.
     const { clip } = entry;
     const moments = clip.keys ? [...keyTimes(clip), ...Array.from({ length: 61 }, (_, step) => clip.in + (clip.out - clip.in) * step / 60)] : [clip.in];
-    const largest = Math.max(...moments.map((moment) => { const g = pictureGeometry(transformAt(clip, moment), asset.width, asset.height, width, height); return g.w / g.cw; }));
+    const largest = Math.max(...moments.map((moment) => { const g = pictureGeometry(transformAt(clip, moment), asset.width, asset.height, width, height); return Math.max(g.w / g.cw, g.h / g.ch); }));
     const factor = Math.min(1, closest * largest, largestDecode(width, height) / Math.max(asset.width, asset.height));
     return [even(asset.width * factor), even(asset.height * factor)];
   }

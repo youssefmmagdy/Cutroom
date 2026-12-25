@@ -81,21 +81,17 @@
 
   <main class="workspace">
     <section class="media-panel" aria-labelledby="media-title">
-      <div class="library-strip">
-        <button type="button" class="strip-end" id="tabs-back" aria-label="Show earlier tabs" title="Show earlier tabs" tabindex="-1" hidden><i data-icon="chevron-down"></i></button>
-        <div class="library-tabs" role="tablist" aria-label="Editing library">
-          <button id="library-media" type="button" role="tab" aria-selected="true" aria-controls="library-panel" data-library="media"><i data-icon="library"></i>Media</button>
-          <button id="library-audio" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="audio"><i data-icon="wave"></i>Audio</button>
-          <button id="library-text" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="text"><i data-icon="text"></i>Text</button>
-          <button id="library-stickers" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="stickers"><i data-icon="sticker"></i>Stickers</button>
-          <button id="library-effects" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="effects"><i data-icon="sparkles"></i>Effects</button>
-          <button id="library-transitions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="transitions"><i data-icon="transition"></i>Transitions</button>
-          <button id="library-captions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="captions"><i data-icon="captions"></i>Captions</button>
-          <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
-          <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
-          <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
-        </div>
-        <button type="button" class="strip-end" id="tabs-more" aria-label="Show more tabs" title="Show more tabs" tabindex="-1" hidden><i data-icon="chevron-down"></i></button>
+      <div class="library-tabs" role="tablist" aria-label="Editing library">
+        <button id="library-media" type="button" role="tab" aria-selected="true" aria-controls="library-panel" data-library="media"><i data-icon="library"></i>Media</button>
+        <button id="library-audio" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="audio"><i data-icon="wave"></i>Audio</button>
+        <button id="library-text" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="text"><i data-icon="text"></i>Text</button>
+        <button id="library-stickers" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="stickers"><i data-icon="sticker"></i>Stickers</button>
+        <button id="library-effects" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="effects"><i data-icon="sparkles"></i>Effects</button>
+        <button id="library-transitions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="transitions"><i data-icon="transition"></i>Transitions</button>
+        <button id="library-captions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="captions"><i data-icon="captions"></i>Captions</button>
+        <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
+        <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
+        <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
       </div>
       <div class="panel-heading library-heading">
         <h1 id="media-title">Media library</h1><span class="heading-badge" id="media-count">0</span>
@@ -277,11 +273,8 @@
     <aside class="inspector" aria-labelledby="inspector-title">
       <div class="panel-heading" id="inspector-heading"><i data-icon="sliders"></i><h2 id="inspector-title">Inspector</h2></div>
       <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Settings for the selected item" hidden></div>
+      <div class="segments" id="inspector-parts" role="tablist" aria-label="Picture settings" hidden></div>
       <div class="inspector-body" id="inspector-content" hidden>
-        <div class="clip-summary" id="clip-summary">
-          <span class="clip-cover" id="clip-cover"><i data-icon="film"></i></span>
-          <span class="summary-text"><strong id="clip-name"></strong><small id="clip-spec"></small></span>
-        </div>
         <div id="missing-source" class="missing-source" hidden>
           <p>Source file is missing.</p><button class="button secondary" id="relink"><i data-icon="folder"></i>Locate file</button>
         </div>
@@ -335,21 +328,6 @@
           </div>
           <p class="layer-hint">Stack more by adding another; higher tracks apply on top. Drag the edges on the timeline to set when it runs.</p>
         </fieldset>
-        <section class="inspector-section" id="trim-section">
-          <h3><i data-icon="trim"></i>Trim</h3>
-          <div class="trim-row">
-            <label for="trim-in" id="trim-in-label">In point</label><input id="trim-in" type="text" autocomplete="off" spellcheck="false" inputmode="decimal">
-            <button class="icon-button field-button" id="mark-in" data-command="mark-in" title="Set in point at playhead (I)" aria-label="Set in point at playhead"><i data-icon="mark-in"></i></button>
-          </div>
-          <div class="trim-row">
-            <label for="trim-out" id="trim-out-label">Out point</label><input id="trim-out" type="text" autocomplete="off" spellcheck="false" inputmode="decimal">
-            <button class="icon-button field-button" id="mark-out" data-command="mark-out" title="Set out point at playhead (O)" aria-label="Set out point at playhead"><i data-icon="mark-out"></i></button>
-          </div>
-          <div class="duration-row"><span>Duration</span><output id="trim-duration"></output></div>
-          <div class="trim-row start-row" id="start-row" hidden>
-            <label for="audio-start" id="timed-start-label">Timeline start</label><input id="audio-start" type="text" autocomplete="off" spellcheck="false" inputmode="decimal">
-          </div>
-        </section>
         <section class="inspector-section" id="clip-audio-settings">
           <div class="section-heading">
             <h3><i data-icon="volume"></i>Clip audio</h3>
@@ -407,45 +385,52 @@
             </div>
           </div>
         </fieldset>
-        <fieldset class="clip-settings" id="picture-settings">
-          <legend>Transform</legend>
-          <label class="place-row">Place in <select id="picture-place"><option value="">Custom</option><option value="full">Whole frame</option><option value="top">Top half</option><option value="bottom">Bottom half</option><option value="left">Left half</option><option value="right">Right half</option><option value="corner">Corner</option></select></label>
-          <div class="clip-fields">
-            <label>Position X (%) <input type="number" data-transform="x" data-percent min="-200" max="200" step=".1"></label>
-            <label>Position Y (%) <input type="number" data-transform="y" data-percent min="-200" max="200" step=".1"></label>
-            <label>Scale (%) <input type="number" data-transform="scale" data-percent min="5" max="400" step=".1"></label>
-            <label>Rotation (°) <input type="number" data-transform="angle" min="-360" max="360" step=".1"></label>
-            <label>Opacity (%) <input type="number" data-transform="opacity" data-percent min="0" max="100" step=".1"></label>
-            <label>Sizing <select data-transform="fit"><option value="fit">Fit</option><option value="fill">Fill</option></select></label>
-            <label title="How the picture mixes with what is below it">Blend <select id="picture-blend"></select></label>
-          </div>
-          <div class="clip-fields check-settings">
-            <label class="check-setting"><input type="checkbox" data-transform="flipX"> Flip horizontal</label>
-            <label class="check-setting"><input type="checkbox" data-transform="flipY"> Flip vertical</label>
-          </div>
-          <details>
-            <summary>Crop (%)</summary>
+        <fieldset class="clip-settings" id="picture-settings" aria-label="Basic">
+          <details class="fold" data-fold="transform" data-own-keys open>
+            <summary><span class="fold-name">Transform</span><span class="fold-tools"><button type="button" class="fold-reset" data-reset="transform" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="x y scale tall angle" data-name="size, place and rotation"></span></span></summary>
+            <div class="setting-row"><span class="over" id="scale-name">Scale</span><input type="range" data-transform="scale" data-percent min="5" max="400" step="1" aria-label="Scale"><span class="number" data-unit="%"><input type="number" data-transform="scale" data-percent min="5" max="400" step=".1" aria-label="Scale"></span><span class="key-nav" data-keys="scale tall" data-name="scale"></span></div>
+            <div class="setting-row" data-apart hidden><span class="over">Scale height</span><input type="range" data-tall data-percent min="5" max="400" step="1" aria-label="Scale height"><span class="number" data-unit="%"><input type="number" data-tall data-percent min="5" max="400" step=".1" aria-label="Scale height"></span><span class="key-nav" data-keys="scale tall" data-name="scale"></span></div>
+            <div class="setting-row"><span>Uniform scale</span><button type="button" class="switch" role="switch" id="uniform-scale" aria-checked="true" aria-label="Uniform scale" title="Off sets the width and the height apart"><span></span></button></div>
+            <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input type="number" data-transform="x" data-percent min="-200" max="200" step=".1" aria-label="Position X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-transform="y" data-percent min="-200" max="200" step=".1" aria-label="Position Y"></span><span class="key-nav" data-keys="x y" data-name="position"></span></div>
+            <div class="setting-row"><span>Rotate</span><span class="number" data-unit="°"><input type="number" data-transform="angle" min="-360" max="360" step=".1" aria-label="Rotation"></span><span class="angle-dial" id="angle-dial" title="Drag around to turn. Shift turns in steps of 15°" aria-hidden="true"></span><span class="key-nav" data-keys="angle" data-name="rotation"></span></div>
+            <div class="align-row" id="align-row" role="group" aria-label="Align in the frame"><button type="button" data-align="left" title="Align left" aria-label="Align left"><i data-icon="align-left"></i></button><button type="button" data-align="center" title="Center from left to right" aria-label="Center from left to right"><i data-icon="align-center"></i></button><button type="button" data-align="right" title="Align right" aria-label="Align right"><i data-icon="align-right"></i></button><button type="button" data-align="top" title="Align to the top" aria-label="Align to the top"><i data-icon="align-top"></i></button><button type="button" data-align="middle" title="Center from top to bottom" aria-label="Center from top to bottom"><i data-icon="align-middle"></i></button><button type="button" data-align="bottom" title="Align to the bottom" aria-label="Align to the bottom"><i data-icon="align-bottom"></i></button></div>
+          </details>
+          <details class="fold" data-fold="blend" data-own-keys id="blend-section" open>
+            <summary><span class="fold-name"><input type="checkbox" id="blend-on" aria-label="Use blend"> Blend</span><span class="fold-tools"><button type="button" class="fold-reset" data-reset="blend" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
+            <div class="setting-row" title="How the picture mixes with what is below it"><label for="picture-blend">Mode</label><select id="picture-blend"></select></div>
+            <div class="setting-row"><span class="over">Opacity</span><input type="range" data-transform="opacity" data-percent min="0" max="100" step="1" aria-label="Opacity"><span class="number" data-unit="%"><input type="number" data-transform="opacity" data-percent min="0" max="100" step=".1" aria-label="Opacity"></span><span class="key-nav" data-keys="opacity" data-name="opacity"></span></div>
+          </details>
+          <details class="fold" data-fold="frame">
+            <summary><span class="fold-name">Crop and flip</span><span class="fold-tools"><button type="button" class="fold-reset" data-reset="frame" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
             <div class="clip-fields">
-              <label>Left <input type="number" data-transform="left" data-percent min="0" max="95" step=".1"></label>
-              <label>Right <input type="number" data-transform="right" data-percent min="0" max="95" step=".1"></label>
-              <label>Top <input type="number" data-transform="top" data-percent min="0" max="95" step=".1"></label>
-              <label>Bottom <input type="number" data-transform="bottom" data-percent min="0" max="95" step=".1"></label>
+              <label>Place in <select id="picture-place"><option value="">Custom</option><option value="full">Whole frame</option><option value="top">Top half</option><option value="bottom">Bottom half</option><option value="left">Left half</option><option value="right">Right half</option><option value="corner">Corner</option></select></label>
+              <label>Sizing <select data-transform="fit"><option value="fit">Fit</option><option value="fill">Fill</option></select></label>
+              <label>Crop left (%) <input type="number" data-transform="left" data-percent min="0" max="95" step=".1"></label>
+              <label>Crop right (%) <input type="number" data-transform="right" data-percent min="0" max="95" step=".1"></label>
+              <label>Crop top (%) <input type="number" data-transform="top" data-percent min="0" max="95" step=".1"></label>
+              <label>Crop bottom (%) <input type="number" data-transform="bottom" data-percent min="0" max="95" step=".1"></label>
+            </div>
+            <div class="clip-fields check-settings">
+              <label class="check-setting"><input type="checkbox" data-transform="flipX"> Flip horizontal</label>
+              <label class="check-setting"><input type="checkbox" data-transform="flipY"> Flip vertical</label>
             </div>
           </details>
         </fieldset>
         <fieldset class="clip-settings" id="improve-settings">
-          <legend>Improve picture</legend>
+          <details class="fold" data-fold="improve-settings"><summary><span class="fold-name">Improve picture</span></summary>
           <div class="clip-fields">
             <label title="Calms a shaking camera. The edges are cropped a little">Stabilize <select id="steady"><option value="0">Off</option><option value="1">Light</option><option value="2">Normal</option><option value="3">Strong</option></select></label>
             <label title="Calms the grain of dark pictures">Reduce noise <select id="noise"><option value="0">Off</option><option value="1">Light</option><option value="2">Normal</option><option value="3">Strong</option></select></label>
           </div>
           <label class="check-setting" title="Evens out lamps that flicker on video"><input id="flicker" type="checkbox"> Reduce flicker</label>
+          </details>
         </fieldset>
         <fieldset class="clip-settings" id="keep-settings" hidden>
-          <legend>Reframe</legend>
+          <details class="fold" data-fold="keep-settings"><summary><span class="fold-name">Reframe</span></summary>
           <div class="follow-row"><button type="button" class="button secondary" id="keep-person">Keep the person in the middle</button>
           <button type="button" class="button secondary" id="keep-pick">Keep something else in the middle</button></div>
           <p class="layer-hint">Good for turning a wide video into a tall one. The first button finds the person by itself. With the second one, click on a thing and the picture moves with it.</p>
+          </details>
         </fieldset>
         <fieldset class="clip-settings" id="mask-settings" hidden>
           <legend>Mask</legend>
@@ -590,12 +575,13 @@
             <button type="button" class="button secondary" id="keyframe-clear" title="The item keeps the values it has at the playhead">Remove all keyframes</button>
           </div>
         </fieldset>
-        <section class="inspector-section order-section" id="order-section">
-          <h3><i data-icon="layers"></i>Clip order</h3>
+        <section class="clip-settings order-section" id="order-section">
+          <details class="fold" data-fold="order"><summary><span class="fold-name">Clip order</span></summary>
           <div class="order-controls">
             <button id="move-left" class="button secondary"><i data-icon="arrow-left"></i>Move left</button>
             <button id="move-right" class="button secondary">Move right<i data-icon="arrow-right"></i></button>
           </div>
+          </details>
         </section>
       </div>
       <div id="inspector-empty" class="inspector-empty">

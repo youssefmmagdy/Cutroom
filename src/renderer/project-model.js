@@ -82,13 +82,14 @@ export const sourceLimit = (clip, asset) => isFrozen(clip) ? stillLength : asset
 // The moment of the source file on screen. A frozen clip shows one frame for as long as it lasts.
 export const mediaTime = (entry, time) => entry.clip.freeze ?? sourceAt(entry, time);
 export const volumeLimit = 3;
-export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, angle: 0, opacity: 1, fit: 'fit',
+// `tall` is the height as a part of what the scale gives it, so 1 keeps the picture as it is.
+export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, tall: 1, angle: 0, opacity: 1, fit: 'fit',
   left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false });
 // `background` fills whatever the pictures leave empty: a color, or 'blur' for a soft copy of the picture itself.
 export const defaultCanvas = Object.freeze({ mode: 'source', width: 1920, height: 1080, background: '#000000' });
 export const validBackground = (value) => value === 'blur' || typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
 export const makeTrack = (id, kind, name) => ({ id, kind, name, locked: false, hidden: false, muted: false, clips: [] });
-export const animatedProperties = Object.freeze({ x: [-2, 2], y: [-2, 2], scale: [0.05, 4], angle: [-360, 360], opacity: [0, 1],
+export const animatedProperties = Object.freeze({ x: [-2, 2], y: [-2, 2], scale: [0.05, 4], tall: [0.05, 20], angle: [-360, 360], opacity: [0, 1],
   left: [0, 0.95], right: [0, 0.95], top: [0, 0.95], bottom: [0, 0.95] });
 export const colorProperties = Object.freeze({ brightness: [0, 2], contrast: [0, 2], saturation: [0, 2], warmth: [-1, 1], light: [0.5, 2],
   tint: [-1, 1], highlights: [-1, 1], shadows: [-1, 1], fade: [0, 1], sharpen: [0, 1], vignette: [0, 1], grain: [0, 1] });
@@ -687,13 +688,13 @@ export function exportBytes({ width, height, fps, quality, format, seconds }) {
 }
 
 export function pictureGeometry(transform, sw, sh, width, height) {
-  const { x, y, angle, scale, opacity, fit, left, top, right, bottom, flipX, flipY } = { ...defaultTransform, ...transform };
+  const { x, y, angle, scale, tall, opacity, fit, left, top, right, bottom, flipX, flipY } = { ...defaultTransform, ...transform };
   const sx = Math.floor(sw * left);
   const sy = Math.floor(sh * top);
   const cw = Math.max(1, sw - sx - Math.floor(sw * right));
   const ch = Math.max(1, sh - sy - Math.floor(sh * bottom));
   const factor = (fit === 'fill' ? Math.max : Math.min)(width / cw, height / ch) * scale;
-  return { sx, sy, cw, ch, w: Math.max(1, Math.round(cw * factor)), h: Math.max(1, Math.round(ch * factor)),
+  return { sx, sy, cw, ch, w: Math.max(1, Math.round(cw * factor)), h: Math.max(1, Math.round(ch * factor * tall)),
     x: width * (0.5 + x), y: height * (0.5 + y), angle: angle * Math.PI / 180, opacity, flipX, flipY };
 }
 

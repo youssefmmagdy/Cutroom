@@ -293,7 +293,7 @@ export function applyEdits(original, assets, edits) {
   function dress(clip, edit, asset, kind) {
     // A value that is set for the whole clip has no keyframes afterwards.
     const gone = [...(edit.volume !== undefined ? ['volume'] : []), ...Object.keys(edit.transform ?? {}), ...(edit.mask === null || edit.mask?.shape ? ['mask'] : Object.keys(edit.mask ?? {}).map((key) => `mask.${key}`)),
-      ...(edit.place !== undefined ? ['x', 'y', 'scale', 'left', 'right', 'top', 'bottom'] : [])];
+      ...(edit.place !== undefined ? ['x', 'y', 'scale', 'tall', 'left', 'right', 'top', 'bottom'] : [])];
     const next = { ...stillKeys(clip, gone) };
     if (edit.volume !== undefined) next.volume = number(edit.volume, 'volume', 0, volumeLimit);
     if (edit.muted !== undefined) next.muted = Boolean(edit.muted);

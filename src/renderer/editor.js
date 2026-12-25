@@ -13,6 +13,8 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
 import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
 import { createPanelSizes } from './panel-sizes.js';
+import { createPicturePanel, fillRange } from './picture-panel.js';
+import { createTabStrip, rollSideways } from './tab-strip.js';
 import { createScopes } from './scopes.js';
 import { createShortcuts } from './shortcuts.js';
 import { sounds, startingVolume } from './sound-library.js';
@@ -444,13 +446,21 @@ function parseTrim(value) {
 
 // The settings of the selected item are sorted into tabs, and each kind of item has its own.
 const inspectorTabs = {
-  video: { Basic: ['trim-section', 'picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], Mask: ['mask-settings', 'keyframe-settings'], Cutout: ['person-settings', 'cutout-settings'], Face: ['face-settings'],
+  video: { Basic: ['picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], 'Remove BG': ['person-settings', 'cutout-settings'], Mask: ['mask-settings', 'keyframe-settings'], Retouch: ['face-settings'],
     Audio: ['clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'], Animation: ['motion-settings', 'keyframe-settings'], Tracking: ['tracking-settings'], Adjust: ['color-settings', 'keyframe-settings'] },
-  audio: { Basic: ['trim-section', 'clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'] },
-  title: { Text: ['title-settings', 'trim-section', 'keyframe-settings'], Animation: ['title-moves', 'keyframe-settings'], Tracking: ['tracking-settings'] }
+  audio: { Basic: ['clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'] },
+  title: { Text: ['title-settings', 'keyframe-settings'], Animation: ['title-moves', 'keyframe-settings'], Tracking: ['tracking-settings'] },
+  filter: { Filter: ['layer-settings', 'color-settings', 'keyframe-settings'] },
+  effect: { Effect: ['layer-settings', 'keyframe-settings'] }
 };
+// These tabs share one tab in the upper row, and have a row of their own below it.
+const pictureParts = ['Basic', 'Remove BG', 'Mask', 'Retouch'];
+const upperTab = (kind, name) => kind === 'video' && pictureParts.includes(name) ? 'Video' : name;
 const tabbed = [...new Set(Object.values(inspectorTabs).flatMap((tabs) => Object.values(tabs).flat()))];
 const chosenTabs = {};
+let chosenPart = 'Basic';
+const tabStrip = createTabStrip($('inspector-tabs'));
+rollSideways($('inspector-tabs'), '.inspector-tabs');
 
 function tabsFor({ track, clip }) {
   const asset = assets.get(clip.assetId);
@@ -462,16 +472,11 @@ function openTab(entry) {
   return tabs.includes(chosenTabs[entry.track.kind]) ? chosenTabs[entry.track.kind] : tabs[0];
 }
 
-function renderTabs(entry) {
-  const bar = $('inspector-tabs');
-  const tabs = entry && !captionPanel.opened ? tabsFor(entry) : [];
-  bar.hidden = !tabs.length;
-  const open = tabs.length ? openTab(entry) : undefined;
-  const sticker = entry?.track.kind === 'title' && isSticker(entry.clip.text);
-  const shape = `${tabs.join()} ${sticker}`;
-  if (bar.dataset.tabs !== shape) {
-    bar.dataset.tabs = shape;
-    bar.replaceChildren(...tabs.map((name) => {
+function paintTabs(bar, names, open) {
+  bar.hidden = !names.length;
+  if (bar.dataset.tabs !== names.join()) {
+    bar.dataset.tabs = names.join();
+    bar.replaceChildren(...names.map((name) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.role = 'tab';
@@ -484,29 +489,44 @@ function renderTabs(entry) {
     button.setAttribute('aria-selected', String(button.dataset.tab === open));
     button.tabIndex = button.dataset.tab === open ? 0 : -1;
   }
-  const shown = open ? inspectorTabs[entry.track.kind][open] : tabbed;
+}
+
+function renderTabs(entry) {
+  const tabs = entry && !captionPanel.opened ? tabsFor(entry) : [];
+  const kind = entry?.track.kind;
+  const open = tabs.length ? openTab(entry) : undefined;
+  const upper = open && upperTab(kind, open);
+  paintTabs($('inspector-tabs'), [...new Set(tabs.map((name) => upperTab(kind, name)))], upper);
+  paintTabs($('inspector-parts'), upper === 'Video' ? pictureParts : [], open);
+  tabStrip.paint();
+  const shown = open ? inspectorTabs[kind][open] : tabbed;
   for (const id of tabbed) $(id).classList.toggle('other-tab', !shown.includes(id));
 }
 
-$('inspector-tabs').addEventListener('click', (event) => {
-  const entry = currentEntry();
-  const name = event.target.closest('[data-tab]')?.dataset.tab;
-  if (!entry || !name) return;
-  chosenTabs[entry.track.kind] = name;
-  $('inspector-content').scrollTop = 0;
-  renderTabs(entry);
-  paintPictureControls();
-});
-$('inspector-tabs').addEventListener('keydown', (event) => {
-  const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-  if (!step) return;
-  event.preventDefault();
-  event.stopPropagation();
-  const tabs = [...event.currentTarget.children];
-  const next = tabs[(tabs.indexOf(event.target) + step + tabs.length) % tabs.length];
-  next.click();
-  next.focus();
-});
+for (const bar of [$('inspector-tabs'), $('inspector-parts')]) {
+  bar.addEventListener('click', (event) => {
+    const entry = currentEntry();
+    const button = event.target.closest('[data-tab]');
+    if (!entry || !button) return;
+    const { tab } = button.dataset;
+    if (pictureParts.includes(tab) && entry.track.kind === 'video') chosenPart = tab;
+    chosenTabs[entry.track.kind] = tab === 'Video' ? chosenPart : tab;
+    $('inspector-content').scrollTop = 0;
+    renderTabs(entry);
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    paintPictureControls();
+  });
+  bar.addEventListener('keydown', (event) => {
+    const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const tabs = [...bar.children];
+    const next = tabs[(tabs.indexOf(event.target) + step + tabs.length) % tabs.length];
+    next.click();
+    next.focus();
+  });
+}
 
 for (const [id, name] of Object.entries(blendModes)) $('picture-blend').add(new Option(name, id));
 for (const field of document.querySelectorAll('[data-motion]')) {
@@ -700,30 +720,8 @@ function renderInspector() {
   if (!asset && !timedOnly) return;
   renderLooks(entry, asset);
   const independent = track.kind === 'audio';
-  const cover = artwork.get(clip.assetId)?.cover;
-  $('clip-cover').style.backgroundImage = cover ? `url("${cover}")` : '';
-  $('clip-cover').classList.toggle('has-image', Boolean(cover));
-  setIcon($('clip-cover'), isTitle ? 'text' : isLayer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film');
-  $('clip-name').textContent = isTitle ? clip.text : isLayer ? layerPresets[track.kind][clip.preset].name : asset.name;
-  $('clip-name').title = $('clip-name').textContent;
-  $('clip-spec').textContent = isTitle ? (isSticker(clip.text) ? 'Sticker' : 'Title') : isLayer ? (track.kind === 'filter' ? 'Filter · changes every video track below it'
-    : 'Effect · changes every video track below it') : isFrozen(clip) ? `Frozen frame at ${trimTime(clip.freeze)}`
-    : independent ? (asset.sampleRate ? `Audio · ${asset.sampleRate / 1000} kHz` : 'Audio')
-    : `${asset.width} × ${asset.height}${asset.kind === 'image' ? '' : ` · ${Number(asset.fps.toFixed(2))} fps`}`;
-  if (clip.by === 'claude') $('clip-spec').textContent += ' · added by AI';
   $('missing-source').hidden = !asset?.missing;
-  $('start-row').hidden = track.id === mainTrackId;
-  $('timed-start-label').textContent = timedOnly ? 'Move to' : 'Timeline start';
   $('order-section').hidden = track.id !== mainTrackId;
-  $('audio-start').disabled = track.locked;
-  if ($('audio-start') !== document.activeElement) $('audio-start').value = trimTime(entry.start);
-  for (const edge of ['in', 'out']) {
-    const field = $(`trim-${edge}`);
-    $(`trim-${edge}-label`).textContent = timedOnly ? (edge === 'in' ? 'Start' : 'End') : (edge === 'in' ? 'In point' : 'Out point');
-    if (field !== document.activeElement) field.value = trimTime(trimPoint(entry, edge));
-    field.disabled = asset?.missing || track.locked;
-  }
-  $('trim-duration').textContent = `${clipLength(clip).toFixed(2)} s`;
   $('clip-audio').setAttribute('aria-checked', String(Boolean(asset?.hasAudio && !clip.muted)));
   $('clip-audio').disabled = !asset?.hasAudio || asset.missing || track.locked;
   $('volume').disabled = !asset?.hasAudio || clip.muted || asset.missing || track.locked;
@@ -768,12 +766,7 @@ function renderInspector() {
   $('speed-settings').disabled = track.locked || asset?.missing;
   $('picture-settings').hidden = independent || timedOnly;
   $('picture-settings').disabled = track.locked || asset?.missing;
-  const transform = transformAt(clip, keyframeTime(entry));
-  for (const input of $('picture-settings').querySelectorAll('[data-transform]')) {
-    const value = transform[input.dataset.transform];
-    if (input.type === 'checkbox') input.checked = value;
-    else input.value = input.dataset.percent !== undefined ? Math.round(value * 1000) / 10 : value;
-  }
+  if (track.kind === 'video') picturePanel.paint(entry, transformAt(clip, keyframeTime(entry)));
   $('picture-place').value = placeOf(entry) ?? '';
   $('keep-settings').hidden = track.kind !== 'video' || asset?.kind !== 'video' || isFrozen(clip);
   $('keep-settings').disabled = track.locked || asset?.missing || Boolean(clipWork);
@@ -805,11 +798,6 @@ function paintColor(field, value) {
   field.nextElementSibling.value = shown > 0 ? `+${shown}` : String(shown);
 }
 
-function trimPoint(entry, edge) {
-  if (!isTimedKind(entry.track.kind)) return entry.clip[edge];
-  return edge === 'in' ? entry.start : entry.end;
-}
-
 function keyframeTime(entry) {
   return cleanTime(clamp(sourceAt(entry, time), entry.clip.in, entry.clip.out));
 }
@@ -827,9 +815,9 @@ function setValues(entry, values, next = entry.clip) {
   replaceClip(entry.clip, { keys: undefined, ...clip });
 }
 // Something that is dragged moves in both directions at once, so both get keyframes when one of them has some.
-function bothWays(clip, values) {
-  if (!clip.keys || !('x' in values || 'y' in values)) return clip;
-  const [one, other] = clip.keys.x ? ['x', 'y'] : ['y', 'x'];
+function bothWays(clip, values, pair = ['x', 'y']) {
+  if (!clip.keys || !pair.some((name) => name in values)) return clip;
+  const [one, other] = clip.keys[pair[0]] ? pair : pair.toReversed();
   if (!clip.keys[one] || clip.keys[other]) return clip;
   // The other direction stands still at the keyframes that are there already.
   return { ...clip, keys: { ...clip.keys, [other]: clip.keys[one].map(({ time: at }) => ({ time: at, value: valueNow(clip, other, at) })) } };
@@ -845,7 +833,13 @@ function showValue(field, name, value) {
   else if (field.id === 'volume') { field.value = Math.round(value * 100); paintVolume(Math.round(value * 100)); }
   else if (field.id === 'layer-intensity') { field.value = Math.round(value * 100); $('layer-intensity-value').textContent = field.value; }
   else if (field.id === 'title-opacity') field.value = Math.round(value * 100);
-  else if (field.type === 'range') {
+  else if (field.closest('[data-own-keys]')) {
+    const entry = currentEntry();
+    const whole = field.dataset.tall === undefined ? value : value * transformAt(entry.clip, keyframeTime(entry)).scale;
+    field.value = Math.round(whole * (field.dataset.percent === undefined ? 10 : 1000)) / 10;
+    if (field.type === 'range') fillRange(field);
+    if (name === 'angle') $('angle-dial').style.setProperty('--angle', `${value}deg`);
+  } else if (field.type === 'range') {
     field.value = value * 100;
     field.style.setProperty('--fill', `${value * 100}%`);
     field.nextElementSibling.value = `${Math.round(value * 100)}%`;
@@ -863,8 +857,34 @@ function editPictureTransform(entry, changes) {
   const values = Object.fromEntries(Object.entries(changes).filter(([key]) => Object.hasOwn(animatedProperties, key)));
   const others = Object.fromEntries(Object.entries(changes).filter(([key]) => !Object.hasOwn(animatedProperties, key)));
   if (Object.keys(others).length) replaceClip(entry.clip, { transform: { ...defaultTransform, ...entry.clip.transform, ...others } });
-  else setValues(entry, values);
+  else setValues(entry, values, 'tall' in values ? bothWays(entry.clip, values, ['scale', 'tall']) : undefined);
 }
+
+const picturePanel = createPicturePanel({
+  getEntry: () => pictureEntry(),
+  now: ({ clip }) => transformAt(clip, keyframeTime(findEntry(clip.id))),
+  box({ clip }, transform) {
+    const { width: w, height: h } = assets.get(clip.assetId);
+    const [width, height] = canvasSize(project, assets);
+    const g = pictureGeometry(transform, w, h, width, height);
+    const [cos, sin] = [Math.abs(Math.cos(g.angle)), Math.abs(Math.sin(g.angle))];
+    return { wide: (g.w * cos + g.h * sin) / width, high: (g.w * sin + g.h * cos) / height };
+  },
+  change(entry, values) { editPictureTransform(entry, values); renderInspector(); },
+  draft(entry, transform) {
+    if (time < entry.start || time >= entry.end) return;
+    pause();
+    draftClip(entry, { transform });
+    // The outline on the preview goes along.
+    if (openTab(entry) !== 'Mask') pictureControls.render(entry, assets.get(entry.clip.assetId), ...canvasSize(project, assets), shifted(transform, shiftOfClip(entry)));
+  },
+  reset(entry, values, others = {}) {
+    const kept = keysWithout(entry.clip, Object.keys(values).filter((name) => entry.clip.keys?.[name]));
+    replaceClip(entry.clip, { ...kept, transform: { ...defaultTransform, ...kept.transform, ...values }, ...others });
+    renderInspector();
+  },
+  blend(entry, blend, opacity) { replaceClip(entry.clip, { blend, transform: { ...defaultTransform, ...entry.clip.transform, opacity } }); renderInspector(); }
+});
 
 function paintVolume(value) {
   $('volume').style.setProperty('--fill', `${value / 3}%`);
@@ -912,11 +932,7 @@ function paintTime(follow) {
   const selection = currentEntry();
   keyframePanel.paint(selection);
   speedCurve.paintTime();
-  const asset = selection && assets.get(selection.clip.assetId);
   paintSplit();
-  const trimEnabled = selection && (asset || isTimedKind(selection.track.kind)) && !asset?.missing && !selection.track.locked;
-  $('mark-in').disabled = !trimEnabled || time < selection.start || time >= selection.end;
-  $('mark-out').disabled = !trimEnabled || time <= selection.start || time > selection.end + 0.000001;
 }
 
 // What is on screen at a moment, the top row first.
@@ -1906,7 +1922,7 @@ const placement = (entry, place) => placePicture(place, assets.get(entry.clip.as
 function placeOf(entry) {
   if (entry.track.kind !== 'video' || ['x', 'y', 'scale', 'left', 'right', 'top', 'bottom'].some((name) => entry.clip.keys?.[name]) || !assets.get(entry.clip.assetId)?.width) return undefined;
   const { transform } = entry.clip;
-  if (!transform) return undefined;
+  if (!transform || (transform.tall ?? 1) !== 1 || entry.clip.keys?.tall) return undefined;
   return places.find((place) => {
     const target = placement(entry, place);
     // The crop may slide along its long side and still be the same place.
@@ -2468,12 +2484,6 @@ function applyTransition(remove) {
   $('transition-dialog').close();
 }
 
-function moveTimedClip(id, position) {
-  const entry = findEntry(id);
-  if (entry?.clip.start === undefined || !Number.isSafeInteger(Math.round((position + entry.clip.out) * 1e6))) return;
-  moveClip(id, { track: entry.track.id, time: position });
-}
-
 function trim(id, edge, value) {
   const entry = findEntry(id);
   const asset = entry && assets.get(entry.clip.assetId);
@@ -2498,15 +2508,12 @@ function trimPreview(id, edge, value) {
     const visual = edge === 'in' ? value : Math.max(entry.clip.in, value - frame);
     updatePreview(entry, visual);
   }
-  if (edge === 'in' && entry.clip.start !== undefined)
-    $('audio-start').value = trimTime(Math.max(0, entry.start + elapsedAt(entry.clip, value)));
-  $(`trim-${edge}`).value = trimTime(isTimedKind(entry.track.kind) ? entry.start + value - entry.clip.in : value);
-  $('trim-duration').textContent = `${(clipLength({ ...entry.clip, [edge]: value })).toFixed(2)} s`;
 }
 
 function mark(edge) {
   const entry = currentEntry();
-  if (!entry || $(`mark-${edge}`).disabled) return;
+  if (!entry || entry.track.locked || assets.get(entry.clip.assetId)?.missing) return;
+  if (edge === 'in' ? time < entry.start || time >= entry.end : time <= entry.start || time > entry.end + 0.000001) return;
   trim(entry.clip.id, edge, frameEdge(entry, edge, time, rate()));
 }
 
@@ -3404,7 +3411,7 @@ $('picture-place').addEventListener('change', (event) => {
   const entry = currentEntry();
   if (entry?.track.kind !== 'video' || !event.target.value) return;
   const { angle, opacity, flipX, flipY } = transformAt(entry.clip, keyframeTime(entry));
-  replaceClip(entry.clip, { ...keysWithout(entry.clip, ['x', 'y', 'scale', 'left', 'right', 'top', 'bottom']), transform: { ...placement(entry, event.target.value), angle, opacity, flipX, flipY } });
+  replaceClip(entry.clip, { ...keysWithout(entry.clip, ['x', 'y', 'scale', 'tall', 'left', 'right', 'top', 'bottom']), transform: { ...placement(entry, event.target.value), angle, opacity, flipX, flipY } });
 });
 $('zoom-fields').addEventListener('change', (event) => {
   event.stopPropagation();
@@ -3549,21 +3556,6 @@ for (const id of ['speed', 'speed-duration', 'preserve-pitch']) {
     renderInspector();
   });
 }
-$('picture-settings').addEventListener('change', (event) => {
-  const entry = currentEntry();
-  const field = event.target;
-  const key = field.dataset.transform;
-  if (!entry || entry.track.locked || !key) return;
-  let value;
-  if (field.type === 'checkbox') value = field.checked;
-  else if (field.tagName === 'SELECT') value = field.value;
-  else if (Number.isFinite(field.valueAsNumber)) {
-    value = clamp(field.valueAsNumber, Number(field.min), Number(field.max));
-    if (field.dataset.percent !== undefined) value /= 100;
-  }
-  if (value !== undefined) editPictureTransform(entry, { [key]: value });
-  renderInspector();
-});
 // A short note beside the pointer while something is dragged.
 function showTip(text, event) {
   const tip = $('drag-tip');
@@ -3805,43 +3797,10 @@ $('volume').addEventListener('input', (event) => {
   audioPreview.setVolume(selected, value);
 
 });
-$('audio-start').addEventListener('focus', (event) => event.target.select());
-$('audio-start').addEventListener('change', (event) => {
-  const entry = currentEntry();
-  if (entry?.clip.start === undefined) return;
-  const result = parseTrim(event.target.value);
-  if (Number.isSafeInteger(Math.round((result + entry.clip.out) * 1e6))) moveTimedClip(entry.clip.id, result);
-  else flash('Enter seconds or a time such as 00:04.50.', true);
-  event.target.value = trimTime(currentEntry().start);
-});
-$('audio-start').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter') event.target.blur();
-  if (event.key === 'Escape') {
-    event.target.value = trimTime(currentEntry()?.start ?? 0);
-    event.target.blur();
-  }
-});
 $('volume').addEventListener('change', (event) => {
   const entry = currentEntry();
   if (entry) setValues(entry, { volume: Number(event.target.value) / 100 });
 });
-for (const edge of ['in', 'out']) {
-  const field = $(`trim-${edge}`);
-  $(`mark-${edge}`).addEventListener('click', () => mark(edge));
-  field.addEventListener('focus', () => field.select());
-  field.addEventListener('change', () => {
-    const entry = currentEntry();
-    if (!entry) return;
-    const result = parseTrim(field.value);
-    if (Number.isFinite(result)) trim(entry.clip.id, edge, isTimedKind(entry.track.kind) ? entry.clip.in + result - entry.start : result);
-    else flash('Enter seconds or a time such as 00:04.50.', true);
-    field.value = currentEntry() ? trimTime(trimPoint(currentEntry(), edge)) : '';
-  });
-  field.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') field.blur();
-    if (event.key === 'Escape') { field.value = currentEntry() ? trimTime(trimPoint(currentEntry(), edge)) : ''; field.blur(); }
-  });
-}
 $('shortcuts').addEventListener('click', () => shortcutKeys.open());
 $('rename-form').addEventListener('submit', (event) => {
   event.preventDefault();

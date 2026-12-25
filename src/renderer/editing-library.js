@@ -1,5 +1,6 @@
 import { createAudioLibrary } from './audio-library.js';
 import { icon } from './icons.js';
+import { createTabStrip, rollSideways } from './tab-strip.js';
 import { createLookCards } from './look-cards.js';
 import { shapeInks, shapes } from './shape-library.js';
 import { stickerGroups } from './sticker-library.js';
@@ -213,29 +214,8 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
 
   for (const tab of tabs) tab.addEventListener('click', () => select(tab));
 
-  // The tabs and the groups stay in one row that scrolls sideways, also with the wheel of a mouse.
-  const [back, more] = [get('tabs-back'), get('tabs-more')];
-  const paintEnds = () => {
-    back.hidden = tablist.scrollLeft < 2;
-    more.hidden = tablist.scrollLeft + tablist.clientWidth > tablist.scrollWidth - 2;
-  };
-  for (const [button, way] of [[back, -1], [more, 1]]) button.addEventListener('click', () => tablist.scrollBy({ left: way * tablist.clientWidth * 0.7, behavior: 'smooth' }));
-  tablist.addEventListener('scroll', paintEnds);
-  new ResizeObserver(paintEnds).observe(tablist);
-  tablist.closest('.media-panel').addEventListener('wheel', (event) => {
-    const row = event.target.closest('.library-tabs, .look-groups');
-    if (!row || !event.deltaY || row.scrollWidth <= row.clientWidth) return;
-    event.preventDefault();
-    row.scrollLeft += event.deltaY;
-  }, { passive: false });
-  tablist.addEventListener('keydown', (event) => {
-    const index = tabs.indexOf(active);
-    const next = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
-      Home: 0, End: tabs.length - 1 }[event.key];
-    if (next === undefined) return;
-    event.preventDefault();
-    select(tabs[next]);
-    tabs[next].focus();
-  });
+  // The tabs and the groups stay in one row that scrolls sideways.
+  createTabStrip(tablist);
+  rollSideways(tablist.closest('.media-panel'), '.library-tabs, .look-groups');
   return { stop: audio.stop, showOwnSounds: audio.setOwn, showAudio: audio.show, select: (type) => select(get('library-' + type)) };
 }

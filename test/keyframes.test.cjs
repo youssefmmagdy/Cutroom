@@ -169,20 +169,24 @@ test('animated pictures and texts are exported as the preview shows them', async
   const linear = (name, from, to, ease) => ({ [name]: [{ time: 0, value: from, ...(ease && { ease }) }, { time: 2, value: to }] });
   const clip = (keys, more = {}) => ({ id: 'c', assetId: 'white', start: 0, in: 0, out: 2, volume: 1, transform: { ...defaultTransform, scale: 0.3 }, ...more, keys });
   const track = (item, kind = 'video') => ({ canvas: { mode: 'custom', width: 160, height: 96, background: '#000000' }, tracks: [{ id: 'main', kind: 'video', clips: [] }, { id: 'v', kind, clips: [item] }] });
-  const items = [clip({ ...linear('x', -0.3, 0.3, 'smooth'), ...linear('y', -0.2, 0.2, 'hold') }), clip(linear('opacity', 0, 1)), clip(linear('mask.x', -0.25, 0.25), { mask: { shape: 'rectangle', x: 0, y: 0, width: 0.5, height: 1, angle: 0, feather: 0, round: 0 } }), clip(linear('color.brightness', 1, 0.5))];
+  const items = [clip({ ...linear('x', -0.3, 0.3, 'smooth'), ...linear('y', -0.2, 0.2, 'hold') }), clip(linear('opacity', 0, 1)), clip(linear('mask.x', -0.25, 0.25), { mask: { shape: 'rectangle', x: 0, y: 0, width: 0.5, height: 1, angle: 0, feather: 0, round: 0 } }), clip(linear('color.brightness', 1, 0.5)), clip(linear('tall', 1, 3))];
   const word = { id: 't', start: 0, in: 0, out: 2, text: 'I', appearance: normalizeCaptionAppearance({ style: 'classic', animation: 'none', layout: { x: 50, y: 50, scale: 200, alignment: 5 } }), keys: { ...linear('x', 25, 75), ...linear('opacity', 1, 0.4) } };
   const files = await media.exports([...items.map((item) => track(item)), track(word, 'title')]);
   // The middle of the light part of a frame, and how light it is there.
   const measure = async (file, at) => {
     const data = await encode(['-ss', String(at), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'gray', 'pipe:1']);
     let [sum, across, down, top] = [0, 0, 0, 0];
-    for (let index = 0; index < data.length; index++) { const value = Math.max(0, data[index] - 24); sum += value; across += value * (index % 160 + 0.5); down += value * (Math.floor(index / 160) + 0.5); top = Math.max(top, data[index]); }
-    return { x: across / sum / 160 - 0.5, y: down / sum / 96 - 0.5, top };
+    const lit = [];
+    for (let index = 0; index < data.length; index++) { const value = Math.max(0, data[index] - 24); sum += value; across += value * (index % 160 + 0.5); down += value * (Math.floor(index / 160) + 0.5); top = Math.max(top, data[index]); if (data[index] > 128) lit.push([index % 160, Math.floor(index / 160)]); }
+    const [wide, high] = [0, 1].map((part) => { const all = lit.map((spot) => spot[part]); return Math.max(...all) - Math.min(...all) + 1; });
+    return { x: across / sum / 160 - 0.5, y: down / sum / 96 - 0.5, top, wide, high };
   };
   for (const at of [0.25, 0.75, 1.5]) {
     // The middle of a frame of 1/24 second.
     const frame = Math.round(at * 24) / 24;
-    const [move, fade, mask, dim, words] = await Promise.all(files.map((file) => measure(file, frame)));
+    const [move, fade, mask, dim, tall, words] = await Promise.all(files.map((file) => measure(file, frame)));
+    near(tall.wide, 29, 2);
+    near(tall.high, 29 * (1 + frame), 3);
     const now = transformAt(items[0], frame);
     near(move.x, now.x, 0.012);
     near(move.y, now.y, 0.015);
@@ -191,4 +195,13 @@ test('animated pictures and texts are exported as the preview shows them', async
     near(dim.top / 255, clipAt(items[3], frame).color.brightness, 0.06);
     near(words.x, 0.25 * frame - 0.25, 0.015);
   }
+});
+
+test('the height of a picture can differ from its width, and stays that way in a saved project', () => {
+  const { pictureGeometry } = require('../src/renderer/project-model.js');
+  const size = (transform) => { const { w, h } = pictureGeometry(transform, 1920, 1080, 1920, 1080); return [w, h]; };
+  assert.deepEqual([size({}), size({ scale: 0.5, tall: 1.5 })], [[1920, 1080], [960, 810]]);
+  const project = (transform) => ({ name: 'p', items: [file], captions: [], transitions: [], canvas: { mode: 'landscape', background: '#000000' }, tracks: [{ id: 'main', kind: 'video', name: 'Main', clips: [{ id: 'c'.repeat(32), assetId: file, in: 0, out: 1, volume: 1, muted: false, transform }] }] });
+  const saved = (transform) => validatedProject(project(transform), new Map([[file, { kind: 'video', duration: 5, hasAudio: false }]]));
+  assert.equal(saved({ scale: 0.5, tall: 1.5 }).tracks.flatMap(({ clips }) => clips)[0].transform.tall, 1.5);
 });
