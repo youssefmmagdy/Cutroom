@@ -155,7 +155,8 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - **Stickers** has over 700 stickers in groups with a search: moving ones, drawn arrows, circles and speech bubbles in six colors, emoji, words in English and Arabic, and symbols. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
 - **Transitions** has 35 kinds with moving pictures. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
 - The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
-- Select a picture clip to drag its position and resize it in the preview.
+- Drag the line between two sections to make the library, the settings, the chat or the timeline bigger or smaller. The preview takes the rest. Double-click the line for the usual size. Cutroom remembers the sizes.
+- Drag a picture, video or graphic from any place on it in the preview to move it. A click selects it. Drag a corner to resize it. When the preview is magnified, dragging the main video moves the view instead: use the dot in its middle to move the video itself.
 - Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
 - The **Reverse** button plays a clip backwards. Press it again to turn the clip back. Clips can be up to 10 minutes long.
 - Press **M** to add or remove a marker at the playhead. Clips snap to markers. With music selected, **Mark the beats** puts a small marker on every beat.

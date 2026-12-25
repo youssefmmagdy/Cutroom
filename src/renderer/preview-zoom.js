@@ -58,10 +58,10 @@ export function createPreviewZoom() {
     zoomTo(event.deltaY < 0 ? zoom * step : zoom / step, event.clientX, event.clientY);
   }, { passive: false });
 
-  // Left-drag pans from the picture itself; clip handles, titles and captions keep their own dragging.
+  // Left-drag pans from the picture itself; clip handles, items over the main video, titles and captions keep their own dragging.
   monitor.addEventListener('pointerdown', (event) => {
     const background = event.button === 0 && (event.target === monitor || event.target.id === 'video');
-    if (!monitor.classList.contains('pannable') || panning || !(background || event.button === 1)) return;
+    if (event.defaultPrevented || !monitor.classList.contains('pannable') || panning || !(background || event.button === 1)) return;
     event.preventDefault();
     panning = { id: event.pointerId, x: event.clientX - x, y: event.clientY - y };
     monitor.setPointerCapture(event.pointerId);

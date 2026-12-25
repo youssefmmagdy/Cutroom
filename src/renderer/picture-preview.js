@@ -1,6 +1,22 @@
 import { createPainter } from './picture-painter.js';
 import { sourceAfter, speedAt, continues, defaultTransform, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
 
+// Where a spot of the canvas falls inside a picture, from 0 to 1 on each side, or undefined when it is outside.
+export function spotInPicture(g, x, y) {
+  const [right, down] = [x - g.x, y - g.y];
+  const spot = { x: (right * Math.cos(g.angle) + down * Math.sin(g.angle)) / g.w + 0.5, y: (down * Math.cos(g.angle) - right * Math.sin(g.angle)) / g.h + 0.5 };
+  return spot.x >= 0 && spot.x <= 1 && spot.y >= 0 && spot.y <= 1 ? spot : undefined;
+}
+
+// Which picture a press on the preview takes. `under` lists the pictures under the pointer, the top one first:
+// { id, area, solid }. The selected one stays under something bigger.
+export function pictureToGrab(under, selected) {
+  const seen = under.find(({ solid }) => solid);
+  const held = under.find(({ id }) => id === selected);
+  if (!held || !seen) return held?.id ?? seen?.id;
+  return seen.area <= held.area ? seen.id : selected;
+}
+
 // Moves and scales the selected picture on the preview, or its mask while the mask settings are open.
 export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel, guides }) {
   const overlay = document.getElementById('picture-controls');
@@ -30,9 +46,8 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     box.style.transform = `translate(-50%, -50%) rotate(${g.angle}rad)`;
   }
 
-  overlay.addEventListener('pointerdown', (event) => {
-    const element = event.target.closest('[data-picture]');
-    if (!element || !active || event.button !== 0 || dragging) return;
+  function start(event, kind, slack = 0) {
+    if (!active || event.button !== 0 || dragging) return;
     const rect = overlay.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     pause();
@@ -40,13 +55,20 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     const { transform, entry, mask, shown, width, height } = active;
     const centerX = rect.left + shown.x * rect.width;
     const centerY = rect.top + shown.y * rect.height;
-    dragging = { id: event.pointerId, kind: element.dataset.picture, entry, transform, mask, picture: shown.picture, unit: { x: width / rect.width, y: height / rect.height },
+    dragging = { id: event.pointerId, kind, slack, entry, transform, mask, picture: shown.picture, unit: { x: width / rect.width, y: height / rect.height },
       x: event.clientX, y: event.clientY, rect, centerX, centerY,
       radius: Math.max(1, Math.hypot(event.clientX - centerX, event.clientY - centerY)) };
     overlay.setPointerCapture(event.pointerId);
+  }
+  overlay.addEventListener('pointerdown', (event) => {
+    const element = event.target.closest('[data-picture]');
+    if (element) start(event, element.dataset.picture, element === box ? 3 : 0);
   });
   overlay.addEventListener('pointermove', (event) => {
     if (dragging?.id !== event.pointerId) return;
+    // A click that shakes a little selects the picture without moving it.
+    if (Math.hypot(event.clientX - dragging.x, event.clientY - dragging.y) < dragging.slack) return;
+    dragging.slack = 0;
     const { entry, transform, kind, x, y, rect, centerX, centerY, radius } = dragging;
     const bound = (value, min, max) => Math.min(max, Math.max(min, value));
     const { mask, picture, unit } = dragging;
@@ -89,6 +111,8 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) overlay.addEventListener(type, end);
 
   return {
+    // Drags the shown picture from any place on it. A mask is dragged by its own outline.
+    grab(event) { if (active && !active.mask) start(event, 'move', 3); },
     render(entry, asset, width, height, transform = { ...defaultTransform, ...entry?.clip.transform }, mask = undefined) {
       if (dragging) return;
       overlay.hidden = !entry;
@@ -330,7 +354,25 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     draw(visible);
   }
 
+  // Whether a picture shows something around a spot of it. Graphics are often mostly empty.
+  let probe;
+  function solidAt(id, g, asset, spot, reach) {
+    const image = players.get(id)?.element;
+    const [wide, high] = [image?.videoWidth || image?.naturalWidth, image?.videoHeight || image?.naturalHeight];
+    if (!wide || !high) return true;
+    probe ??= Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d', { willReadFrequently: true });
+    const [x, y] = [g.sx + (g.flipX ? 1 - spot.x : spot.x) * g.cw, g.sy + (g.flipY ? 1 - spot.y : spot.y) * g.ch];
+    const [across, down] = [wide / asset.width, high / asset.height];
+    const [halfWide, halfHigh] = [Math.max(1, reach * g.cw / g.w * across), Math.max(1, reach * g.ch / g.h * down)];
+    try {
+      probe.clearRect(0, 0, 8, 8);
+      probe.drawImage(image, x * across - halfWide, y * down - halfHigh, halfWide * 2, halfHigh * 2, 0, 0, 8, 8);
+      return probe.getImageData(0, 0, 8, 8).data.some((value, index) => index % 4 === 3 && value > 24);
+    } catch { return true; }
+  }
+
   return {
+    solidAt,
     setPace(value) { pace = value; },
     // Whether a picture that was asked for is not on screen yet.
     get waiting() { return [...players.values()].some((player) => player.waiting && !player.failed); },

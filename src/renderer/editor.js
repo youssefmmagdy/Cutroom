@@ -7,15 +7,16 @@ import { captionPlacement, captionStyles, clearCaption, defaultCaptionLayout, de
 import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, balancedColor, blendModes, canvasSize, cleanLoop, cleanMarkers,
   clipFades, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, sourceAfter, speedAt, speedLimits, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
   evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isTimedKind, layerPresets, layerZoom, legacyTracks, mainTrackId, makeTrack,
-  followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
+  followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
   sequence, sourceAt, splitCaption, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, trimRoom,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
 import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
+import { createPanelSizes } from './panel-sizes.js';
 import { createScopes } from './scopes.js';
 import { createShortcuts } from './shortcuts.js';
 import { sounds, startingVolume, templateSong } from './sound-library.js';
-import { createPictureControls, createPicturePreview } from './picture-preview.js';
+import { createPictureControls, createPicturePreview, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
 import { createKeyframePanel } from './keyframe-panel.js';
 import { createTitleEditor } from './title-editor.js';
@@ -96,6 +97,7 @@ const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy
 const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id) => bridge.proxy(id), notice,
   (name) => { if (!importBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
 createPreviewZoom();
+createPanelSizes();
 const guides = createGuides({ aspect: canvasAspect });
 const scopes = createScopes({ picture: $('video') });
 const shortcutKeys = createShortcuts();
@@ -939,6 +941,39 @@ function paintPictureControls() {
   pictureControls.render(visible ? entry : null, asset, ...canvasSize(project, assets),
     visible ? shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)) : undefined, visible && openTab(entry) === 'Mask' ? maskAt(entry.clip, keyframeTime(entry)) : undefined);
 }
+
+// The picture that a press at this place of the preview takes, or undefined.
+function pictureUnder(event, look = true) {
+  if (captionPanel.opened) return undefined;
+  const rect = $('monitor-frame').getBoundingClientRect();
+  if (!rect.width || !rect.height) return undefined;
+  const [width, height] = canvasSize(project, assets);
+  const [x, y] = [(event.clientX - rect.left) * width / rect.width, (event.clientY - rect.top) * height / rect.height];
+  const under = onScreen(time).flatMap((entry) => {
+    const asset = assets.get(entry.clip.assetId);
+    if (entry.track.kind !== 'video' || entry.track.hidden || entry.track.locked || !asset || asset.missing) return [];
+    const g = pictureGeometry(shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)), asset.width, asset.height, width, height);
+    const spot = spotInPicture(g, x, y);
+    return spot ? [{ id: entry.clip.id, entry, area: g.w * g.h, solid: !look || picturePreview.solidAt(entry.clip.id, g, asset, spot, 5 * width / rect.width) }] : [];
+  });
+  const id = pictureToGrab(under, selected);
+  const entry = under.find((item) => item.id === id)?.entry;
+  // While the video plays or the preview is magnified, the main video is left alone: double-click and panning need it.
+  return entry?.track.id === mainTrackId && (playing || $('monitor').classList.contains('pannable')) ? undefined : entry;
+}
+$('monitor-frame').addEventListener('pointerdown', (event) => {
+  if (event.target !== $('video') || event.button !== 0) return;
+  const entry = pictureUnder(event);
+  if (!entry) return;
+  event.preventDefault();
+  if (playing) pause();
+  if (entry.clip.id !== selected) select(entry.clip.id);
+  paintPictureControls();
+  pictureControls.grab(event);
+});
+$('monitor-frame').addEventListener('pointermove', (event) => {
+  if (!event.buttons) $('monitor-frame').classList.toggle('grabbable', event.target === $('video') && Boolean(pictureUnder(event, false)));
+});
 
 let faceCheck;
 function refresh() {

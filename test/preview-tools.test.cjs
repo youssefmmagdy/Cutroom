@@ -3,6 +3,8 @@ const { test } = require('node:test');
 const { decode, parse, srt } = require('../src/main/subtitles.cjs');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
 const { guideLines, safeArea, snapBox } = require('../src/renderer/guides.js');
+const { pictureToGrab, spotInPicture } = require('../src/renderer/picture-preview.js');
+const { cleanSizes } = require('../src/renderer/panel-sizes.js');
 const { colorPlace, colorScope, lightScope, rgbScope } = require('../src/renderer/scopes.js');
 const { chooseKey, cleanChoices, commands, keyName } = require('../src/renderer/shortcuts.js');
 
@@ -48,6 +50,31 @@ test('dragged items hold on to the lines of the guides', () => {
   const safe = snapBox(box(0.5, area.bottom - 0.06), guideLines({ area: 'shorts' }, 9 / 16), room);
   assert.ok(Math.abs(safe.y - 0.01) < 1e-9);
   assert.equal(snapBox(box(0.5, 1 / 3 + 0.005), guideLines({ thirds: true }, 1), room).lines.y, 1 / 3);
+});
+
+test('a press on the preview takes the picture that is seen there', () => {
+  const main = { id: 'main', area: 100, solid: true };
+  const card = { id: 'card', area: 100, solid: true };
+  const logo = { id: 'logo', area: 5, solid: true };
+  const empty = (item) => ({ ...item, solid: false });
+  assert.equal(pictureToGrab([], 'main'), undefined);
+  assert.equal(pictureToGrab([logo, main], null), 'logo');
+  assert.equal(pictureToGrab([logo, main], 'main'), 'logo');
+  assert.equal(pictureToGrab([empty(card), logo, main], 'card'), 'logo');
+  assert.equal(pictureToGrab([empty(card), main], 'main'), 'main');
+  assert.equal(pictureToGrab([empty(card), main], 'card'), 'main');
+  assert.equal(pictureToGrab([card, main], 'main'), 'card');
+  // The selected one stays in hand under something bigger, and in its own empty parts.
+  assert.equal(pictureToGrab([card, logo, main], 'logo'), 'logo');
+  assert.equal(pictureToGrab([empty(logo), main], 'logo'), 'logo');
+  const g = { x: 50, y: 50, w: 40, h: 10, angle: Math.PI / 2 };
+  assert.ok(spotInPicture(g, 50, 65));
+  assert.equal(spotInPicture(g, 65, 50), undefined);
+});
+
+test('kept section sizes are read safely', () => {
+  assert.deepEqual(cleanSizes({ left: 300.4, right: '250', chat: -5, bottom: 400, other: 9 }), { left: 300, bottom: 400 });
+  assert.deepEqual([cleanSizes(null), cleanSizes('x')], [{}, {}]);
 });
 
 test('the scopes show what is in the picture', () => {
