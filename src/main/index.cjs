@@ -24,6 +24,7 @@ const { speak, voices } = require('./speech.cjs');
 const { trackMotion } = require('./track-motion.cjs');
 const { closePeople, faceFolder, findFaces, followPerson } = require('./people.cjs');
 const { soundFile, sounds } = require('../renderer/sound-library.js');
+const mySounds = require('./my-sounds.cjs');
 const { shapes } = require('../renderer/shape-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
 
@@ -109,6 +110,10 @@ async function serve(request) {
   try {
     if (hostname === 'editor' && appFiles.has(pathname.slice(1))) {
       return net.fetch(pathToFileURL(path.join(renderer, pathname.slice(1))).href);
+    }
+    if (hostname === 'sounds' && pathname.startsWith('/mine/')) {
+      const { file } = await ownSounds().read(pathname.slice(6));
+      return await streamFile(file, request, mime[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream');
     }
     if (hostname === 'sounds') {
       const id = Object.keys(sounds).find((name) => soundFile(name) === pathname.slice(1));
@@ -345,7 +350,26 @@ function importPaths(files) {
   return work;
 }
 
+const ownSounds = () => mySounds(path.join(app.getPath('userData'), 'my-sounds'));
+
+// Keeps sound files for every project. Says which ones could not be kept.
+async function keepSounds(files) {
+  const errors = [];
+  for (const file of files) {
+    try { await ownSounds().add(file, (source) => media.inspect(source, null, cache)); }
+    catch (error) { errors.push(`${path.basename(file)} · ${error.code ? 'File unavailable.' : error.message}`); }
+  }
+  return { sounds: await ownSounds().list(), errors };
+}
+
+async function ownSoundAsset(key) {
+  const { imported: [asset], errors } = await importPaths([(await ownSounds().read(key)).file]);
+  if (!asset) throw new Error(errors[0]);
+  return asset;
+}
+
 async function soundAsset(key) {
+  if (typeof key === 'string' && key.startsWith('mine-')) return ownSoundAsset(key.slice(5));
   if (!Object.hasOwn(sounds, key ?? '')) throw new Error('This sound is not in the library.');
   const id = `sound-${key}`;
   if (!assets.has(id) || assets.get(id).missing) {
@@ -786,7 +810,7 @@ function connectClaude() {
     const project = validatedProject((await ask('project', {})).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, shapeAsset, workMedia, findPeople, findBeats, recentProjects: listRecent,
+  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
     transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
@@ -869,6 +893,20 @@ function connect() {
   });
   handle('media:drop', importPaths);
   handle('media:sound', soundAsset);
+  handle('sounds:list', () => ownSounds().list());
+  handle('sounds:add', async () => {
+    const result = await dialog.showOpenDialog(window, { title: 'Add to your sounds', filters: [{ name: 'Audio files', extensions: media.audioExtensions }],
+      properties: ['openFile', 'multiSelections'] });
+    return keepSounds(result.canceled ? [] : result.filePaths);
+  });
+  handle('sounds:keep', (ids) => {
+    if (!Array.isArray(ids)) throw new Error('Invalid request.');
+    return keepSounds(ids.map((id) => assets.get(id)).filter((asset) => asset?.kind === 'audio' && !asset.missing && !asset.soundKey).map(({ file }) => file));
+  });
+  handle('sounds:remove', async (key) => {
+    await ownSounds().remove(key);
+    return ownSounds().list();
+  });
   handle('media:shape', shapeAsset);
   handle('fonts:list', installedFonts);
   handle('media:relink', async (id, minimumDuration) => {

@@ -172,6 +172,8 @@ const titleEditor = createTitleEditor({ selection: currentEntry, update: replace
     const { x, y, scale } = followShift(cue.follow, position, { width, height, assets }, onScreen(position));
     return { x: x * width, y: y * height, scale };
   } });
+// Which file of the project a library sound became.
+const soundAssets = new Map();
 const editingLibrary = createEditingLibrary({
   change(type) {
     audioLibrary = type === 'audio';
@@ -179,6 +181,29 @@ const editingLibrary = createEditingLibrary({
     renderMedia();
   },
   apply: applyLibraryItem,
+  // The sounds kept for all projects. Each answers with the new list, or nothing when it did not change.
+  own: {
+    list: () => bridge.mySounds(),
+    async add() {
+      try {
+        const { sounds: list, errors } = await bridge.addMySounds();
+        if (errors.length) flash(errors[0], true);
+        return list;
+      } catch (error) { flash(message(error), true); }
+    },
+    async keep() {
+      const ids = selectedMediaIds().filter((id) => assets.get(id)?.kind === 'audio' && !assets.get(id).missing && !id.startsWith('sound-'));
+      if (!ids.length) { flash('Select audio files of this project first, at the top of this tab.', true); return; }
+      try {
+        const { sounds: list, errors } = await bridge.keepSounds(ids);
+        flash(errors[0] ?? (ids.length === 1 ? 'Kept for all projects.' : `Kept ${ids.length} sounds for all projects.`), Boolean(errors.length));
+        return list;
+      } catch (error) { flash(message(error), true); }
+    },
+    async remove(key) {
+      try { return await bridge.removeMySound(key); } catch (error) { flash(message(error), true); }
+    }
+  },
   // The cover of the picture under the playhead, or of any other picture in the project.
   sample() {
     const inView = allEntries.filter(({ track }) => track.kind === 'video').sort((a, b) => Number(time >= b.start && time < b.end) - Number(time >= a.start && time < a.end));
@@ -187,16 +212,18 @@ const editingLibrary = createEditingLibrary({
   drag(type, id, data) {
     const shape = type === 'stickers' && stickers[id].shape;
     const kind = shape ? 'video' : { filters: 'filter', effects: 'effect', sounds: 'audio', transitions: 'transition' }[type] ?? 'title';
-    const length = kind === 'audio' ? sounds[id].duration ?? 1 : kind === 'transition' ? 0 : (type === 'texts' ? textTemplates : layerPresets[kind])?.[id]?.length ?? 3;
+    const length = kind === 'audio' ? assets.get(soundAssets.get(id))?.duration ?? 1 : kind === 'transition' ? 0 : (type === 'texts' ? textTemplates : layerPresets[kind])?.[id]?.length ?? 3;
     data.setData(mediaDragType, '');
     data.effectAllowed = 'copy';
     if (kind === 'audio') bridge.sound(id).then((asset) => {
       if (!assets.has(asset.id)) assets.set(asset.id, asset);
+      soundAssets.set(id, asset.id);
+      if (dragItem?.sound === id) dragItem.length = asset.duration;
       loadArt(assets.get(asset.id));
     }).catch(() => {});
     if (shape) loadShapes([shape]);
     if (type === 'texts') loadShapes(shapesIn(id));
-    dragItem = { kind, length, drop: (position) => applyLibraryItem(type, id, position) };
+    dragItem = { kind, length, ...(kind === 'audio' && { sound: id }), drop: (position) => applyLibraryItem(type, id, position) };
   }
 });
 
@@ -1160,7 +1187,7 @@ async function addShape(key, position) {
 
 async function addSound(id, position = { time }) {
   if (trial) {
-    const known = assets.get(`sound-${id}`);
+    const known = assets.get(soundAssets.get(id));
     if (known) insertSources([known], [...new Set([...project.items, known.id])], position);
     return;
   }
@@ -1171,7 +1198,7 @@ async function addSound(id, position = { time }) {
     if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
     loadArt(assets.get(asset.id));
     insertSources([assets.get(asset.id)], [...new Set([...project.items, asset.id])], position);
-    flash(`Added ${sounds[id].name} at ${trimTime(position.time)}.`);
+    flash(`Added ${sounds[id]?.name ?? asset.name} at ${trimTime(position.time)}.`);
   } catch (error) { flash(message(error), true); }
 }
 

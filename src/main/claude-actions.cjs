@@ -28,7 +28,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, shapeAsset, workMedia, findPeople, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -112,7 +112,8 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     async get_project({ from, to }) {
       const answer = await ask('read', { from, to });
       for (const item of answer.project.media) item.file = media().get(item.asset)?.file;
-      return answer;
+      const own = await ownSounds();
+      return own.length ? { ...answer, your_sounds: own.slice(0, 200).map(({ key, name, duration }) => ({ sound: `mine-${key}`, name, duration: round(duration) })) } : answer;
     },
     async edit_project({ revision, summary, edits }) {
       if (typeof summary !== 'string' || !summary.trim()) throw new Error('Say in summary what you are doing.');
@@ -124,7 +125,10 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
         for (const name of [open, close, ...(edit?.do === 'add_text_template' ? [edit.template] : [])]) for (const key of shapesIn(name)) drawn.add(key);
       }
       const known = await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)]);
-      return ask('edit', { revision, summary: summary.trim().slice(0, 200), edits, assets: known });
+      // A sound the user keeps for all projects becomes a file of this one first.
+      const own = new Map();
+      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_sound' && String(edit.sound).startsWith('mine-') && !own.has(edit.sound)) own.set(edit.sound, await soundAsset(edit.sound));
+      return ask('edit', { revision, summary: summary.trim().slice(0, 200), edits: own.size ? edits.map((edit) => own.has(edit?.sound) ? { ...edit, sound: own.get(edit.sound).id } : edit) : edits, assets: [...known, ...own.values()] });
     },
     reverse_clip: ({ id, revision }) => rework(id, revision, (work) => ({ ...work, reverse: !work.reverse }), 'Play a clip backwards or forwards'),
     improve_clip: ({ id, revision, stabilize, reduce_noise: noise, reduce_flicker: flicker, smooth_slow_motion: smooth, remove_background: person }) => rework(id, revision,

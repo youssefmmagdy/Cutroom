@@ -4,7 +4,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.14.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.15.0-x64.exe**, then open Cutroom from the Start menu.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -113,7 +113,8 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 - **Clean up voice**, under **Clip audio**, lowers hum and hiss and evens the level. Use it for speech, not for music.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
-- **Audio** has built-in sound effects and music. Click one to listen, then add it at the playhead.
+- **Audio** has 74 built-in sound effects and three music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.
+- **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected** takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
 - The picture button under the preview saves the current frame as a cover image.
 - **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type and intensity in the inspector, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
 
@@ -143,6 +144,10 @@ Use **Regenerate** after changing cuts that affect speech timing. **Burn caption
 - **Basalt coast** — Create one single wide 16:9 1920x1080 cinematic photorealistic landscape video keyframe to be bundled as the sample clip for a professional indie desktop video editor. An Icelandic coastal sea stack at sunset: tall jagged dark sea stacks on the left and left-center rising out of a black volcanic beach, foamy teal Atlantic water winds from the lower right toward the cliffs, black pebbled shoreline across the foreground, a slim distant grassy headland on far right, cloudy golden peach sunset sky. High-end travel film 35mm still, deep black volcanic stone, cyan-gray water, muted orange sky, soft atmospheric sea mist, realistic small details, moody dramatic color grade, strong silhouettes, no people. Low wide camera from the shore, grounded composition with sky on top 40 percent and banded surf below. Fill entire frame, photo only, no text, no logos, no borders.
 - **Atlantic surf** — Create one wide 16:9 cinematic photorealistic Iceland travel film keyframe, an aerial drone shot looking steeply down at dark teal Atlantic waves breaking in tight white foam bands across a black volcanic sand beach, diagonal shoreline from bottom left to upper right. A few dark basalt boulders scattered on black beach upper left. Evening after sunset, muted petrol-blue teal, slate, charcoal; realistic small textures and moving-looking surf; dramatic moody professional landscape grade. Single wide photograph, no collage, no text, no lettering.
 - **Golden headland** — Create one wide 16:9 cinematic photorealistic Iceland travel film keyframe showing a long mossy green cliff jutting into the Atlantic, golden sunset light at the edge of a cloudy sky, seen from a high coastal overlook. Distant solitary sea stack at the horizon, long white surf below, black volcanic rocks, natural mist, deep forest greens and warm amber. Elegant understated travel film color grade, grounded camera and visible layered depth. Single wide full-bleed photo, no collage, no text or logos.
+
+## Built-in sounds
+
+`scripts/generate-sounds.cjs` makes most of the sound effects in `assets/sounds` from code. All built-in sounds are generated, so there is nothing to license or credit. Run it again after a change: `node scripts/generate-sounds.cjs [name ...]`
 
 ## Media engine
 

@@ -242,3 +242,44 @@ test('a photo is read by its kind, also a .jpg', async (t) => {
   const [before, after] = [await media.inspect(lying, null, folder), await media.inspect(turned, null, folder)];
   assert.deepEqual([before.width, before.height, after.width, after.height], [64, 32, 32, 64]);
 });
+
+test('every library sound is there, can be heard and ends softly', async () => {
+  const { soundFile, soundGroups, sounds } = require('../src/renderer/sound-library.js');
+  const folder = path.join(__dirname, '../assets/sounds');
+  assert.deepEqual((await fs.readdir(folder)).sort(), Object.keys(sounds).map(soundFile).sort());
+  const names = Object.values(sounds).map(({ name }) => name);
+  assert.equal(new Set(names).size, names.length, 'no two sounds share a name');
+  for (const { group, level } of Object.values(sounds)) assert.ok(Object.hasOwn(soundGroups, group) && level > 0 && level <= 1);
+  for (const name of require('../scripts/generate-sounds.cjs').effects) {
+    const { stdout } = spawnSync(media.ffmpeg, ['-v', 'error', '-i', path.join(folder, soundFile(name)), '-f', 's16le', '-ac', '1', 'pipe:1'], { windowsHide: true, maxBuffer: 1e8 });
+    let peak = 0;
+    for (let at = 0; at < stdout.length; at += 2) peak = Math.max(peak, Math.abs(stdout.readInt16LE(at)));
+    assert.ok(peak > 16000 && peak < 16800, `${name} peaks at ${peak}`);
+    assert.ok(Math.abs(stdout.readInt16LE(stdout.length - 2)) < 200, `${name} ends without a click`);
+  }
+});
+
+test('your sounds are kept once, under their own name, and stay after removing', async (t) => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-mine-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const own = require('../src/main/my-sounds.cjs')(path.join(folder, 'my-sounds'));
+  const inspect = (file) => media.inspect(file, null, folder);
+  const file = path.join(folder, 'Crowd, 2 cheers.flac');
+  await fs.copyFile(path.join(__dirname, '../assets/sounds/pop.flac'), file);
+  assert.deepEqual(await own.list(), []);
+  const key = await own.add(file, inspect);
+  await fs.copyFile(file, path.join(folder, 'copy.flac'));
+  assert.equal(await own.add(path.join(folder, 'copy.flac'), inspect), key, 'the same sound is kept once');
+  await fs.rm(file);
+  const [kept] = await own.list();
+  assert.deepEqual([kept.name, Math.round(kept.duration * 100)], ['Crowd, 2 cheers', 12]);
+  await own.remove(key);
+  assert.deepEqual(await own.list(), []);
+  assert.ok((await fs.stat((await own.read(key)).file)).size > 0, 'projects can still play it');
+  await own.add(path.join(folder, 'copy.flac'), inspect);
+  assert.equal((await own.list()).length, 1, 'adding it again brings it back');
+  await fs.writeFile(path.join(folder, 'fake.mp3'), 'not a sound');
+  await assert.rejects(own.add(path.join(folder, 'fake.mp3'), inspect));
+  for (const bad of ['..', '../../x', '', null, 'ABCDEF0123456789']) await assert.rejects(own.read(bad));
+  assert.equal((await fs.readdir(path.join(folder, 'my-sounds'))).length, 1, 'nothing half copied is left');
+});

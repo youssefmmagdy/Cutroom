@@ -180,7 +180,15 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 }
 .library-art svg { width: 18px; height: 18px; }
 .library-card strong { padding-inline: 3px; font-size: 11px; }
-.sound-card { position: relative; display: grid; }
+.sound-card { position: relative; display: grid; min-width: 0; }
+.sound-card .library-card { min-width: 0; }
+.sound-card .library-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sound-group { margin-bottom: 18px; }
+.sound-remove { position: absolute; top: 5px; left: 5px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border-radius: 5px; background: #131711c0; color: #e8ecdf; opacity: 0; }
+.sound-remove i { width: 12px; height: 12px; }
+.sound-card:hover .sound-remove, .sound-remove:focus-visible { opacity: 1; }
+.own-sounds { display: flex; gap: 6px; margin-bottom: 10px; }
+.own-sounds .button { flex: 1; }
 .look-card { position: relative; display: grid; min-width: 0; }
 .look-art { display: block; width: 100%; aspect-ratio: 8 / 5; border-radius: 4px; background: #20261b; }
 .looks .library-card { padding-bottom: 6px; }
