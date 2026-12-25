@@ -331,7 +331,8 @@ test('sounds from ElevenLabs: one request, one file, and problems in plain words
 
 test('without instruments, templates and the AI use only drums and voices, on the same beat', async () => {
   const { soundFile, sounds, templateSong } = require('../src/renderer/sound-library.js');
-  const { music } = require('../scripts/generate-music.cjs');
+  const script = await fs.readFile(path.join(__dirname, '../scripts/generate-music.py'), 'utf8');
+  const music = [...script.matchAll(/^def ((?:beat|ahat|voices|nasheed)_\w+)\(\)/gm)].map(([, name]) => name.replaceAll('_', '-'));
   assert.deepEqual(Object.keys(sounds).filter((id) => sounds[id].group === 'halal').sort(), [...music].sort());
   assert.ok(Object.values(sounds).every(({ group, instruments }) => group === 'music' ? instruments : group !== 'halal' || !instruments));
   const beats = (id) => Number(/(\d+) beats/.exec(sounds[id].detail)[1]);

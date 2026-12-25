@@ -33,6 +33,7 @@
         <button role="menuitem" data-project="rename"><i data-icon="edit"></i>Rename project…</button>
         <hr>
         <button role="menuitem" data-project="sample"><i data-icon="play-square"></i>Open sample project</button>
+        <button role="menuitem" data-project="downloads"><i data-icon="save"></i>Downloads…</button>
       </div>
     </div>
     <span class="project-status" id="project-status" role="status"></span>
@@ -57,6 +58,7 @@
         <div class="home-actions">
           <input id="project-search" type="search" placeholder="Search" aria-label="Search projects" autocomplete="off" spellcheck="false" hidden>
           <button class="button secondary claude-button" type="button" data-claude-app><i data-icon="sparkles"></i>Claude or Codex</button>
+          <button class="button secondary" data-home="downloads"><i data-icon="save"></i>Downloads</button>
           <button class="button secondary" data-home="open"><i data-icon="folder"></i>Open project</button>
         </div>
       </div>
@@ -842,6 +844,14 @@
       <p>For Codex, add this to the end of the file <code>.codex\config.toml</code> in your user folder:</p>
       <div class="claude-copy"><code id="codex-settings"></code><button class="button secondary" type="button" data-copy="codex">Copy</button></div>
     </details>
+  </dialog>
+
+  <dialog id="downloads-dialog">
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="save"></i></span><h2>Downloads</h2>
+      <button class="icon-button dialog-close" type="button" data-close="downloads-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+    <p class="dialog-note">Big parts of Cutroom that you download only if you want them. They stay on this computer and then work without internet. You can close this window and go on editing while a download runs.</p>
+    <ul id="downloads-list"></ul>
+    <p id="downloads-note" role="status"></p>
   </dialog>
 
   <dialog id="rename-dialog">

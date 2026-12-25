@@ -1,7 +1,7 @@
 {
   "name": "cutroom",
   "productName": "Cutroom",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "A local Windows video editor with multitrack editing, captions, and MP4 export.",
   "private": true,
   "main": "src/main/start.cjs",
@@ -26,8 +26,8 @@
       { "from": "assets/sample", "to": "sample" },
       { "from": "assets/sounds", "to": "sounds" },
       { "from": "vendor/ffmpeg", "to": "ffmpeg" },
-      { "from": "vendor/vision", "to": "vision" },
-      { "from": "vendor/whisper", "to": "whisper", "filter": ["*.exe", "*.dll", "ggml-large-v3-q5_0.bin", "ggml-silero-v5.1.2.bin", "*LICENSE"] }
+      { "from": "vendor/vision", "to": "vision", "filter": ["*.mjs", "*.js", "*.wasm", "LICENSE", "NOTICE"] },
+      { "from": "vendor/whisper", "to": "whisper", "filter": ["*.exe", "*.dll", "ggml-silero-v5.1.2.bin", "*LICENSE"] }
     ],
     "electronFuses": {
       "runAsNode": false,

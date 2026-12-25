@@ -4,7 +4,8 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.17.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.18.0-x64.exe**, then open Cutroom from the Start menu.
+- The installer has only the app. Speech recognition for captions (1.1 GB, or 574 MB for a lighter one) and the tools for people and faces (26 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -113,8 +114,8 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 - **Clean up voice**, under **Clip audio**, lowers hum and hiss and evens the level. Use it for speech, not for music.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
-- **Audio** has 74 built-in sound effects and 16 music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.
-- **Halal music** has 13 tracks without instruments. Each card says what is in it: only duff, only claps, only voices, or voices and duff. Opinions differ on what is allowed, so choose what fits you. Tick **No instruments** to hide every sound with instruments. Templates and the AI chat then use only the halal music too.
+- **Audio** has 74 built-in sound effects and 20 music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.
+- **Halal music** has 17 tracks without instruments, among them five slow “aah” backgrounds. They are made from recordings of real men and a real frame drum. Each card says what is in it. If you publish a video with voices from here, press **Copy credit** and put that line in its description. Opinions differ on what is allowed, so choose what fits you. Tick **No instruments** to hide every sound with instruments. Templates and the AI chat then use only the halal music too.
 - **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected** takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
 - **Make a sound with AI** is optional and paid. Add your own ElevenLabs API key, describe a sound and choose its length. Cutroom shows the cost before you press the button, sends only the description, the length and whether it should repeat, and keeps the result in **Your sounds**. The AI chat cannot use it, so only you can spend money there.
 - The picture button under the preview saves the current frame as a cover image.
@@ -122,7 +123,7 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 
 ## Automatic captions
 
-Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. Whisper Large V3 Turbo transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane.
+Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. The first time, Cutroom asks you to download speech recognition. Then it transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane.
 
 Select a caption in the list or timeline. Text and valid timing changes appear as you type, and Cutroom saves them automatically. To turn one caption into two, place the text cursor between the parts and choose **Split at cursor**. Cutroom estimates the split time from the text.
 
@@ -151,14 +152,14 @@ Use **Regenerate** after changing cuts that affect speech timing. **Burn caption
 
 `scripts/generate-sounds.cjs` makes most of the sound effects in `assets/sounds` from code. All built-in sounds are generated, so there is nothing to license or credit. Run it again after a change: `node scripts/generate-sounds.cjs [name ...]`
 
-`scripts/generate-music.cjs` makes the music without instruments the same way. Its voices come from a model of the human voice, not from recordings of people.
+`scripts/generate-music.py` builds the music without instruments, in Arabic scales, from recordings: the men’s voices of [VocalSet](https://zenodo.org/records/1442513) by J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), changed: pitch, timing and mix), and the frame drum and claps of the [Versilian Community Sample Library](https://github.com/sgossner/VCSL) (CC0).
 
 ## Media engine
 
 The app bundles the Gyan.dev FFmpeg and FFprobe 9.1 Windows essentials binaries with their upstream license and build information under `resources/ffmpeg`. [Windows builds and sources](https://www.gyan.dev/ffmpeg/builds/) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
 
-The caption engine bundles whisper.cpp, the 1.08 GB Whisper Large V3 model (Q5_0), and the Silero voice detector with their licenses under `resources/whisper`. [whisper.cpp release](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.6) · [Whisper model](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin) · [Silero model](https://huggingface.co/ggml-org/whisper-vad)
+The caption engine bundles whisper.cpp and the Silero voice detector with their licenses under `resources/whisper`. The app downloads the Whisper Large V3 model (Q5_0, 1.08 GB) or its Turbo version (574 MB) from Hugging Face and checks every byte. Downloads are in the `downloads` folder of the app data. [whisper.cpp release](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.6) · [Whisper model](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin) · [Silero model](https://huggingface.co/ggml-org/whisper-vad)
 
-The tools for people and faces use MediaPipe by Google (Apache License 2.0) with its models for segmentation, faces and poses, under `resources/vision`. They run on your graphics chip, in a hidden window without access to the network. Your videos stay on your computer, and the usage statistics MediaPipe would send to Google are blocked. [MediaPipe](https://github.com/google-ai-edge/mediapipe)
+The tools for people and faces use MediaPipe by Google (Apache License 2.0) under `resources/vision`. The app downloads its models for segmentation, faces and poses from Google and checks every byte. They run on your graphics chip, in a hidden window without access to the network. Your videos stay on your computer, and the usage statistics MediaPipe would send to Google are blocked. [MediaPipe](https://github.com/google-ai-edge/mediapipe)
 
 The Windows speech engine uses the Microsoft Visual C++ x64 runtime. [Microsoft runtime downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)

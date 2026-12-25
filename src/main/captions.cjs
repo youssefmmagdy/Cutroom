@@ -9,7 +9,6 @@ const directory = process.resourcesPath && __dirname.includes('app.asar')
   ? path.join(process.resourcesPath, 'whisper')
   : path.join(__dirname, '../../vendor/whisper');
 const executable = path.join(directory, 'whisper-cli.exe');
-const model = path.join(directory, 'ggml-large-v3-q5_0.bin');
 const detector = path.join(directory, 'ggml-silero-v5.1.2.bin');
 const languages = new Set(['auto', 'ar', 'de', 'en']);
 const segmentWords = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -98,12 +97,12 @@ function whisperDiagnostics(advance) {
   return { read, timelineClock };
 }
 
-async function generate({ project, assets, language, signal, advance }) {
+async function generate({ project, assets, language, model, signal, advance }) {
   if (!languages.has(language)) throw new Error('Choose a supported caption language.');
   try {
     await Promise.all([fs.access(executable), fs.access(model), fs.access(detector)]);
   } catch {
-    throw new Error('The local speech model is missing. Use the full Cutroom installation.');
+    throw new Error('A part of the speech engine is missing. Install Cutroom again.');
   }
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-captions-'));
   try {

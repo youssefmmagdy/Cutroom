@@ -23,6 +23,7 @@ import { recolorPixels } from './picture-painter.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
 import { createSoundMaker } from './sound-maker.js';
+import { createDownloads } from './downloads.js';
 import { stickers } from './sticker-library.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
 import { createClaudeChat } from './claude-chat.js';
@@ -186,6 +187,7 @@ const editingLibrary = createEditingLibrary({
   // The sounds kept for all projects. Each answers with the new list, or nothing when it did not change.
   plain: { get: noInstruments, set: (on) => localStorage.setItem('no-instruments', on ? 'yes' : 'no') },
   own: {
+    credit: () => bridge.copyVoiceCredit().then(() => flash('Credit copied. Paste it into the description of your video.'), (error) => flash(message(error), true)),
     list: () => bridge.mySounds(),
     async add() {
       try {
@@ -2719,6 +2721,7 @@ function projectMenu(open, focus = false) {
 
 async function projectAction(action, id) {
   projectMenu(false);
+  if (action === 'downloads') { downloads.open().catch((error) => flash(message(error), true)); return; }
   if (!ready || projectBusy || importBusy) return;
   projectBusy = true;
   try {
@@ -2746,6 +2749,9 @@ async function projectAction(action, id) {
   finally { projectBusy = navigating = false; }
 }
 
+const downloads = createDownloads({ bridge, message, flash,
+  confirm: async (heading, question) => await confirmChoice({ heading, question, discard: 'Remove', canSave: false }) === 'discard' });
+
 const claudePanel = createClaudePanel({ bridge, message, status });
 const lastClaudeEdit = () => undo.at(-1)?.claude && undo.at(-1).after === project ? undo.at(-1) : undefined;
 const claudeChat = createClaudeChat({ bridge, message, flash, seek, lastEdit: lastClaudeEdit,
@@ -2768,7 +2774,7 @@ async function handsFree() {
 function claudeCanWork(changing) {
   if (!ready || projectBusy || navigating) throw new Error('Cutroom is busy opening a project. Try again in a moment.');
   if (atHome) throw new Error('No project is open. Ask the user to open one, or use list_projects and open_project if they asked for that.');
-  if (changing && document.querySelector('dialog[open]:not(#claude-dialog)')) throw new Error('The user has a window open in Cutroom. Ask them to finish it, or try again in a moment.');
+  if (changing && document.querySelector('dialog[open]:not(#claude-dialog, #downloads-dialog)')) throw new Error('The user has a window open in Cutroom. Ask them to finish it, or try again in a moment.');
 }
 
 function addAssets(list) {
@@ -2950,7 +2956,7 @@ const claudeRequests = {
   project() { claudeCanWork(); return { project }; },
   async open({ id, name }) {
     await handsFree();
-    if (document.querySelector('dialog[open]:not(#claude-dialog)')) throw new Error('The user has a window open in Cutroom. Try again in a moment.');
+    if (document.querySelector('dialog[open]:not(#claude-dialog, #downloads-dialog)')) throw new Error('The user has a window open in Cutroom. Try again in a moment.');
     const before = projectToken;
     await projectAction(name ? 'new' : 'recent', id);
     if (projectToken === before || atHome) throw new Error('Cutroom could not open this project now.');

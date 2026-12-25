@@ -203,8 +203,13 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
       paint();
     });
     only.append(box, ' No instruments, also in templates and AI chat');
+    const creditButton = document.createElement('button');
+    creditButton.type = 'button';
+    creditButton.className = 'button secondary voice-credit';
+    creditButton.textContent = 'Copy credit';
+    creditButton.addEventListener('click', own.credit);
     const parts = [part('mine', 'Your sounds', about, buttons, mine), ...groups.map(({ group, name, cards }) => part(group, name,
-      ...group === 'halal' ? [note('No instruments. Each card says what is in it: only duff, only voices, or both. The voices are made by the computer.')] : [], gridOf(cards))),
+      ...group === 'halal' ? [note('No instruments. Each card says what is in it. All voices are real men. If you publish a video with voices from here, put the credit in its description.'), creditButton] : [], gridOf(cards))),
       part('mix', section.heading, ...showSection('audio', { ...section, heading: '' }))];
     const paint = () => {
       const wanted = search.value.trim().toLowerCase();

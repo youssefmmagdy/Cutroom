@@ -19,6 +19,12 @@ const files = new Map([...['people-page.html', 'people-page.js', 'people-worker.
 const types = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', wasm: 'application/wasm' };
 const origin = 'cutroom://people/';
 
+// The models are downloaded in the app. `find` gives the place of one, and `need` tells the person when they are not here.
+let need = () => {};
+function useModels(find, ask) {
+  need = () => { ask(); for (const name of files.keys()) if (/\.(task|tflite)$/.test(name)) files.set(name, find(name)); };
+}
+
 let job;
 let place;
 function ownSession() {
@@ -72,6 +78,7 @@ const fitted = (asset, longest, step = 4) => {
 
 // Runs one search over `count` frames of a file, starting at `from`.
 async function search(kind, asset, { from = 0, count = 1, fps = 30, width, height, ...settings }, { signal, advance = () => {}, out = async () => {} } = {}) {
+  need();
   if (job) throw new Error('Another clip is being worked on. Wait for it to finish.');
   let child;
   let stop;
@@ -228,4 +235,4 @@ async function followPerson(asset, { from, to, part = 'person' }, options) {
   return { path: calmPath(path), lost };
 }
 
-module.exports = { closePeople, faceFolder, feed, findFaces, readyFaces, followPerson, matteSize, personMatte };
+module.exports = { closePeople, faceFolder, feed, findFaces, readyFaces, followPerson, matteSize, personMatte, useModels };

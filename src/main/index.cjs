@@ -23,9 +23,10 @@ const { cleanGrade, validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
 const { trackMotion } = require('./track-motion.cjs');
-const { closePeople, faceFolder, findFaces, followPerson } = require('./people.cjs');
-const { soundFile, sounds } = require('../renderer/sound-library.js');
+const { closePeople, faceFolder, findFaces, followPerson, useModels } = require('./people.cjs');
+const { soundFile, sounds, voiceCredit } = require('../renderer/sound-library.js');
 const mySounds = require('./my-sounds.cjs');
+const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
 const { shapes } = require('../renderer/shape-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
@@ -36,7 +37,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -730,15 +731,30 @@ async function checkedSources(project, audioOnly = false) {
 
 const tell = (channel, data) => { if (window && !window.isDestroyed()) window.webContents.send(channel, data); };
 
+// Speech recognition and the models for people are not in the installer. They are downloaded here when they are wanted.
+let extraStore;
+const extras = () => { extraStore ??= createExtras({ folder: path.join(app.getPath('userData'), 'downloads'), fetch: net.fetch,
+  included: app.isPackaged ? [] : process.env.CUTROOM_EXTRAS_URL ? [] : [path.join(__dirname, '../../vendor/whisper'), path.join(__dirname, '../../vendor/vision')],
+  url: app.isPackaged ? undefined : process.env.CUTROOM_EXTRAS_URL }); return extraStore; };
+// Any one of these parts is enough. Without one the window with the downloads opens.
+function needExtra(ids, what) {
+  const ready = ids.find((id) => extras().has(id));
+  if (ready) return ready;
+  const why = `${what} needs a one-time download. After that it works without internet.`;
+  tell('extras:needed', { ids, why });
+  throw new Error(`${why} Press Download in the Downloads window (${ids.map((id) => inWords(sizeOf(packs[id]))).join(' or ')}), then try again.`);
+}
+
 function busyCheck() {
   if (captionJob || exportJob) throw new Error('Wait for the current caption generation or video export to finish.');
 }
 
 async function listen(project, language, controller, advance) {
   busyCheck();
+  const [{ name }] = packs[needExtra(['speech', 'speech-light'], 'Speech recognition')].files;
   captionJob = controller;
   try {
-    return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, signal: controller.signal, advance });
+    return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, model: extras().find(name), signal: controller.signal, advance });
   } finally { captionJob = null; }
 }
 
@@ -1002,6 +1018,12 @@ function connect() {
   });
   handle('media:work', (id, from, to, work) => workMedia(id, from, to, work));
   handle('media:track', (id, options) => trackSpot(id, options));
+  useModels((name) => extras().find(name), () => needExtra(['people'], 'This tool'));
+  handle('sounds:credit', () => clipboard.writeText(voiceCredit));
+  handle('extras:list', () => extras().status());
+  handle('extras:get', (id) => extras().download(id, (news) => tell('extras:progress', news)));
+  handle('extras:stop', () => extras().stop());
+  handle('extras:remove', async (id) => { if (captionJob || clipJob) throw new Error('Wait for the current work to finish.'); await closePeople(); await extras().remove(id); });
   handle('people:find', (id, options) => findPeople(id, options));
   handle('people:faces', async (key) => {
     if (!validFaceKey(key)) throw new Error('Invalid request.');
