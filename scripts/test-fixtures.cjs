@@ -1,0 +1,49 @@
+// Files and hidden exports for the tests. Everything lives in a temporary folder that goes away afterwards.
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { execFile } = require('node:child_process');
+const { promisify } = require('node:util');
+const { inspect, run } = require('../src/main/media.cjs');
+
+const ffmpeg = path.resolve(__dirname, '../vendor/ffmpeg/ffmpeg.exe');
+const canvas = { mode: 'custom', width: 160, height: 96 };
+const encode = (args) => run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+
+// What a finished file holds: { streams, format }.
+const probe = async (file) => JSON.parse(await run(ffmpeg.replace('ffmpeg.exe', 'ffprobe.exe'), ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file]));
+
+async function fixtures(t) {
+  const parent = await fs.realpath(os.tmpdir());
+  const directory = await fs.mkdtemp(path.join(parent, 'cutroom-test-'));
+  t.after(async () => {
+    if (path.dirname(directory) === parent && path.basename(directory).startsWith('cutroom-test-')) {
+      await fs.rm(directory, { recursive: true, force: true });
+    }
+  });
+  const assets = new Map();
+  return {
+    assets,
+    async create(id, extension, args) {
+      const file = path.join(directory, `${id}.${extension}`);
+      await encode([...args, file]);
+      assets.set(id, await inspect(file, null, directory));
+    },
+    // Exports several projects in one hidden run of the app's drawing engine.
+    async exports(jobs) {
+      const files = jobs.map((job, index) => path.join(directory, `${index}.${job.still ? 'png' : ['wav', 'mp3'].includes(job.format) ? job.format : 'mp4'}`));
+      const [list, answers] = [path.join(directory, 'jobs.json'), path.join(directory, 'answers')];
+      await fs.writeFile(list, JSON.stringify(jobs.map((job, index) => ({ canvas, fps: 24, size: 'source', quality: 'high',
+        ...job, assets: [...assets], destination: files[index] }))));
+      const env = { ...process.env, CUTROOM_TEST: JSON.stringify({ jobs: list, answers }) };
+      delete env.ELECTRON_RUN_AS_NODE;
+      await promisify(execFile)(require('electron'), [path.join(__dirname, 'run-exports.cjs'),
+        `--user-data-dir=${path.join(directory, 'app')}`], { env, windowsHide: true });
+      assert.equal(await fs.readFile(answers, 'utf8'), 'done');
+      return files;
+    }
+  };
+}
+
+module.exports = { canvas, encode, ffmpeg, fixtures, probe };

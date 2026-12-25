@@ -25,6 +25,13 @@ const workload = ['-filter_threads', '2', '-threads', '4'];
 const silentAudio = (time) => ['-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${time.toFixed(6)}`];
 const limiter = 'alimiter=limit=0.98:level=0:latency=1';
 
+// Phones often film in HDR: brighter lights and more colors than an ordinary video can hold. Taken as it is, such a picture
+// looks gray and pale. These filters bring it into ordinary colors. They are slow on large pictures, so scale it first.
+const hdrKinds = { 'arib-std-b67': 'hlg', smpte2084: 'pq' };
+const hdrCurves = { hlg: 'arib-std-b67', pq: 'smpte2084' };
+const toSdr = ({ hdr }) => hdr ? [`zscale=tin=${hdrCurves[hdr]}:pin=bt2020:min=bt2020nc:t=linear:npl=260`, 'format=gbrpf32le', 'zscale=p=bt709',
+  'tonemap=mobius:param=0.3:desat=0', 'zscale=t=bt709:m=bt709:r=tv', 'format=yuv420p'] : [];
+
 function run(program, args, { signal, onOutput, onDiagnostic, onStart, cwd, quiet } = {}) {
   if (signal?.aborted) return Promise.reject(new Error('Operation cancelled.'));
   return new Promise((resolve, reject) => {
@@ -90,7 +97,9 @@ async function inspect(file, sample, cache) {
   const height = video?.height ?? 0;
   const clearWebm = (video?.tags?.alpha_mode ?? video?.tags?.ALPHA_MODE) === '1';
   const id = sample ? `sample-${sample}` : createHash('sha256').update(absolute).digest('hex').slice(0, 32);
-  const fingerprint = createHash('sha256').update(`${id}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 24);
+  const hdr = image ? undefined : hdrKinds[video?.color_transfer];
+  // Copies of HDR videos from versions that did not know HDR are not used again.
+  const fingerprint = createHash('sha256').update(`${id}:${stat.size}:${stat.mtimeMs}${hdr ? ':sdr' : ''}`).digest('hex').slice(0, 24);
   const publicInfo = {
     id, name: path.basename(file), duration, kind: image ? 'image' : video ? 'video' : 'audio',
     width: rotated ? height : width, height: rotated ? width : height,
@@ -102,7 +111,8 @@ async function inspect(file, sample, cache) {
   return { ...publicInfo, file: absolute, sampleKey: sample, fingerprint, proxy,
     voice: path.join(cache, `${fingerprint}-voice.m4a`), videoIndex: video?.index,
     audioIndex: audio?.index, square: Math.abs(sar - 1) < 0.001,
-    accelerated: ['h264', 'hevc'].includes(video?.codec_name) && video.pix_fmt === 'yuv420p' && !rotation && Math.abs(sar - 1) < 0.001,
+    accelerated: ['h264', 'hevc'].includes(video?.codec_name) && video.pix_fmt === 'yuv420p' && !hdr && !rotation && Math.abs(sar - 1) < 0.001,
+    ...(hdr && { hdr }),
     transparent: /^(yuva|rgba|bgra|argb|abgr|gbrap)/.test(video?.pix_fmt ?? '') || clearWebm,
     // FFmpeg's usual VP8 and VP9 decoders drop the transparency of a WebM file.
     decoder: clearWebm ? { vp8: 'libvpx', vp9: 'libvpx-vp9' }[video.codec_name] : undefined,
@@ -115,7 +125,7 @@ const url = (asset, kind) => `cutroom://media/${asset.id}/${kind}?v=${asset.fing
 
 function publicAsset(asset) {
   const { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing } = asset;
-  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }),
+  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }),
     preview: missing ? null : url(asset, 'original') };
 }
 
@@ -137,7 +147,7 @@ async function makePreview(asset) {
         const map = ['-map', `0:${asset.videoIndex}`];
         const finish = [...audio, '-movflags', '+faststart', temp];
         const software = [...base, ...workload, ...inputs, '-i', asset.file, ...(asset.kind === 'video' ? [...map,
-          '-vf', `scale=${width}:${height},setsar=1`, '-c:v', 'libx264', '-threads', '4', '-preset', 'ultrafast', '-crf', '21',
+          '-vf', [`scale=${width}:${height}`, ...toSdr(asset), 'setsar=1'].join(','), '-c:v', 'libx264', '-threads', '4', '-preset', 'ultrafast', '-crf', '21',
           '-g', '15', '-pix_fmt', 'yuv420p'] : ['-vn']), ...finish];
         const hardware = asset.kind === 'video' && asset.accelerated && [...base, '-hwaccel', 'qsv', '-hwaccel_output_format', 'qsv',
           ...inputs, '-i', asset.file, ...map, '-vf', `vpp_qsv=w=${width}:h=${height}`, '-c:v', 'h264_qsv', '-preset', 'veryfast',
@@ -215,7 +225,7 @@ async function smallPicture(asset, time) {
   const chunks = [];
   const at = asset.kind === 'image' ? [] : ['-ss', Math.max(0, Math.min(time, asset.duration - 0.1)).toFixed(3)];
   await run(ffmpeg, [...base, ...workload, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-map', `0:${asset.videoIndex ?? 'v:0'}`, '-frames:v', '1',
-    '-vf', 'scale=96:96:flags=area,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { quiet: true, onOutput: (chunk) => chunks.push(chunk) });
+    '-vf', ['scale=96:96:flags=area', ...toSdr(asset), 'format=rgb24'].join(','), '-f', 'rawvideo', 'pipe:1'], { quiet: true, onOutput: (chunk) => chunks.push(chunk) });
   const data = Buffer.concat(chunks);
   if (data.length < 3) throw new Error('This frame could not be read.');
   return data;
@@ -249,7 +259,7 @@ async function thumbnail(asset, cache, sampleDirectory) {
   try {
     const capture = async (start) => run(ffmpeg, [...base, ...workload, ...inputs,
       '-ss', start.toFixed(4), ...imageFormat(asset.file), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
-      '-frames:v', '1', '-vf', 'scale=400:240:force_original_aspect_ratio=decrease', '-q:v', '3', '-update', '1', temp]);
+      '-frames:v', '1', '-vf', ['scale=400:240:force_original_aspect_ratio=decrease:force_divisible_by=2', ...toSdr(asset)].join(','), '-q:v', '3', '-update', '1', temp]);
     await capture(asset.kind === 'image' ? 0 : Math.min(asset.duration * 0.14, 3));
     if (!(await cached(temp))) await capture(0);
     await fs.rename(temp, file);
@@ -260,14 +270,14 @@ async function thumbnail(asset, cache, sampleDirectory) {
 }
 
 // One frame of a source as the cover of a project on the start page. Made once for each source and moment.
-async function projectCover({ file, at }, cache) {
+async function projectCover({ file, at, hdr }, cache) {
   const stat = await fs.stat(file);
-  const cover = path.join(cache, `${createHash('sha256').update(`${file}:${stat.size}:${stat.mtimeMs}:${at}`).digest('hex').slice(0, 32)}-project.jpg`);
+  const cover = path.join(cache, `${createHash('sha256').update(`${file}:${stat.size}:${stat.mtimeMs}:${at}${hdr ? ':sdr' : ''}`).digest('hex').slice(0, 32)}-project.jpg`);
   if (await cached(cover)) return cover;
   const temp = `${cover}.${randomUUID()}.jpg`;
   try {
     const capture = (start) => run(ffmpeg, [...base, ...workload, ...inputs, '-ss', start.toFixed(4), ...imageFormat(file), '-i', file, '-map', '0:v:0',
-      '-frames:v', '1', '-vf', 'scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2', '-q:v', '3', '-update', '1', temp]);
+      '-frames:v', '1', '-vf', ['scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2', ...toSdr({ hdr })].join(','), '-q:v', '3', '-update', '1', temp]);
     await capture(at);
     if (!(await cached(temp)) && at) await capture(0);
     await fs.rename(temp, cover);
@@ -288,7 +298,7 @@ async function filmstrip(asset, cache) {
   const count = stripFrames(asset);
   try {
     await run(ffmpeg, [...base, ...workload, '-skip_frame', 'nokey', ...inputs, '-i', asset.file, '-map', `0:${asset.videoIndex}`,
-      '-vf', `setpts=PTS-STARTPTS,fps=${count}/${asset.duration.toFixed(4)}:start_time=0,scale=-2:88,setsar=1,tpad=stop_mode=clone:stop=${count},tile=${count}x1`,
+      '-vf', `setpts=PTS-STARTPTS,fps=${count}/${asset.duration.toFixed(4)}:start_time=0,${['scale=-2:88', ...toSdr(asset)].join(',')},setsar=1,tpad=stop_mode=clone:stop=${count},tile=${count}x1`,
       '-frames:v', '1', '-q:v', '4', '-update', '1', temp], { quiet: true });
     await fs.rename(temp, file);
     return file;
@@ -416,4 +426,4 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
 }
 
 module.exports = { extensions, audioExtensions, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
-  base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio };
+  base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, toSdr };

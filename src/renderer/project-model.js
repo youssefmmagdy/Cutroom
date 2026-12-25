@@ -663,6 +663,27 @@ export function canvasSize(project, assets) {
   return [asset?.width || 1920, asset?.height || 1080];
 }
 
+// The size of an exported picture. A number is its longest side, a name the shorter one.
+export const exportSizes = Object.freeze(['source', '2160', '1080', '720']);
+export function exportSize([canvasWidth, canvasHeight], size) {
+  const even = (number) => Math.max(2, Math.round(number / 2) * 2);
+  const ratio = canvasWidth / canvasHeight;
+  if (Number.isFinite(size)) return [canvasWidth, canvasHeight].map((side) => even(side * size / Math.max(canvasWidth, canvasHeight)));
+  if (size === 'source') return [even(canvasWidth), even(canvasHeight)];
+  const height = { 2160: 2160, 1080: 1080 }[size] ?? 720;
+  return ratio >= 1 ? [Math.min(height * 4, even(height * ratio)), height] : [height, Math.min(height * 4, even(height / ratio))];
+}
+
+// Bits for each pixel of each frame. HEVC needs fewer of them for the same picture.
+const bitDensity = { high: 0.24, standard: 0.13, small: 0.055 };
+export const videoBitrate = ({ width, height, fps, quality, format }) =>
+  Math.round(width * height * fps * (bitDensity[quality] ?? bitDensity.standard) * (format === 'hevc' ? 0.62 : 1));
+// How large a finished file is, roughly, in bytes.
+export function exportBytes({ width, height, fps, quality, format, seconds }) {
+  const sound = { wav: 48000 * 2 * 24, mp3: 320000 }[format];
+  return seconds * (sound ?? videoBitrate({ width, height, fps, quality, format }) + 192000) / 8;
+}
+
 export function pictureGeometry(transform, sw, sh, width, height) {
   const { x, y, angle, scale, opacity, fit, left, top, right, bottom, flipX, flipY } = { ...defaultTransform, ...transform };
   const sx = Math.floor(sw * left);

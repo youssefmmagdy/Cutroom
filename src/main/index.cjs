@@ -8,6 +8,7 @@ const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
 const { closePages, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
+const { createExports } = require('./exports.cjs');
 const { findBeats, saveRecording, workedCopy } = require('./clip-tools.cjs');
 const { installedFonts } = require('./fonts.cjs');
 const { createActions } = require('./claude-actions.cjs');
@@ -17,7 +18,7 @@ const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { titlePresets, captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
-const { animatedProperties, audioStems, cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom, evaluate,
+const { animatedProperties, audioStems, cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, exportSizes, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom, evaluate,
   keyframeLimit, mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { cleanGrade, validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
@@ -37,7 +38,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -58,7 +59,6 @@ const mediaType = { name: 'Video, audio and image files', extensions: media.exte
 const subtitleType = { name: 'SubRip subtitle file', extensions: ['srt'] };
 let window;
 let cache;
-let exportJob;
 let captionJob;
 let allowedToClose = false;
 let routeQueue = Promise.resolve();
@@ -590,7 +590,7 @@ async function projectSummary(file, stat) {
         : [source.relative && path.resolve(path.dirname(file), source.relative), source.file].filter(Boolean);
       for (const place of places) {
         if (!await fs.access(place).then(() => true, () => false)) continue;
-        summary.picture = { file: place, at: source.kind === 'image' ? 0 : Math.max(0, clip.freeze ?? clip.in + Math.min(0.2, (clip.out - clip.in) / 2)) };
+        summary.picture = { file: place, hdr: source.hdr, at: source.kind === 'image' ? 0 : Math.max(0, clip.freeze ?? clip.in + Math.min(0.2, (clip.out - clip.in) / 2)) };
         break;
       }
     }
@@ -745,23 +745,36 @@ function needExtra(ids, what) {
   throw new Error(`${why} Press Download in the Downloads window (${ids.map((id) => inWords(sizeOf(packs[id]))).join(' or ')}), then try again.`);
 }
 
+// Captions and exports both need the whole computer, so they take turns.
+let captionsDone = Promise.resolve();
+const exportsList = createExports({ write: writeMovie, ready: () => captionsDone, changed: (list) => tell('export:list', list) });
 function busyCheck() {
-  if (captionJob || exportJob) throw new Error('Wait for the current caption generation or video export to finish.');
+  if (captionJob) throw new Error('Wait for the current caption generation to finish.');
+  if (exportsList.busy) throw new Error('Wait for the export to finish, then generate captions.');
 }
 
 async function listen(project, language, controller, advance) {
   busyCheck();
   const [{ name }] = packs[needExtra(['speech', 'speech-light'], 'Speech recognition')].files;
   captionJob = controller;
+  let done;
+  captionsDone = new Promise((resolve) => { done = resolve; });
   try {
     return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, model: extras().find(name), signal: controller.signal, advance });
-  } finally { captionJob = null; }
+  } finally { captionJob = null; done(); }
 }
 
-async function writeMovie(project, used, destination, options, controller, advance) {
+const exportFormats = { mp4: ['MP4 video', 'mp4'], hevc: ['MP4 video', 'mp4'], wav: ['WAV sound', 'wav'], mp3: ['MP3 sound', 'mp3'] };
+
+async function writeMovie({ project, used, options, file: destination, signal, advance }) {
+  const { duration } = evaluate(project);
+  const { from, to } = options?.range ?? {};
+  if (options?.range && !(from >= 0 && to > from && from < duration)) throw new Error('Choose a part inside the timeline.');
   await renderMovie({
-    ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal: controller.signal,
-    size: ['source', '720', '1080'].includes(options?.size) ? options.size : 'source',
+    ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal,
+    size: exportSizes.includes(options?.size) ? options.size : 'source',
+    format: Object.hasOwn(exportFormats, options?.format ?? '') ? options.format : 'mp4',
+    range: options?.range && { from, to },
     fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : 30,
     quality: options?.quality, loudnessTarget: options?.loudness === false ? undefined : -14, advance
   });
@@ -865,10 +878,7 @@ function connectClaude() {
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
     transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
-      busyCheck();
-      exportJob = controller;
-      try { await writeMovie(project, await checkedSources(project), file, options, controller, advance); }
-      finally { exportJob = null; }
+      await exportsList.add(file, { project, used: await checkedSources(project), options }, { controller, advance }).work;
     } });
   const link = createLink({ name: pipeName(), call, changed: () => tell('claude:link', link.status()) });
   handle('claude:answer', (id, answer) => {
@@ -1023,7 +1033,7 @@ function connect() {
   handle('extras:list', () => extras().status());
   handle('extras:get', (id) => extras().download(id, (news) => tell('extras:progress', news)));
   handle('extras:stop', () => extras().stop());
-  handle('extras:remove', async (id) => { if (captionJob || clipJob) throw new Error('Wait for the current work to finish.'); await closePeople(); await extras().remove(id); });
+  handle('extras:remove', async (id) => { if (captionJob || clipJob || exportsList.busy) throw new Error('Wait for the current work to finish.'); await closePeople(); await extras().remove(id); });
   handle('people:find', (id, options) => findPeople(id, options));
   handle('people:faces', async (key) => {
     if (!validFaceKey(key)) throw new Error('Invalid request.');
@@ -1071,28 +1081,23 @@ function connect() {
     return true;
   });
   handle('export:run', async (projectData, options) => {
-    busyCheck();
     const project = validatedProject(projectData, assets);
-    const controller = new AbortController();
-    exportJob = controller;
-    try {
-      const used = await checkedSources(project);
-      const result = await dialog.showSaveDialog(window, { title: 'Export MP4 video', defaultPath: `${nameForFile(project.name)}.mp4`,
-        filters: [{ name: 'MP4 video', extensions: ['mp4'] }] });
-      if (result.canceled || !result.filePath || controller.signal.aborted) return { canceled: true };
-      const destination = withExtension(result.filePath, '.mp4');
-      const resolved = await fs.realpath(destination).catch(() => destination);
-      if ([...used.values()].some((asset) => asset.file?.toLowerCase() === resolved.toLowerCase())) {
-        throw new Error('Choose a destination other than an imported source video.');
-      }
-      window.webContents.send('export:progress', { fraction: 0 });
-      await writeMovie(project, used, destination, options, controller, (fraction) => tell('export:progress', { fraction }));
-      return { file: destination, name: path.basename(destination) };
-    } catch (error) {
-      if (controller.signal.aborted) return { canceled: true };
-      throw error;
-    } finally { exportJob = null; }
+    const [name, extension] = exportFormats[options?.format] ?? exportFormats.mp4;
+    const used = await checkedSources(project);
+    const result = await dialog.showSaveDialog(window, { title: `Export ${name}`, defaultPath: `${nameForFile(project.name)}.${extension}`,
+      filters: [{ name, extensions: [extension] }] });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    const destination = withExtension(result.filePath, `.${extension}`);
+    const resolved = await fs.realpath(destination).catch(() => destination);
+    if ([...used.values()].some((asset) => asset.file?.toLowerCase() === resolved.toLowerCase())) {
+      throw new Error('Choose a destination other than an imported source video.');
+    }
+    const { id, work } = exportsList.add(destination, { project, used, options });
+    work.catch(() => {}); // The list tells how it ended.
+    return { id, name: path.basename(destination) };
   });
+  handle('export:list', () => exportsList.list());
+  handle('export:clear', () => exportsList.clear());
   handle('export:cover', async (projectData, time, captions) => {
     const project = validatedProject(projectData, assets);
     if (!Number.isFinite(time) || time < 0) throw new Error('Move the playhead to the frame you want.');
@@ -1107,11 +1112,11 @@ function connect() {
     recentOutputs.add(destination);
     return { file: destination, name: path.basename(destination) };
   });
-  handle('export:cancel', () => exportJob?.abort());
+  handle('export:cancel', (id) => exportsList.cancel(id));
   handle('export:reveal', (file) => { if (recentOutputs.has(file)) shell.showItemInFolder(file); });
   handle('window:close', () => {
     allowedToClose = true;
-    exportJob?.abort();
+    exportsList.stop();
     captionJob?.abort();
     window.close();
     closePages();

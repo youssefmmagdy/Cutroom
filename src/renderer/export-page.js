@@ -7,7 +7,7 @@ import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layer
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
 // Large enough to stay sharp while zoomed in, small enough to move through memory quickly.
-const largestDecode = 2560;
+const largestDecode = (width, height) => Math.max(2560, 1.5 * Math.max(width, height));
 
 async function check(response) {
   if (!response.ok) throw new Error(await response.text() || 'The export stopped.');
@@ -86,7 +86,7 @@ function createScene({ job, project, assetList, fps, width, height }) {
     const points = [transformAt(entry.clip, sourceAt(entry, entry.start)), ...(entry.clip.keyframes ?? [])];
     const largest = Math.max(...points.map((point) => point.scale));
     const g = pictureGeometry({ ...transformAt(entry.clip, entry.clip.in), scale: largest }, asset.width, asset.height, width, height);
-    const factor = Math.min(1, closest * g.w / g.cw, largestDecode / Math.max(asset.width, asset.height));
+    const factor = Math.min(1, closest * g.w / g.cw, largestDecode(width, height) / Math.max(asset.width, asset.height));
     return [even(asset.width * factor), even(asset.height * factor)];
   }
 

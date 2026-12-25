@@ -1,56 +1,17 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const os = require('node:os');
-const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const { test } = require('node:test');
-const { inspect, run } = require('../src/main/media.cjs');
+const { canvas, encode, ffmpeg, fixtures } = require('../scripts/test-fixtures.cjs');
 const { timedWords, whisperDiagnostics } = require('../src/main/captions.cjs');
 const { srt } = require('../src/main/subtitles.cjs');
 const { normalizeCaptionAppearance, textRuns, textState } = require('../src/renderer/caption-styles.js');
 const { stickers } = require('../src/renderer/sticker-library.js');
 const { addTrack, audioStems, clipFades, colorAdjustments, evaluate, layerLook, pictureLooks, placePicture, pictureGeometry, splitClip, transformAt, transitionWindows, trimRoom, zoomAt } = require('../src/renderer/project-model.js');
 
-const ffmpeg = path.resolve(__dirname, '../vendor/ffmpeg/ffmpeg.exe');
-const width = 160;
-const height = 96;
-const canvas = { mode: 'custom', width, height };
-const encode = (args) => run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+const { width, height } = canvas;
 const main = (clips) => ({ id: 'main', kind: 'video', clips });
 const clip = (id, inPoint, out) => ({ id, assetId: id, in: inPoint, out, volume: 1 });
-
-async function fixtures(t) {
-  const parent = await fs.realpath(os.tmpdir());
-  const directory = await fs.mkdtemp(path.join(parent, 'cutroom-test-'));
-  t.after(async () => {
-    if (path.dirname(directory) === parent && path.basename(directory).startsWith('cutroom-test-')) {
-      await fs.rm(directory, { recursive: true, force: true });
-    }
-  });
-  const assets = new Map();
-  return {
-    assets,
-    async create(id, extension, args) {
-      const file = path.join(directory, `${id}.${extension}`);
-      await encode([...args, file]);
-      assets.set(id, await inspect(file, null, directory));
-    },
-    // Exports several projects in one hidden run of the app's drawing engine.
-    async exports(jobs) {
-      const files = jobs.map((job, index) => path.join(directory, job.still ? `${index}.png` : `${index}.mp4`));
-      const [list, answers] = [path.join(directory, 'jobs.json'), path.join(directory, 'answers')];
-      await fs.writeFile(list, JSON.stringify(jobs.map((job, index) => ({ canvas, fps: 24, size: 'source', quality: 'high',
-        ...job, assets: [...assets], destination: files[index] }))));
-      const env = { ...process.env, CUTROOM_TEST: JSON.stringify({ jobs: list, answers }) };
-      delete env.ELECTRON_RUN_AS_NODE;
-      await promisify(execFile)(require('electron'), [path.join(__dirname, '../scripts/run-exports.cjs'),
-        `--user-data-dir=${path.join(directory, 'app')}`], { env, windowsHide: true });
-      assert.equal(await fs.readFile(answers, 'utf8'), 'done');
-      return files;
-    }
-  };
-}
 
 async function frame(file, at) {
   return encode(['-ss', String(at), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);

@@ -24,6 +24,7 @@ import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTempla
 import { createEditingLibrary } from './editing-library.js';
 import { createSoundMaker } from './sound-maker.js';
 import { createDownloads } from './downloads.js';
+import { createExportPanel } from './export-panel.js';
 import { stickers } from './sticker-library.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
 import { createClaudeChat } from './claude-chat.js';
@@ -69,8 +70,6 @@ let importBusy = false;
 let projectBusy = false;
 let navigating = false;
 let closeBusy = false;
-let exportBusy = false;
-let exported = null;
 let toastTimer;
 let transitionCut;
 let keyframeOptions;
@@ -85,7 +84,7 @@ let cleaning = false;
 const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy(id), (id, variant) => bridge.voice(id, variant),
   (name) => flash(`Unable to preview audio from ${name}.`, true));
 const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id) => bridge.proxy(id), notice,
-  (name) => { if (!importBusy && !exportBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
+  (name) => { if (!importBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
 createPreviewZoom();
 const pictureControls = createPictureControls({
   pause, refresh: paintPictureControls,
@@ -2735,7 +2734,7 @@ async function projectAction(action, id) {
       $('rename-value').select();
     }
     if (['new', 'open', 'sample', 'home', 'recent', 'locate', 'remove'].includes(action)) {
-      if (exportBusy || captionPanel.busy) { flash('Finish the current export or caption job first.'); return; }
+      if (captionPanel.busy) { flash('Finish the current caption job first.'); return; }
       navigating = true;
       if (!await save(false, true)) return;
       if (action === 'home') { setProject(null); await renderRecent(); return; }
@@ -2971,73 +2970,10 @@ bridge?.onClaude('ask', async ({ id, action, args }) => {
   bridge.claude('answer', id, answer);
 });
 
-function showExport() {
-  if (!allEntries.length) return;
+const exportPanel = createExportPanel({ bridge, message, flash, chime, current() {
   pause();
-  exported = null;
-  $('export-summary').textContent = `${project.name} · ${total.toFixed(2)} seconds`;
-  const [width, height] = canvasSize(project, assets);
-  const fps = Math.round(assets.get(entries[0]?.clip.assetId)?.fps || 30);
-  $('export-size').value = 'source';
-  $('export-size').options[0].text = `Canvas (${width} × ${height})`;
-  $('export-fps').value = [24, 25, 30, 50, 60].includes(fps) ? fps : 30;
-  $('export-caption-row').hidden = !project.captions.some((cue) => cue.start < total);
-  $('export-captions').checked = true;
-  $('export-progress').hidden = true;
-  $('export-submit').hidden = false;
-  $('export-reveal').hidden = true;
-  $('export-cancel').textContent = 'Cancel';
-  $('export-dialog').showModal();
-}
-
-async function exportMovie(event) {
-  event.preventDefault();
-  if (exportBusy) return;
-  exportBusy = true;
-  const fields = [...$('export-form').querySelectorAll('select, input')];
-  for (const field of fields) field.disabled = true;
-  $('export-submit').disabled = true;
-  $('export-progress').hidden = false;
-  $('progress').value = 0;
-  $('export-percent').textContent = '';
-  $('export-progress-label').textContent = 'Choose a destination…';
-  $('export-cancel').textContent = 'Cancel export';
-  status('Exporting video…', true);
-  try {
-    const result = await bridge.export(project, {
-      size: $('export-size').value, fps: Number($('export-fps').value), quality: $('export-quality').value,
-      captions: $('export-captions').checked, loudness: $('export-loudness').checked
-    });
-    if (result.canceled) {
-      $('export-progress').hidden = true;
-      $('export-cancel').textContent = 'Cancel';
-      return;
-    }
-    exported = result.file;
-    $('export-progress-label').textContent = `Saved ${result.name}`;
-    $('export-submit').hidden = true;
-    $('export-reveal').hidden = false;
-    $('export-cancel').textContent = 'Done';
-    flash('Video exported.');
-    chime();
-  } catch (error) {
-    $('export-progress-label').textContent = message(error).split('\n').at(0).slice(0, 190);
-    $('export-cancel').textContent = 'Close';
-    flash(message(error), true);
-  } finally {
-    exportBusy = false;
-    $('export-submit').disabled = false;
-    for (const field of fields) field.disabled = false;
-    status('Ready');
-  }
-}
-
-function closeExport() {
-  if (exportBusy) {
-    $('export-progress-label').textContent = 'Cancelling…';
-    bridge.cancelExport();
-  } else $('export-dialog').close();
-}
+  return { project, assets, entries: allEntries, selectedClips, total, time, markers: (project.markers ?? []).filter(({ beat }) => !beat).map((mark) => mark.time).sort((a, b) => a - b) };
+} });
 
 // Fields where Space types a character or opens a list; anywhere else Space plays and pauses.
 const typingField = 'textarea,select,[contenteditable],input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=button])';
@@ -3190,7 +3126,6 @@ $('record').addEventListener('click', record);
 $('mark-beats').addEventListener('click', markBeats);
 $('detach-audio').addEventListener('click', detachAudio);
 $('save-cover').addEventListener('click', async () => {
-  if (exportBusy) return;
   pause();
   status('Saving the cover image…', true);
   try {
@@ -3532,13 +3467,8 @@ $('rename-form').addEventListener('submit', (event) => {
   $('rename-dialog').close();
 });
 for (const button of document.querySelectorAll('[data-close]')) {
-  button.addEventListener('click', () => button.dataset.close === 'export-dialog' ? closeExport() : $(button.dataset.close).close());
+  button.addEventListener('click', () => $(button.dataset.close).close());
 }
-$('export').addEventListener('click', showExport);
-$('export-form').addEventListener('submit', exportMovie);
-$('export-cancel').addEventListener('click', closeExport);
-$('export-reveal').addEventListener('click', () => { if (exported) bridge.reveal(exported); });
-$('export-dialog').addEventListener('cancel', (event) => { if (exportBusy) { event.preventDefault(); closeExport(); } });
 
 async function initialize() {
   const overlay = navigator.windowControlsOverlay;
@@ -3553,16 +3483,12 @@ async function initialize() {
   if (!bridge) { status('Open Cutroom using the desktop launcher.'); return; }
   bridge.fonts().then((names) => { registerFonts(names); titleEditor.refreshFonts(); captionPanel.refreshFonts(); }, () => {});
   bridge.onCaptionProgress(captionPanel.setProgress);
-  bridge.onProgress(({ fraction }) => {
-    $('progress').value = fraction;
-    $('export-percent').textContent = `${Math.round(fraction * 100)}%`;
-    $('export-progress-label').textContent = fraction >= 0.94 ? 'Finalizing MP4…' : 'Rendering timeline…';
-  });
+  bridge.onExports(exportPanel.show);
   bridge.onClose(async () => {
     if (closeBusy) return;
     closeBusy = true;
     try {
-      if (exportBusy) {
+      if (exportPanel.busy) {
         const choice = await confirmChoice({ heading: 'Stop exporting?', question: 'Closing Cutroom will cancel the export.',
           discard: 'Stop and close', canSave: false });
         if (choice !== 'discard') return;

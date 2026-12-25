@@ -89,8 +89,8 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
   };
 }
 
-// Bigger pictures than this play and scrub from a light copy.
-const heavy = (asset) => asset.kind === 'video' && asset.width * asset.height > 2000 * 1200;
+// Bigger pictures than this play and scrub from a light copy. So do HDR videos: their copy has the colors of the export.
+const heavy = (asset) => asset.kind === 'video' && (asset.hdr || asset.width * asset.height > 2000 * 1200);
 
 export function createPicturePreview(canvas, covers, makeProxy, notice, working = () => {}) {
   const paint = createPainter(canvas);

@@ -6,7 +6,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { base, ffmpeg, imageFormat, inputs } = require('./media.cjs');
+const { base, ffmpeg, imageFormat, inputs, toSdr } = require('./media.cjs');
 const { calmPath } = require('./track-motion.cjs');
 const { facePoints } = require('../renderer/face-points.js');
 const { faceRange } = require('../renderer/project-model.js');
@@ -76,10 +76,18 @@ const fitted = (asset, longest, step = 4) => {
   return [asset.width, asset.height].map((side) => Math.max(16, step * Math.round(side * factor / step)));
 };
 
+// Searches take turns, because an export may look for faces while the editor does.
+let lastSearch = Promise.resolve();
+function search(...wish) {
+  const work = lastSearch.then(() => searchNow(...wish));
+  lastSearch = work.catch(() => {});
+  return work;
+}
+
 // Runs one search over `count` frames of a file, starting at `from`.
-async function search(kind, asset, { from = 0, count = 1, fps = 30, width, height, ...settings }, { signal, advance = () => {}, out = async () => {} } = {}) {
+async function searchNow(kind, asset, { from = 0, count = 1, fps = 30, width, height, ...settings }, { signal, advance = () => {}, out = async () => {} } = {}) {
   need();
-  if (job) throw new Error('Another clip is being worked on. Wait for it to finish.');
+  if (signal?.aborted) throw new Error('Operation cancelled.');
   let child;
   let stop;
   let done = 0;
@@ -93,7 +101,7 @@ async function search(kind, asset, { from = 0, count = 1, fps = 30, width, heigh
     async out(data) { await out(data); job?.step(++done); },
     frames() {
       child = spawn(ffmpeg, [...base, ...(video ? ['-ss', from.toFixed(6)] : []), ...inputs, ...(asset.decoder ? ['-c:v', asset.decoder] : []), ...imageFormat(asset.file), '-i', asset.file, '-map', `0:${asset.videoIndex}`, '-an',
-        '-vf', [...(video ? ['setpts=PTS-STARTPTS', `fps=${fps}:start_time=0`, `tpad=stop=${count}:stop_mode=clone`] : []), `scale=${width}:${height}:flags=bicubic`, 'format=rgba'].join(','),
+        '-vf', [...(video ? ['setpts=PTS-STARTPTS', `fps=${fps}:start_time=0`, `tpad=stop=${count}:stop_mode=clone`] : []), `scale=${width}:${height}:flags=bicubic`, ...toSdr(asset), 'format=rgba'].join(','),
         '-frames:v', String(count), '-f', 'rawvideo', 'pipe:1'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
       child.once('error', stop);
       child.once('exit', (code) => { if (code) stop(new Error('This file could not be read.')); });

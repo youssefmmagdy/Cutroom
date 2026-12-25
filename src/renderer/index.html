@@ -39,6 +39,13 @@
     <span class="project-status" id="project-status" role="status"></span>
     <button class="button secondary" id="retry-save" hidden>Retry</button>
     <button class="button secondary" id="recover-save" hidden>Save as…</button>
+    <div class="export-control" hidden>
+      <button id="export-chip" class="button secondary export-chip" type="button" aria-expanded="false" aria-controls="export-list"><span id="export-chip-label"></span></button>
+      <div class="popup export-list" id="export-list" hidden>
+        <ul id="export-items"></ul>
+        <button class="text-button" id="export-clear" type="button">Clear finished</button>
+      </div>
+    </div>
     <div class="header-actions">
       <div class="undo-group">
         <button id="undo" class="icon-button" title="Undo (Ctrl Z)" aria-label="Undo"><i data-icon="undo"></i></button>
@@ -752,23 +759,23 @@
     <form id="export-form">
       <div class="dialog-heading"><span class="dialog-icon"><i data-icon="export"></i></span><h2>Export video</h2>
         <button class="icon-button dialog-close" type="button" data-close="export-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
-      <p class="dialog-note" id="export-summary"></p>
+      <p class="dialog-note" id="export-name"></p>
       <div class="export-fields">
-        <label>Format <span class="static-field">MP4 <small>H.264</small></span></label>
-        <label>Resolution <select id="export-size"><option value="source">Match first clip</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
-        <label>Frame rate <select id="export-fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
-        <label>Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
+        <label>Made for <select id="export-preset"><option value="own">My own settings</option><option value="reels">Instagram Reels</option><option value="tiktok">TikTok</option><option value="shorts">YouTube Shorts</option><option value="youtube">YouTube</option></select></label>
+        <label>Format <select id="export-format"><option value="mp4">MP4 (H.264)</option><option value="hevc">MP4, smaller file (HEVC)</option><option value="wav">Sound only, WAV</option><option value="mp3">Sound only, MP3</option></select></label>
+        <label class="export-picture">Resolution <select id="export-size"><option value="source">Canvas</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
+        <label class="export-picture">Frame rate <select id="export-fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
+        <label class="export-picture">Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
+        <label>Part <select id="export-part"><option value="all">The whole video</option><option value="selected">The selected clips</option><option value="marks">Between the markers at the playhead</option><option value="typed">From one time to another</option></select></label>
+        <div class="export-times" id="export-times" hidden><label>From <input id="export-from" inputmode="decimal" autocomplete="off" spellcheck="false"></label><label>to <input id="export-to" inputmode="decimal" autocomplete="off" spellcheck="false"></label></div>
       </div>
       <label class="export-caption-toggle" id="export-caption-row" hidden><input id="export-captions" type="checkbox" checked> Burn captions into the video</label>
       <label class="export-caption-toggle" title="One steady change of level, aimed at -14 LUFS"><input id="export-loudness" type="checkbox" checked> Set the loudness for social media</label>
-      <div id="export-progress" class="export-progress" hidden>
-        <div><span id="export-progress-label">Choose a destination…</span><strong id="export-percent"></strong></div>
-        <progress id="progress" max="1" value="0"></progress>
-      </div>
+      <p class="export-summary" id="export-summary" role="status"></p>
+      <p class="export-note" id="export-note" hidden></p>
       <div class="dialog-actions">
         <button class="button secondary" type="button" id="export-cancel">Cancel</button>
-        <button class="button primary" type="submit" id="export-submit"><i data-icon="export"></i>Save MP4</button>
-        <button class="button primary" type="button" id="export-reveal" hidden><i data-icon="folder"></i>Open folder</button>
+        <button class="button primary" type="submit" id="export-submit"><i data-icon="export"></i><span id="export-submit-label">Save MP4</span></button>
       </div>
     </form>
   </dialog>

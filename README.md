@@ -17,7 +17,14 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 3. To put a video on top of another, move the playhead over the main video and click **+** on the new one, or drop it on the upper part of the main row. With the playhead at the end of the main video, **+** continues it. Click the name of the main row first to add between its clips. Use the track controls to lock, mute, hide video, or change the order of the rows. Trimming or deleting a main-track clip closes the gap on that track. Enable **Ripple other tracks** to move later clips and captions along with the main edit.
 4. Set the format and the background of the video with the **Canvas** button under the preview, next to the mute button. Then select a clip to edit its transform, playback speed, or duration in the Inspector. Enable **Preserve pitch** to keep the original pitch when changing speed.
 5. Cutroom saves projects automatically. Use **Ctrl+S** for an immediate save, **Save as** for a copy, or **All projects** in the project menu to return home. New projects are stored in Cutroom’s app data. Edited projects from earlier releases are saved as upgraded copies. Use **Locate file** if a source moves.
-6. Click **Export video**, choose the resolution, frame rate, and quality, then save an H.264 MP4. Export composites the visible picture tracks in order and mixes the enabled audio.
+6. Click **Export video**, choose the settings, then save the file. Export composites the visible picture tracks in order and mixes the enabled audio.
+   - **Made for** fills in the settings for Instagram Reels, TikTok, YouTube Shorts or YouTube.
+   - **Format**: H.264 plays everywhere, HEVC makes a smaller file, and WAV or MP3 saves only the sound.
+   - **Resolution** goes up to 4K, and 4K footage keeps its full detail. The window tells you when your footage is smaller than the size you chose.
+   - **Part** exports the whole video, the selected clips, the part between two markers, or a time range that you type.
+   - You can keep editing, or open another project, while files are being made. The button at the top shows the progress, the time left and the files that wait. Each file shows the project as it was when you exported it.
+
+HDR videos from phones are converted to ordinary colors, in the preview and in the export, so they do not look gray and pale.
 
 Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP stills, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
 

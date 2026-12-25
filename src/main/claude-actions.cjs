@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
-const { base, ffmpeg, imageFormat, inputs, run } = require('./media.cjs');
+const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
 const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, workClip, workRange } = require('../renderer/project-model.js');
 const { sounds, templateSong } = require('../renderer/sound-library.js');
@@ -54,7 +54,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (asset) {
         const at = asset.kind === 'image' ? [] : ['-ss', Math.min(time, Math.max(0, asset.duration - 1.5 / (asset.fps || 30))).toFixed(3)];
         const fit = `scale='if(gt(iw,ih),min(${size},iw),-2)':'if(gt(iw,ih),-2,min(${size},ih))'`;
-        await run(ffmpeg, [...base, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-an', '-vf', fit, '-frames:v', '1', '-q:v', '4', file]);
+        await run(ffmpeg, [...base, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-an', '-vf', [fit, ...toSdr(asset)].join(','), '-frames:v', '1', '-q:v', '4', file]);
       } else await renderStill({ ...current.project, assets: current.assets, time, size, quality: 0.82, destination: file });
       return { label: `${round(time)} s`, data: (await fs.readFile(file)).toString('base64') };
     } finally { await fs.rm(file, { force: true }).catch(() => {}); }
@@ -233,15 +233,19 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (!await exists(file)) await fs.writeFile(file, await renderGraphic({ svg, width: Math.round(width), height: Math.round(height) }));
       return actions.import_media({ files: [file] });
     },
-    async export_video({ file, size, fps, quality, captions, loudness, hide_tracks: hide = [], show_tracks: show = [] }) {
-      await newFile(file, ['.mp4']);
+    async export_video({ file, size, fps, quality, hevc, from, to, captions, loudness, hide_tracks: hide = [], show_tracks: show = [] }) {
+      await newFile(file, ['.mp4', '.wav', '.mp3']);
       const { project: current } = await project();
+      const kind = path.extname(file).toLowerCase().slice(1);
+      const { duration } = evaluate(current);
+      const range = from === undefined && to === undefined ? undefined : { from: finite(from ?? 0, 'from', 0, duration), to: finite(to ?? duration, 'to', 0, round(duration) + 0.05) };
+      if (range && range.to <= range.from) throw new Error('to must be later than from.');
       const names = new Map(current.tracks.flatMap((track) => [[track.id, track.id], [track.name, track.id]]));
       for (const name of [...hide, ...show]) if (!names.has(name)) throw new Error(`There is no track "${name}".`);
       const [hidden, shown] = [hide, show].map((list) => new Set(list.map((name) => names.get(name))));
       const tracks = current.tracks.map((track) => hidden.has(track.id) ? { ...track, hidden: true, muted: true } : shown.has(track.id) ? { ...track, hidden: false, muted: false } : track);
       return begin('export', async (advance, controller) => {
-        await exportMovie({ ...current, tracks }, file, { size, fps, quality, captions, loudness }, advance, controller);
+        await exportMovie({ ...current, tracks }, file, { size, fps, quality, captions, loudness, range, format: kind === 'mp4' && hevc ? 'hevc' : kind }, advance, controller);
         return { file };
       });
     },

@@ -1,0 +1,99 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const { test } = require('node:test');
+const { encode, fixtures, probe } = require('../scripts/test-fixtures.cjs');
+const { makePreview } = require('../src/main/media.cjs');
+const { exportBytes, exportSize } = require('../src/renderer/project-model.js');
+
+const main = (clips) => [{ id: 'main', kind: 'video', clips }];
+const clip = (id, inPoint, out) => ({ id, assetId: id, in: inPoint, out, volume: 1 });
+const raw = (file, at, format = 'rgb24', filter = 'null') => encode(['-ss', String(at), '-i', file, '-frames:v', '1', '-vf', filter, '-f', 'rawvideo', '-pix_fmt', format, 'pipe:1']);
+// How far the colors of a picture are from gray.
+const colorful = (data) => { let sum = 0; for (let index = 0; index < data.length; index += 3) sum += Math.max(...data.subarray(index, index + 3)) - Math.min(...data.subarray(index, index + 3)); return sum / (data.length / 3); };
+const level = async (file, from, length) => { const data = await encode(['-ss', String(from), '-t', String(length), '-i', file, '-map', '0:a:0', '-ac', '1', '-f', 's16le', 'pipe:1']);
+  let sum = 0; for (let index = 0; index + 1 < data.length; index += 2) sum += (data.readInt16LE(index) / 32768) ** 2; return Math.sqrt(sum / (data.length / 2)); };
+
+test('sizes and estimates of an export', () => {
+  assert.deepEqual(exportSize([1080, 1920], '2160'), [2160, 3840]);
+  assert.deepEqual(exportSize([1920, 1080], '2160'), [3840, 2160]);
+  assert.deepEqual(exportSize([1080, 1920], '1080'), [1080, 1920]);
+  assert.deepEqual(exportSize([1080, 1350], 'source'), [1080, 1350]);
+  const video = { width: 1080, height: 1920, fps: 30, quality: 'high', seconds: 60 };
+  assert.ok(exportBytes({ ...video, format: 'hevc' }) < exportBytes({ ...video, format: 'mp4' }));
+  assert.equal(exportBytes({ format: 'mp3', seconds: 60 }), 2400000);
+});
+
+test('an HDR clip keeps its colors in light copies and exports', async (t) => {
+  const f = await fixtures(t);
+  const patches = 'color=0x2255cc:s=80x96:r=24:d=1[a];color=0xcc7733:s=80x96:r=24:d=1[b];[a][b]hstack,format=gbrpf32le';
+  await f.create('plain', 'mp4', ['-f', 'lavfi', '-i', patches, '-vf', 'zscale=m=bt709:r=tv,format=yuv420p', '-c:v', 'libx264', '-crf', '10',
+    '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709']);
+  await f.create('hdr', 'mp4', ['-f', 'lavfi', '-i', patches,
+    '-vf', 'zscale=tin=bt709:pin=bt709:min=gbr:t=linear:p=bt2020:m=gbr:npl=203,zscale=tin=linear:pin=bt2020:min=gbr:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le',
+    '-c:v', 'libx265', '-x265-params', 'log-level=error:crf=10', '-tag:v', 'hvc1', '-color_primaries', 'bt2020', '-color_trc', 'arib-std-b67', '-colorspace', 'bt2020nc']);
+  assert.equal(f.assets.get('hdr').hdr, 'hlg');
+  assert.equal(f.assets.get('plain').hdr, undefined);
+  const projects = ['plain', 'hdr'].map((id) => ({ tracks: main([clip(id, 0, 1)]) }));
+  const [plain, hdr] = await f.exports(projects);
+  const [before, after, untouched] = await Promise.all([raw(plain, 0.5), raw(hdr, 0.5), raw(f.assets.get('hdr').file, 0.5)]);
+  assert.ok(colorful(after) > colorful(before) * 0.75, `${colorful(after)} of ${colorful(before)}`);
+  assert.ok(colorful(after) > colorful(untouched) * 1.2, `${colorful(after)} against ${colorful(untouched)}`);
+  // The light copy for the preview and the cover have the same colors as the export.
+  await makePreview(f.assets.get('hdr'));
+  const copy = await raw(f.assets.get('hdr').proxy, 0.5);
+  assert.ok(Math.abs(colorful(copy) - colorful(after)) < 8, `${colorful(copy)} against ${colorful(after)}`);
+  const video = (await probe(f.assets.get('hdr').proxy)).streams.find(({ codec_type }) => codec_type === 'video');
+  assert.deepEqual([video.pix_fmt, video.color_transfer, video.color_space], ['yuv420p', 'bt709', 'bt709']);
+  // The left half is still blue and the right half still orange.
+  assert.ok(after[(48 * 160 + 40) * 3 + 2] > after[(48 * 160 + 40) * 3] + 60);
+  assert.ok(after[(48 * 160 + 120) * 3] > after[(48 * 160 + 120) * 3 + 2] + 60);
+});
+
+test('fine 4K detail survives an export in 4K', async (t) => {
+  const f = await fixtures(t);
+  await f.create('fine', 'mp4', ['-f', 'lavfi', '-i', "nullsrc=s=3840x2160:r=24:d=0.25,format=gray,geq=lum='if(mod(X,4)-1.5,if(lt(mod(X,4),2),225,30),225)'", '-vf', 'format=yuv420p',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '8', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709']);
+  const [movie] = await f.exports([{ canvas: { mode: 'custom', width: 1920, height: 1080 }, size: '2160', tracks: main([clip('fine', 0, 0.25)]) }]);
+  const { streams } = await probe(movie);
+  assert.deepEqual([streams[0].width, streams[0].height], [3840, 2160]);
+  const row = await raw(movie, 0.1, 'gray', 'crop=400:2:1720:1080');
+  const difference = Array.from({ length: 398 }, (_, index) => Math.abs(row[index] - row[index + 2])).reduce((sum, value) => sum + value, 0) / 398;
+  assert.ok(difference > 120, `lines differ by ${difference}`);
+});
+
+test('a part of the timeline has its own length, picture and sound', async (t) => {
+  const f = await fixtures(t);
+  // Red and silent for a second, then green with a tone, then blue and silent again.
+  await f.create('parts', 'mp4', ['-f', 'lavfi', '-i', 'color=red:s=160x96:r=24:d=1[a];color=lime:s=160x96:r=24:d=1[b];color=blue:s=160x96:r=24:d=1[c];[a][b][c]concat=n=3',
+    '-f', 'lavfi', '-i', "aevalsrc='if(between(t,1,2),0.3*sin(2*PI*440*t),0)':s=48000:d=3", '-c:v', 'libx264', '-crf', '10', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest']);
+  const project = { tracks: main([clip('parts', 0, 3)]) };
+  const files = await f.exports([
+    { ...project, range: { from: 1, to: 2 } }, { ...project, range: { from: 0.5, to: 1.5 } },
+    { ...project, format: 'wav', range: { from: 1, to: 2 } }, { ...project, format: 'mp3' }, { ...project, format: 'wav', loudnessTarget: -14, range: { from: 1, to: 2 } }
+  ]);
+  const seen = await Promise.all(files.map((file) => probe(file)));
+  assert.deepEqual(seen.map(({ format }) => Math.round(Number(format.duration) * 20) / 20).map((length) => Math.round(length)), [1, 1, 1, 3, 1]);
+  assert.equal(Number(seen[0].streams.find(({ codec_type }) => codec_type === 'video').nb_frames), 24);
+  assert.deepEqual(seen.slice(2).map(({ streams }) => streams.map(({ codec_name }) => codec_name).join()), ['pcm_s24le', 'mp3', 'pcm_s24le']);
+  const [first, last, early] = await Promise.all([raw(files[0], 0), raw(files[0], 0.95), raw(files[1], 0.1)]);
+  assert.ok(first[1] > 200 && first[0] < 60 && last[1] > 200 && last[2] < 60 && early[0] > 200);
+  // The tone starts at once in the first part, and after half a second in the second.
+  assert.ok(await level(files[0], 0.05, 0.4) > 0.1);
+  const [quiet, loud] = [await level(files[1], 0, 0.45), await level(files[1], 0.55, 0.4)];
+  assert.ok(quiet < 0.01 && loud > 0.1, `${quiet} then ${loud}`);
+  assert.ok(await level(files[2], 0.05, 0.9) > 0.1 && await level(files[3], 0.1, 0.7) < 0.01 && await level(files[3], 1.2, 0.6) > 0.1);
+  assert.ok(await level(files[4], 0.05, 0.9) > await level(files[2], 0.05, 0.9) * 0.6);
+});
+
+test('HEVC exports are smaller files that other programs can read', async (t) => {
+  const f = await fixtures(t);
+  await f.create('moving', 'mp4', ['-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=30:d=1', '-c:v', 'libx264', '-crf', '10', '-pix_fmt', 'yuv420p']);
+  const project = { canvas: { mode: 'custom', width: 1280, height: 720 }, fps: 30, tracks: main([clip('moving', 0, 1)]) };
+  const files = await f.exports([{ ...project, format: 'hevc' }, project]);
+  const [video] = (await probe(files[0])).streams;
+  assert.deepEqual([video.codec_name, video.codec_tag_string, video.width, Number(video.nb_frames), video.color_space], ['hevc', 'hvc1', 1280, 30, 'bt709']);
+  const [small, large] = await Promise.all(files.map(async (file) => (await fs.stat(file)).size));
+  assert.ok(small < large, `${small} against ${large}`);
+  const [one, other] = await Promise.all(files.map((file) => raw(file, 0.5, 'gray')));
+  assert.ok(one.reduce((sum, value, index) => sum + Math.abs(value - other[index]), 0) / one.length < 4);
+});

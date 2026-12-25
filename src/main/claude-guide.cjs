@@ -41,7 +41,7 @@ You and the user work on the same timeline. Their cut and their changes come fir
 4. Say in a few lines what you plan: captions, zooms, sounds, color, cards. Ask only about things you cannot know, above all the exact words.
 5. Edit in small, named steps: captions, then color, then zooms, then sounds, then cards. The user can undo each step alone.
 6. look at the frames you changed, at the start, the middle and the end of each item.
-7. Show the user a few numbered stills and wait for their yes before a full export.
+7. Show the user a few numbered stills and wait for their yes before a full export. To check one moment with its sound, export a short part with from and to. The user can keep editing while a file is made.
 8. For a later fix, change that item only. Do not rebuild what they already approved.
 
 ## Rules that hold in every project

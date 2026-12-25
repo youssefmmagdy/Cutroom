@@ -3,7 +3,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { base, ffmpeg, imageFormat, inputs, progressReader, run } = require('./media.cjs');
+const { base, ffmpeg, imageFormat, inputs, progressReader, run, toSdr } = require('./media.cjs');
 const { feed, matteSize, personMatte } = require('./people.cjs');
 const { cleanWork } = require('../renderer/project-model.js');
 
@@ -23,7 +23,7 @@ async function steadyPicture(asset, from, count, fps, { steady = 0, noise = 0, f
   if (steady) await run(ffmpeg, [...base, ...picture(asset, from, seconds + 2 / fps), '-vf', `${evenFrames(fps, count)},vidstabdetect=shakiness=8:accuracy=15:result=moves.trf`,
     '-progress', 'pipe:1', '-f', 'null', '-'], { quiet: true, signal, cwd: folder, onOutput: reader(0, 0.4) });
   const still = steady ? [`vidstabtransform=input=moves.trf:smoothing=${[0, 8, 20, 45][steady]}:optzoom=1:interpol=bicubic`] : [];
-  await encode([...picture(asset, from, seconds + 2 / fps), '-vf', [evenFrames(fps, count), ...still, ...clean, 'setsar=1'].join(','), ...videoOut], file,
+  await encode([...picture(asset, from, seconds + 2 / fps), '-vf', [evenFrames(fps, count), ...toSdr(asset), ...still, ...clean, 'setsar=1'].join(','), ...videoOut], file,
     { signal, cwd: folder, onOutput: reader(steady ? 0.4 : 0, steady ? 0.6 : 1) });
 }
 
@@ -41,7 +41,7 @@ async function smoothPicture(asset, from, count, fps, times, folder, file, { sig
       const frames = Math.min(size, count - start);
       const lead = Math.min(2, start);
       const total = lead + frames + Math.min(3, count - start - frames);
-      const filters = [evenFrames(fps, total), 'tpad=stop=3:stop_mode=clone', `minterpolate=fps=${fps * times}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`,
+      const filters = [evenFrames(fps, total), ...toSdr(asset), 'tpad=stop=3:stop_mode=clone', `minterpolate=fps=${fps * times}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`,
         `trim=start_frame=${lead * times}:end_frame=${(lead + frames) * times}`, `setpts=N/(${fps * times}*TB)`, 'setsar=1'];
       await run(ffmpeg, [...base, ...picture(asset, Math.max(0, from + (start - lead) / fps), (total + 2) / fps), '-vf', filters.join(','), ...videoOut, path.join(folder, `smooth-${part}.mp4`)], { quiet: true, signal });
       advance(++done / parts.length);
@@ -64,7 +64,7 @@ async function backwardsPicture(asset, from, count, fps, folder, file, { signal,
   for (let start = first; start >= 0; start -= size) {
     const frames = Math.min(size, count - start);
     names.push(`back-${names.length}.mp4`);
-    await run(ffmpeg, [...base, ...picture(asset, from + start / fps, (frames + 2) / fps), '-vf', `${evenFrames(fps, frames)},reverse,setpts=N/(${fps}*TB),setsar=1`,
+    await run(ffmpeg, [...base, ...picture(asset, from + start / fps, (frames + 2) / fps), '-vf', [evenFrames(fps, frames), ...toSdr(asset), `reverse,setpts=N/(${fps}*TB),setsar=1`].join(','),
       ...videoOut, path.join(folder, names.at(-1))], { quiet: true, signal });
     advance(names.length / (first / size + 1));
   }
@@ -84,7 +84,7 @@ async function personPicture(asset, from, count, fps, target, { signal, advance 
   const written = run(ffmpeg, [...base, ...(still ? [...inputs, ...imageFormat(asset.file), '-i', asset.file] : ['-ss', from.toFixed(6), '-t', ((count + 2) / fps).toFixed(6), ...inputs, '-i', asset.file]),
     '-f', 'rawvideo', '-pix_fmt', 'gray', '-video_size', `${width}x${height}`, '-framerate', String(fps), '-i', 'pipe:0', '-an',
     '-filter_complex', still ? `[0:${asset.videoIndex}]scale=${asset.width}:${asset.height},format=rgb24[seen];[1:v]scale=${asset.width}:${asset.height}:flags=bicubic,format=gray[shape];[seen][shape]alphamerge,format=rgba[out]`
-      : `[0:${asset.videoIndex}]${evenFrames(fps, count)},scale=${w}:${h}:flags=bicubic${asset.matrix ? `:in_color_matrix=${asset.matrix}` : ''}:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p[seen];`
+      : `[0:${asset.videoIndex}]${evenFrames(fps, count)},${asset.hdr ? [`scale=${w}:${h}:flags=bicubic`, ...toSdr(asset)].join(',') : `scale=${w}:${h}:flags=bicubic${asset.matrix ? `:in_color_matrix=${asset.matrix}` : ''}:out_color_matrix=bt709:out_range=tv`},setsar=1,format=yuv420p[seen];`
         + `[1:v]scale=${w}:${h}:flags=bicubic,format=gray[shape];[seen][shape]alphamerge,format=yuva420p[out]`,
     '-map', '[out]', '-frames:v', String(count), ...(still ? [] : ['-c:v', 'libvpx-vp9', '-crf', '20', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '7', '-row-mt', '1', '-tile-columns', '2', '-auto-alt-ref', '0', '-g', '15',
       '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']), target], { quiet: true, signal: both, onStart(started) { child = started; } });
@@ -149,7 +149,7 @@ async function workedCopy(asset, from, to, wanted, folder, { signal, advance = (
         await step(target, { signal, advance: (part) => advance((before + weight * part) / total * 0.97) });
         before += weight;
         if (index) await fs.rm(source.file, { force: true });
-        source = { ...asset, file: target, videoIndex: 0, decoder: undefined };
+        source = { ...asset, file: target, videoIndex: 0, decoder: undefined, hdr: undefined };
         start = 0;
       }
     }

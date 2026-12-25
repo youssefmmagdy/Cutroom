@@ -7,21 +7,11 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { readyFaces } = require('./people.cjs');
-const { base, ffmpeg, inputs, limiter, mixAudio, progressReader, run, silentAudio } = require('./media.cjs');
-const { audioStems, canvasSize, cleanCurve, defaultCanvas, evaluate, speedPieces } = require('../renderer/project-model.js');
+const { base, ffmpeg, inputs, limiter, mixAudio, progressReader, run, silentAudio, toSdr } = require('./media.cjs');
+const { audioStems, canvasSize, cleanCurve, clipLength, defaultCanvas, evaluate, exportSize, speedPieces, videoBitrate } = require('../renderer/project-model.js');
 
 const origin = 'cutroom://editor/';
-const even = (number) => Math.max(2, Math.round(number / 2) * 2);
 const jobs = new Map();
-
-function resolution([canvasWidth, canvasHeight], size) {
-  const ratio = canvasWidth / canvasHeight;
-  // A number is the longest side.
-  if (Number.isFinite(size)) return [canvasWidth, canvasHeight].map((side) => even(side * size / Math.max(canvasWidth, canvasHeight)));
-  if (size === 'source') return [even(canvasWidth), even(canvasHeight)];
-  const height = size === '1080' ? 1080 : 720;
-  return ratio >= 1 ? [Math.min(height * 4, even(height * ratio)), height] : [height, Math.min(height * 4, even(height / ratio))];
-}
 
 async function hiddenPage(file, width = 800, height = 600) {
   const window = new BrowserWindow({ show: false, width, height, transparent: true, frame: false,
@@ -105,13 +95,13 @@ async function* decodeFrom(job, asset, { w, h, count, fps, speed, curve, time, f
     'tpad=stop_mode=clone:stop_duration=3600'];
   const matrix = asset.matrix ? `in_color_matrix=${asset.matrix}:` : '';
   const pixels = format === 'RGBA' ? 'format=rgba' : 'format=nv12';
-  const scale = `scale=${w}:${h}:flags=bicubic:${format === 'RGBA' ? matrix.slice(0, -1) || 'eval=init' : `${matrix}out_color_matrix=bt709:out_range=tv`}`;
+  const scale = asset.hdr ? [`scale=${w}:${h}:flags=bicubic`, ...toSdr(asset)].join(',') : `scale=${w}:${h}:flags=bicubic:${format === 'RGBA' ? matrix.slice(0, -1) || 'eval=init' : `${matrix}out_color_matrix=bt709:out_range=tv`}`;
   const output = ['-an', '-frames:v', String(count), '-f', 'rawvideo', 'pipe:1'];
   const software = [...inputs, ...(asset.decoder ? ['-c:v', asset.decoder] : []), '-ss', time.toFixed(6), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
     '-vf', [...timing, scale, pixels].join(','), ...output];
   const hardware = ['-hwaccel', 'd3d11va', '-hwaccel_output_format', 'd3d11', ...software.slice(0, software.indexOf('-vf')),
     '-vf', ['hwmap=derive_device=qsv', 'format=qsv', `vpp_qsv=w=${w}:h=${h}:scale_mode=hq`, 'hwdownload', 'format=nv12', ...timing].join(','), ...output];
-  const attempts = asset.accelerated && job.hardware && w < asset.width && format === 'NV12' ? [hardware, software] : [software];
+  const attempts = asset.accelerated && job.hardware && w <= asset.width && format === 'NV12' ? [hardware, software] : [software];
   for (const [index, args] of attempts.entries()) {
     const child = spawn(ffmpeg, [...base, ...args], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     job.children.add(child);
@@ -215,7 +205,7 @@ async function inPage(call, { project, assets, output, signal, advance = () => {
 
 function sceneOf(project, assets, size, fps) {
   const canvas = canvasSize(project, assets);
-  const [width, height] = resolution(canvas, size);
+  const [width, height] = exportSize(canvas, size);
   const { duration, entries } = evaluate(project);
   const { tracks, transitions, captions = [], captionStyle, captionLayout, captionAppearance } = project;
   const { background } = project.canvas ?? defaultCanvas;
@@ -247,37 +237,84 @@ async function loudnessFilters(file, target, signal) {
   return [`volume=${gain.toFixed(2)}dB`, peaks];
 }
 
-// Bits for each pixel of each frame.
-const bitDensity = { high: 0.24, standard: 0.13, small: 0.055 };
+// The range is a part of the timeline, in seconds. The frames of a partial export are the same ones as in the whole video.
+function frameRange(range, frames, fps) {
+  const first = range ? Math.max(0, Math.min(frames - 1, Math.round(range.from * fps))) : 0;
+  const last = range ? Math.max(first + 1, Math.min(frames, Math.round(range.to * fps))) : frames;
+  return { first, last };
+}
 
-async function renderMovie({ assets, size, fps, quality, loudnessTarget, destination, signal, advance, ...wanted }) {
+// The sound of the timeline as one file, with the filters that bring it to its level. Nothing when it is silent.
+async function soundOf({ project, assets, staging, duration, from, length, loudnessTarget, signal, advance = () => {} }) {
+  const stems = audioStems(evaluate(project).entries, assets).filter((clip) => clip.start < from + length && clip.start + clipLength(clip) > from);
+  let mixed = await mixAudio({ stems, assets, staging, duration, signal, advance });
+  if (!mixed) return {};
+  if (from || length < duration - 0.0005) {
+    const part = path.join(staging, 'part.wav');
+    await run(ffmpeg, [...base, '-ss', from.toFixed(6), '-t', length.toFixed(6), '-i', mixed, '-c:a', 'pcm_f32le', '-rf64', 'auto', part], { signal });
+    mixed = part;
+  }
+  return { mixed, filters: loudnessTarget ? await loudnessFilters(mixed, loudnessTarget, signal) : [limiter] };
+}
+
+const soundFormats = { wav: ['-c:a', 'pcm_s24le', '-rf64', 'auto'], mp3: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'] };
+
+// Only the sound of the timeline, for a podcast or another program.
+async function renderSound({ assets, format, fps = 30, range, loudnessTarget, destination, signal, advance, ...project }) {
+  if (!Object.hasOwn(soundFormats, format)) throw new Error('Choose WAV or MP3.');
+  const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
+  const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.${format}`);
+  const frames = Math.max(1, Math.round(evaluate(project).duration * fps));
+  const { first, last } = frameRange(range, frames, fps);
+  try {
+    const { mixed, filters } = await soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length: (last - first) / fps, loudnessTarget, signal,
+      advance: (part) => advance(part * 0.8) });
+    if (!mixed) throw new Error('There is no sound in this part of the timeline.');
+    await run(ffmpeg, [...base, '-i', mixed, '-af', [...filters, 'aresample=48000'].join(','), ...soundFormats[format], output], { signal });
+    await fs.rename(output, destination);
+    advance(1);
+  } finally { await Promise.allSettled([fs.rm(staging, { recursive: true, force: true }), fs.rm(output, { force: true })]); }
+}
+
+// The page's own encoder makes HEVC in few sizes, so FFmpeg turns a nearly perfect H.264 file into it, on the graphics chip where it can.
+const hevcEncoders = [['hevc_qsv', '-preset', 'medium'], ['hevc_nvenc', '-preset', 'p5'], ['hevc_amf', '-quality', 'quality'], ['libx265', '-preset', 'fast', '-x265-params', 'log-level=error']];
+
+async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, loudnessTarget, destination, signal, advance, ...wanted }) {
+  if (Object.hasOwn(soundFormats, format)) return renderSound({ ...wanted, assets, format, fps, range, loudnessTarget, destination, signal, advance });
   const project = await readyFaces(wanted, assets, signal);
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.mp4`);
   const scene = sceneOf(project, assets, size, fps);
   const { width, height, frames } = scene;
-  const length = frames / fps;
+  const { first, last } = frameRange(range, frames, fps);
+  const length = (last - first) / fps;
+  const hevc = format === 'hevc';
+  const bitrate = videoBitrate({ width, height, fps, quality, format });
+  const drawn = hevc ? 0.65 : 0.95;
   const video = path.join(staging, 'video.h264');
-  const stems = audioStems(evaluate(project).entries, assets);
   const stop = new AbortController();
   const cancel = () => stop.abort();
   signal?.addEventListener('abort', cancel, { once: true });
   if (signal?.aborted) cancel();
   try {
-    async function sound() {
-      const mixed = await mixAudio({ stems, assets, staging, duration: length, signal: stop.signal, advance() {} });
-      return { mixed, filters: mixed && (loudnessTarget ? await loudnessFilters(mixed, loudnessTarget, stop.signal) : [limiter]) };
-    }
-    const picture = inPage('renderVideo', { ...scene, output: video, fps, first: 0, last: frames, signal: stop.signal,
-      bitrate: Math.round(width * height * fps * (bitDensity[quality] ?? bitDensity.standard)),
-      advance: (frame) => advance(Math.min(1, frame / frames) * 0.95) });
-    const [{ mixed, filters }] = await Promise.all([sound(), picture].map((work) => work.catch((error) => { cancel(); throw error; })));
-    await run(ffmpeg, [...base, '-fflags', '+genpts', '-r', String(fps), '-f', 'h264', '-i', video,
+    const sound = soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length, loudnessTarget, signal: stop.signal });
+    const picture = inPage('renderVideo', { ...scene, output: video, fps, first, last, signal: stop.signal,
+      bitrate: hevc ? Math.min(240e6, Math.max(bitrate * 3, width * height * fps * 0.5)) : bitrate,
+      advance: (frame) => advance(Math.max(0, Math.min(1, (frame - first) / (last - first))) * drawn) });
+    const [{ mixed, filters }] = await Promise.all([sound, picture].map((work) => work.catch((error) => { cancel(); throw error; })));
+    const pack = (encoding) => run(ffmpeg, [...base, '-fflags', '+genpts', '-r', String(fps), '-f', 'h264', '-i', video,
       ...(mixed ? ['-i', mixed] : silentAudio(length)), '-map', '0:v:0', '-map', '1:a:0', ...(mixed ? ['-af', filters.join(',')] : []),
-      '-c:v', 'copy', '-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0',
+      ...encoding, '-bsf:v', `${hevc ? 'hevc' : 'h264'}_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0`,
       '-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', output], {
-      signal, onOutput: progressReader((time) => advance(0.95 + Math.min(1, time / length) * 0.04))
+      signal, onOutput: progressReader((time) => advance(drawn + Math.min(1, time / length) * (0.99 - drawn)))
     });
+    if (!hevc) await pack(['-c:v', 'copy']);
+    else for (const [index, encoder] of hevcEncoders.entries()) {
+      try {
+        await pack(['-c:v', ...encoder, '-pix_fmt', encoder[0] === 'libx265' ? 'yuv420p' : 'nv12', '-b:v', String(bitrate), '-maxrate', String(bitrate * 2), '-bufsize', String(bitrate * 2), '-g', String(fps * 2), '-tag:v', 'hvc1']);
+        break;
+      } catch (error) { if (signal?.aborted || index === hevcEncoders.length - 1) throw error; }
+    }
     if (signal?.aborted) throw new Error('Operation cancelled.');
     await fs.rename(output, destination);
     advance(1);

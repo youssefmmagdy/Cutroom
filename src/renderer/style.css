@@ -555,8 +555,24 @@ select, .static-field, .rename-field input { min-height: 31px; padding: 5px 8px;
 .static-field { display: flex; align-items: center; gap: 8px; }
 .static-field small { color: #9ca895; font: 10px var(--mono); }
 .dialog-actions { display: flex; align-items: center; justify-content: flex-end; gap: 7px; margin-top: 19px; }
-.export-progress { padding: 9px 0 0; }
-.export-progress div { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; color: #b9c7b1; }
+.export-times { display: flex; justify-content: flex-end; gap: 8px; }
+.export-fields .export-times label { display: flex; gap: 6px; }
+.export-times input { width: 86px; min-height: 31px; padding: 5px 8px; font-family: var(--mono); }
+.export-summary { margin: 14px 0 0; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.export-note { margin: 6px 0 0; color: #dfc578; line-height: 1.45; }
+.export-control { position: relative; margin-left: auto; -webkit-app-region: no-drag; }
+.export-control:not([hidden]) + .header-actions { margin-left: 0; }
+.export-chip { font-variant-numeric: tabular-nums; background-image: linear-gradient(#4c6136, #4c6136); background-repeat: no-repeat; background-size: calc(var(--done, 0) * 100%) 100%; }
+.export-chip.failed { background-image: linear-gradient(#5d3a31, #5d3a31); }
+.popup.export-list { inset: 42px 0 auto auto; z-index: 20; width: 330px; padding: 6px 10px 10px; }
+.export-list ul { margin: 0; padding: 0; list-style: none; max-height: 46vh; overflow: auto; }
+.export-item { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.export-item > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.export-item strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.export-item span { color: var(--muted); font-size: 11px; }
+.export-item.failed span { color: #f0b7a8; }
+.export-list .icon-button { width: 31px; min-height: 30px; padding: 5px; }
+.export-list .text-button { width: auto; min-height: 26px; margin-top: 6px; padding: 0; }
 progress { width: 100%; height: 6px; appearance: none; }
 progress::-webkit-progress-bar { background: #363f33; border-radius: 5px; }
 progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; }
