@@ -750,6 +750,7 @@ export function createTimeline(callbacks) {
       const together = partners(clip.id).size > 1 && callbacks.simulate(() => callbacks.trim(clip.id, edge, dragging.value));
       if (together) render(together, undefined, true); else render(callbacks.state(), draft, true);
       callbacks.trimPreview(clip.id, edge, dragging.value);
+      callbacks.tip(`${clipLength(draft).toFixed(2)} s`, event);
     }
     // The picture inside a clip moves, and the clip stays where it is.
     if (dragging.kind === 'slip' && (dragging.moved || Math.abs(delta) > 2)) {
