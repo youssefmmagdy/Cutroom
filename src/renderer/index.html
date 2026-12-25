@@ -336,8 +336,9 @@
         </fieldset>
         <fieldset class="clip-settings" id="keep-settings" hidden>
           <legend>Reframe</legend>
-          <button type="button" class="button secondary" id="keep-pick">Keep something in the middle</button>
-          <p class="layer-hint">Good for turning a wide video into a tall one. Click on a person or a thing, and the picture moves with it.</p>
+          <div class="follow-row"><button type="button" class="button secondary" id="keep-person">Keep the person in the middle</button>
+          <button type="button" class="button secondary" id="keep-pick">Keep something else in the middle</button></div>
+          <p class="layer-hint">Good for turning a wide video into a tall one. The first button finds the person by itself. With the second one, click on a thing and the picture moves with it.</p>
         </fieldset>
         <fieldset class="clip-settings" id="keyframe-settings" hidden>
           <legend>Transform keyframes</legend>
@@ -371,11 +372,33 @@
             <p class="layer-hint">Drag the mask on the preview to move it, and its corners to change its size.</p>
           </div>
         </fieldset>
+        <fieldset class="clip-settings" id="person-settings" hidden>
+          <legend>Person</legend>
+          <label class="check-setting" title="Finds the people in the picture, without a green screen"><input id="person-cut" type="checkbox"> Remove the background</label>
+          <p class="layer-hint">Takes about two to four seconds for each second of video, and everything stays on this computer. Put the clip on a row above the new background.</p>
+          <div class="clip-fields" id="person-behind">
+            <label>Behind the person <select id="person-kind"></select></label>
+            <button type="button" class="button secondary" id="person-add" title="Puts a copy of the person on a row above, so things fit in between">Add</button>
+          </div>
+        </fieldset>
         <fieldset class="clip-settings" id="cutout-settings" hidden>
-          <legend>Cutout</legend>
+          <legend>Green screen and outline</legend>
           <div class="clip-fields"><label>Remove <select id="key-color"><option value="">Nothing</option><option value="green">Green screen</option><option value="blue">Blue screen</option></select></label></div>
           <label class="slider-row" id="key-strength-row">Strength <input type="range" id="key-strength" min="0" max="100" step="1"><output></output></label>
           <p class="layer-hint">For footage filmed in front of a green or blue screen. Put it on a row above the new background.</p>
+          <div class="clip-fields" id="outline-fields">
+            <label title="Around what is left of the picture">Outline <select id="outline-kind"><option value="">None</option></select></label>
+            <label data-outline>Color <input id="outline-color" type="color"></label>
+          </div>
+          <label class="slider-row" data-outline>Width <input type="range" id="outline-size" min="5" max="100" step="1"><output></output></label>
+        </fieldset>
+        <fieldset class="clip-settings" id="face-settings" hidden>
+          <legend>Faces</legend>
+          <div id="face-touches"></div>
+          <div class="clip-fields" id="face-color-row"><label>Color <select id="face-color"></select></label></div>
+          <div class="clip-fields"><label title="Hides every face in the clip">Hide faces <select id="face-cover"><option value="">No</option></select></label></div>
+          <label class="slider-row" id="face-strength-row">Strength <input type="range" id="face-strength" min="0" max="100" step="1"><output></output></label>
+          <p class="layer-hint">Works on every face in the clip and stays on them while they move. Look through the whole clip before you share it if a face must stay hidden.</p>
         </fieldset>
         <fieldset class="clip-settings" id="motion-settings" hidden>
           <legend>Clip animation</legend>

@@ -4,9 +4,9 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
-const { base, ffmpeg, inputs, run } = require('./media.cjs');
+const { base, ffmpeg, imageFormat, inputs, run } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
-const { cleanWork, elapsedAt, evaluate, isFrozen, workRange } = require('../renderer/project-model.js');
+const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, workClip, workRange } = require('../renderer/project-model.js');
 const { sounds } = require('../renderer/sound-library.js');
 const { shapesIn, videoTemplates } = require('../renderer/templates.js');
 
@@ -28,7 +28,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, shapeAsset, workMedia, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, shapeAsset, workMedia, findPeople, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -54,7 +54,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (asset) {
         const at = asset.kind === 'image' ? [] : ['-ss', Math.min(time, Math.max(0, asset.duration - 1.5 / (asset.fps || 30))).toFixed(3)];
         const fit = `scale='if(gt(iw,ih),min(${size},iw),-2)':'if(gt(iw,ih),-2,min(${size},ih))'`;
-        await run(ffmpeg, [...base, ...inputs, ...at, '-i', asset.file, '-an', '-vf', fit, '-frames:v', '1', '-q:v', '4', file]);
+        await run(ffmpeg, [...base, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-an', '-vf', fit, '-frames:v', '1', '-q:v', '4', file]);
       } else await renderStill({ ...current.project, assets: current.assets, time, size, quality: 0.82, destination: file });
       return { label: `${round(time)} s`, data: (await fs.readFile(file)).toString('base64') };
     } finally { await fs.rm(file, { force: true }).catch(() => {}); }
@@ -83,18 +83,28 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
 
   // Work that needs a new file for the clip. Everything asked for so far is done again from the original.
   async function rework(id, revision, change, summary) {
+    // Touch-ups of faces need the places of the faces in the new file.
+    const facesIn = async (clip, assetId, controller) => {
+      if (!clip.face) return {};
+      const range = faceRange(clip, media().get(assetId));
+      return { face: await findPeople(assetId, range, controller).then(({ key }) => key, () => null) };
+    };
     const { project: current } = await project();
     const clip = current.tracks.flatMap((track) => track.clips).find((item) => item.id === id && item.assetId);
     if (!clip || clip.freeze !== undefined) throw new Error(`There is no video or sound clip with id "${id}".`);
     const work = cleanWork(change(clip.work ?? {}));
     if (JSON.stringify(work) === JSON.stringify(clip.work)) return { revision, note: 'The clip is like that already.' };
-    if (!work) return ask('edit', { revision, summary, edits: [{ do: 'work', id }], assets: [] });
     const { assetId, in: from, out: to } = workRange(clip);
     if (!media().get(assetId) || media().get(assetId).missing) throw new Error('The original file of this clip is missing.');
+    const finish = async (found, edit, assets) => ({ ...await ask('edit', { revision, summary, edits: [{ do: 'work', id, ...edit, ...found }], assets }),
+      ...(found.face === null && { warning: 'No face was found in the new version, so its face settings are gone. Hidden faces are not hidden any more. Tell the user.' }) });
+    const undone = async (controller) => finish(await facesIn(workClip(clip), assetId, controller), {}, []);
+    if (!work && !clip.face) return undone();
     return begin('clip', async (advance, controller) => {
+      if (!work) return undone(controller);
       const { imported: [copy], errors } = await workMedia(assetId, from, to, work, controller, advance);
       if (!copy) throw new Error(errors[0]);
-      return ask('edit', { revision, summary, edits: [{ do: 'work', id, copy: copy.id, work }], assets: [copy] });
+      return finish(await facesIn(workClip(clip, work, copy), copy.id, controller), { copy: copy.id, work }, [copy]);
     });
   }
 
@@ -117,11 +127,13 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       return ask('edit', { revision, summary: summary.trim().slice(0, 200), edits, assets: known });
     },
     reverse_clip: ({ id, revision }) => rework(id, revision, (work) => ({ ...work, reverse: !work.reverse }), 'Play a clip backwards or forwards'),
-    improve_clip: ({ id, revision, stabilize, reduce_noise: noise, reduce_flicker: flicker, smooth_slow_motion: smooth }) => rework(id, revision,
+    improve_clip: ({ id, revision, stabilize, reduce_noise: noise, reduce_flicker: flicker, smooth_slow_motion: smooth, remove_background: person }) => rework(id, revision,
       (work) => ({ ...work, ...(stabilize !== undefined && { steady: stabilize }), ...(noise !== undefined && { noise }),
-        ...(flicker !== undefined && { flicker }), ...(smooth !== undefined && { smooth: smooth ? 2 : undefined }) }), 'Improve the picture of a clip'),
+        ...(flicker !== undefined && { flicker }), ...(smooth !== undefined && { smooth: smooth ? 2 : undefined }), ...(person !== undefined && { person }) }), 'Improve the picture of a clip'),
     // Following and matching run in the editor window, which knows what is on screen where.
     follow: ({ revision, ...task }) => begin('follow', () => ask('follow', { revision, task })),
+    retouch_faces: ({ revision, ...task }) => begin('faces', () => ask('faces', { revision, task })),
+    put_behind_person: ({ revision, ...task }) => begin('person', () => ask('behind', { revision, task })),
     match_color: ({ revision, ...task }) => ask('match', { revision, task }),
     async speak({ text, voice, speed = 1 }) {
       const list = await voices(true);

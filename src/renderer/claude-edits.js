@@ -6,7 +6,7 @@ import { addTrack, adjustRipple, animatedProperties, blendModes, canvasSize, cle
   colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, freezeClip, isFrozen, isLayerKind,
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, splitClip, trackEntries, transitionKinds,
-  transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+  cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { shapeInks, shapeNames } from './shape-library.js';
 import { sounds, startingVolume } from './sound-library.js';
@@ -102,7 +102,7 @@ function describeClip({ clip, track, start, end }, assets) {
     transform: Object.keys(changed).length ? changed : undefined,
     animate: many ? `${clip.keyframes.length} points, made by reframing` : clip.keyframes?.map(({ time, ...values }) => ({ at: round(start + elapsedAt(clip, time)), ...values })),
     color: Object.entries(neutralColor).some(([key, value]) => color[key] !== value) ? color : undefined, grade: clip.grade,
-    mask: clip.mask && { ...mask, ...(follow && { follows_something: true }) }, follows_something: clip.follow && true, blend: clip.blend, cutout: clip.key, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop, motion_blur: clip.motionBlur });
+    mask: clip.mask && { ...mask, ...(follow && { follows_something: true }) }, follows_something: clip.follow && true, blend: clip.blend, cutout: clip.key, outline: clip.outline, faces: clip.face && (({ key, ...face }) => face)(clip.face), background_removed: clip.work?.person, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop, motion_blur: clip.motionBlur });
 }
 
 const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), text: cue.text,
@@ -146,7 +146,7 @@ export function changesBetween(before, after) {
   return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
 }
 
-const clipFields = ['volume', 'muted', 'speed', 'speed_curve', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'enter', 'leave', 'repeat', 'motion_blur'];
+const clipFields = ['volume', 'muted', 'speed', 'speed_curve', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur'];
 const editFields = {
   add_captions: ['captions'],
   add_text: ['text', 'start', 'end', 'line2_at', 'preset', 'look', 'track'],
@@ -160,7 +160,7 @@ const editFields = {
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
   freeze: ['at', 'length', 'id'],
-  work: ['id', 'copy', 'work'],
+  work: ['id', 'copy', 'work', 'face'],
   set_markers: ['times', 'beats'],
   set_canvas: ['width', 'height', 'background'],
   set_transition: ['after', 'kind', 'duration'],
@@ -288,7 +288,7 @@ export function applyEdits(original, assets, edits) {
     if (edit.fade_in !== undefined) next.fadeIn = number(edit.fade_in, 'fade_in');
     if (edit.fade_out !== undefined) next.fadeOut = number(edit.fade_out, 'fade_out');
     if (kind !== 'video') {
-      for (const key of ['place', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'enter', 'leave', 'repeat', 'motion_blur']) if (edit[key] !== undefined) fail(`${key} is only for video and images.`);
+      for (const key of ['place', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur']) if (edit[key] !== undefined) fail(`${key} is only for video and images.`);
       return next;
     }
     if (edit.place !== undefined) {
@@ -323,6 +323,14 @@ export function applyEdits(original, assets, edits) {
       known(['color', 'strength'], edit.cutout ?? {}, 'cutout');
       if (edit.cutout && !['green', 'blue'].includes(edit.cutout.color)) fail('cutout.color must be green or blue, the color of the screen behind the subject.');
       next.key = edit.cutout === null ? undefined : { color: edit.cutout.color, strength: number(edit.cutout.strength ?? 0.4, 'cutout.strength', 0, 1) };
+    }
+    if (edit.outline !== undefined) {
+      known(['kind', 'color', 'size'], edit.outline ?? {}, 'outline');
+      const outline = edit.outline && { ...next.outline, ...edit.outline };
+      if (outline && !Object.hasOwn(outlineKinds, outline.kind ?? '')) fail(`outline.kind must be ${Object.keys(outlineKinds).join(' or ')}.`);
+      if (outline?.color !== undefined && !/^#[a-f\d]{6}$/i.test(outline.color)) fail('outline.color must look like #ffffff.');
+      if (outline?.size !== undefined) number(outline.size, 'outline.size', 0, 1);
+      next.outline = cleanOutline(outline);
     }
     for (const [name, field] of [['enter', 'motionIn'], ['leave', 'motionOut']]) {
       if (edit[name] === undefined) continue;
@@ -561,7 +569,7 @@ export function applyEdits(original, assets, edits) {
       project = main ? ripple({ ...next, rippleOthers: project.rippleOthers }, cutTime, length) : { ...next, rippleOthers: project.rippleOthers };
       return [still.id];
     },
-    work({ id: wanted, copy, work }) {
+    work({ id: wanted, copy, work, face }) {
       const { clip, track } = find(wanted);
       open(track);
       const wish = cleanWork(work);
@@ -569,6 +577,7 @@ export function applyEdits(original, assets, edits) {
       if (!wish && !clip.source) return [];
       if (asset && !project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };
       const turned = workClip(clip, wish, asset);
+      if (turned.face) turned.face = cleanFace({ ...turned.face, key: face });
       project = withClips(project, track.id, track.clips.map((item) => item.id === clip.id ? turned : item));
       return [];
     },

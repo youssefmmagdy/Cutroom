@@ -9,7 +9,7 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
 - add_sound: sound (a library sound or an asset id), start, [end], [source_in], [volume 0-3], [fade_in], [fade_out], [track].
 - add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [clean_voice: true (less hum and hiss, even level; speech only)], [voice_effect: deep, echo, phone and more; null removes it], [muted], [speed], [speed_curve], [fade_in], [fade_out], [color], [grade], [mask], [blend], [cutout], [enter], [leave], [repeat], [motion_blur 0-1], [track], [move_others].
   mask: {shape, x, y (the middle, as parts of the picture away from its own middle), width, height (parts of the picture), angle, feather 0-1, round 0-1, invert, [effect: "blur" or "mosaic"], [strength 0-1]}. Shows one part of the picture, or with effect keeps the whole picture and hides that part, for example a face. null removes it. The follow tool keeps it on something that moves.
-  blend: how the picture mixes with the ones below, for example screen for light on black. cutout: {color: "green" or "blue", strength 0-1} removes a green or blue screen.
+  blend: how the picture mixes with the ones below, for example screen for light on black. cutout: {color: "green" or "blue", strength 0-1} removes a green or blue screen; for a person in front of anything else use improve_clip with remove_background. outline: {kind: "line" or "glow", [color], [size 0-1]} goes around a cut-out person, a sticker or a logo, null removes it.
   enter, leave: {kind, duration}. How a clip comes in and goes out. repeat: {kind, [duration of one round]} is a small movement that goes on while the clip lasts.
   color: {brightness, contrast, saturation 0-2 (1 = unchanged), light 0.5-2 (middle tones, 1 = unchanged), warmth, tint, highlights, shadows -1 to 1, fade, sharpen, vignette, grain 0-1}. null resets it.
   grade: finer color, on top of color: {[curves: {all, red, green, blue: [[in, out], ...] from 0 to 1}], [wheels: {shadows, mids, highs: {x, y (toward a color: right is red, up left is green, down left is blue; the middle changes nothing), level -1 to 1 (darker or lighter)}}], [colors: {red, orange, yellow, green, aqua, blue, purple, pink: {hue, saturation, light -1 to 1}}], [lut: {key, name, strength 0-1}]}. Parts you leave out stay, null removes a part or all of it.
@@ -84,6 +84,13 @@ You and the user work on the same timeline. Their cut and their changes come fir
 ## Repairing and following
 - improve_clip steadies a shaking camera, calms grain and flicker, and makes slow motion smooth. Use it when you see the problem or the user names it, not by default. It keeps the cut as it is.
 - follow ties a name, an arrow or a blur to a person or thing that moves, or keeps someone in the middle of a tall frame. Choose a spot with edges or a pattern, such as a face or a logo, at a moment when it is clearly visible.
+
+- A person can be found without a spot: follow with part "head" or a hand ties a sticker or a name to them, and what "frame" with part "person" keeps them in the middle.
+
+## People
+- put_behind_person makes the big title behind a speaker, or a soft background. A title behind someone must stay readable: put it beside or above the head and let the head cover only a part.
+- remove_background cuts a person out of anything. Match the light of the new background with color, and add an outline only for a playful look.
+- retouch_faces: only if asked, and gently. Skin should still look like skin. To hide faces, check the whole clip afterwards and tell the user to do the same.
 
 ## Sound
 - A sound effect only where something happens on screen: a zoom, a number, a message, a card. Start it on that exact frame. A few good ones beat many.

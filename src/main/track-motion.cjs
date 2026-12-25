@@ -206,4 +206,4 @@ function thinned(path) {
   return path.filter((_, index) => keep.has(index)).map((point) => point.map((value) => Number(value.toFixed(5))));
 }
 
-module.exports = { trackMotion };
+module.exports = { calmPath: (path) => thinned(smooth(path)), trackMotion };

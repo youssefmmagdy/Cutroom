@@ -6,8 +6,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { bakeGrade, cleanGrade, lookUp, matchGrid, readCube, writeCube } = require('../src/renderer/color-grade.js');
 const { normalizeCaptionAppearance } = require('../src/renderer/caption-styles.js');
+const { facePoints, facesAt, readFaces } = require('../src/renderer/face-points.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
-const { canvasSize, cleanFollow, defaultCanvas, evaluate, followShift, followedSpot, keepInFrame, keyframeLimit, legacyTracks, mainTrackId, maskAt, pictureGeometry, sourceSpot, transformAt, transitionKinds, withClips, filterPresets, effectPresets } = require('../src/renderer/project-model.js');
+const { canvasSize, cleanFace, cleanFollow, cleanOutline, cleanWork, faceRange, pictureLooks, defaultCanvas, evaluate, followShift, followedSpot, keepInFrame, keyframeLimit, legacyTracks, mainTrackId, maskAt, pictureGeometry, sourceSpot, transformAt, transitionKinds, withClips, filterPresets, effectPresets } = require('../src/renderer/project-model.js');
 const { shapes } = require('../src/renderer/shape-library.js');
 const { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } = require('../src/renderer/templates.js');
 const lutFiles = require('../src/main/lut-files.cjs');
@@ -176,4 +177,68 @@ test('a text is read by a voice that knows its letters', () => {
   assert.equal(voiceFor('Hello', list).id, '2');
   assert.equal(voiceFor('مرحبا', list).id, '3');
   assert.throws(() => voiceFor('こんにちは', list), /Windows settings/);
+});
+
+test('faces keep their touch-ups, and a hidden face stays hidden when it is lost for a moment', () => {
+  const key = 'a1b2c3d4e5f60718';
+  assert.equal(cleanFace({ key: '../x', smooth: 1 }), undefined);
+  assert.equal(cleanFace({ key, smooth: 0 }), undefined);
+  assert.deepEqual(cleanFace({ key, smooth: 3, eyes: 0.5, slim: 1, color: 'red' }), { key, smooth: 1, eyes: 0.5 });
+  assert.deepEqual(cleanFace({ key, lips: 0.4 }), { key, lips: 0.4, color: '#c2506a' });
+  assert.deepEqual(pictureLooks({ face: { key, cover: 'blur' } }).face, { key, cover: 'blur', strength: 0.5 });
+  assert.deepEqual(faceRange({ in: 25, out: 31 }, { kind: 'video', duration: 500 }), { from: 24, to: 32 });
+  assert.deepEqual(faceRange({ in: 5, out: 8 }, { kind: 'video', duration: 10 }), { from: 0, to: 10 });
+
+  const head = Buffer.from(JSON.stringify({ version: 1, from: 2, fps: 10, count: 40, points: facePoints.length, faces: [[5, 7]] }));
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(head.length);
+  const points = Int16Array.from({ length: 3 * facePoints.length * 2 }, (_, index) => 1600 * (1 + Math.floor(index / (facePoints.length * 2))));
+  const bytes = Buffer.concat([size, head, Buffer.alloc(head.length % 2), Buffer.from(points.buffer)]);
+  const found = readFaces(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length));
+  near(facesAt(found, 2.55)[0][0], 0.15, 0.001, 'between two frames');
+  assert.equal(facesAt(found, 3.2).length, 0);
+  near(facesAt(found, 3.2, 1)[0][0], 0.3, 0.001, 'held');
+  assert.equal(facesAt(found, 4.2, 1).length, 0);
+});
+
+test('a cut-out person, an outline and faces travel through AI edits', () => {
+  const key = 'a1b2c3d4e5f60718';
+  assert.deepEqual(cleanWork({ person: true, noise: 0 }), { person: true });
+  assert.equal(cleanWork({ person: 'yes' }), undefined);
+  assert.equal(cleanOutline({ kind: 'dots' }), undefined);
+  assert.deepEqual(cleanOutline({ kind: 'glow', size: 9 }), { kind: 'glow', color: '#ffffff', size: 1 });
+  const assets = new Map([['v', { ...video, name: 'v.mp4' }], ['cut', { ...video, id: 'cut', name: 'v.webm', duration: 4, transparent: true }]]);
+  const clip = { id: 'a', assetId: 'v', in: 2, out: 6, speed: 1, volume: 1, face: { key, smooth: 0.5 } };
+  const project = { ...empty(), items: ['v'], tracks: legacyTracks().map((track) => track.id === mainTrackId ? { ...track, clips: [clip] } : track) };
+  const of = ({ project: next }) => next.tracks.flatMap(({ clips }) => clips)[0];
+  const other = 'ffffffffffffffff';
+  const cut = applyEdits(project, assets, [{ do: 'work', id: 'a', copy: 'cut', work: { person: true }, face: other }, { do: 'change', id: 'a', outline: { kind: 'line', color: '#ffd400' } }]);
+  assert.equal(of(cut).assetId, 'cut');
+  assert.deepEqual(of(cut).face, { key: other, smooth: 0.5 });
+  assert.deepEqual(of(cut).outline, { kind: 'line', color: '#ffd400', size: 0.3 });
+  const said = JSON.stringify(describeProject(cut.project, assets));
+  assert.ok(said.includes('"background_removed":true') && said.includes('"smooth":0.5') && !said.includes(other));
+  const back = of(applyEdits(cut.project, assets, [{ do: 'work', id: 'a', face: null }]));
+  assert.equal(back.assetId, 'v');
+  assert.equal(back.face, undefined);
+  assert.throws(() => applyEdits(project, assets, [{ do: 'change', id: 'a', outline: { kind: 'dots' } }]));
+});
+
+test('a photo is read by its kind, also a .jpg', async (t) => {
+  const folder = await folderFor(t);
+  const file = path.join(folder, 'photo 1.jpg');
+  spawnSync(media.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x64', '-frames:v', '1', file]);
+  const asset = await media.inspect(file, null, folder);
+  const pixels = await media.smallPicture(asset, 0);
+  assert.ok(pixels[0] > 200 && pixels[1] < 60);
+  for (const cover of [await media.thumbnail(asset, folder), await media.projectCover({ file, at: 0 }, folder)]) assert.ok((await fs.stat(cover)).size > 100, 'a photo has a cover');
+  // The same picture, 64 by 32, with a note to turn it by a quarter.
+  const lying = path.join(folder, 'lying.jpg');
+  spawnSync(media.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x32', '-frames:v', '1', lying]);
+  const plain = await fs.readFile(lying);
+  const note = Buffer.from('ffe100224578696600004d4d002a00000008000101120003000000010006000000000000', 'hex');
+  const turned = path.join(folder, 'turned.jpg');
+  await fs.writeFile(turned, Buffer.concat([plain.subarray(0, 2), note, plain.subarray(2)]));
+  const [before, after] = [await media.inspect(lying, null, folder), await media.inspect(turned, null, folder)];
+  assert.deepEqual([before.width, before.height, after.width, after.height], [64, 32, 32, 64]);
 });

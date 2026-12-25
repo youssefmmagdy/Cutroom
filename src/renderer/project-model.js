@@ -221,7 +221,35 @@ export const cleanLoop = (loop) => loop && Object.hasOwn(clipLoops, loop.kind) ?
   duration: Number.isFinite(loop.duration) ? Math.max(loopLimits[0], Math.min(loopLimits[1], loop.duration)) : clipLoops[loop.kind][1] } : undefined;
 
 // Keeps only what is valid of the mask, the blend mode, the cutout and the animations of a picture.
-export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow }) {
+// Touch-ups for the faces in a clip. `key` names the file that holds where the faces are.
+export const faceTouches = Object.freeze({ smooth: 'Smooth skin', even: 'Even skin tone', light: 'Brighten skin', eyes: 'Bright eyes', teeth: 'White teeth', lips: 'Lip color', blush: 'Blush' });
+export const faceCovers = Object.freeze({ blur: 'Blur', mosaic: 'Pixelate' });
+export const lipColors = Object.freeze({ Rose: '#c2506a', Red: '#b8202e', Coral: '#e0604a', Berry: '#8c2650', Nude: '#b87262' });
+export function cleanFace(face) {
+  if (!face || !/^[a-f\d]{16}$/.test(face.key ?? '')) return undefined;
+  const share = (value, fallback = 0) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback;
+  const touches = Object.fromEntries(Object.keys(faceTouches).flatMap((name) => share(face[name]) ? [[name, share(face[name])]] : []));
+  const cover = Object.hasOwn(faceCovers, face.cover ?? '') && { cover: face.cover, strength: share(face.strength, 0.5) };
+  if (!cover && !Object.keys(touches).length) return undefined;
+  return { key: face.key, ...touches, ...((touches.lips || touches.blush) && { color: /^#[a-f\d]{6}$/i.test(face.color ?? '') ? face.color.toLowerCase() : lipColors.Rose }), ...cover };
+}
+
+// The part of a file in which the faces of a clip are looked for: all of a short file, and some room around a clip of a long one.
+export function faceRange(clip, asset) {
+  if (asset.kind === 'image') return { from: 0, to: 1 };
+  if (asset.duration <= 12) return { from: 0, to: asset.duration };
+  const [first, last] = clip.freeze === undefined ? [clip.in, clip.out] : [clip.freeze, clip.freeze];
+  return { from: Math.max(0, Math.floor((first - 1) / 4) * 4), to: Math.min(asset.duration, Math.ceil((last + 1) / 4) * 4) };
+}
+
+// A line or a glow around whatever a see-through clip shows.
+export const outlineKinds = Object.freeze({ line: 'Line', glow: 'Glow' });
+export function cleanOutline(outline) {
+  if (!Object.hasOwn(outlineKinds, outline?.kind ?? '')) return undefined;
+  return { kind: outline.kind, color: /^#[a-f\d]{6}$/i.test(outline.color ?? '') ? outline.color.toLowerCase() : '#ffffff', size: Number.isFinite(outline.size) ? Math.max(0.05, Math.min(1, outline.size)) : 0.3 };
+}
+
+export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow, face, outline }) {
   const number = (value, [low, high], fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
   const motion = (value) => value && Object.hasOwn(clipMotions, value.kind) && { kind: value.kind, duration: number(value.duration, motionLimits, 0.5) };
   const looks = {};
@@ -243,6 +271,8 @@ export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop
   const followed = cleanFollow(follow);
   if (followed) looks.follow = followed;
   if (motionBlur > 0) looks.motionBlur = number(motionBlur, [0, 1], 0);
+  if (cleanFace(face)) looks.face = cleanFace(face);
+  if (cleanOutline(outline)) looks.outline = cleanOutline(outline);
   return looks;
 }
 
@@ -584,7 +614,7 @@ export function cleanMarkers(markers) {
 export function cleanWork(work) {
   const level = (value, most) => Number.isFinite(value) ? Math.max(0, Math.min(most, Math.round(value))) : 0;
   const clean = { ...(level(work?.steady, 3) && { steady: level(work.steady, 3) }), ...(level(work?.noise, 3) && { noise: level(work.noise, 3) }),
-    ...(work?.flicker === true && { flicker: true }), ...([2, 4].includes(work?.smooth) && { smooth: work.smooth }), ...(work?.reverse === true && { reverse: true }) };
+    ...(work?.flicker === true && { flicker: true }), ...([2, 4].includes(work?.smooth) && { smooth: work.smooth }), ...(work?.reverse === true && { reverse: true }), ...(work?.person === true && { person: true }) };
   return Object.keys(clean).length ? clean : undefined;
 }
 

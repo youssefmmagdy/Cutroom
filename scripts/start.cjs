@@ -7,6 +7,9 @@ const tools = [
   { script: 'setup-media.ps1', folder: 'ffmpeg', required: ['ffmpeg.exe', 'ffprobe.exe'] },
   { script: 'setup-captions.ps1', folder: 'whisper', required: [
     'whisper-cli.exe', 'whisper.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-cpu.dll', 'ggml-large-v3-q5_0.bin', 'ggml-silero-v5.1.2.bin'
+  ] },
+  { script: 'setup-vision.ps1', folder: 'vision', required: [
+    'vision_bundle.mjs', 'vision_wasm_internal.js', 'vision_wasm_internal.wasm', 'selfie_multiclass_256x256.tflite', 'face_landmarker.task', 'pose_landmarker_lite.task'
   ] }
 ];
 for (const { script, folder, required } of tools) {

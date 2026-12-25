@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 const $ = (id) => document.getElementById(id);
 export const working = { editing_guide: 'reading the guide', get_project: 'reading the project', edit_project: 'editing', undo_last_edit: 'undoing its last edit',
   look: 'looking at frames', analyze: 'measuring speech and cuts', transcribe: 'listening to the sound', transcript: 'listening to the sound', import_media: 'importing files',
-  add_graphic: 'drawing a graphic', reverse_clip: 'reversing a clip', improve_clip: 'improving a clip', follow: 'following something', match_color: 'matching colors', speak: 'reading a text aloud', clip: 'working on a clip', find_beats: 'listening for the beats', export: 'exporting the video', export_video: 'exporting the video', save_cover: 'saving a cover', open_project: 'opening a project' };
+  add_graphic: 'drawing a graphic', reverse_clip: 'reversing a clip', improve_clip: 'improving a clip', retouch_faces: 'working on faces', faces: 'working on faces', put_behind_person: 'cutting out the person', person: 'cutting out the person', follow: 'following something', match_color: 'matching colors', speak: 'reading a text aloud', clip: 'working on a clip', find_beats: 'listening for the beats', export: 'exporting the video', export_video: 'exporting the video', save_cover: 'saving a cover', open_project: 'opening a project' };
 
 const apps = {
   app: { name: 'Claude app', family: 'Claude', missing: 'Not found' },

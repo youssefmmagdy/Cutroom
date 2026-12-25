@@ -22,6 +22,7 @@ const { cleanGrade, validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
 const { trackMotion } = require('./track-motion.cjs');
+const { closePeople, faceFolder, findFaces, followPerson } = require('./people.cjs');
 const { soundFile, sounds } = require('../renderer/sound-library.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
@@ -32,7 +33,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -91,6 +92,7 @@ async function streamFile(file, request, type) {
   return new Response(body, { status: range ? 206 : 200, headers });
 }
 
+const validFaceKey = (key) => typeof key === 'string' && /^[a-f\d]{16}$/.test(key);
 async function serve(request) {
   const { hostname, pathname } = new URL(request.url);
   if (hostname === 'editor' && pathname.startsWith('/render/')) return serveRender(request);
@@ -98,6 +100,10 @@ async function serve(request) {
   if (hostname === 'editor' && pathname.startsWith('/lut/')) {
     const key = pathname.slice(5);
     return validLutKey(key) ? streamFile(luts().fileOf(key), request, 'text/plain').catch(() => new Response(null, { status: 404 })) : new Response(null, { status: 404 });
+  }
+  if (hostname === 'editor' && pathname.startsWith('/faces/')) {
+    const key = pathname.slice(7);
+    return validFaceKey(key) ? streamFile(path.join(faceFolder(), `${key}.faces`), request, 'application/octet-stream').catch(() => new Response(null, { status: 404 })) : new Response(null, { status: 404 });
   }
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
   try {
@@ -352,7 +358,7 @@ async function soundAsset(key) {
 let clipJob;
 async function workMedia(id, from, to, work, controller = new AbortController(), advance = () => {}) {
   const asset = assets.get(id);
-  if (!asset || asset.missing || asset.kind === 'image') throw new Error('This clip cannot be changed this way.');
+  if (!asset || asset.missing) throw new Error('This clip cannot be changed this way.');
   if (clipJob) throw new Error('Another clip is being worked on. Wait for it to finish.');
   clipJob = controller;
   try {
@@ -380,6 +386,26 @@ async function trackSpot(id, options, controller = new AbortController(), advanc
     let shown = 0;
     return await trackMotion(asset, { from, to: Math.min(to, asset.duration), at, x, y, size }, { signal: controller.signal,
       advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); tell('media:work', part); } } });
+  } finally { clipJob = null; }
+}
+
+// Finds the faces of a clip, or the way of a part of the person in it.
+async function findPeople(id, { from, to, part } = {}, controller = new AbortController(), advance = () => {}) {
+  const asset = assets.get(id);
+  if (!asset || asset.missing || !['video', 'image'].includes(asset.kind)) throw new Error('This works only for a video or a photo.');
+  if (![from, to].every(Number.isFinite) || from < 0 || to <= from) throw new Error('Invalid request.');
+  if (part && asset.kind !== 'video') throw new Error('Only someone in a video can be followed.');
+  if (clipJob) throw new Error('Another clip is being worked on. Wait for it to finish.');
+  clipJob = controller;
+  try {
+    let shown = 0;
+    const options = { signal: controller.signal, advance(share) { if (share - shown >= 0.01) { shown = share; advance(share); tell('media:work', share); } } };
+    const end = Math.min(to, asset.duration);
+    if (part) return await followPerson(asset, { from, to: end, part }, options);
+    if (asset.kind === 'video' && end - from > 600) throw new Error('Faces can be found in clips of up to 10 minutes. Split this one first.');
+    const key = await findFaces(asset, from, end, faceFolder(), options);
+    if (!key) throw new Error('No face was found in this clip.');
+    return { key };
   } finally { clipJob = null; }
 }
 
@@ -760,7 +786,7 @@ function connectClaude() {
     const project = validatedProject((await ask('project', {})).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, shapeAsset, workMedia, findBeats, recentProjects: listRecent,
+  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, shapeAsset, workMedia, findPeople, findBeats, recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
     transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
@@ -902,6 +928,11 @@ function connect() {
   });
   handle('media:work', (id, from, to, work) => workMedia(id, from, to, work));
   handle('media:track', (id, options) => trackSpot(id, options));
+  handle('people:find', (id, options) => findPeople(id, options));
+  handle('people:faces', async (key) => {
+    if (!validFaceKey(key)) throw new Error('Invalid request.');
+    return fs.readFile(path.join(faceFolder(), `${key}.faces`));
+  });
   handle('media:work-cancel', () => clipJob?.abort());
   handle('media:beats', async (id) => {
     const asset = assets.get(id);
@@ -988,6 +1019,7 @@ function connect() {
     captionJob?.abort();
     window.close();
     closePages();
+    closePeople();
   });
 }
 

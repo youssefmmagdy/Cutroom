@@ -1,7 +1,7 @@
 // Draws one moment of the timeline. The editor preview and the export both use this, so they always agree.
 import { colorFilterCss, svgFilter } from './canvas-filters.js';
 import { effectPainters, jumpStrips, movingEffects, speckle, splitChannels } from './picture-effects.js';
-import { gradePicture, loadLut } from './picture-chip.js';
+import { gradePicture, loadLut, touchFaces } from './picture-chip.js';
 import { transitionPainters } from './picture-transitions.js';
 import { blurSigma, chance, clipMotion, colorStages, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
@@ -108,6 +108,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
   let mixing;
   let squares;
   let shape;
+  let around;
 
   function keepSheet() {
     shape ??= document.createElement('canvas').getContext('2d');
@@ -224,9 +225,9 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     }
 
     function stamp(entry, target, { g, mask, motion }, share = 1) {
-      const picture = pictureOf(entry);
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
+      const picture = clip.face ? touchFaces(pictureOf(entry), clip.face, clip.freeze ?? sourceTime(entry)) : pictureOf(entry);
       const stages = colorStages(clip);
       const { zoom, x, y } = views.get(entry) ?? view;
       const scale = { x: picture.width / asset.width, y: picture.height / asset.height };
@@ -247,7 +248,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       target.globalAlpha = g.opacity * motion.opacity * share;
       target.globalCompositeOperation = share < 1 ? 'lighter' : clip.blend ?? 'source-over';
       const { vignette = 0, grain = 0 } = stages[0] ?? {};
-      if (mask || vignette || grain || clip.grade) {
+      if (mask || vignette || grain || clip.grade || clip.outline) {
         // The picture is finished on a canvas of its own first: darker edges and grain stay on it, and a mask cuts only it.
         cutting ??= document.createElement('canvas').getContext('2d');
         const sheet = cutting.canvas;
@@ -262,6 +263,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         if (vignette || grain) finish(vignette, grain);
         if (mask?.effect) disguise();
         else if (mask) cutOut();
+        if (clip.outline) surround(clip.outline);
         target.resetTransform();
         target.drawImage(sheet, 0, 0);
       } else draw(target);
@@ -282,6 +284,33 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
           speckle(cutting, canvas.width, canvas.height, Math.floor(position * 18 + 0.0001), 0.4 * grain);
           cutting.globalCompositeOperation = 'destination-in';
           cutting.drawImage(shape.canvas, 0, 0);
+        }
+        cutting.restore();
+      }
+
+      // Draws a line or a glow behind the picture, around what can be seen of it.
+      function surround({ kind, color, size }) {
+        keepSheet();
+        const { width: w, height: h } = canvas;
+        around ??= document.createElement('canvas').getContext('2d');
+        if (around.canvas.width !== w || around.canvas.height !== h) Object.assign(around.canvas, { width: w, height: h });
+        around.globalCompositeOperation = 'copy';
+        around.drawImage(shape.canvas, 0, 0);
+        around.globalCompositeOperation = 'source-in';
+        around.fillStyle = color;
+        around.fillRect(0, 0, w, h);
+        cutting.save();
+        cutting.resetTransform();
+        cutting.globalCompositeOperation = 'destination-over';
+        const wide = Math.min(w, h) * (kind === 'glow' ? 0.05 : 0.022) * size * zoom * motion.scale;
+        if (kind === 'glow') {
+          for (const [soft, times] of [[0.35, 2], [1, 2]]) {
+            cutting.filter = `blur(${(wide * soft).toFixed(2)}px)`;
+            for (let turn = 0; turn < times; turn++) cutting.drawImage(around.canvas, 0, 0);
+          }
+        } else {
+          const steps = Math.max(12, Math.min(48, Math.ceil(wide * 2.5)));
+          for (let step = 0; step < steps; step++) cutting.drawImage(around.canvas, Math.cos(step / steps * Math.PI * 2) * wide, Math.sin(step / steps * Math.PI * 2) * wide);
         }
         cutting.restore();
       }

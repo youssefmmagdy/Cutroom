@@ -6,6 +6,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { readyFaces } = require('./people.cjs');
 const { base, ffmpeg, inputs, limiter, mixAudio, progressReader, run, silentAudio } = require('./media.cjs');
 const { audioStems, canvasSize, cleanCurve, defaultCanvas, evaluate, speedPieces } = require('../renderer/project-model.js');
 
@@ -249,7 +250,8 @@ async function loudnessFilters(file, target, signal) {
 // Bits for each pixel of each frame.
 const bitDensity = { high: 0.24, standard: 0.13, small: 0.055 };
 
-async function renderMovie({ assets, size, fps, quality, loudnessTarget, destination, signal, advance, ...project }) {
+async function renderMovie({ assets, size, fps, quality, loudnessTarget, destination, signal, advance, ...wanted }) {
+  const project = await readyFaces(wanted, assets, signal);
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.mp4`);
   const scene = sceneOf(project, assets, size, fps);
@@ -286,7 +288,8 @@ async function renderMovie({ assets, size, fps, quality, loudnessTarget, destina
 }
 
 // One frame of the finished picture, exactly as the export draws it.
-async function renderStill({ assets, time, size = 'source', fps = 30, quality = 0.95, destination, signal, ...project }) {
+async function renderStill({ assets, time, size = 'source', fps = 30, quality = 0.95, destination, signal, ...wanted }) {
+  const project = await readyFaces(wanted, assets, signal);
   const scene = sceneOf(project, assets, size, fps);
   const first = Math.max(0, Math.min(scene.frames - 1, Math.floor(time * fps + 0.0001)));
   const temporary = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.tmp`);

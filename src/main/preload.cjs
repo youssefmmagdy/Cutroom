@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('cutroom', {
   voices: () => ipcRenderer.invoke('speech:voices'),
   speak: (wish) => ipcRenderer.invoke('speech:speak', wish),
   track: (id, options) => ipcRenderer.invoke('media:track', id, options),
+  findPeople: (id, options) => ipcRenderer.invoke('people:find', id, options),
+  readFaces: (key) => ipcRenderer.invoke('people:faces', key),
   cancelWork: () => ipcRenderer.invoke('media:work-cancel'),
   onWork: (callback) => listen('media:work', callback),
   beats: (id) => ipcRenderer.invoke('media:beats', id),

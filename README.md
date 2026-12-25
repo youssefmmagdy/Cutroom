@@ -4,8 +4,8 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.13.0-x64.exe**, then open Cutroom from the Start menu.
-- To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media and caption engines and their models if needed.
+- Install **Cutroom-Setup-1.14.0-x64.exe**, then open Cutroom from the Start menu.
+- To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
 
@@ -38,17 +38,20 @@ Rows work like layers: the row above covers the row below, in the preview and in
 
 ## The settings of a clip
 
-Click an item on the timeline and its settings open at the top right, sorted into tabs. A video has Basic, Mask, Cutout, Audio, Speed, Animation, and Adjust. A sound has Basic and Speed. A text has Text and Animation.
+Click an item on the timeline and its settings open at the top right, sorted into tabs. A video has Basic, Mask, Cutout, Face, Audio, Speed, Animation, and Adjust. A sound has Basic and Speed. A text has Text and Animation.
 
 - **Mask** shows one part of the picture: split, strip, circle, rectangle, heart, or star. Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead. **Inside the mask** can also blur or pixelate that part, for a face or a number plate, and **Follow what is inside** keeps the mask on it while it moves.
-- **Cutout** removes a green or blue screen. It cannot cut a person out of an ordinary background.
+- **Remove the background** (in Cutout) leaves only the people in a video or a photo, without a green screen. It takes about two to four seconds for each second of video, up to 5 minutes at once. Thin hair and fast hands can lose a little of their edge. **Outline** adds a line or a glow around what is left, and around stickers and logos too.
+- **Behind the person** (in Cutout) puts a text, a blur, a dark layer or a background without color between the person and the rest. The person gets a row of their own, and anything you move between the two rows appears behind them.
+- **Cutout** also removes a green or blue screen.
+- **Face** smooths and evens skin, brightens eyes and teeth, and adds lip color and blush. It stays on every face in the clip while it moves, and the shape of the face stays as it is. **Hide faces** blurs or pixelates them all. A face that is turned away or half covered can be missed, so watch the whole clip before you share it.
 - **Blend** (in Basic) sets how a picture mixes with the rows below it.
 - **Animation** sets how a clip or a text comes in and goes out. **Repeat** adds a small movement that goes on: pulse, sway, float, turn, and more.
 - **Adjust** has sliders for light, contrast, highlights, shadows, color, tint, fade, sharpness, vignette and grain. **Auto adjust** measures the picture and sets them. Double-click a slider to reset it. Below them are color curves, wheels for dark, middle and bright tones, sliders for single colors, and LUTs. You can open your own .cube files, or **match** the colors of another clip.
 - **Speed** can change inside a clip. Choose a ready curve or draw your own. **Smooth slow motion** makes new frames for slow clips. It takes about ten seconds for each second of Full HD video.
 - **Improve picture** (in Basic) steadies a shaking camera and calms grain and flicker. Cutroom works on a copy, and your file stays as it is.
-- **Reframe** (in Basic) keeps something in the middle, for example to turn a wide video into a tall one. Click on a person or a thing, and the picture moves with it.
-- **Follow something in the video** (in Animation) ties a text, a sticker or a clip on an upper row to a moving thing. Click on the thing in the preview. It works best on something with edges or a pattern.
+- **Reframe** (in Basic) keeps something in the middle, for example to turn a wide video into a tall one. **Keep the person in the middle** finds the person by itself. For anything else, click on it, and the picture moves with it.
+- **Follow something in the video** (in Animation) ties a text, a sticker or a clip on an upper row to a moving thing. Click on the thing in the preview. It works best on something with edges or a pattern. **Or follow a person** finds the head, a hand or the body without a click.
 - **Motion blur** (in Animation) softens a clip while its animations and keyframes move it.
 
 The **Adjustment** filter is a layer without a look of its own. It has the same color tools as a clip and changes everything below it.
@@ -146,5 +149,7 @@ Use **Regenerate** after changing cuts that affect speech timing. **Burn caption
 The app bundles the Gyan.dev FFmpeg and FFprobe 9.1 Windows essentials binaries with their upstream license and build information under `resources/ffmpeg`. [Windows builds and sources](https://www.gyan.dev/ffmpeg/builds/) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
 
 The caption engine bundles whisper.cpp, the 1.08 GB Whisper Large V3 model (Q5_0), and the Silero voice detector with their licenses under `resources/whisper`. [whisper.cpp release](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.6) · [Whisper model](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin) · [Silero model](https://huggingface.co/ggml-org/whisper-vad)
+
+The tools for people and faces use MediaPipe by Google (Apache License 2.0) with its models for segmentation, faces and poses, under `resources/vision`. They run on your graphics chip, in a hidden window without access to the network. Your videos stay on your computer, and the usage statistics MediaPipe would send to Google are blocked. [MediaPipe](https://github.com/google-ai-edge/mediapipe)
 
 The Windows speech engine uses the Microsoft Visual C++ x64 runtime. [Microsoft runtime downloads](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist/)

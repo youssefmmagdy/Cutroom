@@ -3,7 +3,8 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { base, ffmpeg, inputs, progressReader, run } = require('./media.cjs');
+const { base, ffmpeg, imageFormat, inputs, progressReader, run } = require('./media.cjs');
+const { feed, matteSize, personMatte } = require('./people.cjs');
 const { cleanWork } = require('../renderer/project-model.js');
 
 const videoOut = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-bf', '0', '-g', '15', '-pix_fmt', 'yuv420p'];
@@ -70,20 +71,62 @@ async function backwardsPicture(asset, from, count, fps, folder, file, { signal,
   await joinParts(names, folder, file, signal);
 }
 
-const workLimit = { smooth: 120, any: 600 };
+// Leaves only the person. What is behind them becomes clear, in a format that can be see-through.
+const largestCutout = 1920;
+async function personPicture(asset, from, count, fps, target, { signal, advance }) {
+  const [width, height] = matteSize(asset);
+  const factor = Math.min(1, largestCutout / Math.max(asset.width, asset.height));
+  const [w, h] = [asset.width, asset.height].map((side) => 2 * Math.round(side * factor / 2));
+  const still = asset.kind === 'image';
+  const stop = new AbortController();
+  const both = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
+  let child;
+  const written = run(ffmpeg, [...base, ...(still ? [...inputs, ...imageFormat(asset.file), '-i', asset.file] : ['-ss', from.toFixed(6), '-t', ((count + 2) / fps).toFixed(6), ...inputs, '-i', asset.file]),
+    '-f', 'rawvideo', '-pix_fmt', 'gray', '-video_size', `${width}x${height}`, '-framerate', String(fps), '-i', 'pipe:0', '-an',
+    '-filter_complex', still ? `[0:${asset.videoIndex}]scale=${asset.width}:${asset.height},format=rgb24[seen];[1:v]scale=${asset.width}:${asset.height}:flags=bicubic,format=gray[shape];[seen][shape]alphamerge,format=rgba[out]`
+      : `[0:${asset.videoIndex}]${evenFrames(fps, count)},scale=${w}:${h}:flags=bicubic${asset.matrix ? `:in_color_matrix=${asset.matrix}` : ''}:out_color_matrix=bt709:out_range=tv,setsar=1,format=yuv420p[seen];`
+        + `[1:v]scale=${w}:${h}:flags=bicubic,format=gray[shape];[seen][shape]alphamerge,format=yuva420p[out]`,
+    '-map', '[out]', '-frames:v', String(count), ...(still ? [] : ['-c:v', 'libvpx-vp9', '-crf', '20', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '7', '-row-mt', '1', '-tile-columns', '2', '-auto-alt-ref', '0', '-g', '15',
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv']), target], { quiet: true, signal: both, onStart(started) { child = started; } });
+  written.catch(() => {});
+  try {
+    await Promise.all([personMatte(asset, { from, count, fps }, feed(child), { signal: both, advance }).then(() => child.stdin.end()), written]);
+  } catch (error) { stop.abort(); await written.catch(() => {}); throw error; }
+}
+
+// A photo without its background.
+async function personPhoto(asset, folder, { signal, advance }) {
+  const hash = createHash('sha256').update(`person 1 ${asset.fingerprint}`).digest('hex').slice(0, 16);
+  const file = path.join(folder, hash, `${safeName(path.parse(asset.name).name)}.png`);
+  if (await exists(file)) return file;
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const temp = path.join(path.dirname(file), `work-${randomUUID()}.png`);
+  try {
+    await personPicture(asset, 0, 1, 1, temp, { signal, advance });
+    await fs.rename(temp, file);
+  } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
+  return file;
+}
+
+const workLimit = { smooth: 120, person: 300, any: 600 };
 
 // Makes a copy of one part of a file with everything in `work` done to it. The same request finds the same copy again.
 async function workedCopy(asset, from, to, wanted, folder, { signal, advance = () => {} } = {}) {
   const work = cleanWork(wanted);
   if (!work || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) throw new Error('This clip cannot be changed this way.');
   const video = asset.kind === 'video';
+  if (asset.kind === 'image') {
+    if (!work.person) throw new Error('A photo cannot be changed this way.');
+    return personPhoto(asset, folder, { signal, advance });
+  }
   if (to - from > workLimit.any) throw new Error('This works for clips of up to 10 minutes. Split this one first.');
   if (video && work.smooth && to - from > workLimit.smooth) throw new Error('Smooth slow motion works for clips of up to 2 minutes. Split this one first.');
+  if (video && work.person && to - from > workLimit.person) throw new Error('Removing the background works for clips of up to 5 minutes. Split this one first.');
   if (asset.transparent && video) throw new Error('A see-through video cannot be changed this way.');
   if (!video && !work.reverse) throw new Error('A sound can only be reversed.');
   const hash = createHash('sha256').update(`${JSON.stringify(work)} ${asset.fingerprint} ${from.toFixed(4)} ${to.toFixed(4)}`).digest('hex').slice(0, 16);
   const place = path.join(folder, hash);
-  const file = path.join(place, `${safeName(path.parse(asset.name).name)}.${video ? 'mp4' : 'm4a'}`);
+  const file = path.join(place, `${safeName(path.parse(asset.name).name)}.${video ? work.person ? 'webm' : 'mp4' : 'm4a'}`);
   if (await exists(file)) return file;
   await fs.mkdir(place, { recursive: true });
   const staging = await fs.mkdtemp(path.join(place, 'work-'));
@@ -97,15 +140,16 @@ async function workedCopy(asset, from, to, wanted, folder, { signal, advance = (
       const steps = [
         ...(work.steady || work.noise || work.flicker ? [[1, (target, options) => steadyPicture(source, start, count, fps, work, staging, target, options)]] : []),
         ...(work.smooth ? [[8, async (target, options) => { await smoothPicture(source, start, count, fps, work.smooth, staging, target, options); fps *= work.smooth; count *= work.smooth; }]] : []),
-        ...(work.reverse ? [[1, (target, options) => backwardsPicture(source, start, count, fps, staging, target, options)]] : [])];
+        ...(work.reverse ? [[1, (target, options) => backwardsPicture(source, start, count, fps, staging, target, options)]] : []),
+        ...(work.person ? [[8, (target, options) => personPicture(source, start, count, fps, target, options)]] : [])];
       const total = steps.reduce((sum, [weight]) => sum + weight, 0);
       let before = 0;
       for (const [index, [weight, step]] of steps.entries()) {
-        const target = path.join(staging, `step-${index}.mp4`);
+        const target = path.join(staging, `step-${index}.${work.person && index === steps.length - 1 ? 'webm' : 'mp4'}`);
         await step(target, { signal, advance: (part) => advance((before + weight * part) / total * 0.97) });
         before += weight;
         if (index) await fs.rm(source.file, { force: true });
-        source = { ...asset, file: target, videoIndex: 0 };
+        source = { ...asset, file: target, videoIndex: 0, decoder: undefined };
         start = 0;
       }
     }
@@ -116,7 +160,7 @@ async function workedCopy(asset, from, to, wanted, folder, { signal, advance = (
     }
     const temp = path.join(staging, path.basename(file));
     await run(ffmpeg, [...base, ...(video ? ['-i', source.file] : []), ...(asset.hasAudio ? ['-i', sound] : []),
-      ...(video ? ['-map', '0:v:0', '-c:v', 'copy'] : []), ...(asset.hasAudio ? ['-map', `${video ? 1 : 0}:a:0`, '-c:a', 'aac', '-b:a', '192k'] : []), '-movflags', '+faststart', temp], { quiet: true, signal });
+      ...(video ? ['-map', '0:v:0', '-c:v', 'copy'] : []), ...(asset.hasAudio ? ['-map', `${video ? 1 : 0}:a:0`, '-c:a', ...(work.person ? ['libopus'] : ['aac']), '-b:a', '192k'] : []), ...(work.person ? [] : ['-movflags', '+faststart']), temp], { quiet: true, signal });
     await fs.rename(temp, file);
     advance(1);
   } finally { await fs.rm(staging, { recursive: true, force: true }).catch(() => {}); }

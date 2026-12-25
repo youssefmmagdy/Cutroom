@@ -9,7 +9,7 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   evaluate, freezeClip, isFrozen, isLayerKind, isTimedKind, keyframeLimit, layerPresets, layerZoom, legacyTracks, mainTrackId, makeTrack,
   followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
   sequence, sourceAt, splitCaption, splitClip, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, trimRoom,
-  withClips, zoomProperties } from './project-model.js';
+  withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview } from './picture-preview.js';
 import { createTitleEditor } from './title-editor.js';
@@ -18,7 +18,7 @@ import { createVoiceRecorder } from './voice-recorder.js';
 import { createSpeedCurve } from './speed-curve.js';
 import { matchGrid } from './color-grade.js';
 import { createGradePanel } from './grade-panel.js';
-import { useLuts } from './picture-chip.js';
+import { faceReach, loadFaces, useFaces, useLuts } from './picture-chip.js';
 import { recolorPixels } from './picture-painter.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
@@ -383,7 +383,7 @@ function parseTrim(value) {
 
 // The settings of the selected item are sorted into tabs, and each kind of item has its own.
 const inspectorTabs = {
-  video: { Basic: ['trim-section', 'picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], Mask: ['mask-settings'], Cutout: ['cutout-settings'],
+  video: { Basic: ['trim-section', 'picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], Mask: ['mask-settings'], Cutout: ['person-settings', 'cutout-settings'], Face: ['face-settings'],
     Audio: ['clip-audio-settings'], Speed: ['speed-settings'], Animation: ['motion-settings'], Adjust: ['color-settings'] },
   audio: { Basic: ['trim-section', 'clip-audio-settings'], Speed: ['speed-settings'] },
   title: { Text: ['title-settings', 'trim-section'], Animation: ['title-moves'] }
@@ -466,7 +466,7 @@ $('mask-shapes').append(...Object.entries({ '': 'None', ...maskShapes }).map(([i
 // Mask, cutout, blend mode and animations of the selected picture.
 function renderLooks({ clip, track }, asset) {
   const locked = track.locked || asset?.missing;
-  for (const id of ['mask-settings', 'cutout-settings', 'motion-settings']) {
+  for (const id of ['mask-settings', 'cutout-settings', 'motion-settings', 'person-settings', 'face-settings']) {
     $(id).hidden = track.kind !== 'video';
     $(id).disabled = locked;
   }
@@ -498,6 +498,22 @@ function renderLooks({ clip, track }, asset) {
   $('key-color').value = key?.color ?? '';
   $('key-strength-row').hidden = !key;
   if (key) slide($('key-strength'), key.strength * 100);
+  $('outline-kind').value = clip.outline?.kind ?? '';
+  for (const part of $('cutout-settings').querySelectorAll('[data-outline]')) part.hidden = !clip.outline;
+  $('outline-color').value = clip.outline?.color ?? '#ffffff';
+  slide($('outline-size'), (clip.outline?.size ?? 0.3) * 100);
+  const busy = Boolean(clipWork);
+  const cut = Boolean(clip.work?.person);
+  $('person-settings').disabled = locked || busy || isFrozen(clip) || Boolean(asset?.id.startsWith('shape-')) || asset?.transparent && !cut;
+  $('person-cut').checked = cut;
+  $('person-behind').hidden = cut;
+  $('face-settings').disabled = locked || busy;
+  for (const input of $('face-touches').querySelectorAll('input')) slide(input, (clip.face?.[input.dataset.face] ?? 0) * 100);
+  $('face-color-row').hidden = !clip.face?.lips && !clip.face?.blush;
+  $('face-color').value = clip.face?.color ?? lipColors.Rose;
+  $('face-cover').value = clip.face?.cover ?? '';
+  $('face-strength-row').hidden = !clip.face?.cover;
+  slide($('face-strength'), (clip.face?.strength ?? 0.5) * 100);
   for (const field of $('motion-settings').querySelectorAll('[data-motion]')) field.value = clip[field.dataset.motion]?.kind ?? '';
   for (const field of $('motion-settings').querySelectorAll('[data-motion-time]')) {
     field.disabled = !clip[field.dataset.motionTime];
@@ -537,11 +553,18 @@ for (const id of ['mask-fields', 'cutout-settings']) $(id).addEventListener('inp
   event.target.nextElementSibling.value = `${value}%`;
   if (time < entry.start || time >= entry.end) return;
   pause();
-  const look = event.target.id === 'key-strength' ? { key: { ...entry.clip.key, strength: value / 100 } } : { mask: maskFrom(entry, event.target) };
+  const look = event.target.id === 'key-strength' ? { key: { ...entry.clip.key, strength: value / 100 } }
+    : event.target.id === 'outline-size' ? { outline: { ...entry.clip.outline, size: value / 100 } } : { mask: maskFrom(entry, event.target) };
   updatePreview({ ...entry, clip: { ...entry.clip, ...look } }, sourceAt(entry, time));
 });
-$('cutout-settings').addEventListener('change', () => {
+$('cutout-settings').addEventListener('change', ({ target }) => {
   const entry = pictureEntry();
+  if (target.id.startsWith('outline')) {
+    const kind = $('outline-kind').value;
+    if (entry) replaceClip(entry.clip, { outline: cleanOutline({ kind, color: $('outline-color').value, size: $('outline-size').valueAsNumber / 100 }) });
+    renderInspector();
+    return;
+  }
   const color = $('key-color').value;
   if (entry) replaceClip(entry.clip, { key: color ? { color, strength: entry.clip.key ? $('key-strength').valueAsNumber / 100 : 0.4 } : undefined });
   renderInspector();
@@ -650,7 +673,7 @@ function renderInspector() {
   $('speed').value = clip.curve ? '' : clipSpeed(clip);
   $('speed').placeholder = clip.curve ? 'Curve' : '';
   $('speed-curve').hidden = asset?.kind === 'image';
-  const workable = track.kind === 'video' && asset?.kind === 'video' && !isFrozen(clip) && !asset.transparent;
+  const workable = track.kind === 'video' && asset?.kind === 'video' && !isFrozen(clip) && (!asset.transparent || clip.work?.person);
   $('improve-settings').hidden = $('smooth-row').hidden = !workable;
   $('improve-settings').disabled = $('smooth-slow').disabled = track.locked || asset?.missing || Boolean(clipWork);
   $('steady').value = clip.work?.steady ?? 0;
@@ -853,6 +876,7 @@ function paintPictureControls() {
     visible ? shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)) : undefined, visible && openTab(entry) === 'Mask' ? maskAt(entry.clip, keyframeTime(entry)) : undefined);
 }
 
+let faceCheck;
 function refresh() {
   const evaluated = evaluate(project);
   entries = evaluated.tracks.find(({ track }) => track.id === mainTrackId).entries;
@@ -866,6 +890,8 @@ function refresh() {
     selectedCaptions = new Set([...selectedCaptions].filter((id) => visibleCaptions.has(id)));
   }
   $('project-name').textContent = project.name;
+  clearTimeout(faceCheck);
+  faceCheck = setTimeout(checkFaces, 700);
   paintSaveStatus();
   $('undo').disabled = !undo.length;
   $('redo').disabled = !redo.length;
@@ -1171,10 +1197,11 @@ function freezeFrame() {
 
 // Playing backwards, a steadier or cleaner picture and new frames need a new file. The clip changes when it is ready.
 let clipWork;
+const cutLabel = 'Removing the background';
 async function reworkClip(change, label) {
   const entry = currentEntry()?.clip.assetId ? currentEntry() : pictureClip();
   const asset = entry && assets.get(entry.clip.assetId);
-  if (!entry || entry.track.locked || !asset || asset.missing || asset.kind === 'image' || isFrozen(entry.clip)) {
+  if (!entry || entry.track.locked || !asset || asset.missing || isFrozen(entry.clip) || asset.kind === 'image' && label !== cutLabel) {
     flash('Select an unlocked video or audio clip first.', true);
     return;
   }
@@ -1184,7 +1211,13 @@ async function reworkClip(change, label) {
   const cleared = { source: undefined, work: undefined, keyframes: undefined, curve: undefined };
   const range = workRange(clip);
   if (!project.items.includes(range.assetId) || assets.get(range.assetId)?.missing) { flash('The original file of this clip is missing.', true); renderInspector(); return; }
-  if (!work) { replaceClip(clip, { ...cleared, ...workClip(clip) }); return; }
+  if (!work) {
+    const original = workClip(clip);
+    const face = clip.face ? await longWork(clip.id, 'Finding faces', () => movedFace(original)) : {};
+    if (findEntry(clip.id)?.clip === clip) replaceClip(clip, { ...cleared, ...original, face: undefined, ...face });
+    if (clip.face && !face?.face) flash('No face was found in the clip, so its face settings are gone.', true);
+    return;
+  }
   const currentGeneration = generation;
   clipWork = { id: clip.id, label, part: 0 };
   paintClipWork();
@@ -1195,13 +1228,15 @@ async function reworkClip(change, label) {
     if (currentGeneration !== generation) return;
     if (!assets.has(copy.id) || assets.get(copy.id).missing) assets.set(copy.id, copy);
     loadArt(assets.get(copy.id));
+    const face = clip.face ? await movedFace(workClip(clip, work, assets.get(copy.id), range)).catch(() => ({ face: undefined })) : {};
+    if (currentGeneration !== generation) return;
     const now = findEntry(clip.id);
     if (!now) return;
     const mine = workRange(now.clip);
     if (now.track.locked || mine.assetId !== range.assetId || mine.in < range.in - 0.001 || mine.out > range.out + 0.001) { flash('The clip changed in the meantime. Please try again.', true); return; }
     project = { ...project, items: [...new Set([...project.items, copy.id])] };
-    replaceClip(now.clip, { ...cleared, ...workClip(now.clip, work, assets.get(copy.id), range) });
-    flash('The clip is ready.');
+    replaceClip(now.clip, { ...cleared, ...workClip(now.clip, work, assets.get(copy.id), range), ...face });
+    flash(clip.face && !face.face ? `The clip is ready, but no face was found in it. ${clip.face.cover ? 'Its faces are not hidden any more.' : 'Its touch-ups are gone.'}` : 'The clip is ready.', Boolean(clip.face && !face.face));
   } catch (error) { if (!/cancelled/i.test(message(error))) flash(message(error), true); }
   finally { clipWork = undefined; status('Ready'); paintClipWork(); renderInspector(); }
 }
@@ -1293,6 +1328,160 @@ async function longWork(id, label, work) {
   finally { clipWork = undefined; status('Ready'); paintClipWork(); renderInspector(); }
 }
 
+// Touch-ups need to know where the faces are. A file that was looked through once is not looked through again.
+for (const [id, name] of Object.entries(outlineKinds)) $('outline-kind').add(new Option(name, id));
+for (const [id, name] of Object.entries(faceCovers)) $('face-cover').add(new Option(name, id));
+for (const [name, color] of Object.entries(lipColors)) $('face-color').add(new Option(name, color));
+$('face-touches').append(...Object.entries(faceTouches).map(([id, name]) => {
+  const label = document.createElement('label');
+  label.className = 'slider-row';
+  label.innerHTML = `${name} <input type="range" data-face="${id}" min="0" max="100" step="1"><output></output>`;
+  return label;
+}));
+async function facesOf(clip) {
+  const asset = assets.get(clip.assetId);
+  return (await bridge.findPeople(asset.id, faceRange(clip, asset))).key;
+}
+function faceFrom(clip, field) {
+  const face = { ...clip.face };
+  if (field.dataset.face) face[field.dataset.face] = field.valueAsNumber / 100;
+  else if (field.id === 'face-color') face.color = field.value;
+  else if (field.id === 'face-cover') face.cover = field.value || undefined;
+  else if (field.id === 'face-strength') face.strength = field.valueAsNumber / 100;
+  return face;
+}
+$('face-settings').addEventListener('input', ({ target }) => {
+  const entry = pictureEntry();
+  if (!entry || target.type !== 'range') return;
+  target.style.setProperty('--fill', `${target.value}%`);
+  target.nextElementSibling.value = `${target.value}%`;
+  const face = cleanFace(faceFrom(entry.clip, target));
+  if (!entry.clip.face || time < entry.start || time >= entry.end) return;
+  pause();
+  updatePreview({ ...entry, clip: { ...entry.clip, face } }, sourceAt(entry, time));
+});
+$('face-settings').addEventListener('change', async ({ target }) => {
+  const entry = pictureEntry();
+  if (!entry) return;
+  const wanted = faceFrom(entry.clip, target);
+  if (!cleanFace({ ...wanted, key: '0'.repeat(16) })) { replaceClip(entry.clip, { face: undefined }); renderInspector(); return; }
+  const key = await longWork(entry.clip.id, 'Finding faces', () => facesOf(entry.clip));
+  const now = key && findEntry(entry.clip.id);
+  if (now && !now.track.locked && now.clip.assetId === entry.clip.assetId) replaceClip(now.clip, { face: cleanFace({ ...wanted, key }) });
+  renderInspector();
+});
+// Looks again when a clip shows a part of its file in which no faces were looked for, or when they are not on this computer.
+// The places of the faces are no change by the user, so this is no step to undo.
+const facesTried = new Set();
+async function checkFaces() {
+  if (clipWork || trial || navigating) { if (clipWork) { clearTimeout(faceCheck); faceCheck = setTimeout(checkFaces, 1500); } return; }
+  for (const { clip } of allEntries) {
+    const asset = assets.get(clip.assetId);
+    if (!clip.face || !asset || asset.missing) continue;
+    await loadFaces(clip.face.key);
+    const reach = faceReach(clip.face.key);
+    const [first, last] = isFrozen(clip) ? [clip.freeze, clip.freeze] : [clip.in, Math.min(clip.out, asset.duration)];
+    if (reach && (reach.still && asset.kind === 'image' || reach.from <= first + 0.05 && reach.to >= last - 0.05)) continue;
+    const { from, to } = faceRange(clip, asset);
+    const attempt = `${clip.id} ${clip.assetId} ${from} ${to} ${clip.face.key}`;
+    if (facesTried.has(attempt)) continue;
+    facesTried.add(attempt);
+    const key = await longWork(clip.id, 'Finding faces', () => facesOf(clip));
+    const now = key && findEntry(clip.id);
+    if (now?.clip.face?.key !== clip.face.key || now.clip.assetId !== clip.assetId) return;
+    project = changeTrack(now.track.id, now.track.clips.map((item) => item.id === clip.id ? { ...item, face: { ...item.face, key } } : item));
+    revision++;
+    await loadFaces(key);
+    refresh();
+    scheduleSave();
+    return;
+  }
+}
+// A new file has its faces at other places.
+async function movedFace(clip) {
+  if (!clip.face) return {};
+  return { face: { ...clip.face, key: await facesOf(clip) } };
+}
+
+// Puts a copy of only the person on a row above a clip, and something between the two.
+const behindPerson = { blur: 'Blurred background', dark: 'Dark background', mono: 'Background without color', text: 'Text' };
+for (const [id, name] of Object.entries(behindPerson)) $('person-kind').add(new Option(name, id));
+$('person-cut').addEventListener('change', ({ target }) => reworkClip((work) => ({ ...work, person: target.checked }), cutLabel));
+async function cutPerson(clip) {
+  const asset = assets.get(clip.assetId);
+  if (!asset || asset.missing || isFrozen(clip) || asset.id.startsWith('shape-') || asset.transparent || clip.work?.person) throw new Error('This works for a video or a photo with its background.');
+  const range = workRange(clip);
+  const work = { ...clip.work, person: true };
+  const { imported: [copy], errors } = await bridge.work(range.assetId, range.in, range.out, work);
+  if (!copy) throw new Error(errors[0]);
+  if (!assets.has(copy.id) || assets.get(copy.id).missing) assets.set(copy.id, copy);
+  loadArt(assets.get(copy.id));
+  const made = { ...workClip(clip, work, assets.get(copy.id), range), muted: true, fadeIn: undefined, fadeOut: undefined };
+  return { ...made, ...await movedFace(made).catch(() => ({ face: undefined })) };
+}
+function withPerson(entry, person, kind, text = 'YOUR TEXT', mark = {}) {
+  if (project.tracks.reduce((count, track) => count + track.clips.length, 0) >= 1498) throw new Error('This project has reached its clip limit.');
+  const row = project.tracks.findIndex(({ id }) => id === entry.track.id);
+  const start = cleanTime(entry.start);
+  const length = clipLength(entry.clip);
+  const between = kind === 'text' ? { kind: 'title', clip: { in: 0, out: length, text, preset: 'hook', appearance: normalizeCaptionAppearance({ style: 'plain', bold: true, layout: { scale: clamp(Math.round(2340 / Math.max(...text.split('\n').map((line) => line.length))), 80, 480), x: 50, y: 24, alignment: 5 } }) } }
+    : kind === 'blur' ? { kind: 'effect', clip: { in: 0, out: length, preset: 'blur', intensity: 0.8 } }
+      : kind === 'dark' ? { kind: 'filter', clip: { in: 0, out: length, preset: 'adjust', intensity: 1, color: { ...neutralColor, brightness: 0.42 } } } : { kind: 'filter', clip: { in: 0, out: length, preset: 'mono', intensity: 1 } };
+  const middle = { ...between.clip, ...mark, id: crypto.randomUUID(), start };
+  const above = Object.fromEntries(Object.entries({ ...person, id: crypto.randomUUID(), start }).filter(([, value]) => value !== undefined));
+  let next = { ...project, items: [...new Set([...project.items, above.assetId])] };
+  let track;
+  ({ next, track } = addTrack(next, between.kind, row));
+  next = changeTrack(track.id, [middle], next);
+  ({ next, track } = addTrack(next, 'video', row));
+  next = { ...next, tracks: next.tracks.map((lane) => lane.id === track.id ? { ...lane, name: 'Person', clips: [above] } : lane) };
+  return { next, middle, above };
+}
+$('person-add').addEventListener('click', async () => {
+  const entry = pictureEntry();
+  if (!entry) return;
+  const kind = $('person-kind').value;
+  const person = await longWork(entry.clip.id, 'Finding the person', () => cutPerson(entry.clip));
+  const now = person && findEntry(entry.clip.id);
+  if (!now) return;
+  if (now.clip !== entry.clip) { flash('The clip changed in the meantime. Please try again.', true); return; }
+  try {
+    const { next, middle } = withPerson(now, person, kind);
+    commit(next, middle.id, clamp(time, now.start, now.end - 0.01));
+    flash('The person is on a row of their own now. Everything between the two rows appears behind them.');
+  } catch (error) { flash(message(error), true); }
+});
+
+// Follows a part of the person in the video beneath an item, or keeps the person of a clip in the middle.
+async function followPart(entry, part, moment) {
+  const shown = onScreen(moment);
+  const self = shown.find(({ clip }) => clip.id === entry.clip.id);
+  const target = shown.slice(self ? shown.indexOf(self) + 1 : 0).find((other) => {
+    const asset = assets.get(other.clip.assetId);
+    return other.track.kind === 'video' && asset?.kind === 'video' && !asset.missing && !isFrozen(other.clip) && !other.clip.follow;
+  });
+  if (!target) throw new Error('There is no video beneath this item at the playhead.');
+  const { clip } = target;
+  const [from, to] = [Math.max(entry.start, target.start), Math.min(entry.end, target.end)].map((edge) => sourceAfter(clip, edge - target.start));
+  const found = await bridge.findPeople(clip.assetId, { from: Math.max(0, from - 0.05), to: to + 0.05, part });
+  const follow = { assetId: clip.assetId, resize: entry.clip.follow?.resize ?? false, path: found.path };
+  const { x, y, size } = followedSpot(follow, moment, sceneNow(), shown, self);
+  return { follow: { ...follow, base: { x, y, size } }, lost: found.lost };
+}
+async function framePerson({ clip }) {
+  const found = await bridge.findPeople(clip.assetId, { from: clip.in, to: clip.out, part: 'person' });
+  return { changes: keepInFrame(clip, assets.get(clip.assetId), found.path, ...canvasSize(project, assets)), lost: found.lost };
+}
+$('keep-person').addEventListener('click', async () => {
+  const entry = pictureEntry();
+  if (!entry) return;
+  const made = await longWork(entry.clip.id, 'Reframing', () => framePerson(entry));
+  const now = made && findEntry(entry.clip.id);
+  if (!now || now.track.locked) return;
+  replaceClip(now.clip, made.changes);
+  flash('The person stays in the middle now. You can change or remove the keyframes.');
+});
+
 const lostNote = (lost) => lost.length ? ' It went out of sight for a part of the clip, and the item waits there.' : '';
 
 async function followInMask() {
@@ -1336,13 +1525,16 @@ $('mask-resize').addEventListener('change', ({ target }) => {
 
 // Texts, stickers and clips above the main video follow something in the video beneath them.
 const followRows = [...document.querySelectorAll('[data-follow-row]')];
+const followParts = { head: 'the head', left_hand: 'the left hand', right_hand: 'the right hand', body: 'the body' };
 for (const row of followRows) row.innerHTML = `<button type="button" class="button secondary" data-follow="start">Follow something in the video</button>
-  <button type="button" class="button secondary" data-follow="stop">Stop following</button><label class="check-setting" data-follow="resize"><input type="checkbox"> Grow and shrink with it</label>`;
+  <button type="button" class="button secondary" data-follow="stop">Stop following</button><label class="check-setting" data-follow="resize"><input type="checkbox"> Grow and shrink with it</label>
+  <label class="follow-part" title="Finds the person by itself">Or follow a person <select data-follow-part><option value="">Choose…</option>${Object.entries(followParts).map(([id, name]) => `<option value="${id}">${name[0].toUpperCase()}${name.slice(1)}</option>`).join('')}</select></label>`;
 const followEntry = () => { const entry = currentEntry(); return entry && ['title', 'video'].includes(entry.track.kind) && entry.track.id !== mainTrackId && !entry.track.locked ? entry : undefined; };
 function renderFollow({ clip, track }) {
   for (const row of followRows) {
     row.hidden = track.id === mainTrackId;
-    const [start, stop, resize] = row.children;
+    const [start, stop, resize, part] = row.children;
+    part.lastElementChild.disabled = Boolean(clipWork);
     start.textContent = clip.follow ? 'Follow something else' : 'Follow something in the video';
     start.disabled = Boolean(clipWork);
     stop.hidden = resize.hidden = !clip.follow;
@@ -1442,9 +1634,21 @@ for (const row of followRows) {
     if (action === 'start') startPicking();
     if (action === 'stop' && entry) replaceClip(entry.clip, withFollow(entry, undefined, time));
   });
-  row.addEventListener('change', (event) => {
+  row.addEventListener('change', async (event) => {
     event.stopPropagation();
     const entry = followEntry();
+    if (event.target.dataset.followPart !== undefined) {
+      const part = event.target.value;
+      event.target.value = '';
+      if (!entry || !part) return;
+      const moment = clamp(time, entry.start, entry.end - 0.01);
+      const found = await longWork(entry.clip.id, 'Following', () => followPart(entry, part, moment));
+      const now = found && findEntry(entry.clip.id);
+      if (!now || now.track.locked) return;
+      replaceClip(now.clip, withFollow(now, found.follow, moment));
+      flash(`It follows ${followParts[part]} now.${lostNote(found.lost)}`);
+      return;
+    }
     if (entry?.clip.follow) replaceClip(entry.clip, { follow: { ...entry.clip.follow, resize: event.target.checked } });
   });
 }
@@ -2571,6 +2775,7 @@ function sameRevision(expected) {
 }
 
 // A change to one item that first needs some work, such as following something. The item may have changed by the time it is done.
+// It answers with changes to the item, or with `next`, which makes the new project.
 async function changeForClaude(expected, id, summary, work) {
   await handsFree();
   claudeCanWork(true);
@@ -2589,24 +2794,52 @@ async function changeForClaude(expected, id, summary, work) {
   const now = currentGeneration === generation && findEntry(id);
   if (!now || now.clip !== entry.clip) throw new Error('Nothing was changed: the user changed this item meanwhile. Call get_project and try again.');
   const before = project;
-  replaceClip(now.clip, made.changes);
+  if (made.next) commit(made.next(now), selected, time, selectedClips, selectedCaptions);
+  else replaceClip(now.clip, made.changes);
   if (project === before) return { revision, note: 'Nothing changed.' };
   Object.assign(undo.at(-1), { claude: summary, after: project });
   seenByClaude = { token: projectToken, project };
   claudePanel.log(summary);
   flash(`AI edit: ${summary}. Press Ctrl+Z to undo it.`);
-  return { revision, ...(made.lost?.length && { lost_at_source_seconds: made.lost.map(cleanTime), note: 'It went out of sight there, and what follows it waits at that place.' }) };
+  return { revision, ...(made.created && { created: made.created }), ...(made.lost?.length && { lost_at_source_seconds: made.lost.map(cleanTime), note: 'It went out of sight there, and what follows it waits at that place.' }) };
 }
 
 const claudeRequests = {
-  follow({ revision: expected, task: { id, what, at, x, y, resize } }) {
+  faces({ revision: expected, task: { id, hide, ...wish } }) {
+    const { strength, color, ...touches } = wish;
+    for (const name of Object.keys(touches)) if (!Object.hasOwn(faceTouches, name)) throw new Error(`There is no touch-up "${name}". Use ${Object.keys(faceTouches).join(', ')}.`);
+    for (const [name, value] of Object.entries({ ...touches, ...(strength !== undefined && { strength }) })) if (!Number.isFinite(value) || value < 0 || value > 1) throw new Error(`${name} must be a number from 0 to 1.`);
+    if (color !== undefined && !/^#[a-f\d]{6}$/i.test(color)) throw new Error('color must look like #c2506a.');
+    if (hide !== undefined && hide !== 'no' && !Object.hasOwn(faceCovers, hide)) throw new Error('hide must be blur, mosaic or no.');
+    return changeForClaude(expected, id, hide && hide !== 'no' ? 'Hide the faces' : 'Touch up the faces', async ({ clip, track }) => {
+      if (track.kind !== 'video' || !clip.assetId || assets.get(clip.assetId)?.missing) throw new Error('This works only for a video or an image clip.');
+      const wanted = { ...clip.face, ...wish, ...(hide !== undefined && { cover: hide === 'no' ? undefined : hide }) };
+      return { changes: { face: cleanFace({ ...wanted, key: '0'.repeat(16) }) && cleanFace({ ...wanted, key: await facesOf(clip) }) } };
+    });
+  },
+  behind({ revision: expected, task: { id, put, text } }) {
+    if (!Object.hasOwn(behindPerson, put ?? '')) throw new Error(`put must be one of ${Object.keys(behindPerson).join(', ')}.`);
+    if (put === 'text' && (typeof text !== 'string' || !text.trim() || text.length > 200)) throw new Error('Give the text, up to 200 letters.');
+    return changeForClaude(expected, id, 'Put something behind the person', async (entry) => {
+      if (entry.track.kind !== 'video' || !entry.clip.assetId) throw new Error('This works only for a video or an image clip.');
+      const person = await cutPerson(entry.clip);
+      const created = [];
+      return { created, next(now) {
+        const made = withPerson(now, { ...person, by: 'claude' }, put, text?.trim(), { by: 'claude' });
+        created.push(made.middle.id, made.above.id);
+        return made.next;
+      } };
+    });
+  },
+  follow({ revision: expected, task: { id, what, at, x, y, resize, part } }) {
     const place = { x, y };
-    const placed = what === 'item' || what === 'frame';
+    if (part !== undefined && !(what === 'frame' ? part === 'person' : what === 'item' && Object.hasOwn(followParts, part))) throw new Error('part must be head, body, left_hand or right_hand for item, and person for frame.');
+    const placed = !part && (what === 'item' || what === 'frame');
     if (!['item', 'mask', 'frame', 'stop'].includes(what)) throw new Error('what must be item, mask, frame or stop.');
-    if (what !== 'stop' && !Number.isFinite(at)) throw new Error('Give at, the second on the timeline where the spot can be seen.');
+    if (what !== 'stop' && !(part && what === 'frame') && !Number.isFinite(at)) throw new Error('Give at, the second on the timeline where the spot can be seen.');
     if (placed && ![x, y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) throw new Error('x and y must be from 0 to 1.');
     return changeForClaude(expected, id, what === 'stop' ? 'Stop following' : what === 'frame' ? 'Keep it in the middle' : 'Follow something', async (entry) => {
-      if (what !== 'stop' && (at < entry.start || at >= entry.end)) throw new Error('at must be a moment when this item is on screen.');
+      if (what !== 'stop' && at !== undefined && (at < entry.start || at >= entry.end)) throw new Error('at must be a moment when this item is on screen.');
       if (what === 'stop') {
         if (entry.clip.follow) return { changes: withFollow(entry, undefined, clamp(time, entry.start, entry.end - 0.01)) };
         if (!entry.clip.mask?.follow) throw new Error('This item follows nothing.');
@@ -2615,11 +2848,11 @@ const claudeRequests = {
       }
       if (what === 'item') {
         if (!['title', 'video'].includes(entry.track.kind) || entry.track.id === mainTrackId) throw new Error('Only text, stickers and clips above the main video can follow something. Use what "frame" for a main clip.');
-        const { follow, lost } = await followSpot(entry, place, at);
+        const { follow, lost } = part ? await followPart(entry, part, at) : await followSpot(entry, place, at);
         return { changes: withFollow(entry, { ...follow, ...(resize !== undefined && { resize }) }, at), lost };
       }
       if (entry.track.kind !== 'video' || assets.get(entry.clip.assetId)?.kind !== 'video' || isFrozen(entry.clip)) throw new Error('This works only for a video clip.');
-      if (what === 'frame') return frameFollow(entry, place, at);
+      if (what === 'frame') return part ? framePerson(entry) : frameFollow(entry, place, at);
       const made = await maskFollow(entry, sourceAt(entry, at));
       if (resize !== undefined) made.changes.mask.follow.resize = resize;
       return made;
@@ -3129,6 +3362,7 @@ function draftColor(entry, change) {
   updatePreview({ ...entry, clip: { ...entry.clip, ...change } }, sourceAt(entry, time));
 }
 useLuts(bridge.readLut, () => picturePreview.redraw());
+useFaces(async (key) => { const bytes = await bridge.readFaces(key); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); }, () => picturePreview.redraw());
 const gradePanel = createGradePanel({ getEntry: colorEntry, flash: (error) => flash(message(error), true),
   draft(grade) { const entry = colorEntry(); if (entry) draftColor(entry, { grade }); },
   save(grade) { const entry = colorEntry(); if (entry) replaceClip(entry.clip, { grade }); renderInspector(); },

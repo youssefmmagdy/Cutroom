@@ -18,15 +18,20 @@ const extensions = ['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi', 'mpg', 'mpeg', 'm
 const imageFormats = { png: 'png_pipe', jpg: 'jpeg_pipe', jpeg: 'jpeg_pipe', webp: 'webp_pipe' };
 const allowedFormats = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mp3,wav,aac,flac,ogg,aiff,asf,png_pipe,jpeg_pipe,webp_pipe';
 const inputs = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats];
+// A picture is read as the kind of picture its name says. FFmpeg would take a .jpg for a numbered series.
+const imageFormat = (file) => { const extension = path.extname(file).slice(1).toLowerCase(); return Object.hasOwn(imageFormats, extension) ? ['-f', imageFormats[extension]] : []; };
 const base = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y'];
 const workload = ['-filter_threads', '2', '-threads', '4'];
 const silentAudio = (time) => ['-f', 'lavfi', '-i', `anullsrc=r=48000:cl=stereo:d=${time.toFixed(6)}`];
 const limiter = 'alimiter=limit=0.98:level=0:latency=1';
 
-function run(program, args, { signal, onOutput, onDiagnostic, cwd, quiet } = {}) {
+function run(program, args, { signal, onOutput, onDiagnostic, onStart, cwd, quiet } = {}) {
   if (signal?.aborted) return Promise.reject(new Error('Operation cancelled.'));
   return new Promise((resolve, reject) => {
-    const child = spawn(program, args, { windowsHide: true, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(program, args, { windowsHide: true, cwd, stdio: [onStart ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    // A program that stops early closes its input. Its exit code tells why.
+    child.stdin?.on('error', () => {});
+    onStart?.(child);
     // Work in the background must not slow the editor down.
     if (quiet && child.pid) try { os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch {}
     const chunks = [];
@@ -66,7 +71,7 @@ async function inspect(file, sample, cache) {
   const stat = await fs.stat(absolute);
   if (!stat.isFile()) throw new Error('The source is unavailable.');
   const image = Object.hasOwn(imageFormats, extension);
-  const result = await run(ffprobe, ['-v', 'error', ...inputs, ...(image ? ['-f', imageFormats[extension]] : []),
+  const result = await run(ffprobe, ['-v', 'error', ...inputs, ...(image ? ['-f', imageFormats[extension], '-show_frames'] : []),
     '-show_streams', '-show_format', '-of', 'json', absolute]);
   const data = JSON.parse(result);
   const video = data.streams.find((stream) => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
@@ -76,7 +81,9 @@ async function inspect(file, sample, cache) {
   if (!stream || (video && (!video.width || !video.height)) || !Number.isFinite(duration) || duration <= 0 || image && !video) {
     throw new Error('The file does not contain usable video, audio or an image.');
   }
-  const rotation = Number(video?.side_data_list?.find((entry) => 'rotation' in entry)?.rotation ?? video?.tags?.rotate ?? 0);
+  // Phones store many photos lying down, with a note on how to turn them. The note belongs to the picture itself, not to the stream.
+  const notes = [...(video?.side_data_list ?? []), ...(image && data.frames?.[0]?.side_data_list || [])];
+  const rotation = Number(notes.find((entry) => 'rotation' in entry)?.rotation ?? video?.tags?.rotate ?? 0);
   const rotated = Math.abs(rotation % 180) === 90;
   const sar = rate(video?.sample_aspect_ratio?.replace(':', '/')) || 1;
   const width = video ? Math.max(2, Math.round(video.width * sar)) : 0;
@@ -108,7 +115,7 @@ const url = (asset, kind) => `cutroom://media/${asset.id}/${kind}?v=${asset.fing
 
 function publicAsset(asset) {
   const { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing } = asset;
-  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }),
+  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }),
     preview: missing ? null : url(asset, 'original') };
 }
 
@@ -207,7 +214,7 @@ async function voicePreview(asset, variant) {
 async function smallPicture(asset, time) {
   const chunks = [];
   const at = asset.kind === 'image' ? [] : ['-ss', Math.max(0, Math.min(time, asset.duration - 0.1)).toFixed(3)];
-  await run(ffmpeg, [...base, ...workload, ...inputs, ...at, '-i', asset.file, '-map', `0:${asset.videoIndex ?? 'v:0'}`, '-frames:v', '1',
+  await run(ffmpeg, [...base, ...workload, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-map', `0:${asset.videoIndex ?? 'v:0'}`, '-frames:v', '1',
     '-vf', 'scale=96:96:flags=area,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { quiet: true, onOutput: (chunk) => chunks.push(chunk) });
   const data = Buffer.concat(chunks);
   if (data.length < 3) throw new Error('This frame could not be read.');
@@ -241,7 +248,7 @@ async function thumbnail(asset, cache, sampleDirectory) {
   const temp = `${file}.${randomUUID()}.jpg`;
   try {
     const capture = async (start) => run(ffmpeg, [...base, ...workload, ...inputs,
-      '-ss', start.toFixed(4), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
+      '-ss', start.toFixed(4), ...imageFormat(asset.file), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
       '-frames:v', '1', '-vf', 'scale=400:240:force_original_aspect_ratio=decrease', '-q:v', '3', '-update', '1', temp]);
     await capture(asset.kind === 'image' ? 0 : Math.min(asset.duration * 0.14, 3));
     if (!(await cached(temp))) await capture(0);
@@ -259,7 +266,7 @@ async function projectCover({ file, at }, cache) {
   if (await cached(cover)) return cover;
   const temp = `${cover}.${randomUUID()}.jpg`;
   try {
-    const capture = (start) => run(ffmpeg, [...base, ...workload, ...inputs, '-ss', start.toFixed(4), '-i', file, '-map', '0:v:0',
+    const capture = (start) => run(ffmpeg, [...base, ...workload, ...inputs, '-ss', start.toFixed(4), ...imageFormat(file), '-i', file, '-map', '0:v:0',
       '-frames:v', '1', '-vf', 'scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2', '-q:v', '3', '-update', '1', temp]);
     await capture(at);
     if (!(await cached(temp)) && at) await capture(0);
@@ -409,4 +416,4 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
 }
 
 module.exports = { extensions, audioExtensions, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
-  base, ffmpeg, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio };
+  base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio };

@@ -1,7 +1,7 @@
 // Draws a project frame by frame in a window nobody sees, and encodes it on the graphics chip.
 import { createPainter } from './picture-painter.js';
 import { readCube } from './color-grade.js';
-import { loadLut, useLuts } from './picture-chip.js';
+import { faceReach, loadFaces, loadLut, useFaces, useLuts } from './picture-chip.js';
 import { normalizeCaptionAppearance, projectCaptionAppearance, textMotion, textState } from './caption-styles.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
 
@@ -37,8 +37,9 @@ async function frameReader(url, bytes, controller) {
 }
 
 useLuts(async (key) => readCube(await (await check(await fetch(`lut/${key}`))).text()));
-// Every LUT is there before the first frame is drawn.
-const prepare = ({ project }) => Promise.all(project.tracks.flatMap(({ clips }) => clips.flatMap(({ grade }) => grade?.lut ? [loadLut(grade.lut.key)] : [])));
+useFaces(async (key) => (await check(await fetch(`faces/${key}`))).arrayBuffer());
+// Every LUT and every face is there before the first frame is drawn.
+const prepare = ({ project }) => Promise.all(project.tracks.flatMap(({ clips, hidden }) => hidden ? [] : clips.flatMap(({ grade, face }) => [...(grade?.lut ? [loadLut(grade.lut.key)] : []), ...(face ? [loadFaces(face.key).then(() => { if (!faceReach(face.key)) throw new Error('The faces of a clip could not be loaded. Open the Face tab of the clip and set it again.'); })] : [])])));
 
 function createScene({ job, project, assetList, fps, width, height }) {
   const assets = new Map(assetList.map((asset) => [asset.id, asset]));
