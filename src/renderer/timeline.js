@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { highestValue, keyTimes, sameMoment, valueNow } from './keyframes.js';
 import { captionRows, clipFades, clipLength, clipSpeed, clipStep, elapsedAt, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, roomFor, sourceAfter, sourceLimit, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
@@ -57,7 +58,7 @@ function drawWave(canvas, peaks, clip, asset, width, selected, independent) {
   for (let x = 0; x < pixels; x += step) {
     const time = sourceAfter(clip, x / pixels * length);
     const value = peaks[Math.min(peaks.length - 1, Math.floor(time / asset.duration * peaks.length))];
-    const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.8, value / peak * height * 0.78 * clip.volume));
+    const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.8, value / peak * height * 0.78 * valueNow(clip, 'volume', time)));
     ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - 1), amplitude);
   }
 }
@@ -210,7 +211,7 @@ export function createTimeline(callbacks) {
     block.append(label);
     if (layer && (track.kind === 'filter' || layer.adjustable)) {
       const strength = node('span', 'layer-strength');
-      strength.textContent = `${Math.round((clip.intensity ?? 1) * 100)}%`;
+      strength.textContent = `${Math.round(highestValue(clip, 'intensity') * 100)}%`;
       block.append(strength);
     }
     if (!independent && !title && !layer) {
@@ -237,6 +238,20 @@ export function createTimeline(callbacks) {
           block.append(handle);
         }
       }
+    }
+    // A diamond for every moment with keyframes. Where they are too close together, zooming in shows them all.
+    let last = -Infinity;
+    for (const time of clip.keys ? keyTimes(clip) : []) {
+      if (time < clip.in - 0.002 || time > clip.out + 0.002) continue;
+      const left = elapsedAt(clip, time) * pixels;
+      if (left - last < 6) continue;
+      last = left;
+      const key = node('span', 'clip-key');
+      key.dataset.time = time;
+      key.title = 'Keyframe. Drag it to another moment, press Delete to remove it, Ctrl+C to copy it';
+      key.style.left = `${clamp(left, 5, Math.max(5, width - 5))}px`;
+      key.classList.toggle('chosen', state.chosenKey?.id === clip.id && sameMoment(state.chosenKey.time, time));
+      block.append(key);
     }
     if (!asset?.missing && !track.locked) {
       for (const kind of ['in', 'out']) {
@@ -674,6 +689,23 @@ export function createTimeline(callbacks) {
         block.style.top = `${clamp(top, 1, Math.max(1, captionLane.offsetHeight - block.offsetHeight - 2))}px`;
       }
     }
+    if (dragging.kind === 'key' && (dragging.moved || Math.abs(delta) > 2)) {
+      const { clip, start, from, times } = dragging;
+      if (!dragging.moved) callbacks.pause();
+      dragging.moved = true;
+      // It stays between its neighbours, on a whole frame, and holds on to the playhead and to cuts.
+      const free = start + elapsedAt(clip, from) + delta / pixels;
+      const snapped = snapTime(free, clip.id);
+      const step = clipStep(state.assets.get(clip.assetId));
+      const before = Math.max(clip.in, (times.findLast((time) => time < from - 0.004) ?? -Infinity) + step);
+      const after = Math.min(clip.out, (times.find((time) => time > from + 0.004) ?? Infinity) - step);
+      if (before > after) return;
+      const wanted = sourceAfter(clip, snapped - start);
+      dragging.value = Number(clamp(snapped === free ? clip.in + Math.round((wanted - clip.in) / step) * step : wanted, before, after).toFixed(6));
+      const block = lanes.querySelector(`[data-clip="${clip.id}"]`);
+      const mark = [...block.querySelectorAll('.clip-key')].find((item) => sameMoment(Number(item.dataset.time), from));
+      if (mark) mark.style.left = `${elapsedAt(clip, dragging.value) * pixels}px`;
+    }
     if (dragging.kind === 'fade' && (dragging.moved || Math.abs(delta) > 2)) {
       const { clip, edge, start, end } = dragging;
       const other = edge === 'fadeIn' ? 'fadeOut' : 'fadeIn';
@@ -698,6 +730,7 @@ export function createTimeline(callbacks) {
       if (gesture.kind === 'trim') callbacks.trim(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'caption-move') callbacks.moveCaption(gesture.cue.id, gesture.value);
       if (gesture.kind === 'caption') callbacks.trimCaption(gesture.cue.id, gesture.edge, gesture.value);
+      if (gesture.kind === 'key' && gesture.value !== undefined) callbacks.moveKey(gesture.clip.id, gesture.from, gesture.value);
       if (gesture.kind === 'fade') callbacks.changeFade(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'move' && gesture.position) callbacks.moveClip(gesture.clip.id, gesture.position);
     }
@@ -735,6 +768,15 @@ export function createTimeline(callbacks) {
     }
     dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft, scrollTop: scroller.scrollTop, kind: 'scrub' };
     content.setPointerCapture(event.pointerId);
+    const key = event.target.dataset.time;
+    if (entry && key !== undefined && event.target.classList.contains('clip-key')) {
+      const from = Number(key);
+      callbacks.chooseKey(entry.clip.id, from);
+      if (entry.track.locked) dragging = null;
+      else Object.assign(dragging, { kind: 'key', ...entry, from, times: keyTimes(entry.clip) });
+      event.preventDefault();
+      return;
+    }
     if (entry) {
       callbacks.select(entry.clip.id);
       if (entry.track.locked) { dragging = null; return; }

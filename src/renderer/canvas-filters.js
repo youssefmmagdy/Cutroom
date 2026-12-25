@@ -4,6 +4,7 @@ import { colorMatrix } from './project-model.js';
 const svgNamespace = 'http://www.w3.org/2000/svg';
 let colorFilterHost;
 const colorFilterIds = new Map();
+let filterCount = 0;
 
 export function svgFilter(key, build) {
   if (!colorFilterIds.has(key)) {
@@ -13,7 +14,11 @@ export function svgFilter(key, build) {
       colorFilterHost.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
       document.body.append(colorFilterHost);
     }
-    const id = `clip-color-${colorFilterIds.size}`;
+    // Animated colors make new filters all the time. The oldest ones go.
+    if (colorFilterIds.size >= 400) {
+      for (const [old, id] of [...colorFilterIds].slice(0, 200)) { document.getElementById(id)?.remove(); colorFilterIds.delete(old); }
+    }
+    const id = `clip-color-${filterCount++}`;
     const filter = document.createElementNS(svgNamespace, 'filter');
     filter.id = id;
     filter.setAttribute('color-interpolation-filters', 'sRGB');
@@ -25,7 +30,11 @@ export function svgFilter(key, build) {
     colorFilterHost.append(filter);
     colorFilterIds.set(key, id);
   }
-  return `url(#${colorFilterIds.get(key)})`;
+  // What is in use stays the newest.
+  const id = colorFilterIds.get(key);
+  colorFilterIds.delete(key);
+  colorFilterIds.set(key, id);
+  return `url(#${id})`;
 }
 
 function colorFilterUrl(color) {

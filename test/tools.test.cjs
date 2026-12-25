@@ -8,7 +8,7 @@ const { bakeGrade, cleanGrade, lookUp, matchGrid, readCube, writeCube } = requir
 const { normalizeCaptionAppearance } = require('../src/renderer/caption-styles.js');
 const { facePoints, facesAt, readFaces } = require('../src/renderer/face-points.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
-const { canvasSize, cleanFace, cleanFollow, cleanOutline, cleanWork, faceRange, pictureLooks, defaultCanvas, evaluate, followShift, followedSpot, keepInFrame, keyframeLimit, legacyTracks, mainTrackId, maskAt, pictureGeometry, sourceSpot, transformAt, transitionKinds, withClips, filterPresets, effectPresets } = require('../src/renderer/project-model.js');
+const { canvasSize, cleanFace, cleanFollow, cleanOutline, cleanWork, faceRange, pictureLooks, defaultCanvas, evaluate, followShift, followedSpot, keepInFrame, legacyTracks, mainTrackId, maskAt, pictureGeometry, sourceSpot, transformAt, transitionKinds, withClips, filterPresets, effectPresets } = require('../src/renderer/project-model.js');
 const { shapes } = require('../src/renderer/shape-library.js');
 const { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } = require('../src/renderer/templates.js');
 const lutFiles = require('../src/main/lut-files.cjs');
@@ -75,11 +75,11 @@ test('a reframed clip covers the canvas and keeps the spot in sight', () => {
   const clip = { id: 'c', assetId: 'v', in: 1, out: 13, transform: {} };
   const way = Array.from({ length: 300 }, (_, index) => [index / 20, 0.5 + 0.4 * Math.sin(index / 30), 0.5, 1]);
   for (const [width, height] of [[1080, 1920], [1920, 1080], [1080, 1080]]) {
-    const { transform, keyframes } = keepInFrame(clip, video, way, width, height);
-    assert.ok(keyframes.length > 2 && keyframes.length <= keyframeLimit);
-    assert.deepEqual([keyframes[0].time, keyframes.at(-1).time], [1, 13]);
+    const { transform, keys } = keepInFrame(clip, video, way, width, height);
+    assert.ok(keys.x.length > 2 && keys.x.length <= 180 && keys.y.length === keys.x.length);
+    assert.deepEqual([keys.x[0].time, keys.x.at(-1).time], [1, 13]);
     for (let time = 1; time <= 13; time += 0.25) {
-      const g = pictureGeometry(transformAt({ transform, keyframes }, time), video.width, video.height, width, height);
+      const g = pictureGeometry(transformAt({ assetId: 'v', transform, keys }, time), video.width, video.height, width, height);
       assert.ok(g.x - g.w / 2 <= 1 && g.x + g.w / 2 >= width - 1 && g.y - g.h / 2 <= 1 && g.y + g.h / 2 >= height - 1, `no gap at ${time}`);
       const spot = g.x + (0.4 * Math.sin(time * 20 / 30)) * g.w;
       assert.ok(spot > 0 && spot < width, `in sight at ${time} on ${width}x${height}: ${spot}`);

@@ -121,8 +121,7 @@ test('a still animates and uses color settings', async (t) => {
   await media.create('a', 'png', ['-f', 'lavfi', '-i', `color=c=white:s=${width}x${height}`, '-frames:v', '1']);
   const animated = {
     ...clip('a', 0, 2), color: { brightness: 0.7 },
-    keyframes: [{ time: 0, x: -0.25, y: 0, scale: 0.25, opacity: 1 },
-      { time: 2, x: 0.25, y: 0, scale: 0.5, opacity: 0.5 }]
+    keys: { x: [{ time: 0, value: -0.25 }, { time: 2, value: 0.25 }], scale: [{ time: 0, value: 0.25 }, { time: 2, value: 0.5 }], opacity: [{ time: 0, value: 1 }, { time: 2, value: 0.5 }] }
   };
   const upper = { id: 'overlay', kind: 'video', clips: [{ ...clip('a', 0, 0.4), id: 'b', start: 0.8, transform: { x: 2, scale: 0.05 } }] };
   const [file] = await media.exports([{ tracks: [upper, main([animated])] }]);

@@ -1,4 +1,5 @@
 import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds } from './preset-library.js';
+import { carryKeys, clipAt, cropKeys, highestValue } from './keyframes.js';
 
 export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds };
 export const mainTrackId = 'main';
@@ -87,10 +88,10 @@ export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, angle: 0, 
 export const defaultCanvas = Object.freeze({ mode: 'source', width: 1920, height: 1080, background: '#000000' });
 export const validBackground = (value) => value === 'blur' || typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
 export const makeTrack = (id, kind, name) => ({ id, kind, name, locked: false, hidden: false, muted: false, clips: [] });
-export const animatedProperties = Object.freeze({ x: [-2, 2], y: [-2, 2], scale: [0.05, 4], opacity: [0, 1] });
+export const animatedProperties = Object.freeze({ x: [-2, 2], y: [-2, 2], scale: [0.05, 4], angle: [-360, 360], opacity: [0, 1],
+  left: [0, 0.95], right: [0, 0.95], top: [0, 0.95], bottom: [0, 0.95] });
 export const colorProperties = Object.freeze({ brightness: [0, 2], contrast: [0, 2], saturation: [0, 2], warmth: [-1, 1], light: [0.5, 2],
   tint: [-1, 1], highlights: [-1, 1], shadows: [-1, 1], fade: [0, 1], sharpen: [0, 1], vignette: [0, 1], grain: [0, 1] });
-export const keyframeLimit = 200;
 export const neutralColor = Object.freeze({ brightness: 1, contrast: 1, saturation: 1, warmth: 0, light: 1,
   tint: 0, highlights: 0, shadows: 0, fade: 0, sharpen: 0, vignette: 0, grain: 0 });
 // Filter and effect tracks hold layers that change every video track beneath them while they run.
@@ -198,7 +199,8 @@ export function followShift(follow, time, scene, entries, self) {
 }
 
 // A mask can follow something in its own picture.
-export function maskAt({ mask, transform }, source) {
+export function maskAt(clip, source) {
+  const { mask, transform } = clipAt(clip, source);
   if (!mask?.follow) return mask;
   const { base, path, resize } = mask.follow;
   const [x, y, size] = pathAt(path, source);
@@ -341,23 +343,7 @@ function repeat(rest, { kind, duration }, since) {
 
 export const isTimedKind = (kind) => kind === 'title' || isLayerKind(kind);
 
-export function propertyKeys(clip, name) {
-  const points = clip.keyframes ?? [];
-  return points.filter((point, index) => index === 0 || index === points.length - 1 ||
-    point[name] !== points[index - 1][name] || point[name] !== points[index + 1][name]);
-}
-
-export function transformAt(clip, sourceTime) {
-  const transform = { ...defaultTransform, ...clip.transform };
-  const points = clip.keyframes;
-  if (!points?.length) return transform;
-  const index = points.findIndex(({ time }) => time >= sourceTime);
-  const right = points[index] ?? points.at(-1);
-  const left = index > 0 ? points[index - 1] : right;
-  const portion = left === right ? 0 : (sourceTime - left.time) / (right.time - left.time);
-  for (const key of Object.keys(animatedProperties)) transform[key] = left[key] + (right[key] - left[key]) * portion;
-  return transform;
-}
+export const transformAt = (clip, source) => ({ ...defaultTransform, ...clipAt(clip, source).transform });
 
 export function colorAdjustments(clip) {
   return Object.fromEntries(Object.entries(neutralColor).map(([key, neutral]) => [key, clip.color?.[key] ?? neutral]));
@@ -403,7 +389,8 @@ const shakeRange = 0.09;
 
 // What a filter or effect layer does at a timeline moment: { color }, { zoom, x, y } or one of the other looks.
 export function layerLook(entry, time) {
-  const { clip, track, start, end } = entry;
+  const { track, start, end } = entry;
+  const clip = clipAt(entry.clip, sourceAt(entry, time));
   const intensity = clip.intensity ?? 1;
   if (track.kind === 'filter') {
     // An adjustment layer brings its own color, the others a ready-made one.
@@ -582,7 +569,7 @@ export function evaluate(project) {
   const visuals = entries.filter(({ track }) => (track.kind === 'video' || isLayerKind(track.kind)) && !track.hidden);
   const titles = entries.filter(({ track }) => track.kind === 'title' && !track.hidden).reverse()
     .map(({ clip, start, end, row }) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, row, layer: (tracks.length - row) * 2,
-      ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }) }));
+      ...(clip.keys && { keys: clip.keys, in: clip.in }),       ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }) }));
   const duration = entries.reduce((end, entry) => Math.max(end, entry.end), 0);
   return { tracks, entries, pictures, visuals, titles, duration };
 }
@@ -624,11 +611,11 @@ export function originalClip(clip) {
 }
 
 // Moves everything of a clip that is tied to a moment of its file. A move that turns time around also turns the order.
-function moveSource({ keyframes, curve, ...clip }, move) {
+function moveSource({ keys, curve, ...clip }, move) {
   const place = (time) => roundTime(Math.max(0, move(time)));
   const points = (list) => list.map((point) => ({ ...point, time: place(point.time) })).sort((a, b) => a.time - b.time);
   const [from, to] = [place(clip.in), place(clip.out)].sort((a, b) => a - b);
-  return { ...clip, in: from, out: to, ...(keyframes?.length && { keyframes: points(keyframes) }), ...(curve && { curve: points(curve) }) };
+  return { ...clip, in: from, out: to, ...(keys && { keys: carryKeys(keys, place, move(1) < move(0)) }), ...(curve && { curve: points(curve) }) };
 }
 
 // The part of the original file that a copy is made of. A clip that was trimmed keeps all of its part.
@@ -639,14 +626,17 @@ export function workClip(clip, work, copy, range = workRange(clip)) {
   const original = originalClip(clip);
   if (!work) return original;
   const { in: from, out: to, assetId } = range;
-  const moved = moveSource(original, work.reverse ? (time) => to - time : (time) => time - from);
+  const moved = moveSource({ ...original, ...(original.keys && { keys: cropKeys(original.keys, from, to) }) }, work.reverse ? (time) => to - time : (time) => time - from);
+  // The new file can be a hair shorter.
+  if (moved.keys) moved.keys = Object.fromEntries(Object.entries(moved.keys).map(([name, points]) => [name,
+    points.map((point) => ({ ...point, time: Math.min(point.time, copy.duration) })).filter(({ time }, index, all) => !index || time > all[index - 1].time)]));
   // Times in the new file are different ones.
   const { follow, ...mask } = moved.mask ?? {};
   return { ...moved, ...(follow && { mask }), assetId: copy.id, out: Math.min(copy.duration, moved.out), source: { assetId, in: from, out: to }, work };
 }
 
 export function audioStems(entries, assets) {
-  return entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && clip.volume > 0 &&
+  return entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && highestValue(clip, 'volume') > 0 &&
     assets.get(clip.assetId)?.hasAudio).map(({ clip, start }) => ({ ...clip, start }));
 }
 
@@ -822,11 +812,11 @@ export function keepInFrame(clip, asset, path, width, height, calm = 0.6) {
       if (worst) { split(from, worst); split(worst, to); } else points.push(to);
     };
     split(0, count);
-    if (points.length <= keyframeLimit - 20) break;
+    if (points.length <= 180) break;
   }
-  const { angle, opacity, scale } = still;
-  const keyframes = points.map((index) => ({ time: roundTime(smooth[index][0]), x: roundTime(smooth[index][1]), y: roundTime(smooth[index][2]), scale, angle, opacity }));
-  return { transform: { ...still, x: keyframes[0].x, y: keyframes[0].y }, keyframes };
+  const [x, y] = [1, 2].map((axis) => points.map((index) => ({ time: roundTime(smooth[index][0]), value: roundTime(smooth[index][axis]) })));
+  const { scale, left, right, top, bottom, ...others } = clip.keys ?? {};
+  return { transform: { ...still, x: x[0].value, y: y[0].value }, keys: { ...others, x, y } };
 }
 
 export function clipStep(asset) {
@@ -897,9 +887,9 @@ export function freezeClip(project, entry, asset, time, length) {
   const step = clipStep(asset);
   const source = roundTime(between(Math.round(sourceAt(entry, time) / step) * step, clip.in, clip.out));
   const cutTime = roundTime(start + elapsedAt(clip, source));
-  const { speed, curve, preservePitch, fadeIn, fadeOut, keyframes, start: placed, motionIn, motionOut, ...look } = clip;
+  const { speed, curve, preservePitch, fadeIn, fadeOut, start: placed, motionIn, motionOut, ...look } = clipAt(clip, source);
   const still = { ...look, id: crypto.randomUUID(), in: 0, out: length, muted: true,
-    freeze: roundTime(Math.min(source, asset.duration - step)), ...(keyframes && { transform: transformAt(clip, source) }) };
+    freeze: roundTime(Math.min(source, asset.duration - step)) };
   const left = source - clip.in >= step - 0.000001 ? { ...clip, out: source, ...(fadeOut && { fadeOut: 0 }) } : null;
   const right = clip.out - source >= step - 0.000001
     ? { ...clip, id: left ? crypto.randomUUID() : clip.id, in: source, ...(left && fadeIn && { fadeIn: 0 }) } : null;

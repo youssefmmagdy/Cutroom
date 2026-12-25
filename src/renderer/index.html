@@ -174,6 +174,7 @@
               <span class="picture-corner bottom-right" data-picture="scale"></span>
             </div>
           </div>
+          <svg class="motion-path" id="motion-path" aria-hidden="true" preserveAspectRatio="none" hidden></svg>
           <button type="button" class="zoom-point" id="zoom-point" title="Drag to choose where the zoom goes" aria-label="Zoom point" hidden></button>
           <div class="text-stage" id="text-stage">
             <div class="caption-overlay title-overlay" id="title-overlay"></div>
@@ -246,8 +247,10 @@
             <label title="On a glowing style this is the color of the glow">Outline color <input id="title-outline" type="color" data-look="outline"></label>
             <label>Outline (%) <input id="title-stroke" type="number" min="0" max="30" step=".5" data-look="stroke" data-percent></label>
             <label>Letter spacing (%) <input id="title-spacing" type="number" min="-10" max="100" step="1" data-look="spacing" data-percent></label>
-            <label>Rotation (°) <input id="title-angle" type="number" min="-180" max="180" step="1"></label>
-            <label>Opacity (%) <input id="title-opacity" type="number" min="5" max="100" step="1" data-look="opacity" data-percent></label>
+            <label>Position X (%) <input id="title-x" type="number" min="-100" max="200" step=".1"></label>
+            <label>Position Y (%) <input id="title-y" type="number" min="-100" max="200" step=".1"></label>
+            <label>Rotation (°) <input id="title-angle" type="number" min="-720" max="720" step="1"></label>
+            <label>Opacity (%) <input id="title-opacity" type="number" min="0" max="100" step="1"></label>
           </div>
           <div class="caption-type-options">
             <label class="check-setting"><input id="title-bold" type="checkbox" data-look="bold"> Bold</label>
@@ -379,14 +382,6 @@
           <button type="button" class="button secondary" id="keep-pick">Keep something else in the middle</button></div>
           <p class="layer-hint">Good for turning a wide video into a tall one. The first button finds the person by itself. With the second one, click on a thing and the picture moves with it.</p>
         </fieldset>
-        <fieldset class="clip-settings" id="keyframe-settings" hidden>
-          <legend>Transform keyframes</legend>
-          <div class="clip-fields">
-            <button type="button" class="button secondary" id="keyframe-add">Add at playhead</button>
-            <button type="button" class="button secondary" id="keyframe-remove">Remove</button>
-          </div>
-          <label class="keyframe-picker">Jump to <select id="keyframe-jump"><option value="">Choose a keyframe</option></select></label>
-        </fieldset>
         <fieldset class="clip-settings" id="mask-settings" hidden>
           <legend>Mask</legend>
           <div class="mask-shapes" id="mask-shapes" role="group" aria-label="Mask shape"></div>
@@ -506,6 +501,24 @@
             </div>
           </details>
           <button type="button" class="button secondary" id="color-everywhere">Same color on every clip</button>
+        </fieldset>
+        <fieldset class="clip-settings" id="keyframe-settings" hidden>
+          <legend>Keyframes</legend>
+          <div class="keyframe-bar">
+            <button type="button" class="button secondary" id="keyframe-previous" title="Previous keyframe ([)">Previous</button>
+            <button type="button" class="button secondary" id="keyframe-add">Add</button>
+            <button type="button" class="button secondary" id="keyframe-next" title="Next keyframe (])">Next</button>
+          </div>
+          <p class="layer-hint" id="keyframe-count"></p>
+          <div id="keyframe-more" hidden>
+            <div class="clip-fields">
+              <label>For <select id="keyframe-property"></select></label>
+              <label>Movement <select id="ease-choice"></select></label>
+            </div>
+            <svg id="ease-graph" class="speed-graph ease-graph" viewBox="0 0 260 140" role="img" aria-label="How a value goes from one keyframe to the next. Drag the two points to bend it"></svg>
+            <p class="layer-hint" id="ease-hint"></p>
+            <button type="button" class="button secondary" id="keyframe-clear" title="The item keeps the values it has at the playhead">Remove all keyframes</button>
+          </div>
         </fieldset>
         <section class="inspector-section order-section" id="order-section">
           <h3><i data-icon="layers"></i>Clip order</h3>
@@ -826,6 +839,7 @@
       <div><dt>Split at playhead</dt><dd><kbd>Ctrl B</kbd> or <kbd>S</kbd></dd></div>
       <div><dt>Remove left / right of the playhead</dt><dd><kbd>Q</kbd> <kbd>W</kbd></dd></div>
       <div><dt>Freeze the frame at the playhead</dt><dd><kbd>F</kbd></dd></div>
+      <div><dt>Previous / next keyframe</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd></div>
       <div><dt>Add / remove a marker</dt><dd><kbd>M</kbd></dd></div>
       <div><dt>Record your voice / stop</dt><dd><kbd>R</kbd></dd></div>
       <div><dt>Remove selected clip</dt><dd><kbd>Delete</kbd></dd></div>

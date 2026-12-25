@@ -1,4 +1,5 @@
 import { captionFonts, captionHighlight, captionPlacement, captionStyles, installedFonts, textMotion, textRuns, textState } from './caption-styles.js';
+import { textAt } from './keyframes.js';
 
 // The font lists: the ones that suit captions first, then everything else on this computer.
 export function fillFonts(select, chosen = select.value) {
@@ -90,11 +91,20 @@ export function createTextBlock() {
   let look;
   let drawn;
 
-  function paint(item, appearance, elapsed) {
-    paintState(item, appearance, textState(item, appearance, elapsed));
+  // `shift` is how far the text is from its place, in parts of the canvas, because of what it follows.
+  function paint(item, appearance, elapsed, shift) {
+    const { appearance: plain, move } = textAt({ ...item, appearance }, elapsed);
+    paintState(item, plain, textState(item, appearance, elapsed), move);
+    const [x, y] = [(move?.x ?? 0) + (shift?.x ?? 0), (move?.y ?? 0) + (shift?.y ?? 0)].map((part) => part * 100);
+    // One cqw is a hundredth of the stage.
+    element.style.translate = x || y ? `${x}cqw calc(var(--caption-offset-y) + ${y}cqh)` : '';
+    element.style.scale = move && move.grow !== 1 ? move.grow : '';
+    element.style.rotate = move ? `${move.angle}deg` : '';
+    element.style.opacity = move?.opacity ?? plain.opacity ?? '';
+    motion.style.scale = shift && shift.scale !== 1 ? shift.scale : '';
   }
 
-  function paintState(item, appearance, state) {
+  function paintState(item, appearance, state, move) {
     if (look !== appearance) {
       look = appearance;
       paintStyle(element, appearance);
@@ -118,7 +128,7 @@ export function createTextBlock() {
     }
     const { scale, wide, x, y, angle, blur, opacity } = textMotion(state);
     // The block itself may stand at an angle. The way it comes in is measured on the screen, so that angle is taken back.
-    const lean = (appearance.layout.angle ?? 0) * Math.PI / 180;
+    const lean = (move?.angle ?? appearance.layout.angle ?? 0) * Math.PI / 180;
     motion.style.opacity = opacity;
     motion.style.filter = blur ? `blur(${blur}em)` : '';
     motion.style.transform = `translate(${x * Math.cos(lean) + y * Math.sin(lean)}em, ${y * Math.cos(lean) - x * Math.sin(lean)}em) rotate(${angle}rad) scale(${scale * wide}, ${scale})`;

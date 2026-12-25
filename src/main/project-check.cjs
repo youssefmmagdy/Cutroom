@@ -1,8 +1,9 @@
 // Checks every value of a project before it is saved or opened, and saves what it can of a damaged one.
 const captionEngine = require('./captions.cjs');
 const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
-const { animatedProperties, cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
-  keyframeLimit, mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
+const { cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
+  mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { cleanGrade } = require('../renderer/color-grade.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { sounds } = require('../renderer/sound-library.js');
@@ -44,6 +45,10 @@ function validatedProject(project, registry) {
     const grade = cleanGrade(clip.grade);
     return { ...(color && Object.entries(color).some(([key, value]) => value !== neutralColor[key]) && { color }), ...(grade && { grade }) };
   }
+  function animated(clip, sound, last) {
+    const keys = cleanKeys(clip.keys, keyLimits(clip, sound), last);
+    return keys ? { keys } : {};
+  }
   function reveal(item, length) {
     return item.reveal > 0 && item.reveal < length ? { reveal: item.reveal } : {};
   }
@@ -54,7 +59,7 @@ function validatedProject(project, registry) {
           !Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
         throw new Error(`This project has an invalid ${kind}.`);
       clipIds.add(clip.id);
-      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset,
+      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset, ...animated(clip),
         intensity: bounded(clip.intensity, 0, 1, 1), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
           .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
@@ -66,7 +71,7 @@ function validatedProject(project, registry) {
           !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
         throw new Error('This project has an invalid title.');
       clipIds.add(clip.id);
-      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text,
+      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text, ...animated(clip),
         preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
         ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }),
         appearance: normalizeCaptionAppearance(clip.appearance) };
@@ -107,20 +112,17 @@ function validatedProject(project, registry) {
         throw new Error('Crop must leave part of the picture visible.');
     }
     if (kind === 'video') Object.assign(result, pictureLooks(clip));
-    if (kind === 'video' && clip.keyframes !== undefined) {
-      if (!Array.isArray(clip.keyframes) || clip.keyframes.length > keyframeLimit) throw new Error('Invalid clip keyframes.');
-      let previous = -1;
-      const points = clip.keyframes.map((point) => {
-        if (!point || !Number.isFinite(point.time) || point.time < 0 || point.time <= previous ||
-            point.time > sourceLimit(clip, asset) + 0.002) throw new Error('Invalid keyframe position.');
-        previous = point.time;
-        const transform = Object.fromEntries(Object.entries(animatedProperties)
-          .map(([key, [low, high]]) => [key, bounded(point[key], low, high, key === 'scale' || key === 'opacity' ? 1 : 0)]));
-        return { time: point.time, ...transform };
-      });
-      if (points.length) result.keyframes = points;
-    }
     if (kind === 'video') Object.assign(result, coloring(clip));
+    let { keys } = clip;
+    // Up to version 10 one keyframe held several values.
+    if (kind === 'video' && clip.keyframes !== undefined) {
+      if (!Array.isArray(clip.keyframes) || clip.keyframes.length > 200 || clip.keyframes.some((point, index, all) => !Number.isFinite(point?.time) || index && point.time <= all[index - 1].time)) throw new Error('Invalid clip keyframes.');
+      const old = fromKeyframes({ id: clip.id, assetId: clip.assetId, keyframes: clip.keyframes, transform: result.transform });
+      if (old.transform) result.transform = old.transform;
+      for (const key of ['x', 'y', 'scale', 'opacity']) bounded(result.transform?.[key], ...keyLimits(result)[key], 0);
+      keys = { ...keys, ...old.keys };
+    }
+    Object.assign(result, animated({ ...result, keys }, kind === 'audio', sourceLimit(clip, asset) + 0.002));
     if (timed) {
       if (!Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + clip.out) * 1e6))) {
         throw new Error('A clip has an invalid timeline position.');
@@ -178,7 +180,7 @@ function validatedProject(project, registry) {
 }
 
 // What a clip loses first when one of its settings is damaged, in words.
-const extras = { keyframes: 'the keyframes', color: 'the color', grade: 'the color grade', transform: 'the position', mask: 'the mask', speed: 'the speed', curve: 'the speed curve', fadeIn: 'the fades', fadeOut: 'the fades',
+const extras = { keyframes: 'the keyframes', keys: 'the keyframes', color: 'the color', grade: 'the color grade', transform: 'the position', mask: 'the mask', speed: 'the speed', curve: 'the speed curve', fadeIn: 'the fades', fadeOut: 'the fades',
   zoom: 'the zoom', intensity: 'the strength', appearance: 'the style', words: 'the word times', volume: 'the volume' };
 const needed = new Set(['id', 'assetId', 'in', 'out', 'start', 'text', 'preset', 'freeze', 'end']);
 const short = (text) => { const line = String(text ?? '').replace(/\s+/g, ' ').trim(); return line.length > 40 ? `${line.slice(0, 39)}…` : line; };

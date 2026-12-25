@@ -503,7 +503,40 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .clip-wave { display: block; width: 100%; height: 20px; flex: 0 0 20px; background: #293823; border-top: 1px solid #506647; }
 .clip-wave.muted { opacity: .48; }
 .audio-fade-fields { margin-top: 8px; }
-.keyframe-picker { display: grid; gap: 4px; margin-top: 8px; }
+.keyframe-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+#keyframe-more { display: grid; gap: 8px; }
+#keyframe-more[hidden] { display: none; }
+#keyframe-more .clip-fields { grid-template-columns: minmax(0, 1fr); }
+#keyframe-more .clip-fields label { grid-template-columns: 62px minmax(0, 1fr); align-items: center; }
+#keyframe-settings .layer-hint { margin: 7px 0 0; }
+#keyframe-more .layer-hint { margin: 0; }
+.ease-graph .handle { stroke: var(--muted); }
+.ease-graph #ease-now { stroke: var(--text); opacity: .6; }
+.ease-graph.is-off { opacity: .35; pointer-events: none; }
+/* The diamond beside a setting. */
+.has-key-dot { position: relative; }
+.key-dot { position: relative; justify-self: end; width: 16px; height: 16px; padding: 0; border: 0; background: none; cursor: pointer; }
+.key-dot::before { content: ''; position: absolute; inset: 4px; rotate: 45deg; border: 1px solid var(--muted); border-radius: 1px; }
+.key-dot:hover::before, .key-dot:focus-visible::before { border-color: var(--lime); }
+.key-dot.is-animated::before { border-color: var(--lime); }
+.key-dot.is-here::before { background: var(--lime); }
+.key-dot:disabled { opacity: .4; cursor: default; }
+.key-dot[hidden] { display: none; }
+.clip-fields .key-dot { position: absolute; right: -1px; top: -1px; }
+.slider-row.has-key-dot, .volume-row.has-key-dot { padding-right: 18px; }
+.slider-row .key-dot, .volume-row .key-dot { position: absolute; right: -4px; top: calc(50% - 8px); }
+/* The way of a movement on the preview. */
+.motion-path { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.motion-path[hidden] { display: none; }
+.motion-path polyline { fill: none; stroke: #1a2319c0; stroke-width: 3; vector-effect: non-scaling-stroke; }
+.motion-path .step { fill: var(--lime); }
+.motion-path rect { fill: #1a2319; stroke: var(--lime); stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: auto; cursor: pointer; }
+.motion-path rect.is-here { fill: var(--lime); }
+/* Keyframes on a clip of the timeline. */
+.clip-key { position: absolute; z-index: 3; bottom: 4px; width: 9px; height: 9px; margin-left: -4.5px; rotate: 45deg; background: #f4ffe4; border: 1px solid #182818; border-radius: 1px; cursor: ew-resize; touch-action: none; }
+.clip-key:hover { background: var(--lime); }
+.clip-key.chosen { background: #ffb84d; }
+.timeline-clip:not(.selected):not(:hover) .clip-key { opacity: .75; }
 #keyframe-settings .button { min-height: 28px; padding: 3px 6px; font-size: 10px; white-space: nowrap; }
 .fade-handle { position: absolute; z-index: 2; bottom: 5px; width: 9px; height: 9px; background: #b8d7b0; border: 1px solid #182818; border-radius: 50%; cursor: ew-resize; touch-action: none; }
 .timeline-clip:not(.selected):not(:hover) .fade-handle { visibility: hidden; }
@@ -802,7 +835,8 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .single-colors button { position: relative; width: 20px; height: 20px; border-radius: 50%; }
 .single-colors button[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 2px; }
 .single-colors .changed::after { content: ''; position: absolute; left: 7px; bottom: -8px; width: 5px; height: 5px; border-radius: 50%; background: var(--lime); }
-.follow-row { display: grid; gap: 7px; margin-top: 11px; }
+.follow-row .button { min-width: 0; white-space: normal; }
+.follow-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin-top: 11px; }
 .follow-part { display: grid; gap: 2px; color: var(--muted); font-size: 11px; }
 .follow-row[hidden], #mask-strength[hidden] { display: none; }
 .follow-pick { position: absolute; z-index: 9; inset: 0; cursor: crosshair; box-shadow: inset 0 0 0 2px var(--lime); }

@@ -73,9 +73,9 @@ test('markers are kept in order, once each', () => {
 });
 
 test('a reworked clip turns back into the clip it was, also after a trim', () => {
-  const clip = { id: 'c', assetId: 'a', in: 2, out: 6, volume: 1, keyframes: [{ time: 2, x: 0 }, { time: 5, x: 1 }], curve: [{ time: 2, speed: 1 }, { time: 4, speed: 3 }] };
+  const clip = { id: 'c', assetId: 'a', in: 2, out: 6, volume: 1, keys: { x: [{ time: 2, value: 0, ease: 'slowStart' }, { time: 5, value: 1 }] }, curve: [{ time: 2, speed: 1 }, { time: 4, speed: 3 }] };
   const turned = workClip(clip, { reverse: true }, { id: 'b', duration: 4 });
-  assert.deepEqual([turned.assetId, turned.in, turned.out, turned.keyframes, turned.curve], ['b', 0, 4, [{ time: 1, x: 1 }, { time: 4, x: 0 }], [{ time: 2, speed: 3 }, { time: 4, speed: 1 }]]);
+  assert.deepEqual([turned.assetId, turned.in, turned.out, turned.keys, turned.curve], ['b', 0, 4, { x: [{ time: 1, value: 1, ease: 'slowEnd' }, { time: 4, value: 0 }] }, [{ time: 2, speed: 3 }, { time: 4, speed: 1 }]]);
   assert.deepEqual(workClip(turned), clip);
   assert.ok(Math.abs(clipLength(turned) - clipLength(clip)) < 1e-9);
   const trimmed = { ...turned, in: 1, out: 3 };

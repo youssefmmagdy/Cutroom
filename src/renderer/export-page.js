@@ -2,7 +2,8 @@
 import { createPainter } from './picture-painter.js';
 import { readCube } from './color-grade.js';
 import { faceReach, loadFaces, loadLut, useFaces, useLuts } from './picture-chip.js';
-import { normalizeCaptionAppearance, projectCaptionAppearance, textMotion, textState } from './caption-styles.js';
+import { captionPlacement, normalizeCaptionAppearance, projectCaptionAppearance, textMotion, textState } from './caption-styles.js';
+import { keyTimes, textAt } from './keyframes.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
@@ -83,10 +84,11 @@ function createScene({ job, project, assetList, fps, width, height }) {
   function decodeSize(entry, asset) {
     const zooms = visuals.filter(({ track, clip, start, end }) => track.kind === 'effect' && layerZoom(clip) && start < entry.end && end > entry.start);
     const closest = zooms.reduce((most, { clip }) => Math.max(most, layerZoom(clip).from, layerZoom(clip).to), 1);
-    const points = [transformAt(entry.clip, sourceAt(entry, entry.start)), ...(entry.clip.keyframes ?? [])];
-    const largest = Math.max(...points.map((point) => point.scale));
-    const g = pictureGeometry({ ...transformAt(entry.clip, entry.clip.in), scale: largest }, asset.width, asset.height, width, height);
-    const factor = Math.min(1, closest * g.w / g.cw, largestDecode(width, height) / Math.max(asset.width, asset.height));
+    // The largest the picture gets: at its keyframes, and between them, where a curve can go past both.
+    const { clip } = entry;
+    const moments = clip.keys ? [...keyTimes(clip), ...Array.from({ length: 61 }, (_, step) => clip.in + (clip.out - clip.in) * step / 60)] : [clip.in];
+    const largest = Math.max(...moments.map((moment) => { const g = pictureGeometry(transformAt(clip, moment), asset.width, asset.height, width, height); return g.w / g.cw; }));
+    const factor = Math.min(1, closest * largest, largestDecode(width, height) / Math.max(asset.width, asset.height));
     return [even(asset.width * factor), even(asset.height * factor)];
   }
 
@@ -142,13 +144,18 @@ function createScene({ job, project, assetList, fps, width, height }) {
     if (!picture.current) throw new Error(`${assets.get(entry.clip.assetId).name} could not be read.`);
   }
 
+  // A text that grows is drawn at its largest size, so it stays sharp.
+  const detailOf = ({ keys }, { layout }) => keys?.scale ? Math.max(1, Math.min(4, 7680 / Math.max(width, height), Math.max(...keys.scale.map(({ value }) => value)) / layout.scale)) : 1;
+
   function drawing(text, index, state) {
     const key = `${index}:${state.shown}:${state.lit?.from ?? ''}`;
     if (!drawings.has(key)) {
-      const work = fetch(`render/${job}/text`, { method: 'POST', body: JSON.stringify({ width, height, ...text, state }) }).then(check)
+      const { item, appearance } = text;
+      const detail = detailOf(item, appearance);
+      const work = fetch(`render/${job}/text`, { method: 'POST', body: JSON.stringify({ width: Math.round(width * detail), height: Math.round(height * detail), item, appearance: textAt({ ...item, appearance }, 0).appearance, state }) }).then(check)
         .then(async (response) => {
           const box = JSON.parse(response.headers.get('x-text-box') || 'null');
-          return box && { ...box, image: await createImageBitmap(await response.blob()) };
+          return box && { ...box, detail, image: await createImageBitmap(await response.blob()) };
         });
       work.catch(() => {});
       drawings.set(key, work);
@@ -195,19 +202,35 @@ function createScene({ job, project, assetList, fps, width, height }) {
       coverUntil(texts[index].item.row ?? -1);
       const box = await drawing;
       if (!box) continue;
+      const { item, appearance } = texts[index];
       const motion = textMotion(state);
-      const shift = followShift(texts[index].item.follow, position, { width: canvasWidth, height: canvasHeight, assets }, visible);
-      const lean = (texts[index].appearance.layout.angle ?? 0) * Math.PI / 180;
+      const shift = followShift(item.follow, position, { width: canvasWidth, height: canvasHeight, assets }, visible);
+      const drawnLean = (appearance.layout.angle ?? 0) * Math.PI / 180;
+      const { move } = textAt({ ...item, appearance }, position - item.start);
+      const lean = move ? move.angle * Math.PI / 180 : drawnLean;
+      const grow = move?.grow ?? 1;
+      const em = box.em / box.detail;
+      // Keyframes turn and enlarge a text around the point that holds its place, its own movements around its middle.
+      const { horizontal, left, right } = captionPlacement(appearance.layout);
+      const holdX = { left, center: (left + 100 - right) / 2, right: 100 - right }[horizontal] * width / 100;
+      const holdY = appearance.layout.y * height / 100;
+      const [offX, offY] = [box.centerX / box.detail - holdX, box.centerY / box.detail - holdY];
+      const [middleX, middleY] = [offX * Math.cos(drawnLean) + offY * Math.sin(drawnLean), offY * Math.cos(drawnLean) - offX * Math.sin(drawnLean)];
       context.save();
-      context.globalAlpha = motion.opacity;
+      context.globalAlpha = motion.opacity * (move?.opacity ?? 1);
       context.imageSmoothingQuality = 'high';
-      if (motion.blur) context.filter = `blur(${motion.blur * box.em}px)`;
-      context.translate(box.centerX + shift.x * width, box.centerY + shift.y * height);
+      if (motion.blur) context.filter = `blur(${motion.blur * em * grow}px)`;
+      context.translate(holdX + (shift.x + (move?.x ?? 0)) * width, holdY + (shift.y + (move?.y ?? 0)) * height);
+      context.rotate(lean);
+      context.scale(grow, grow);
+      context.translate(middleX, middleY);
       context.scale(shift.scale, shift.scale);
-      context.translate(motion.x * box.em, motion.y * box.em);
+      context.rotate(-lean);
+      context.translate(motion.x * em, motion.y * em);
       context.rotate(lean + motion.angle);
       context.scale(motion.scale * motion.wide, motion.scale);
-      context.rotate(-lean);
+      context.rotate(-drawnLean);
+      context.scale(1 / box.detail, 1 / box.detail);
       context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
       context.restore();
     }

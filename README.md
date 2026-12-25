@@ -112,13 +112,24 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 - The connection stays between Cutroom and the Claude and Codex apps of your Windows account, with no network port. What they read from the project, including the frames they look at, goes to Anthropic or OpenAI like anything else you share in a chat.
 - **Disconnect** in the same window removes the entry. **Set it up by hand** shows the command and the settings for other setups.
 
+## Keyframes
+
+A keyframe holds a value at one moment. Between two keyframes the value moves on its own, for example from the left of the picture to the right.
+
+- Press the diamond beside a setting to give it a keyframe at the playhead. Move the playhead and change the setting: the second keyframe is made for you. Each setting has its own keyframes, so a clip can move, turn and fade at different moments.
+- These can move: position, scale, rotation, opacity, crop, volume, color, masks, the strength of effects and filters, the point of a zoom, and the position, size, rotation and opacity of text.
+- The diamonds on the timeline are the moments with keyframes. Drag one to change its moment, press **Delete** to remove it, or use **Ctrl+C** and **Ctrl+V** to put the same values at another moment or on another item. **[** and **]** go to the previous and the next one.
+- Put the playhead between two keyframes and choose under **Keyframes** how the value goes on: constant speed, smooth, slow start, slow end, or hold and then jump. Drag the two points of the graph for your own curve.
+- The dotted line in the preview is the path of a movement. Its small points are equal steps of time, so it goes slowly where they are close together. Click a diamond on the path to go to that moment.
+- Projects made with an older version keep their movements. Cutroom keeps a copy of the old project file, because older versions cannot open the new one.
+
 ## Text, transitions, and adjustments
 
-- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview.
+- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**.
 - **Stickers** has over 700 stickers in groups with a search: moving ones, drawn arrows, circles and speech bubbles in six colors, emoji, words in English and Arabic, and symbols. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
 - **Transitions** has 35 kinds with moving pictures. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
 - The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
-- Select a picture clip to drag its position and resize it in the preview. Use **Transform keyframes** to animate position, scale, and opacity.
+- Select a picture clip to drag its position and resize it in the preview.
 - Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
 - The **Reverse** button plays a clip backwards. Press it again to turn the clip back. Clips can be up to 10 minutes long.
 - Press **M** to add or remove a marker at the playhead. Clips snap to markers. With music selected, **Mark the beats** puts a small marker on every beat.

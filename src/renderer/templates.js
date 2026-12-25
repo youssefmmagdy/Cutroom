@@ -173,8 +173,8 @@ export function addVideoTemplate(project, id, { media, assets, shapeAsset, music
     const move = template.moves[index % template.moves.length];
     const clip = { id: newId(), assetId: asset.id, in: from, out: roundTime(from + length), volume: 1, muted: Boolean(asset.hasAudio), ...(speed !== 1 && { speed }), transform };
     if (move === 'still') return clip;
-    const [first, last] = (move === 'in' ? [1, 1.12] : [1.12, 1]).map((zoom) => ({ x: transform.x, y: transform.y, scale: roundTime(transform.scale * zoom), angle: 0, opacity: 1 }));
-    return { ...clip, keyframes: [{ time: clip.in, ...first }, { time: clip.out, ...last }] };
+    const [first, last] = (move === 'in' ? [1, 1.12] : [1.12, 1]).map((zoom) => roundTime(transform.scale * zoom));
+    return { ...clip, keys: { scale: [{ time: clip.in, value: first }, { time: clip.out, value: last }] } };
   });
   let next = withClips(project, mainTrackId, [...main.clips, ...clips]);
   next = { ...next, items: [...new Set([...project.items, ...media.map((asset) => asset.id)])] };

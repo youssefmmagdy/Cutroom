@@ -1,4 +1,5 @@
 import { audioGain, clipSpeed, sourceAfter, speedAt, continues, mustJump, readyAhead, rollIn, sourceAt } from './project-model.js';
+import { valueNow } from './keyframes.js';
 import { soundVariant } from './voice-effects.js';
 
 export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
@@ -41,7 +42,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     const running = moving && position >= entry.start - early && position < entry.end;
     if (!running) element.pause();
     element.muted = masterMuted || entry.clip.muted || !inside;
-    setLevel(player, (player.volume ?? entry.clip.volume) * audioGain(entry.clip, position - entry.start));
+    setLevel(player, (player.volume ?? valueNow(entry.clip, 'volume', sourceAt(entry, position))) * audioGain(entry.clip, position - entry.start));
     if (element.readyState < HTMLMediaElement.HAVE_METADATA) return;
     const target = early ? sourceAfter(entry.clip, -Math.min(early, entry.start - position)) : Math.max(entry.clip.in, sourceAt(entry, position));
     const speed = speedAt(entry.clip, target);

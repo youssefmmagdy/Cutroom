@@ -4,7 +4,8 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { retimeAudio } = require('./retime-audio.cjs');
-const { audioStems, clipFades, clipLength, clipSpeed, evaluate } = require('../renderer/project-model.js');
+const { valueAt } = require('../renderer/keyframes.js');
+const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = require('../renderer/project-model.js');
 const { soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
 const mediaDirectory = process.resourcesPath && __dirname.includes('app.asar')
@@ -357,6 +358,19 @@ function tempoFilters(clip) {
   return [...filters, `atempo=${remaining}`];
 }
 
+// The volume of a clip through its length, as samples. Slow enough to stay small, quick enough for a jump.
+const levelRate = 4800;
+async function writeLevel(clip, file) {
+  const count = Math.ceil(clipLength(clip) * levelRate) + levelRate / 10;
+  const output = await fs.open(file, 'w');
+  try {
+    for (let from = 0; from < count; from += 1 << 16) {
+      const part = Float32Array.from({ length: Math.min(1 << 16, count - from) }, (_, index) => valueAt(clip.keys.volume, sourceAfter(clip, (from + index) / levelRate)));
+      await output.write(Buffer.from(part.buffer));
+    }
+  } finally { await output.close(); }
+}
+
 async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
   const batchSize = 12;
   const batches = Math.ceil(stems.length / batchSize);
@@ -379,10 +393,18 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
     await fs.rm(raw, { force: true });
     curved.set(clip, file);
   }
+  // Volume that changes is a sound of its own, which the clip is multiplied with.
+  const levels = new Map();
+  for (const clip of stems.filter((stem) => stem.keys?.volume)) {
+    const file = path.join(staging, `level-${levels.size}.raw`);
+    await writeLevel(clip, file);
+    levels.set(clip, file);
+  }
   let previous;
   for (let batch = 0; batch < batches; batch++) {
     const clips = stems.slice(batch * batchSize, (batch + 1) * batchSize);
     const graph = [];
+    let count = clips.length;
     const sources = clips.flatMap((clip, index) => {
       const asset = assets.get(clip.assetId);
       const voice = voices.get(`${clip.assetId} ${soundVariant(clip)}`);
@@ -392,11 +414,16 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
       const fadeIn = Math.round(fades.fadeIn * 48000);
       const fadeOut = Math.min(samples - fadeIn, Math.round(fades.fadeOut * 48000));
       const filters = ['asetpts=PTS-STARTPTS', 'aresample=48000', stereo, ...(curved.has(clip) ? [] : tempoFilters(clip)),
-        `volume=${clip.volume}`, 'apad', `atrim=end_sample=${samples}`,
+        `volume=${levels.has(clip) ? 1 : clip.volume}`, 'apad', `atrim=end_sample=${samples}`,
         ...(fadeIn > 0 ? [`afade=t=in:ns=${fadeIn}`] : []),
         ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), `adelay=${delay}S:all=1`];
       const ready = curved.get(clip);
-      graph.push(`[${index + 1}:${voice || ready ? 0 : asset.audioIndex}]${filters.join(',')}[stem${index}]`);
+      const input = `[${index + 1}:${voice || ready ? 0 : asset.audioIndex}]`;
+      if (levels.has(clip)) {
+        const shaped = filters.slice(filters.indexOf('apad'));
+        graph.push(`${input}${filters.slice(0, filters.indexOf('apad')).join(',')},apad[flat${index}]`, `[${++count}:0]aresample=48000,pan=stereo|c0=c0|c1=c0,${stereo}[level${index}]`,
+          `[flat${index}][level${index}]amultiply,${shaped.join(',')}[stem${index}]`);
+      } else graph.push(`${input}${filters.join(',')}[stem${index}]`);
       if (ready) return ['-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', ready];
       return [...inputs, '-ss', clip.in.toFixed(6), '-t', (clip.out - clip.in).toFixed(6), '-i', voice || asset.file];
     });
@@ -404,7 +431,7 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
     graph.push(`[0:a:0]${pads}amix=inputs=${clips.length + 1}:duration=first:normalize=0[mixed]`);
     const output = path.join(staging, `mix-${batch}.wav`);
     await run(ffmpeg, [...base, '-filter_complex_threads', '2', ...(previous ? ['-i', previous] : silentAudio(duration)),
-      ...sources, '-filter_complex', graph.join(';'), '-map', '[mixed]', '-c:a', 'pcm_f32le', '-rf64', 'auto',
+      ...sources, ...clips.flatMap((clip) => levels.has(clip) ? ['-f', 'f32le', '-ar', String(levelRate), '-ac', '1', '-i', levels.get(clip)] : []), '-filter_complex', graph.join(';'), '-map', '[mixed]', '-c:a', 'pcm_f32le', '-rf64', 'auto',
       '-progress', 'pipe:1', output], {
       signal, onOutput: progressReader((time) => advance((batch + Math.min(1, time / duration)) / batches))
     });

@@ -1,9 +1,9 @@
-import { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance } from './caption-styles.js';
-import { chooseFont, createTextBlock, fillFonts, paintStyle, paintTextPosition } from './text-layer.js';
+import { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, normalizeCaptionLayout } from './caption-styles.js';
+import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 
-export function createTitleEditor({ selection, update, select, pause, invalid, shiftOf }) {
+export function createTitleEditor({ selection, update, edit, now, select, pause, invalid, shiftOf }) {
   const settings = $('title-settings');
   const overlay = $('title-overlay');
   const text = $('title-text');
@@ -39,11 +39,21 @@ export function createTitleEditor({ selection, update, select, pause, invalid, s
   const loop = $('title-loop');
   const loopTime = $('title-loop-time');
   const angle = $('title-angle');
+  // These can have keyframes, so they are changed at the playhead.
+  const movable = { 'title-x': 'x', 'title-y': 'y', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity' };
   loop.add(new Option('None', ''));
   for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
   const blocks = new Map();
   let timeline = [];
   let drag;
+  let shownAt = 0;
+  // A text that is being dragged is drawn where the pointer holds it.
+  function held(cue) {
+    if (drag?.title !== cue.id || !drag.next) return cue;
+    const { x, y } = drag.next;
+    if (drag.free) return { ...cue, keys: { ...cue.keys, x: [{ time: 0, value: x }], y: [{ time: 0, value: y }] } };
+    return { ...cue, appearance: { ...cue.appearance, layout: { ...cue.appearance.layout, x, y } } };
+  }
 
   function render(entry) {
     settings.hidden = moves.hidden = !entry;
@@ -56,6 +66,8 @@ export function createTitleEditor({ selection, update, select, pause, invalid, s
     chooseFont(font, appearance.font);
     color.value = appearance.color;
     scale.value = appearance.layout.scale;
+    $('title-x').value = appearance.layout.x;
+    $('title-y').value = appearance.layout.y;
     for (const button of styles.children) button.setAttribute('aria-pressed', String(button.dataset.style === appearance.style));
     animation.value = appearance.animation;
     exit.value = appearance.exit ?? 'none';
@@ -76,8 +88,9 @@ export function createTitleEditor({ selection, update, select, pause, invalid, s
   }
 
   function showTime(position) {
+    shownAt = position;
     const active = new Set();
-    for (const cue of timeline) {
+    for (const cue of timeline.map(held)) {
       if (position < cue.start || position >= cue.end) continue;
       active.add(cue.id);
       let block = blocks.get(cue.id);
@@ -87,11 +100,7 @@ export function createTitleEditor({ selection, update, select, pause, invalid, s
         blocks.set(cue.id, block);
       }
       block.element.style.zIndex = cue.layer;
-      block.paint(cue, cue.appearance, position - cue.start);
-      // `translate` and `scale` leave the text's own place and movement alone.
-      const shift = cue.follow && shiftOf(cue, position);
-      block.element.style.translate = shift ? `${shift.x}px ${shift.y}px` : '';
-      block.motion.style.scale = shift && shift.scale !== 1 ? shift.scale : '';
+      block.paint(cue, cue.appearance, position - cue.start, cue.follow && shiftOf(cue, position));
       if (!block.element.isConnected) overlay.append(block.element);
     }
     for (const [id, block] of blocks) {
@@ -110,12 +119,13 @@ export function createTitleEditor({ selection, update, select, pause, invalid, s
     if (event.target === text) {
       if (text.value.trim()) update(clip, { text: text.value.trim() });
       else { text.value = clip.text; invalid('Enter some text.'); }
+    } else if (movable[event.target.id]) {
+      const value = event.target.valueAsNumber;
+      if (Number.isFinite(value)) edit({ [movable[event.target.id]]: value / (event.target === $('title-opacity') ? 100 : 1) });
     } else {
-      const next = event.target === scale ? { layout: { ...appearance.layout, scale: scale.valueAsNumber } }
-        : event.target === angle ? { layout: { ...appearance.layout, angle: angle.valueAsNumber || 0 } }
-          : event.target === loop ? { loop: { kind: loop.value } }
-            : event.target === loopTime ? { loop: { ...appearance.loop, duration: loopTime.valueAsNumber } }
-              : { [event.target.dataset.look]: valueOf(event.target) };
+      const next = event.target === loop ? { loop: { kind: loop.value } }
+          : event.target === loopTime ? { loop: { ...appearance.loop, duration: loopTime.valueAsNumber } }
+            : { [event.target.dataset.look]: valueOf(event.target) };
       update(clip, { appearance: normalizeCaptionAppearance({ ...appearance, ...next }) });
     }
   }
@@ -144,24 +154,24 @@ export function createTitleEditor({ selection, update, select, pause, invalid, s
     const { width, height } = overlay.getBoundingClientRect();
     if (!width || !height) return;
     const { clip } = entry;
-    const appearance = normalizeCaptionAppearance(clip.appearance);
-    drag = { id: event.pointerId, block, clip, appearance, x: event.clientX, y: event.clientY, width, height };
+    drag = { id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
     overlay.setPointerCapture(event.pointerId);
   });
   overlay.addEventListener('pointermove', (event) => {
     if (drag?.id !== event.pointerId) return;
-    const { appearance, x, y, width, height, block } = drag;
-    const layout = { ...appearance.layout, x: appearance.layout.x + (event.clientX - x) * 100 / width,
-      y: appearance.layout.y + (event.clientY - y) * 100 / height };
-    drag.next = normalizeCaptionAppearance({ ...appearance, layout });
-    paintTextPosition(block, drag.next.layout);
+    const { layout, x, y, width, height, free } = drag;
+    const place = { x: layout.x + (event.clientX - x) * 100 / width, y: layout.y + (event.clientY - y) * 100 / height };
+    // A text that moves can go anywhere, a still one stays inside the picture.
+    const { x: across, y: down } = free ? { x: Math.max(-100, Math.min(200, place.x)), y: Math.max(-100, Math.min(200, place.y)) } : normalizeCaptionLayout({ ...layout, ...place });
+    drag.next = { x: across, y: down };
+    showTime(shownAt);
   });
   function endDrag(event) {
     if (drag?.id !== event.pointerId) return;
-    const { clip, appearance, next, block } = drag;
+    const { next } = drag;
     drag = undefined;
-    paintTextPosition(block, appearance.layout);
-    if (event.type === 'pointerup' && next) update(clip, { appearance: next });
+    showTime(shownAt);
+    if (event.type === 'pointerup' && next) edit(next);
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) overlay.addEventListener(type, endDrag);
   overlay.addEventListener('dblclick', (event) => {

@@ -6,12 +6,14 @@ import { createCaptionPanel } from './caption-panel.js';
 import { captionPlacement, captionStyles, clearCaption, defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance, registerFonts } from './caption-styles.js';
 import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, balancedColor, blendModes, canvasSize, cleanLoop, cleanMarkers,
   clipFades, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, sourceAfter, speedAt, speedLimits, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
-  evaluate, freezeClip, isFrozen, isLayerKind, isTimedKind, keyframeLimit, layerPresets, layerZoom, legacyTracks, mainTrackId, makeTrack,
+  evaluate, freezeClip, isFrozen, isLayerKind, isTimedKind, layerPresets, layerZoom, legacyTracks, mainTrackId, makeTrack,
   followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
   sequence, sourceAt, splitCaption, splitClip, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, trimRoom,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
 import { sounds, startingVolume, templateSong } from './sound-library.js';
 import { createPictureControls, createPicturePreview } from './picture-preview.js';
+import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
+import { createKeyframePanel } from './keyframe-panel.js';
 import { createTitleEditor } from './title-editor.js';
 import { soundVariant, voiceEffects } from './voice-effects.js';
 import { createVoiceRecorder } from './voice-recorder.js';
@@ -72,7 +74,9 @@ let navigating = false;
 let closeBusy = false;
 let toastTimer;
 let transitionCut;
-let keyframeOptions;
+// The keyframes of one moment that were clicked on the timeline: { id, time }, with the time in the source.
+let chosenKey = null;
+let copiedKeys;
 let audioLibrary = false;
 // Counts every change to the project, whoever makes it, so Claude never edits a version it has not seen.
 let revision = Math.floor(Math.random() * 1e5) * 1000;
@@ -90,7 +94,7 @@ const pictureControls = createPictureControls({
   pause, refresh: paintPictureControls,
   draft(entry, moved) {
     const transform = unshifted(moved, shiftOfClip(entry));
-    updatePreview({ ...entry, clip: { ...entry.clip, transform, keyframes: undefined } }, sourceAt(entry, time));
+    draftClip(entry, { transform });
   },
   finish(entry, moved) {
     const transform = unshifted(moved, shiftOfClip(entry));
@@ -98,14 +102,17 @@ const pictureControls = createPictureControls({
       const before = transformAt(entry.clip, keyframeTime(entry));
       const changes = Object.fromEntries(Object.keys(animatedProperties)
         .filter((key) => transform[key] !== before[key]).map((key) => [key, transform[key]]));
-      editPictureTransform(entry, changes);
+      setValues(entry, changes, bothWays(entry.clip, changes));
     }
     updatePreview();
     paintPictureControls();
   },
-  draftMask(entry, mask) { updatePreview({ ...entry, clip: { ...entry.clip, mask: restingMask(entry, mask) } }, sourceAt(entry, time)); },
+  draftMask(entry, mask) { draftClip(entry, { mask: restingMask(entry, mask) }); },
   finishMask(entry, mask) {
-    if (currentEntry()?.clip === entry.clip) replaceClip(entry.clip, { mask: restingMask(entry, mask) });
+    if (currentEntry()?.clip === entry.clip) {
+      const [next, before] = [restingMask(entry, mask), clipAt(entry.clip, keyframeTime(entry)).mask];
+      setValues(entry, Object.fromEntries(['x', 'y', 'width', 'height'].filter((key) => next[key] !== before[key]).map((key) => [`mask.${key}`, next[key]])));
+    }
     updatePreview();
     paintPictureControls();
   },
@@ -123,7 +130,7 @@ const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 let visuals = [];
 function state() {
   return { tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: project.markers ?? [],
-    selectedCaption: captionPanel.opened ? captionPanel.selection : null, assets, artwork, selectedClips, selectedCaptions, time, targetTrack };
+    selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack };
 }
 
 // The row that new items go to first, chosen by a click on its name or by adding it.
@@ -151,7 +158,7 @@ let dragItem = null;
 document.addEventListener('dragend', () => { dragItem = null; });
 
 const timeline = createTimeline({
-  state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition,
+  state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey,
   openCaption: openTimelineCaption, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem, simulate,
   restorePreview: () => { seek(time); renderInspector(); },
   removeMarker: (at) => setMarkers((project.markers ?? []).filter((mark) => mark.time !== at))
@@ -161,17 +168,18 @@ const captionPanel = createCaptionPanel({
   bridge, project: () => project, commit, commitCaptionInput, seek, flash, message, duration: () => total,
   canGenerate: () => allEntries.some(({ clip, track }) => {
     const source = assets.get(clip.assetId);
-    return source?.hasAudio && !source.missing && !track.muted && !clip.muted && clip.volume > 0;
+    return source?.hasAudio && !source.missing && !track.muted && !clip.muted && highestValue(clip, 'volume') > 0;
   }),
   parseTime: parseTrim, formatTime: trimTime, aspect: canvasAspect,
   updateInspector: () => { renderInspector(); paintPictureControls(); }, updateTrack: () => timeline.render(state())
 });
 const titleEditor = createTitleEditor({ selection: currentEntry, update: replaceClip, select, pause,
+  edit(values) { const entry = currentEntry(); if (entry) setValues(entry, values, bothWays(entry.clip, values)); },
+  now: (entry) => clipAt(entry.clip, keyframeTime(entry)).appearance,
   invalid: (message) => flash(message, true),
   shiftOf(cue, position) {
     const [width, height] = canvasSize(project, assets);
-    const { x, y, scale } = followShift(cue.follow, position, { width, height, assets }, onScreen(position));
-    return { x: x * width, y: y * height, scale };
+    return followShift(cue.follow, position, { width, height, assets }, onScreen(position));
   } });
 const noInstruments = () => localStorage.getItem('no-instruments') === 'yes';
 // Which file of the project a library sound became.
@@ -419,10 +427,10 @@ function parseTrim(value) {
 
 // The settings of the selected item are sorted into tabs, and each kind of item has its own.
 const inspectorTabs = {
-  video: { Basic: ['trim-section', 'picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], Mask: ['mask-settings'], Cutout: ['person-settings', 'cutout-settings'], Face: ['face-settings'],
-    Audio: ['clip-audio-settings'], Speed: ['speed-settings'], Animation: ['motion-settings'], Adjust: ['color-settings'] },
-  audio: { Basic: ['trim-section', 'clip-audio-settings'], Speed: ['speed-settings'] },
-  title: { Text: ['title-settings', 'trim-section'], Animation: ['title-moves'] }
+  video: { Basic: ['trim-section', 'picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], Mask: ['mask-settings', 'keyframe-settings'], Cutout: ['person-settings', 'cutout-settings'], Face: ['face-settings'],
+    Audio: ['clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'], Animation: ['motion-settings', 'keyframe-settings'], Adjust: ['color-settings', 'keyframe-settings'] },
+  audio: { Basic: ['trim-section', 'clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'] },
+  title: { Text: ['title-settings', 'trim-section', 'keyframe-settings'], Animation: ['title-moves', 'keyframe-settings'] }
 };
 const tabbed = [...new Set(Object.values(inspectorTabs).flatMap((tabs) => Object.values(tabs).flat()))];
 const chosenTabs = {};
@@ -566,7 +574,7 @@ $('mask-shapes').addEventListener('click', (event) => {
   const shape = event.target.closest('[data-shape]')?.dataset.shape;
   const entry = pictureEntry();
   if (shape === undefined || !entry || (entry.clip.mask?.shape ?? '') === shape) return;
-  replaceClip(entry.clip, { mask: shape ? newMask(shape, assets.get(entry.clip.assetId), entry.clip.mask) : undefined });
+  replaceClip(entry.clip, { ...(shape ? {} : keysWithout(entry.clip, ['mask'])), mask: shape ? newMask(shape, assets.get(entry.clip.assetId), entry.clip.mask) : undefined });
 });
 function maskFrom({ clip }, field) {
   const name = field.dataset.mask;
@@ -577,7 +585,12 @@ function maskFrom({ clip }, field) {
 }
 $('mask-fields').addEventListener('change', (event) => {
   const entry = pictureEntry();
-  if (entry?.clip.mask && event.target.dataset.mask) replaceClip(entry.clip, { mask: maskFrom(entry, event.target) });
+  const name = event.target.dataset.mask;
+  if (entry?.clip.mask && name) {
+    const made = maskFrom(entry, event.target);
+    if (`mask.${name}` in keyLimits(entry.clip) && event.target.type !== 'checkbox') setValues(entry, { [`mask.${name}`]: made[name] });
+    else replaceClip(entry.clip, { mask: made });
+  }
   renderInspector();
 });
 // Sliders show their result while they move.
@@ -591,7 +604,9 @@ for (const id of ['mask-fields', 'cutout-settings']) $(id).addEventListener('inp
   pause();
   const look = event.target.id === 'key-strength' ? { key: { ...entry.clip.key, strength: value / 100 } }
     : event.target.id === 'outline-size' ? { outline: { ...entry.clip.outline, size: value / 100 } } : { mask: maskFrom(entry, event.target) };
-  updatePreview({ ...entry, clip: { ...entry.clip, ...look } }, sourceAt(entry, time));
+  const { mask } = look;
+  if (mask) draftClip(entry, { mask: { ...clipAt(entry.clip, keyframeTime(entry)).mask, [event.target.dataset.mask]: mask[event.target.dataset.mask] } });
+  else draftClip(entry, look);
 });
 $('cutout-settings').addEventListener('change', ({ target }) => {
   const entry = pictureEntry();
@@ -731,11 +746,9 @@ function renderInspector() {
     else input.value = input.dataset.percent !== undefined ? Math.round(value * 1000) / 10 : value;
   }
   $('picture-place').value = placeOf(entry) ?? '';
-  $('keyframe-settings').hidden = track.kind !== 'video';
   $('keep-settings').hidden = track.kind !== 'video' || asset?.kind !== 'video' || isFrozen(clip);
   $('keep-settings').disabled = track.locked || asset?.missing || Boolean(clipWork);
-  $('keyframe-settings').disabled = track.locked || asset?.missing;
-  paintKeyframes(entry);
+  keyframePanel.paint(entry);
 }
 
 // Numbers read from the resting place of each slider, so 0 always means unchanged.
@@ -772,60 +785,54 @@ function keyframeTime(entry) {
   return cleanTime(clamp(sourceAt(entry, time), entry.clip.in, entry.clip.out));
 }
 
-function keyframeNear(clip, position) {
-  return clip.keyframes?.find((point) => Math.abs(point.time - position) < 0.00001);
+// The clip as it looks now, with a change that is not saved yet.
+function draftClip(entry, changes) { updatePreview({ ...entry, clip: { ...clipAt(entry.clip, sourceAt(entry, time)), ...changes } }, sourceAt(entry, time)); }
+const keysWithout = (clip, names, source) => { const next = stillKeys(clip, names, source); return { ...next, keys: next.keys }; };
+
+// Values that can move: the ones with keyframes get a keyframe at the playhead, the others change for the whole item.
+function setValues(entry, values, next = entry.clip) {
+  if (!Object.keys(values).length || entry.track.locked) return;
+  const clip = editValues(next, keyframeTime(entry), values);
+  const { left = 0, right = 0, top = 0, bottom = 0 } = clip.transform ?? {};
+  if (left + right >= 1 || top + bottom >= 1) { flash('Crop must leave part of the picture visible.', true); return; }
+  replaceClip(entry.clip, { keys: undefined, ...clip });
+}
+// Something that is dragged moves in both directions at once, so both get keyframes when one of them has some.
+function bothWays(clip, values) {
+  if (!clip.keys || !('x' in values || 'y' in values)) return clip;
+  const [one, other] = clip.keys.x ? ['x', 'y'] : ['y', 'x'];
+  if (!clip.keys[one] || clip.keys[other]) return clip;
+  // The other direction stands still at the keyframes that are there already.
+  return { ...clip, keys: { ...clip.keys, [other]: clip.keys[one].map(({ time: at }) => ({ time: at, value: valueNow(clip, other, at) })) } };
 }
 
-function paintKeyframes(entry) {
-  if (entry?.track.kind !== 'video' || captionPanel.opened) return;
-  const { clip, start, end } = entry;
-  const position = keyframeTime(entry);
-  const existing = keyframeNear(clip, position);
-  const atPlayhead = time >= start - 0.000001 && time <= end + 0.000001;
-  $('keyframe-add').disabled = !atPlayhead || Boolean(existing) || (clip.keyframes?.length ?? 0) >= keyframeLimit;
-  $('keyframe-remove').disabled = !atPlayhead || !existing;
-  const picker = $('keyframe-jump');
-  if (keyframeOptions !== clip) {
-    keyframeOptions = clip;
-    const usable = (clip.keyframes ?? []).filter(({ time }) => time >= clip.in - 0.000001 && time <= clip.out + 0.000001);
-    picker.replaceChildren(new Option('Choose a keyframe', ''), ...usable.map((point) =>
-      new Option(trimTime(start + elapsedAt(clip, point.time)), point.time)));
-    picker.disabled = !usable.length;
-  }
-  picker.value = atPlayhead && existing ? String(existing.time) : '';
-  if (!clip.keyframes?.length) return;
-  const transform = transformAt(clip, position);
-  for (const key of Object.keys(animatedProperties)) {
-    const input = $('picture-settings').querySelector(`[data-transform="${key}"]`);
-    if (input !== document.activeElement) input.value = Math.round(transform[key] * 1000) / 10;
-  }
+const keyframePanel = createKeyframePanel({ getEntry: () => captionPanel.opened ? undefined : currentEntry(), getTime: () => time, sourceOf: keyframeTime, seek,
+  flash, change: (clip, next) => replaceClip(clip, { keys: undefined, ...next }), show: showValue });
+// Shows the value of a property in its field, without changing anything.
+function showValue(field, name, value) {
+  if (field.dataset.color) paintColor(field, value * 100);
+  else if (field.id === 'volume') { field.value = Math.round(value * 100); paintVolume(Math.round(value * 100)); }
+  else if (field.id === 'layer-intensity') { field.value = Math.round(value * 100); $('layer-intensity-value').textContent = field.value; }
+  else if (field.id === 'title-opacity') field.value = Math.round(value * 100);
+  else if (field.type === 'range') {
+    field.value = value * 100;
+    field.style.setProperty('--fill', `${value * 100}%`);
+    field.nextElementSibling.value = `${Math.round(value * 100)}%`;
+  } else field.value = field.dataset.percent === undefined || field.id.startsWith('title') ? Math.round(value * 10) / 10 : Math.round(value * 1000) / 10;
 }
-
-function storeKeyframe(entry, transform) {
-  const { clip } = entry;
-  const position = keyframeTime(entry);
-  const existing = keyframeNear(clip, position);
-  if (!existing && (clip.keyframes?.length ?? 0) >= keyframeLimit) {
-    flash('This clip has reached its keyframe limit.', true);
-    return;
-  }
-  const point = { time: existing?.time ?? position, ...Object.fromEntries(Object.keys(animatedProperties)
-    .map((key) => [key, transform[key]])) };
-  const keyframes = [...(clip.keyframes ?? []).filter((item) => item !== existing), point].sort((a, b) => a.time - b.time);
-  replaceClip(clip, { keyframes });
-}
+// The size of the canvas, while the path of a movement can be shown on it.
+showValue.scene = (entry) => {
+  if (playing || captionPanel.opened || entry.track.hidden || !['video', 'title'].includes(entry.track.kind) || time < entry.start || time > entry.end) return undefined;
+  const [width, height] = canvasSize(project, assets);
+  return { width, height };
+};
 
 function editPictureTransform(entry, changes) {
   if (!Object.keys(changes).length || entry.track.locked || entry.track.kind !== 'video') return;
-  const { clip } = entry;
-  if (clip.keyframes?.length && Object.keys(changes).some((key) => Object.hasOwn(animatedProperties, key))) {
-    storeKeyframe(entry, { ...transformAt(clip, keyframeTime(entry)), ...changes });
-    return;
-  }
-  const transform = { ...defaultTransform, ...clip.transform, ...changes };
-  if (transform.left + transform.right >= 1 || transform.top + transform.bottom >= 1)
-    flash('Crop must leave part of the picture visible.', true);
-  else replaceClip(clip, { transform });
+  const values = Object.fromEntries(Object.entries(changes).filter(([key]) => Object.hasOwn(animatedProperties, key)));
+  const others = Object.fromEntries(Object.entries(changes).filter(([key]) => !Object.hasOwn(animatedProperties, key)));
+  if (Object.keys(others).length) replaceClip(entry.clip, { transform: { ...defaultTransform, ...entry.clip.transform, ...others } });
+  else setValues(entry, values);
 }
 
 function paintVolume(value) {
@@ -872,7 +879,7 @@ function paintTime(follow) {
   titleEditor.showTime(time);
   paintPictureControls();
   const selection = currentEntry();
-  paintKeyframes(selection);
+  keyframePanel.paint(selection);
   speedCurve.paintTime();
   const asset = selection && assets.get(selection.clip.assetId);
   paintSplit();
@@ -895,14 +902,14 @@ const unshifted = (transform, { x, y, scale }) => ({ ...transform, x: cleanTime(
 // The same for a mask that is dragged while it follows something.
 function restingMask(entry, mask) {
   const now = maskAt(entry.clip, keyframeTime(entry));
-  const { x, y, width, height } = entry.clip.mask;
+  const { x, y, width, height } = clipAt(entry.clip, keyframeTime(entry)).mask;
   return entry.clip.mask.follow ? { ...mask, x: clamp(x + mask.x - now.x, ...maskProperties.x), y: clamp(y + mask.y - now.y, ...maskProperties.y), width: width * mask.width / now.width, height: height * mask.height / now.height } : mask;
 }
 
 function paintPictureControls() {
   const entry = currentEntry();
   const point = entry?.track.kind === 'effect' && entry.clip.preset === 'zoom' && !entry.track.locked && !entry.track.hidden && !playing &&
-    !captionPanel.opened && time >= entry.start && time < entry.end ? layerZoom(entry.clip) : null;
+    !captionPanel.opened && time >= entry.start && time < entry.end ? layerZoom(clipAt(entry.clip, keyframeTime(entry))) : null;
   $('zoom-point').hidden = !point;
   if (point && !zoomDrag) placeZoomPoint(point);
   const asset = entry && assets.get(entry.clip.assetId);
@@ -1244,7 +1251,7 @@ async function reworkClip(change, label) {
   if (clipWork) { flash('Another clip is being worked on. Wait for it, or press Cancel at the bottom left.', true); renderInspector(); return; }
   const { clip } = entry;
   const work = cleanWork(change(clip.work ?? {}, clip));
-  const cleared = { source: undefined, work: undefined, keyframes: undefined, curve: undefined };
+  const cleared = { source: undefined, work: undefined, keys: undefined, curve: undefined };
   const range = workRange(clip);
   if (!project.items.includes(range.assetId) || assets.get(range.assetId)?.missing) { flash('The original file of this clip is missing.', true); renderInspector(); return; }
   if (!work) {
@@ -1394,7 +1401,7 @@ $('face-settings').addEventListener('input', ({ target }) => {
   const face = cleanFace(faceFrom(entry.clip, target));
   if (!entry.clip.face || time < entry.start || time >= entry.end) return;
   pause();
-  updatePreview({ ...entry, clip: { ...entry.clip, face } }, sourceAt(entry, time));
+  draftClip(entry, { face });
 });
 $('face-settings').addEventListener('change', async ({ target }) => {
   const entry = pictureEntry();
@@ -1537,7 +1544,7 @@ async function maskFollow(entry, moment = keyframeTime(entry)) {
   const { clip } = entry;
   const at = clamp(moment, clip.in, clip.out);
   const mask = maskAt(clip, at);
-  const { left, right, top, bottom, flipX, flipY } = { ...defaultTransform, ...clip.transform };
+  const { left, right, top, bottom, flipX, flipY } = transformAt(clip, at);
   const [w, h] = [1 - left - right, 1 - top - bottom];
   const spot = { x: left + w * (0.5 + mask.x * (flipX ? -1 : 1)), y: top + h * (0.5 + mask.y * (flipY ? -1 : 1)) };
   if (spot.x <= 0 || spot.x >= 1 || spot.y <= 0 || spot.y >= 1) throw new Error('Move the middle of the mask onto the picture first.');
@@ -1545,14 +1552,14 @@ async function maskFollow(entry, moment = keyframeTime(entry)) {
   const size = clamp(0.85 * Math.min(mask.width * w * asset.width, mask.height * h * asset.height) / Math.min(asset.width, asset.height), 0.05, 0.45);
   const found = await bridge.track(asset.id, { from: clip.in, to: clip.out, at, ...spot, size });
   const { x, y, width, height } = mask;
-  return { changes: { mask: { ...clip.mask, x, y, width, height, follow: { base: { ...spot, size: 1 }, resize: clip.mask.follow?.resize ?? false, path: found.path } } }, lost: found.lost };
+  return { changes: { ...keysWithout(clip, ['mask.x', 'mask.y', 'mask.width', 'mask.height'], at), mask: { ...clip.mask, x, y, width, height, follow: { base: { ...spot, size: 1 }, resize: clip.mask.follow?.resize ?? false, path: found.path } } }, lost: found.lost };
 }
 $('mask-follow').addEventListener('click', followInMask);
 $('mask-unfollow').addEventListener('click', () => {
   const entry = pictureEntry();
   if (!entry?.clip.mask?.follow) return;
   const { follow, ...mask } = maskAt(entry.clip, keyframeTime(entry));
-  replaceClip(entry.clip, { mask });
+  replaceClip(entry.clip, { ...keysWithout(entry.clip, ['mask']), mask });
 });
 $('mask-resize').addEventListener('change', ({ target }) => {
   const entry = pictureEntry();
@@ -1622,10 +1629,16 @@ function withFollow(entry, follow, moment) {
     const appearance = structuredClone(entry.clip.appearance);
     appearance.layout.x = clamp(appearance.layout.x + x * 100, 0, 100);
     appearance.layout.y = clamp(appearance.layout.y + y * 100, 0, 100);
-    return { appearance, follow };
+    return { appearance, ...movedKeys(entry.clip, { x: x * 100, y: y * 100 }), follow };
   }
   const move = (place) => ({ ...place, x: clamp(place.x + x, -2, 2), y: clamp(place.y + y, -2, 2) });
-  return { transform: move({ ...defaultTransform, ...entry.clip.transform }), ...(entry.clip.keyframes && { keyframes: entry.clip.keyframes.map(move) }), follow };
+  return { transform: move({ ...defaultTransform, ...entry.clip.transform }), ...movedKeys(entry.clip, { x, y }), follow };
+}
+// The position keyframes of an item that is put somewhere else as a whole.
+function movedKeys(clip, by) {
+  if (!clip.keys) return {};
+  const limits = keyLimits(clip);
+  return { keys: Object.fromEntries(Object.entries(clip.keys).map(([name, points]) => [name, name in by ? points.map((point) => ({ ...point, value: clamp(point.value + by[name], ...limits[name]) })) : points])) };
 }
 
 // Reframes a clip around what is at a place of the canvas.
@@ -1769,8 +1782,8 @@ function detachAudio() {
     return;
   }
   const { clip, start } = entry;
-  const { transform, keyframes, color, ...sound } = clip;
-  const piece = { ...sound, id: crypto.randomUUID(), start: cleanTime(start) };
+  const { transform, keys, color, ...sound } = clip;
+  const piece = { ...sound, ...(keys?.volume && { keys: { volume: keys.volume } }), id: crypto.randomUUID(), start: cleanTime(start) };
   let next = changeTrack(entry.track.id, entry.track.clips.map((item) => item.id === clip.id ? { ...item, muted: true } : item));
   let track = next.tracks.find((lane) => lane.kind === 'audio' && !lane.locked && roomFor(lane.clips, piece));
   if (!track) ({ next, track } = addTrack(next, 'audio'));
@@ -1781,7 +1794,7 @@ const places = ['full', 'top', 'bottom', 'left', 'right', 'corner'];
 const placement = (entry, place) => placePicture(place, assets.get(entry.clip.assetId), ...canvasSize(project, assets));
 
 function placeOf(entry) {
-  if (entry.track.kind !== 'video' || entry.clip.keyframes?.length || !assets.get(entry.clip.assetId)?.width) return undefined;
+  if (entry.track.kind !== 'video' || ['x', 'y', 'scale', 'left', 'right', 'top', 'bottom'].some((name) => entry.clip.keys?.[name]) || !assets.get(entry.clip.assetId)?.width) return undefined;
   const { transform } = entry.clip;
   if (!transform) return undefined;
   return places.find((place) => {
@@ -1987,6 +2000,7 @@ function select(id, toggle = false) {
     captionPanel.clearSelection();
   }
   selected = group.has(id) ? id : [...group].at(-1) ?? null;
+  chosenKey = null;
   if (entry.track.kind === 'title' && captionPanel.opened) captionPanel.close();
   pause();
   renderInspector();
@@ -2089,6 +2103,8 @@ function moveOne(direction) {
 }
 
 function removeClip() {
+  const keyed = keyEntry();
+  if (keyed) return removeKey(keyed);
   if (!selectedClips.size && !selectedCaptions.size) return;
   const chosen = allEntries.filter(({ clip }) => selectedClips.has(clip.id));
   if (chosen.some(({ track }) => track.locked)) return blockedEdit();
@@ -2114,6 +2130,9 @@ function copySelection() {
 }
 
 function copyClips() {
+  const keyed = keyEntry();
+  if (keyed) return copyKey(keyed);
+  copiedKeys = undefined;
   const copy = copySelection();
   if (!copy) return;
   clipboard = copy;
@@ -2130,7 +2149,9 @@ const looksOf = (kind) => kind === 'video' ? [...lookKeys.picture, ...lookKeys.s
 function copyLook() {
   const entry = currentEntry();
   if (!entry) return flash('Select a clip to copy its look.', true);
-  const { clip, track } = entry;
+  const { track } = entry;
+  // A look that moves is copied as it is at the playhead.
+  const clip = clipAt(entry.clip, keyframeTime(entry));
   copiedLook = { kind: lookKind(track.kind), preset: clip.preset, values: Object.fromEntries(looksOf(track.kind).map((key) => [key, structuredClone(clip[key])])) };
   flash('Copied the look. Select other clips and press Ctrl+Shift+V.');
 }
@@ -2147,8 +2168,8 @@ function pasteLook() {
       if (!selectedClips.has(clip.id) || kind !== wanted && !sound || kind === 'layer' && preset !== clip.preset) return clip;
       const audible = assets.get(clip.assetId)?.hasAudio;
       const keys = looksOf(track.kind).filter((key) => key in values && (audible || !lookKeys.sound.includes(key)));
-      const next = { ...clip, ...structuredClone(Object.fromEntries(keys.map((key) => [key, values[key]]))) };
-      if (keys.includes('transform')) delete next.keyframes;
+      const gone = keys.flatMap((key) => key === 'transform' ? Object.keys(animatedProperties) : key === 'appearance' ? ['scale', 'angle', 'opacity', 'x', 'y'] : [key]);
+      const next = { ...stillKeys(clip, gone), ...structuredClone(Object.fromEntries(keys.map((key) => [key, values[key]]))) };
       if (next.fadeIn || next.fadeOut) Object.assign(next, clipFades(next));
       count++;
       return next;
@@ -2160,6 +2181,7 @@ function pasteLook() {
 }
 
 function pasteClips(copy = clipboard, duplicate = false) {
+  if (copiedKeys && !duplicate) return pasteKey();
   if (!copy) return;
   if (allEntries.length + copy.chosen.length > 1500) return flash('This project has reached its clip limit.', true);
   if (project.captions.length + copy.captions.length > 20000) return flash('This project has reached its caption limit.', true);
@@ -3104,7 +3126,7 @@ function shortcuts(event) {
   const actions = {
     ' ': togglePlayback, s: split, q: () => removeSide('in'), w: () => removeSide('out'), f: freezeFrame, m: toggleMarker, r: record, i: () => mark('in'), o: () => mark('out'),
     delete: removeClip, arrowleft: () => step(-1), arrowright: () => step(1),
-    home: () => seek(0), end: () => seek(total), arrowup: () => cut(-1), arrowdown: () => cut(1),
+    '[': () => keyframePanel.step(-1), ']': () => keyframePanel.step(1), home: () => seek(0), end: () => seek(total), arrowup: () => cut(-1), arrowdown: () => cut(1),
     '?': () => $('shortcuts-dialog').showModal()
   };
   const action = (command ? commands : actions)[key];
@@ -3224,7 +3246,7 @@ $('picture-place').addEventListener('change', (event) => {
   const entry = currentEntry();
   if (entry?.track.kind !== 'video' || !event.target.value) return;
   const { angle, opacity, flipX, flipY } = transformAt(entry.clip, keyframeTime(entry));
-  replaceClip(entry.clip, { keyframes: undefined, transform: { ...placement(entry, event.target.value), angle, opacity, flipX, flipY } });
+  replaceClip(entry.clip, { ...keysWithout(entry.clip, ['x', 'y', 'scale', 'left', 'right', 'top', 'bottom']), transform: { ...placement(entry, event.target.value), angle, opacity, flipX, flipY } });
 });
 $('zoom-fields').addEventListener('change', (event) => {
   event.stopPropagation();
@@ -3236,6 +3258,10 @@ $('zoom-fields').addEventListener('change', (event) => {
   renderInspector();
 });
 function changeZoom(entry, changes) {
+  if (['x', 'y'].some((key) => key in changes)) {
+    setValues(entry, Object.fromEntries(Object.entries(changes).map(([key, value]) => [`zoom.${key}`, Number(clamp(value, ...zoomProperties[key]).toFixed(4))])));
+    return;
+  }
   const before = layerZoom(entry.clip);
   const zoom = { ...before, ...changes };
   // In and out stay alike until the user gives them different times.
@@ -3378,47 +3404,71 @@ $('picture-settings').addEventListener('change', (event) => {
   if (value !== undefined) editPictureTransform(entry, { [key]: value });
   renderInspector();
 });
-$('keyframe-add').addEventListener('click', () => {
-  const entry = currentEntry();
-  if (entry?.track.kind === 'video' && !$('keyframe-add').disabled) storeKeyframe(entry, transformAt(entry.clip, keyframeTime(entry)));
-});
-$('keyframe-remove').addEventListener('click', () => {
-  const entry = currentEntry();
-  if (entry?.track.kind !== 'video' || $('keyframe-remove').disabled) return;
+// The keyframes of one moment on the timeline.
+function chooseKey(id, source) {
+  const entry = findEntry(id);
+  if (!entry) return;
+  if (selected !== id || selectedClips.size > 1) select(id);
+  chosenKey = { id, time: source };
+  seek(entry.start + elapsedAt(entry.clip, source));
+  timeline.render(state());
+}
+function moveKey(id, from, to) {
+  const entry = findEntry(id);
+  if (!entry || entry.track.locked) return;
+  chosenKey = { id, time: to };
+  replaceClip(entry.clip, { keys: undefined, ...moveKeys(entry.clip, from, to) }, clamp(entry.start + elapsedAt(entry.clip, to), 0, total));
+}
+const keyEntry = () => { const entry = chosenKey && findEntry(chosenKey.id); return entry && selected === chosenKey.id && sameMoment(keyframeTime(entry), chosenKey.time) && keysAt(entry.clip, chosenKey.time).length ? entry : undefined; };
+function removeKey(entry) {
+  if (entry.track.locked) return blockedEdit();
+  const { time: at } = chosenKey;
+  chosenKey = null;
+  replaceClip(entry.clip, { keys: undefined, ...dropKeys(entry.clip, at) });
+}
+function copyKey(entry) {
   const { clip } = entry;
-  const position = keyframeTime(entry);
-  const existing = keyframeNear(clip, position);
-  const keyframes = clip.keyframes.filter((point) => point !== existing);
-  replaceClip(clip, keyframes.length ? { keyframes } : { keyframes: undefined, transform: transformAt(clip, position) });
-});
-$('keyframe-jump').addEventListener('change', (event) => {
+  copiedKeys = Object.fromEntries(keysAt(clip, chosenKey.time).map((name) => [name, clip.keys[name].find((point) => sameMoment(point.time, chosenKey.time))]));
+  flash('Copied the keyframe. Move the playhead and press Ctrl+V.');
+}
+function pasteKey() {
   const entry = currentEntry();
-  if (entry?.track.kind !== 'video' || !event.target.value) return;
-  seek(entry.start + elapsedAt(entry.clip, Number(event.target.value)));
-});
+  if (!entry || entry.track.locked || time < entry.start || time > entry.end) return flash('Select an item and put the playhead on it first.', true);
+  const limits = keyLimits(entry.clip, entry.track.kind === 'audio');
+  const values = Object.fromEntries(Object.entries(copiedKeys).filter(([name]) => limits[name]).map(([name, { value }]) => [name, value]));
+  if (!Object.keys(values).length) return flash('This item has none of these settings.', true);
+  const source = keyframeTime(entry);
+  const next = putKeys(entry.clip, source, values);
+  for (const name of Object.keys(values)) {
+    const { ease: old, ...point } = next.keys[name].find((item) => sameMoment(item.time, source));
+    next.keys[name] = next.keys[name].map((item) => sameMoment(item.time, source) ? { ...point, ...(copiedKeys[name].ease !== undefined && { ease: copiedKeys[name].ease }) } : item);
+  }
+  chosenKey = { id: entry.clip.id, time: source };
+  replaceClip(entry.clip, { keys: undefined, ...next });
+}
 $('layer-intensity').addEventListener('input', (event) => { $('layer-intensity-value').textContent = event.target.value; });
 $('layer-settings').addEventListener('change', (event) => {
   const entry = currentEntry();
   if (!isLayerKind(entry?.track.kind)) return;
   if (event.target.id === 'layer-preset' && Object.hasOwn(layerPresets[entry.track.kind], event.target.value)) {
-    replaceClip(entry.clip, { preset: event.target.value });
+    replaceClip(entry.clip, { ...keysWithout(entry.clip, ['zoom', 'color']), preset: event.target.value });
   } else if (event.target.id === 'layer-intensity' && Number.isFinite(event.target.valueAsNumber)) {
-    replaceClip(entry.clip, { intensity: clamp(event.target.valueAsNumber / 100, 0, 1) });
+    setValues(entry, { intensity: clamp(event.target.valueAsNumber / 100, 0, 1) });
   }
   renderInspector();
 });
-const colorFrom = ({ clip }, { valueAsNumber, dataset }) => ({ ...colorAdjustments(clip), [dataset.color]: clamp(valueAsNumber / 100, ...colorProperties[dataset.color]) });
+const colorOf = ({ valueAsNumber, dataset }) => ({ [`color.${dataset.color}`]: clamp(valueAsNumber / 100, ...colorProperties[dataset.color]) });
 $('color-settings').addEventListener('input', ({ target }) => {
   const entry = colorEntry();
   if (!entry || !target.dataset.color) return;
   paintColor(target, target.valueAsNumber);
-  draftColor(entry, { color: colorFrom(entry, target) });
+  draftColor(entry, { color: withRest(clipAt(entry.clip, keyframeTime(entry)), colorOf(target)).color });
 });
 // Shows a change while the mouse still holds it.
 function draftColor(entry, change) {
   if (time < entry.start || time >= entry.end) return;
   pause();
-  updatePreview({ ...entry, clip: { ...entry.clip, ...change } }, sourceAt(entry, time));
+  draftClip(entry, change);
 }
 useLuts(bridge.readLut, () => picturePreview.redraw());
 useFaces(async (key) => { const bytes = await bridge.readFaces(key); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); }, () => picturePreview.redraw());
@@ -3443,15 +3493,15 @@ async function matchColor(otherId, mine = colorEntry()) {
 $('color-settings').addEventListener('change', ({ target }) => {
   const entry = colorEntry();
   if (!entry || !target.dataset.color) return;
-  replaceClip(entry.clip, { color: colorFrom(entry, target) });
+  setValues(entry, colorOf(target));
   renderInspector();
 });
 // A double click puts one slider back.
 $('color-settings').addEventListener('dblclick', ({ target }) => {
   const entry = colorEntry();
-  if (entry && target.dataset.color) replaceClip(entry.clip, { color: { ...colorAdjustments(entry.clip), [target.dataset.color]: neutralColor[target.dataset.color] } });
+  if (entry && target.dataset.color) setValues(entry, { [`color.${target.dataset.color}`]: neutralColor[target.dataset.color] });
 });
-$('color-reset').addEventListener('click', () => { const entry = colorEntry(); if (entry) replaceClip(entry.clip, { color: undefined, grade: undefined }); });
+$('color-reset').addEventListener('click', () => { const entry = colorEntry(); if (entry) replaceClip(entry.clip, { ...keysWithout(entry.clip, ['color']), color: undefined, grade: undefined }); });
 $('color-auto').addEventListener('click', async () => {
   const entry = pictureEntry();
   if (!entry) return;
@@ -3459,17 +3509,19 @@ $('color-auto').addEventListener('click', async () => {
   try {
     const color = balancedColor(await bridge.measure(assetId, mediaTime(entry, clamp(time, entry.start, entry.end - 0.05))));
     const now = findEntry(id);
-    if (now && !now.track.locked) replaceClip(now.clip, { color });
+    if (now && !now.track.locked) replaceClip(now.clip, { ...keysWithout(now.clip, ['color']), color });
   } catch (error) { flash(message(error), true); }
 });
 $('color-everywhere').addEventListener('click', () => {
   const entry = pictureEntry();
   if (!entry) return;
-  const { color, grade } = entry.clip;
+  const { color, grade } = clipAt(entry.clip, keyframeTime(entry));
   let count = 0;
   const tracks = project.tracks.map((track) => track.kind !== 'video' || track.locked ? track : { ...track, clips: track.clips.map((clip) => {
     count++;
-    const { color: old, grade: before, ...rest } = clip;
+    // The clip itself keeps its moving color.
+    if (clip.id === entry.clip.id) return clip;
+    const { color: old, grade: before, ...rest } = stillKeys(clip, ['color']);
     return { ...rest, ...(color && { color }), ...(grade && { grade }) };
   }) });
   commit({ ...project, tracks });
@@ -3525,7 +3577,7 @@ $('audio-start').addEventListener('keydown', (event) => {
 });
 $('volume').addEventListener('change', (event) => {
   const entry = currentEntry();
-  if (entry) replaceClip(entry.clip, { volume: Number(event.target.value) / 100 });
+  if (entry) setValues(entry, { volume: Number(event.target.value) / 100 });
 });
 for (const edge of ['in', 'out']) {
   const field = $(`trim-${edge}`);

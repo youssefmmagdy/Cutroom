@@ -3,6 +3,7 @@ import { colorFilterCss, svgFilter } from './canvas-filters.js';
 import { effectPainters, jumpStrips, movingEffects, speckle, splitChannels } from './picture-effects.js';
 import { gradePicture, loadLut, touchFaces } from './picture-chip.js';
 import { transitionPainters } from './picture-transitions.js';
+import { clipAt } from './keyframes.js';
 import { blurSigma, chance, clipMotion, colorStages, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
@@ -179,12 +180,13 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       const { width: w, height: h } = assets.get(clip.assetId);
       const source = sourceTime(entry);
       const then = clip.freeze ?? source + later * speedAt(clip, source);
-      const g = pictureGeometry(transformAt(clip, source + later * speedAt(clip, source)), w, h, width, height);
+      const now = clipAt(clip, source + later * speedAt(clip, source));
+      const g = pictureGeometry(transformAt(now), w, h, width, height);
       if (clip.follow) {
         const shift = followShift(clip.follow, position + later, { width, height, assets }, backdrop, backdrop.find((other) => other.clip.id === clip.id));
         Object.assign(g, { x: g.x + shift.x * width, y: g.y + shift.y * height, w: g.w * shift.scale, h: g.h * shift.scale });
       }
-      return { g, mask: maskAt(clip, then), motion: clipMotion(clip, position + later - entry.start, entry.end - position - later) };
+      return { g, color: now.color, mask: maskAt(now, then), motion: clipMotion(clip, position + later - entry.start, entry.end - position - later) };
     }
 
     function layer(entry, target) {
@@ -224,11 +226,11 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       return Array.from({ length: count }, (_, index) => first + (last - first) * (index + 0.5) / count);
     }
 
-    function stamp(entry, target, { g, mask, motion }, share = 1) {
+    function stamp(entry, target, { g, color, mask, motion }, share = 1) {
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
       const picture = clip.face ? touchFaces(pictureOf(entry), clip.face, clip.freeze ?? sourceTime(entry)) : pictureOf(entry);
-      const stages = colorStages(clip);
+      const stages = colorStages({ color });
       const { zoom, x, y } = views.get(entry) ?? view;
       const scale = { x: picture.width / asset.width, y: picture.height / asset.height };
       if (Math.min(Math.abs(motion.scale), Math.abs(motion.wide), Math.abs(motion.tall)) < 0.001) return;
