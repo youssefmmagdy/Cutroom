@@ -3,9 +3,9 @@
 @font-face { font-family: "Noto Sans Arabic"; src: url("fonts/noto-sans-arabic-latin.woff2") format("woff2"); font-weight: 100 900; unicode-range: U+0000-024F, U+2000-200B, U+2010-206F, U+20A0-20CF, U+2122; }
 .text-stage { container-type: size; overflow: hidden; }
 .caption-positioned { position: absolute; left: var(--caption-left); right: var(--caption-right); top: var(--caption-y); translate: 0 var(--caption-offset-y); rotate: var(--caption-angle, 0deg); transform-origin: var(--caption-origin, center); text-align: var(--caption-align); unicode-bidi: plaintext; white-space: pre-wrap; overflow-wrap: anywhere; font-size: calc(var(--caption-scale) * min(1cqh, 1cqw)); }
-.caption-look { color: var(--caption-color); font-family: var(--caption-font), "Noto Sans Arabic", sans-serif; letter-spacing: var(--caption-spacing, normal); font-weight: var(--caption-weight); font-style: var(--caption-font-style); line-height: var(--caption-line, 1.2); }
+.caption-look { color: var(--caption-color); font-family: var(--caption-font), "Noto Sans Arabic", sans-serif; letter-spacing: var(--caption-spacing, normal); font-weight: var(--caption-weight); font-style: var(--caption-font-style); text-transform: var(--caption-letters, none); line-height: var(--caption-line, 1.2); }
 .caption-motion { display: block; unicode-bidi: plaintext; }
-.caption-ink { unicode-bidi: plaintext; -webkit-text-stroke: var(--caption-stroke) var(--caption-outline); paint-order: stroke fill; text-shadow: var(--caption-shade); background-color: var(--caption-box); padding: calc(var(--caption-padding) * .65) var(--caption-padding); box-decoration-break: clone; }
+.caption-ink { unicode-bidi: plaintext; text-decoration: var(--caption-underline, none) from-font; text-underline-offset: .12em; text-decoration-skip-ink: none; -webkit-text-stroke: var(--caption-stroke) var(--caption-outline); paint-order: stroke fill; text-shadow: var(--caption-shade); background-color: var(--caption-box); padding: calc(var(--caption-padding) * .65) var(--caption-padding); box-decoration-break: clone; }
 .caption-whole .caption-ink { display: inline-block; text-align: var(--caption-align); border-radius: var(--caption-radius); padding: calc(var(--caption-padding) * .32) var(--caption-padding) calc(var(--caption-padding) * .5); }
 /* The gradient lies behind the letters, so its outline and shadow are drawn around the finished text. */
 .caption-gradient { filter: drop-shadow(.025em 0 0 var(--caption-outline)) drop-shadow(-.025em 0 0 var(--caption-outline)) drop-shadow(0 .03em 0 var(--caption-outline)) drop-shadow(0 .05em .1em #0f1214b8); }
@@ -14,3 +14,12 @@
 .caption-accent { color: var(--caption-accent); font-weight: var(--caption-accent-weight); font-size: var(--caption-accent-size); }
 .caption-word { color: var(--caption-highlight); }
 .caption-unseen { visibility: hidden; }
+/* A shape of its own behind the words. The style's own background is left out then. */
+.has-bubble .caption-ink { display: inline-block; position: relative; z-index: 0; text-align: var(--caption-align); background-color: transparent; }
+.caption-bubble { position: absolute; z-index: -1; inset: 0; box-sizing: border-box; text-decoration: none; -webkit-text-stroke: 0; }
+.caption-bubble svg { position: absolute; display: block; overflow: visible; }
+.bubble-body { inset: 0; width: 100%; height: 100%; }
+.bubble-tail { top: calc(100% - .06em); width: .55em; height: .55em; }
+.bubble-tail.at-left { left: .75em; }
+.bubble-tail.at-right { right: .75em; }
+.bubble-tail.at-middle { left: calc(50% - .275em); }

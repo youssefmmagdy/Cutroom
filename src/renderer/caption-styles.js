@@ -4,6 +4,8 @@ import { cleanLoop, clipMotion, landing } from './project-model.js';
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
 export const captionLayoutLimits = Object.freeze({ scale: [30, 400], x: [4, 96], y: [3, 97] });
+// Texts and stickers of their own can be made much bigger and smaller than captions.
+export const textSizeLimits = Object.freeze([10, 1200]);
 export const reelFont = 'Noto Sans Arabic';
 export const captionFonts = Object.freeze(['Segoe UI', reelFont, 'Arial', 'Calibri', 'Georgia', 'Tahoma', 'Consolas']);
 
@@ -74,13 +76,35 @@ export const captionStyles = {
 
 export const captionAnimations = Object.freeze({
   none: 'None', pop: 'Pop', fade: 'Fade', slide: 'Slide up', words: 'Word by word', type: 'Typewriter', down: 'Slide down', left: 'From the left', right: 'From the right',
-  zoom: 'Zoom', bounce: 'Bounce', drop: 'Drop', spin: 'Spin', swing: 'Swing', blur: 'Blur', flicker: 'Flicker'
+  zoom: 'Zoom', bounce: 'Bounce', drop: 'Drop', spin: 'Spin', swing: 'Swing', blur: 'Blur', flicker: 'Flicker',
+  grow: 'Grow', rise: 'Rise softly', flip: 'Flip', stretch: 'Stretch', squeeze: 'Squeeze', roll: 'Roll in', whip: 'Whip', shake: 'Shake', elastic: 'Elastic'
 });
 // How a text leaves. Without one it is simply gone at its end.
 export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Shrink', slide: 'Slide down', down: 'Slide up', left: 'To the left', right: 'To the right',
-  zoom: 'Zoom', drop: 'Fly up', spin: 'Spin', blur: 'Blur', flicker: 'Flicker' });
+  zoom: 'Zoom', drop: 'Fly up', spin: 'Spin', blur: 'Blur', flicker: 'Flicker',
+  grow: 'Shrink away', rise: 'Sink softly', flip: 'Flip', stretch: 'Stretch', squeeze: 'Squeeze', roll: 'Roll out', whip: 'Whip', shake: 'Shake' });
 // Movements that go on while a text is shown. Everything a clip can do except what bends the letters.
 export const captionLoops = Object.freeze(Object.fromEntries(Object.entries(clipLoops).map(([id, [name]]) => [id, name])));
+// How the letters are written, whatever was typed.
+export const letterCases = Object.freeze({ upper: 'uppercase', lower: 'lowercase', title: 'capitalize' });
+// Shapes behind a text, whatever its style is: rounded corners in font sizes, a `tail` for speech, or an `outline` drawn over
+// the whole of it as points from 0 to 100. `line` leaves the middle open. The room around the words is [up and down, sides].
+const burst = Array.from({ length: 32 }, (_, index) => { const [reach, angle] = [index % 2 ? 39 : 50, index * Math.PI / 16]; return [50 + Math.sin(angle) * reach, 50 - Math.cos(angle) * reach]; });
+export const textBubbles = Object.freeze({
+  round: { label: 'Rounded', room: [0.28, 0.5], corners: 0.4, color: '#ffffff' },
+  pill: { label: 'Pill', room: [0.25, 0.8], corners: 9, color: '#ffd84d' },
+  square: { label: 'Square', room: [0.25, 0.45], corners: 0, color: '#7dd3fc' },
+  speechLeft: { label: 'Speech, left', room: [0.3, 0.6], corners: 0.5, tail: 'left', color: '#ffffff' },
+  speechRight: { label: 'Speech, right', room: [0.3, 0.6], corners: 0.5, tail: 'right', color: '#5be38b' },
+  speechMiddle: { label: 'Speech, middle', room: [0.3, 0.6], corners: 0.5, tail: 'middle', color: '#ffffff' },
+  thought: { label: 'Thought', room: [0.35, 0.8], corners: 1.1, tail: 'thought', color: '#ffffff' },
+  frame: { label: 'Frame', room: [0.28, 0.5], corners: 0.15, line: true, color: '#ffffff' },
+  frameRound: { label: 'Round frame', room: [0.28, 0.75], corners: 9, line: true, color: '#ffd84d' },
+  slant: { label: 'Slanted', room: [0.25, 0.7], outline: [[7, 0], [100, 0], [93, 100], [0, 100]], color: '#ff5a5f' },
+  ribbon: { label: 'Ribbon', room: [0.25, 0.95], outline: [[0, 0], [100, 0], [94, 50], [100, 100], [0, 100], [6, 50]], color: '#ff5a8a' },
+  arrow: { label: 'Arrow', room: [0.25, 0.8], outline: [[0, 0], [90, 0], [100, 50], [90, 100], [0, 100]], color: '#8b7bff' },
+  burst: { label: 'Burst', room: [0.95, 1.4], outline: burst, color: '#ffe14d' }
+});
 export const spacingLimits = Object.freeze([-0.1, 1]);
 export const strokeLimit = 0.3;
 
@@ -100,7 +124,7 @@ export function normalizeCaptionStyle(id) {
 
 export function normalizeCaptionLayout(layout) {
   const result = { ...defaultCaptionLayout };
-  for (const [key, [min, max]] of Object.entries(captionLayoutLimits)) {
+  for (const [key, [min, max]] of Object.entries({ ...captionLayoutLimits, scale: textSizeLimits })) {
     const value = layout?.[key];
     if (Number.isFinite(value)) result[key] = Math.round(Math.max(min, Math.min(max, value)));
   }
@@ -125,6 +149,8 @@ export function normalizeCaptionAppearance(appearance) {
   const opacity = bounded(appearance?.opacity, 0.05, 1);
   const spacing = bounded(appearance?.spacing, ...spacingLimits);
   const loop = cleanLoop(appearance?.loop);
+  const shape = appearance?.bubble?.shape ?? '';
+  const bubble = Object.hasOwn(textBubbles, shape) && { shape, color: hexColor(appearance.bubble.color) ?? textBubbles[shape].color };
   return { style, layout: normalizeCaptionLayout(appearance?.layout),
     font: validFont(appearance?.font) ? appearance.font : preset.font ?? captionFonts[0],
     color: hexColor(appearance?.color) ?? preset.color,
@@ -136,7 +162,8 @@ export function normalizeCaptionAppearance(appearance) {
     ...(box && box !== preset.box.color && { box }),
     ...(accentScale !== undefined && accentScale !== 100 && { accentScale: Math.round(accentScale) }),
     ...(opacity !== undefined && opacity !== 1 && { opacity }), ...(spacing && { spacing }), ...(loop && { loop }),
-    ...(appearance?.highlight === true && { highlight: true }) };
+    ...(appearance?.underline === true && { underline: true }), ...(Object.hasOwn(letterCases, appearance?.letters ?? '') && { letters: appearance.letters }),
+    ...(bubble && { bubble }), ...(appearance?.highlight === true && { highlight: true }) };
 }
 
 // Roughly the part of the picture a caption covers, in percent. `aspect` is the canvas width over its height.
@@ -208,7 +235,8 @@ export function styleEveryCaption(project, previous, next, aspect, keep) {
 export const textEntrance = 0.13;
 export const textLeave = 0.2;
 // The movements that need more time than the short ones to be seen.
-const movingTimes = Object.freeze({ down: 0.3, left: 0.35, right: 0.35, zoom: 0.35, bounce: 0.7, drop: 0.6, spin: 0.5, swing: 0.8, blur: 0.4, flicker: 0.5 });
+const movingTimes = Object.freeze({ down: 0.3, left: 0.35, right: 0.35, zoom: 0.35, bounce: 0.7, drop: 0.6, spin: 0.5, swing: 0.8, blur: 0.4, flicker: 0.5,
+  grow: 0.4, rise: 0.7, flip: 0.5, stretch: 0.4, squeeze: 0.4, roll: 0.6, whip: 0.35, shake: 0.5, elastic: 0.8 });
 const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const typingSpeed = 18;
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
@@ -273,6 +301,16 @@ export function textMotion({ animation, entering, turn }) {
   if (animation === 'spin') { motion.angle -= 2 * Math.PI * away; motion.scale *= 1 - 0.8 * away; }
   if (animation === 'swing') motion.angle += 0.5 * away * Math.cos(entering * 11);
   if (animation === 'blur') { motion.blur = 0.5 * away; motion.scale *= 1 + 0.15 * away; }
+  if (animation === 'grow') motion.scale *= 1 - 0.95 * away;
+  if (animation === 'rise') motion.y += 0.55 * away;
+  // Around its upright middle, a turn is only a change of width.
+  if (animation === 'flip') motion.wide *= Math.cos(Math.PI * away) || 0.001;
+  if (animation === 'stretch') motion.wide *= 1 + 1.6 * away;
+  if (animation === 'squeeze') motion.wide *= Math.max(0.02, 1 - away);
+  if (animation === 'roll') { motion.x -= 4 * away; motion.angle -= 2 * Math.PI * away; }
+  if (animation === 'whip') { motion.x += 7 * away; motion.blur = 0.35 * away; }
+  if (animation === 'shake') motion.x += 0.4 * (1 - entering) * Math.sin(entering * 34);
+  if (animation === 'elastic') motion.wide *= 1 + 0.55 * (1 - entering) ** 2 * Math.cos(entering * 20);
   if (animation === 'flicker') motion.opacity *= entering > 0.75 || Math.floor(entering * 11) % 2 ? 1 : 0.05;
   return motion;
 }
@@ -307,6 +345,10 @@ export function captionWords(cue) {
 export function projectCaptionAppearance(project) {
   return normalizeCaptionAppearance(project.captionAppearance ?? { style: project.captionStyle, layout: project.captionLayout });
 }
+
+// One emoji or symbol and nothing else.
+const single = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic}\ufe0f?|.\ufe0e)$/v;
+export const isSticker = (text) => single.test(text.trim());
 
 export function captionPlacement({ x, alignment }) {
   const horizontal = ['left', 'center', 'right'][(alignment - 1) % 3];

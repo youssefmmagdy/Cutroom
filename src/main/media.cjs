@@ -7,7 +7,7 @@ const { retimeAudio } = require('./retime-audio.cjs');
 const { valueAt } = require('../renderer/keyframes.js');
 const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = require('../renderer/project-model.js');
 const { isToneCode, toneFilters } = require('../renderer/sound-mix.js');
-const { soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
+const { levelFilter, soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
 const mediaDirectory = process.resourcesPath && __dirname.includes('app.asar')
   ? path.join(process.resourcesPath, 'ffmpeg')
@@ -200,7 +200,7 @@ const voiceWork = new Map();
 // Every try with the equalizer leaves a file. Only the newest forty of a source stay; the others are made again when needed.
 async function forgetTones(asset) {
   const [folder, start] = [path.dirname(asset.voice), path.basename(asset.voice, '.m4a')];
-  const files = (await fs.readdir(folder)).filter((name) => name.startsWith(start) && /-t\d{14}\.m4a$/.test(name));
+  const files = (await fs.readdir(folder)).filter((name) => name.startsWith(start) && /-t\d{14}(?:-level)?\.m4a$/.test(name));
   if (files.length <= 40) return;
   const dated = await Promise.all(files.map(async (name) => ({ file: path.join(folder, name), time: (await fs.stat(path.join(folder, name))).mtimeMs })));
   await Promise.allSettled(dated.sort((a, b) => b.time - a.time).slice(40).map(({ file }) => fs.rm(file, { force: true })));
@@ -210,19 +210,19 @@ async function finishedVoice(asset, variant) {
   const file = voiceFile(asset, variant);
   if (await cached(file)) return file;
   if (!voiceWork.has(file)) voiceWork.set(file, (async () => {
-    // Each step works on the file of the steps before it: cleaned, then an effect, then the tone.
+    // Each step works on the file of the steps before it: cleaned, then an effect, then the tone, then the loudness.
     const parts = variant.split('-');
     const step = parts.pop();
-    if (step !== 'clean' && !isToneCode(step) && !Object.hasOwn(voiceEffects, step)) throw new Error('This voice effect does not exist.');
+    if (!['clean', 'level'].includes(step) && !isToneCode(step) && !Object.hasOwn(voiceEffects, step)) throw new Error('This voice effect does not exist.');
     const cleaned = parts.length ? await finishedVoice(asset, parts.join('-')) : null;
     const temp = `${file}.${randomUUID()}.m4a`;
     const filters = step === 'clean' ? voiceFilters(await noiseLevel(asset))
-      : `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,${isToneCode(step) ? toneFilters(step) : voiceEffects[step][1]}`;
+      : `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,${step === 'level' ? levelFilter : isToneCode(step) ? toneFilters(step) : voiceEffects[step][1]}`;
     try {
       await run(ffmpeg, [...base, ...workload, ...inputs, '-i', cleaned ?? asset.file, '-map', `0:${cleaned ? 0 : asset.audioIndex}`, '-vn', '-ac', '2',
         '-af', filters, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', temp], { quiet: true });
       await fs.rename(temp, file);
-      if (isToneCode(step)) await forgetTones(asset);
+      if (/-t\d{14}/.test(variant)) await forgetTones(asset);
     } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
   })().finally(() => voiceWork.delete(file)));
   await voiceWork.get(file);

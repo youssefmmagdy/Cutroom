@@ -106,6 +106,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
   let leaving;
 
   let cutting;
+  let before;
   let mixing;
   let squares;
   let shape;
@@ -141,9 +142,9 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     let view = { zoom: 1, x: 0, y: 0 };
     for (const [index, entry] of visible.entries()) {
       const look = looks.get(entry);
-      if (look?.zoom && !visible.slice(index + 1).some((below) => {
+      if (look?.zoom && !look.within && !visible.slice(index + 1).some((below) => {
         const effect = looks.get(below);
-        return effect && (effect.film || effect.color?.vignette || effect.color?.grain || !effect.color && !effect.zoom && !effect.grade);
+        return effect && (effect.within || effect.film || effect.color?.vignette || effect.color?.grain || !effect.color && !effect.zoom && !effect.grade);
       })) {
         const { zoom } = look;
         view = { zoom: view.zoom * zoom, x: view.x + view.zoom * width * look.x * (1 - zoom), y: view.y + view.zoom * height * look.y * (1 - zoom) };
@@ -364,14 +365,62 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       const look = looks.get(entry);
       if (!look) return;
       const overlaid = look.color?.vignette || look.color?.grain || look.wash || look.camcorder || look.vignette || look.glitch || look.film || look.paint && !movingEffects.has(look.paint);
+      if (look.within) keepBefore();
       if (clear && overlaid) keepCopy();
       change(look);
+      if (look.within) mixBack(look.within);
       if (!clear || !overlaid) return;
       // Only the pictures change, not the free space around them.
       context.save();
       context.resetTransform();
       context.globalCompositeOperation = 'destination-in';
       context.drawImage(alternate, 0, 0);
+      context.restore();
+    }
+
+    // The picture as it was before an effect that works on a part of it, or only half.
+    function keepBefore() {
+      before ??= document.createElement('canvas').getContext('2d');
+      if (before.canvas.width !== canvas.width || before.canvas.height !== canvas.height) Object.assign(before.canvas, { width: canvas.width, height: canvas.height });
+      before.reset();
+      before.drawImage(canvas, 0, 0);
+    }
+
+    // Puts the earlier picture back outside the mask, and the rest of it where the effect is see-through.
+    function mixBack({ mask, opacity }) {
+      cutting ??= document.createElement('canvas').getContext('2d');
+      if (cutting.canvas.width !== canvas.width || cutting.canvas.height !== canvas.height) Object.assign(cutting.canvas, { width: canvas.width, height: canvas.height });
+      const { width: w, height: h } = canvas;
+      // First a sheet that is as solid as the effect is strong at each place.
+      cutting.reset();
+      cutting.globalAlpha = opacity;
+      if (!mask) cutting.fillRect(0, 0, w, h);
+      else {
+        if (mask.invert) { cutting.fillRect(0, 0, w, h); cutting.globalCompositeOperation = 'destination-out'; cutting.globalAlpha = 1; }
+        const soft = mask.feather * 0.15 * Math.min(w, h);
+        if (soft > 0.05) cutting.filter = `blur(${soft}px)`;
+        cutting.translate(w / 2 + mask.x * w, h / 2 + mask.y * h);
+        cutting.rotate(mask.angle * Math.PI / 180);
+        maskPath(cutting, mask, w, h);
+        cutting.fill();
+        cutting.resetTransform();
+        cutting.filter = 'none';
+        cutting.globalAlpha = 1;
+      }
+      before.globalCompositeOperation = 'destination-out';
+      before.drawImage(cutting.canvas, 0, 0);
+      cutting.globalAlpha = 1;
+      cutting.globalCompositeOperation = 'source-in';
+      cutting.drawImage(canvas, 0, 0);
+      // Both parts together make a whole again, so a soft edge does not get darker.
+      context.save();
+      context.resetTransform();
+      context.filter = 'none';
+      context.globalAlpha = 1;
+      context.globalCompositeOperation = 'copy';
+      context.drawImage(before.canvas, 0, 0);
+      context.globalCompositeOperation = 'lighter';
+      context.drawImage(cutting.canvas, 0, 0);
       context.restore();
     }
 

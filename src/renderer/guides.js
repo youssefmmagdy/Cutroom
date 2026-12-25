@@ -31,6 +31,31 @@ export function snapBox({ left, right, top, bottom }, lines, room) {
   return { x: x.by, y: y.by, lines: { x: x.line, y: y.line } };
 }
 
+// The angle of something that is turned around its middle, in degrees. `before` and `now` say where the pointer is from there.
+// It holds on to every eighth of a turn unless it is `free`. With keyframes the angle may go past half a turn.
+export function turned(angle, before, now, { free = false, animated = false } = {}) {
+  const half = (value) => ((value + 180) % 360 + 360) % 360 - 180;
+  const by = half((Math.atan2(now.y, now.x) - Math.atan2(before.y, before.x)) * 180 / Math.PI);
+  const next = animated ? angle + by : half(angle + by);
+  const step = Math.round(next / 45) * 45;
+  return Math.round(!free && Math.abs(next - step) < 4 ? step : next);
+}
+
+// Keeps the round buttons of a box in reach: each goes to the first of its places that lies inside `room`.
+const buttonPlaces = { '.picture-turn': ['', 'turn-above', 'turn-center'], '.picture-remove': ['', 'remove-inside', 'remove-center'] };
+export function keepButtons(box, room = $('monitor')) {
+  const all = room.getBoundingClientRect();
+  for (const [name, places] of Object.entries(buttonPlaces)) {
+    const button = box.querySelector(name);
+    for (const place of places) {
+      box.classList.remove(...places.filter(Boolean));
+      if (place) box.classList.add(place);
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      if (left >= all.left && right <= all.right && top >= all.top && bottom <= all.bottom) break;
+    }
+  }
+}
+
 export function createGuides({ aspect }) {
   let choice = { area: 'none', thirds: false, center: false, snap: true };
   try { choice = { ...choice, ...JSON.parse(localStorage.getItem(store)) }; } catch {}

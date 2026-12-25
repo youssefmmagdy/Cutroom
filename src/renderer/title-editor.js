@@ -1,10 +1,18 @@
-import { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, normalizeCaptionLayout } from './caption-styles.js';
-import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
+import { captionAnimations, captionExits, captionLoops, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textBubbles, textSizeLimits } from './caption-styles.js';
+import { keepButtons, turned } from './guides.js';
+import { createMotionCards, titlePose } from './motion-cards.js';
+import { fillRange } from './setting-rows.js';
+import { chooseFont, createTextBlock, drawBubble, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
+const presetsKey = 'text-presets';
+const lightOf = (color) => [1, 3, 5].reduce((sum, at, index) => sum + parseInt(color.slice(at, at + 2), 16) / 255 * [0.213, 0.715, 0.072][index], 0);
+const dark = '#17131f';
+const alike = (a, b) => Math.abs(lightOf(a) - lightOf(b)) < 0.4;
 
-export function createTitleEditor({ selection, update, edit, now, select, pause, invalid, shiftOf, guides }) {
-  const settings = $('title-settings');
+export function createTitleEditor({ selection, update, edit, now, select, pause, invalid, shiftOf, remove, rehearse, guides }) {
+  const panels = ['title-settings', 'title-bubbles', 'title-effects'].map($);
+  const [settings, bubbles, effects] = panels;
   const overlay = $('title-overlay');
   const text = $('title-text');
   const font = $('title-font');
@@ -16,10 +24,10 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   const exit = $('title-exit');
   const moves = $('title-moves');
   const box = $('title-box');
-  for (const [id, { label }] of Object.entries(captionStyles)) {
+  // A small picture of a look, with its name.
+  function lookCard(appearance, label) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.dataset.style = id;
     const sample = document.createElement('span');
     sample.className = 'caption-style-sample caption-look';
     sample.setAttribute('aria-hidden', 'true');
@@ -27,12 +35,70 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     ink.className = 'caption-ink';
     ink.textContent = 'Text';
     sample.append(ink);
-    paintStyle(sample, normalizeCaptionAppearance({ style: id }));
+    paintStyle(sample, normalizeCaptionAppearance(appearance));
+    if (appearance.bubble) { sample.classList.add('has-bubble'); ink.style.padding = '.3em .7em'; ink.prepend(drawBubble(appearance.bubble)); }
     const name = document.createElement('small');
     name.textContent = label;
     button.append(sample, name);
-    styles.append(button);
+    return button;
   }
+  // The styles with a background are with the bubbles, the others are effects of the letters.
+  for (const [id, { label, box }] of Object.entries(captionStyles)) {
+    const button = lookCard({ style: id }, label);
+    button.dataset.style = id;
+    (box ? $('title-boxes') : styles).append(button);
+  }
+  const styleCards = [...styles.children, ...$('title-boxes').children];
+  const bubbleCards = ['', ...Object.keys(textBubbles)].map((shape) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.bubble = shape;
+    const sample = document.createElement('span');
+    const words = Object.assign(document.createElement('i'), { textContent: shape ? 'Abc' : '⊘' });
+    if (shape) words.prepend(drawBubble({ shape, color: textBubbles[shape].color }));
+    words.classList.toggle('is-light', Boolean(textBubbles[shape]?.line));
+    sample.append(words);
+    button.append(sample, Object.assign(document.createElement('small'), { textContent: textBubbles[shape]?.label ?? 'None' }));
+    return button;
+  });
+  $('title-bubble-cards').append(...bubbleCards);
+
+  // Looks that the user kept for other texts. They stay on this computer.
+  function readPresets() {
+    try { const list = JSON.parse(localStorage.getItem(presetsKey)); return Array.isArray(list) ? list.filter((item) => item?.appearance && typeof item.name === 'string') : []; } catch { return []; }
+  }
+  function paintPresets() {
+    const list = readPresets();
+    $('title-own').hidden = !list.length;
+    $('title-presets').replaceChildren(...list.map(({ name, appearance }, index) => {
+      const holder = document.createElement('div');
+      holder.className = 'own-preset';
+      const button = lookCard(appearance, name);
+      button.addEventListener('click', () => {
+        const entry = editable();
+        if (!entry) return;
+        const { layout } = normalizeCaptionAppearance(entry.clip.appearance);
+        update(entry.clip, { appearance: normalizeCaptionAppearance({ ...appearance, layout: { ...layout, scale: appearance.layout?.scale ?? layout.scale } }) });
+      });
+      const gone = Object.assign(document.createElement('button'), { type: 'button', className: 'preset-gone', textContent: '×', title: 'Remove this preset' });
+      gone.setAttribute('aria-label', `Remove ${name}`);
+      gone.addEventListener('click', () => { localStorage.setItem(presetsKey, JSON.stringify(readPresets().filter((_, at) => at !== index))); paintPresets(); });
+      holder.append(button, gone);
+      return holder;
+    }));
+  }
+  paintPresets();
+  $('title-save').addEventListener('click', () => {
+    const entry = selection();
+    if (entry?.track.kind !== 'title') return;
+    const list = readPresets();
+    if (list.length >= 60) { invalid('There is room for 60 presets. Remove one first.'); return; }
+    const number = Math.max(0, ...list.map(({ name }) => Number(/^Preset (\d+)$/.exec(name)?.[1] ?? 0))) + 1;
+    localStorage.setItem(presetsKey, JSON.stringify([...list, { name: `Preset ${number}`, appearance: normalizeCaptionAppearance(entry.clip.appearance) }]));
+    paintPresets();
+    invalid(`Saved as Preset ${number}. You find it under Text, Effects.`, false);
+  });
+  const editable = () => { const entry = selection(); return entry?.track.kind === 'title' && !entry.track.locked ? entry : undefined; };
   for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
   for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
   fillFonts(font);
@@ -43,21 +109,36 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   const movable = { 'title-x': 'x', 'title-y': 'y', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity' };
   loop.add(new Option('None', ''));
   for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
+  const cards = createMotionCards($('title-motion-cards'), [{ id: 'in', name: 'In', select: animation }, { id: 'out', name: 'Out', select: exit },
+    { id: 'loop', name: 'Loop', select: loop, time: loopTime.closest('label') }], titlePose, rehearse);
+  const controls = $('title-controls');
+  const frame = $('title-frame');
   const blocks = new Map();
   let timeline = [];
   let drag;
   let shownAt = 0;
-  // A text that is being dragged is drawn where the pointer holds it.
+  let framed;
+  // The values a slider shows while it is still held.
+  let sliding;
+  // A text that is being dragged, sized or turned is drawn the way the pointer holds it.
   function held(cue) {
+    if (sliding?.title === cue.id && !drag) {
+      const { layout = {}, ...look } = sliding.look;
+      const keys = cue.keys && Object.fromEntries(Object.entries(cue.keys).filter(([name]) => !(name in layout) && !(name in look)));
+      return { ...cue, ...(keys && { keys: Object.keys(keys).length ? keys : undefined }), appearance: { ...cue.appearance, ...look, layout: { ...cue.appearance.layout, ...layout } } };
+    }
     if (drag?.title !== cue.id || !drag.next) return cue;
-    const { x, y } = drag.next;
-    if (drag.free) return { ...cue, keys: { ...cue.keys, x: [{ time: 0, value: x }], y: [{ time: 0, value: y }] } };
-    return { ...cue, appearance: { ...cue.appearance, layout: { ...cue.appearance.layout, x, y } } };
+    const [keys, layout] = [{ ...cue.keys }, { ...cue.appearance.layout }];
+    for (const [name, value] of Object.entries(drag.next)) {
+      if (cue.keys?.[name] || drag.free && ['x', 'y'].includes(name)) keys[name] = [{ time: 0, value }];
+      else layout[name] = value;
+    }
+    return { ...cue, ...(cue.keys && { keys }), appearance: { ...cue.appearance, layout } };
   }
 
   function render(entry) {
-    settings.hidden = moves.hidden = !entry;
-    settings.disabled = moves.disabled = !entry || entry.track.locked;
+    for (const panel of [...panels, moves]) { panel.hidden = !entry; panel.disabled = !entry || entry.track.locked; }
+    sliding = undefined;
     if (!entry) return;
     const { clip } = entry;
     const appearance = normalizeCaptionAppearance(clip.appearance);
@@ -68,7 +149,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     scale.value = appearance.layout.scale;
     $('title-x').value = appearance.layout.x;
     $('title-y').value = appearance.layout.y;
-    for (const button of styles.children) button.setAttribute('aria-pressed', String(button.dataset.style === appearance.style));
+    for (const button of styleCards) button.setAttribute('aria-pressed', String(button.dataset.style === appearance.style));
     animation.value = appearance.animation;
     exit.value = appearance.exit ?? 'none';
     accent.value = appearance.accent ?? appearance.color;
@@ -79,12 +160,23 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     $('title-opacity').value = Math.round((appearance.opacity ?? 1) * 100);
     $('title-bold').checked = appearance.bold;
     $('title-italic').checked = appearance.italic;
+    $('title-underline').checked = Boolean(appearance.underline);
+    for (const button of $('title-letters').children) button.setAttribute('aria-pressed', String(button.dataset.letters === appearance.letters));
+    for (const card of bubbleCards) card.setAttribute('aria-pressed', String(card.dataset.bubble === (appearance.bubble?.shape ?? '')));
+    $('title-bubble-row').hidden = !appearance.bubble;
+    $('title-bubble-color').value = appearance.bubble?.color ?? '#ffffff';
+    $('title-box-row').hidden = !boxed || Boolean(appearance.bubble);
     angle.value = appearance.layout.angle ?? 0;
+    for (const range of twins) paintTwin($(range.dataset.twin));
     loop.value = appearance.loop?.kind ?? '';
     loopTime.disabled = !appearance.loop;
     loopTime.value = appearance.loop?.duration ?? 1;
     box.disabled = !boxed;
     box.value = appearance.box ?? boxed?.color ?? '#000000';
+    const sticker = isSticker(clip.text);
+    for (const panel of panels) panel.classList.toggle('is-sticker', sticker);
+    $('title-size-name').textContent = sticker ? 'Size' : 'Font size';
+    cards.render(sticker);
   }
 
   function showTime(position) {
@@ -106,6 +198,33 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     for (const [id, block] of blocks) {
       if (!active.has(id)) { block.element.remove(); blocks.delete(id); }
     }
+    placeFrame();
+  }
+
+  // The box around the selected text, with corners for its size. It stays around the place of the text while an animation moves it.
+  function placeFrame() {
+    const block = framed && blocks.get(framed.clip.id);
+    controls.hidden = !block?.element.isConnected;
+    if (controls.hidden) return;
+    const { element, motion, ink } = block;
+    const [rotate, transform] = [element.style.rotate, motion.style.transform];
+    element.style.rotate = '0deg';
+    motion.style.transform = 'none';
+    const [all, whole, text] = [overlay, element, ink].map((item) => item.getBoundingClientRect());
+    const origin = getComputedStyle(element).transformOrigin.split(' ').map(parseFloat);
+    const [wide, high] = [element.offsetWidth, element.offsetHeight];
+    element.style.rotate = rotate;
+    motion.style.transform = transform;
+    if (!all.width || !wide || !high) { controls.hidden = true; return; }
+    const angle = drag?.next?.angle ?? now(framed).layout.angle ?? 0;
+    // The text turns around its own fixed point, which is not always its middle.
+    const pivot = { x: whole.left + origin[0] * whole.width / wide, y: whole.top + origin[1] * whole.height / high };
+    const from = { x: text.left + text.width / 2 - pivot.x, y: text.top + text.height / 2 - pivot.y };
+    const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+    framed.middle = { x: (pivot.x + from.x * cos - from.y * sin - all.left) / all.width, y: (pivot.y + from.x * sin + from.y * cos - all.top) / all.height };
+    Object.assign(frame.style, { left: `${framed.middle.x * 100}%`, top: `${framed.middle.y * 100}%`, width: `${text.width / all.width * 100}%`,
+      height: `${text.height / all.height * 100}%`, transform: `translate(-50%, -50%) rotate(${angle}deg)` });
+    if (!drag) keepButtons(frame);
   }
 
   const valueOf = (field) => field.type === 'checkbox' ? field.checked : field.dataset.percent === undefined ? field.value
@@ -129,14 +248,79 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
       update(clip, { appearance: normalizeCaptionAppearance({ ...appearance, ...next }) });
     }
   }
-  settings.addEventListener('change', change);
+  for (const panel of panels) panel.addEventListener('change', change);
+  // Each slider goes with the number box beside it, and the text on the preview follows while it moves.
+  const twins = [...settings.querySelectorAll('[data-twin]')];
+  function paintTwin(field) {
+    const range = twins.find(({ dataset }) => dataset.twin === field.id);
+    if (!range || range.matches(':active')) return;
+    range.value = field.value;
+    fillRange(range);
+  }
+  for (const range of twins) {
+    const field = $(range.dataset.twin);
+    range.addEventListener('input', () => {
+      field.value = range.value;
+      fillRange(range);
+      const entry = editable();
+      if (!entry) return;
+      const value = field.valueAsNumber / (field.dataset.percent !== undefined || field.id === 'title-opacity' ? 100 : 1);
+      sliding = { title: entry.clip.id, look: field.id === 'title-size' ? { layout: { scale: value } } : { [field.dataset.look ?? 'opacity']: value } };
+      pause();
+      showTime(shownAt);
+    });
+    range.addEventListener('change', (event) => {
+      event.stopPropagation();
+      sliding = undefined;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+      showTime(shownAt);
+    });
+  }
+  $('title-letters').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-letters]');
+    const entry = editable();
+    if (!button || !entry) return;
+    const letters = button.getAttribute('aria-pressed') === 'true' ? undefined : button.dataset.letters;
+    update(entry.clip, { appearance: normalizeCaptionAppearance({ ...entry.clip.appearance, letters }) });
+  });
+  $('title-bubble-cards').addEventListener('click', (event) => {
+    const shape = event.target.closest('[data-bubble]')?.dataset.bubble;
+    const entry = editable();
+    if (shape === undefined || !entry) return;
+    const before = normalizeCaptionAppearance(entry.clip.appearance);
+    // White letters on a white bubble cannot be read, so the letters turn dark or light when they are too close to it.
+    // The outline goes too: on a bubble it only makes them thicker. Without a bubble the style's own look comes back.
+    const next = { ...before, bubble: shape ? { shape } : undefined };
+    const filled = shape && !textBubbles[shape].line;
+    if (filled && alike(before.color, textBubbles[shape].color)) next.color = lightOf(textBubbles[shape].color) > 0.5 ? dark : '#ffffff';
+    if (filled) next.stroke = 0;
+    else if (before.bubble && before.stroke === 0) { next.stroke = undefined; if (before.color === dark) next.color = undefined; }
+    update(entry.clip, { appearance: normalizeCaptionAppearance(next) });
+  });
+  $('title-bubble-color').addEventListener('change', (event) => {
+    event.stopPropagation();
+    const entry = editable();
+    if (entry?.clip.appearance.bubble) update(entry.clip, { appearance: normalizeCaptionAppearance({ ...entry.clip.appearance, bubble: { ...entry.clip.appearance.bubble, color: event.target.value } }) });
+  });
+  // The round arrow of a section puts its settings back to what the style brings.
+  function reset(name) {
+    const entry = editable();
+    if (!entry) return;
+    const appearance = normalizeCaptionAppearance(entry.clip.appearance);
+    if (name === 'title-stroke') update(entry.clip, { appearance: normalizeCaptionAppearance({ ...appearance, outline: undefined, stroke: undefined }) });
+    else {
+      const { angle: turned, ...layout } = appearance.layout;
+      const keys = entry.clip.keys && Object.fromEntries(Object.entries(entry.clip.keys).filter(([key]) => !['x', 'y', 'angle'].includes(key)));
+      update(entry.clip, { keys: keys && Object.keys(keys).length ? keys : undefined, appearance: normalizeCaptionAppearance({ ...appearance, layout: { ...layout, x: 50, y: 50, alignment: 5 } }) });
+    }
+  }
   // A style brings its own colors, font and animation. The text keeps its place and size.
-  styles.addEventListener('click', (event) => {
+  for (const grid of [styles, $('title-boxes')]) grid.addEventListener('click', (event) => {
     const chosen = event.target.closest('[data-style]')?.dataset.style;
     const entry = selection();
     if (!chosen || !entry || entry.track.locked) return;
-    const { layout } = normalizeCaptionAppearance(entry.clip.appearance);
-    update(entry.clip, { appearance: normalizeCaptionAppearance({ style: chosen, layout }) });
+    const { layout, bubble, underline, letters } = normalizeCaptionAppearance(entry.clip.appearance);
+    update(entry.clip, { appearance: normalizeCaptionAppearance({ style: chosen, layout, underline, letters, ...(!captionStyles[chosen].box && { bubble }) }) });
   });
   moves.addEventListener('change', change);
   text.addEventListener('keydown', (event) => {
@@ -151,14 +335,38 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     select(block.dataset.title);
     const entry = selection();
     if (!entry || entry.track.locked) return;
-    const { width, height } = overlay.getBoundingClientRect();
+    begin(event, entry, 'move', guides.boxOf(block, overlay));
+    if (drag) overlay.setPointerCapture(event.pointerId);
+  });
+  function begin(event, entry, kind, box) {
+    const { left, top, width, height } = overlay.getBoundingClientRect();
     if (!width || !height) return;
     const { clip } = entry;
-    drag = { box: guides.boxOf(block, overlay), id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
-    overlay.setPointerCapture(event.pointerId);
+    const middle = kind !== 'move' && { x: left + framed.middle.x * width, y: top + framed.middle.y * height };
+    drag = { kind, box, middle, id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), animated: Boolean(clip.keys?.angle),
+      layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
+  }
+  controls.addEventListener('pointerdown', (event) => {
+    const kind = event.target.closest('[data-grip]')?.dataset.grip;
+    if (!kind || event.button !== 0 || drag || !framed?.middle) return;
+    event.preventDefault();
+    pause();
+    begin(event, framed, kind);
+    if (drag) controls.setPointerCapture(event.pointerId);
   });
+  controls.addEventListener('pointermove', (event) => {
+    if (drag?.id !== event.pointerId || drag.kind === 'move') return;
+    const { kind, layout, middle, animated } = drag;
+    const [before, after] = [drag, { x: event.clientX, y: event.clientY }].map(({ x, y }) => ({ x: x - middle.x, y: y - middle.y }));
+    if (kind === 'scale') {
+      const grown = layout.scale * Math.hypot(after.x, after.y) / Math.max(1, Math.hypot(before.x, before.y));
+      drag.next = { scale: Math.round(Math.max(textSizeLimits[0], Math.min(textSizeLimits[1], grown))) };
+    } else drag.next = { angle: Math.max(-720, Math.min(720, turned(layout.angle ?? 0, before, after, { free: event.ctrlKey, animated }))) };
+    showTime(shownAt);
+  });
+  frame.querySelector('.picture-remove').addEventListener('click', () => { if (framed) remove(); });
   overlay.addEventListener('pointermove', (event) => {
-    if (drag?.id !== event.pointerId) return;
+    if (drag?.id !== event.pointerId || drag.kind !== 'move') return;
     const { layout, x, y, width, height, free, box } = drag;
     const [right, down1] = [(event.clientX - x) / width, (event.clientY - y) / height];
     const by = guides.snap({ left: box.left + right, right: box.right + right, top: box.top + down1, bottom: box.bottom + down1 }, { width, height }, event.ctrlKey);
@@ -176,10 +384,16 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     showTime(shownAt);
     if (event.type === 'pointerup' && next) edit(next);
   }
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) overlay.addEventListener(type, endDrag);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) for (const layer of [overlay, controls]) layer.addEventListener(type, endDrag);
+  controls.addEventListener('dblclick', (event) => event.stopPropagation());
+  // A font that arrives late changes the size of the text.
+  document.fonts.addEventListener('loadingdone', placeFrame);
   overlay.addEventListener('dblclick', (event) => {
     if (event.target.closest('[data-title]')) event.stopPropagation();
   });
 
-  return { render, showTime, refreshFonts: () => fillFonts(font), setTimeline(titles) { timeline = titles; } };
+  return { render, showTime, reset, paintTwin,
+    // Shows the box around this entry, or none.
+    frame(entry) { if (drag) return; framed = entry && { ...entry }; placeFrame(); },
+    refreshFonts: () => fillFonts(font), setTimeline(titles) { timeline = titles; } };
 }

@@ -48,6 +48,7 @@ function drawText(request, call = 'drawText') {
     if (!box) return { box };
     const clip = { x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 };
     const { data } = await tools.sendCommand('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip });
+    if (box.by) { box.x += box.by.x; box.y += box.by.y; box.centerX += box.by.x; box.centerY += box.by.y; }
     return { box, png: Buffer.from(data, 'base64') };
   });
   textQueue = work.catch(() => { textPage = undefined; });

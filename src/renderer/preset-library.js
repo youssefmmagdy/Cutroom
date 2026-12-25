@@ -177,6 +177,10 @@ export const effectPresets = Object.freeze({
   irisIn: { name: 'Circle opens', group: 'Intro and outro', detail: 'From a point to the picture', adjustable: false, length: 1 },
   irisOut: { name: 'Circle closes', group: 'Intro and outro', detail: 'Down to a point, then black', adjustable: false, length: 1 }
 });
+// Effects that keep moving for as long as they last. Their speed can be changed; the others run once from their start to their end.
+export const pacedEffects = new Set(['beat', 'handheld', 'sway', 'hop', 'jelly', 'glitch', 'film', 'leak', 'prism', 'rays', 'disco', 'strobe', 'vhs', 'projector', 'dust', 'colorSplit',
+  'blocks', 'noSignal', 'oldTv', 'tracking', 'slices', 'sparkles', 'snowfall', 'confetti', 'hearts', 'bokeh', 'rain', 'embers', 'petals', 'fireworks', 'waves']);
+export const paceLimits = Object.freeze([0.1, 4]);
 // How a clip comes in or goes out. The same list serves both ends.
 export const clipMotions = Object.freeze({ fade: 'Fade', grow: 'Grow', shrink: 'Shrink', pop: 'Pop', left: 'Slide, left side', right: 'Slide, right side',
   up: 'Slide, from below', down: 'Slide, from above', spin: 'Spin', zoom: 'Big zoom', blur: 'Blur', bounce: 'Bounce', drop: 'Drop', swing: 'Swing', flipX: 'Flip', flipY: 'Flip over',

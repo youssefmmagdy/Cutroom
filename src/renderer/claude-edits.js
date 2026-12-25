@@ -1,6 +1,6 @@
 // What Claude sees of a project, and the edits it can make. Every edit becomes ordinary timeline items.
 // All times here are seconds on the finished timeline.
-import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, normalizeCaptionAppearance,
+import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, letterCases, normalizeCaptionAppearance, textBubbles,
   projectCaptionAppearance, titlePresets } from './caption-styles.js';
 import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
   colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isLayerKind,
@@ -19,7 +19,7 @@ import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
 const anchorName = (alignment) => Object.keys(anchors).find((name) => anchors[name] === alignment);
-const lookFields = ['style', 'color', 'line2_color', 'animation', 'exit', 'size', 'x', 'y', 'anchor', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight', 'rotation', 'spacing', 'opacity', 'repeat'];
+const lookFields = ['style', 'color', 'line2_color', 'animation', 'exit', 'size', 'x', 'y', 'anchor', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight', 'rotation', 'spacing', 'opacity', 'repeat', 'underline', 'letters', 'bubble'];
 
 export const catalog = () => ({
   text_styles: Object.fromEntries(Object.entries(captionStyles).map(([id, { label }]) => [id, label])),
@@ -60,6 +60,11 @@ function readLook(look, base) {
     known(['kind', 'duration'], look.repeat, 'look.repeat');
     if (!Object.hasOwn(captionLoops, look.repeat.kind ?? '')) fail(`look.repeat.kind must be one of ${Object.keys(captionLoops).join(', ')}.`);
   }
+  if (look.letters != null && !Object.hasOwn(letterCases, look.letters)) fail(`look.letters must be ${Object.keys(letterCases).join(', ')}, or null for the letters as they are.`);
+  if (look.bubble) {
+    known(['shape', 'color'], look.bubble, 'look.bubble');
+    if (!Object.hasOwn(textBubbles, look.bubble.shape ?? '')) fail(`look.bubble.shape must be one of ${Object.keys(textBubbles).join(', ')}.`);
+  }
   for (const key of ['color', 'line2_color', 'outline', 'box']) {
     if (look[key] != null && !/^#[a-f\d]{6}$/i.test(look[key])) fail(`${key} must look like #ffc83d.`);
   }
@@ -67,7 +72,7 @@ function readLook(look, base) {
   const start = look.style && look.style !== base.style ? { style: look.style, layout: base.layout } : base;
   const { layout } = start;
   const rename = { line2_color: 'accent', line2_size: 'accentScale', repeat: 'loop' };
-  const direct = Object.fromEntries(['color', 'line2_color', 'animation', 'exit', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight', 'spacing', 'opacity', 'repeat']
+  const direct = Object.fromEntries(['color', 'line2_color', 'animation', 'exit', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight', 'spacing', 'opacity', 'repeat', 'underline', 'letters', 'bubble']
     .filter((key) => look[key] !== undefined).map((key) => [rename[key] ?? key, look[key]]));
   return normalizeCaptionAppearance({ ...start, ...direct, layout: { ...layout,
     ...(look.size !== undefined && { scale: look.size }), ...(look.x !== undefined && { x: look.x }), ...(look.y !== undefined && { y: look.y }),

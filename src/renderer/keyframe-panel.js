@@ -16,14 +16,22 @@ function propertyOf({ id, dataset }) {
   if (dataset.color) return `color.${dataset.color}`;
   if (dataset.mask) return `mask.${dataset.mask}`;
   if (dataset.zoom) return `zoom.${dataset.zoom}`;
-  return { volume: 'volume', 'layer-intensity': 'intensity', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity', 'title-x': 'x', 'title-y': 'y' }[id];
+  return { volume: 'volume', 'layer-intensity': 'intensity', 'layer-opacity': 'opacity', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity', 'title-x': 'x', 'title-y': 'y' }[id];
 }
 
 export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek, show, flash }) {
   const possible = { ...keyLimits({ assetId: '', mask: {} }), ...keyLimits({ preset: 'zoom' }) };
-  const fields = [...document.querySelectorAll('[data-transform], [data-tall], [data-color], [data-mask], [data-zoom], #volume, #layer-intensity, #title-size, #title-angle, #title-opacity, #title-x, #title-y')]
+  const fields = [...document.querySelectorAll('[data-transform], [data-tall], [data-color], [data-mask], [data-zoom], #volume, #layer-intensity, #layer-opacity, #title-size, #title-angle, #title-opacity, #title-x, #title-y')]
     .map((input) => ({ input, name: propertyOf(input) })).filter(({ name }) => possible[name]).map((field) => {
       if (field.input.closest('[data-own-keys]')) return field;
+      // A slider has its diamond at the end of its row, with the ways to the keyframes before and after.
+      const line = field.input.closest('.slider-row');
+      if (line) {
+        const holder = Object.assign(document.createElement('span'), { className: 'key-nav' });
+        Object.assign(holder.dataset, { keys: field.name, name: nameOf(field.name).toLowerCase() });
+        line.append(holder);
+        return field;
+      }
       const dot = document.createElement('button');
       dot.type = 'button';
       dot.className = 'key-dot';
@@ -49,7 +57,7 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
       button.addEventListener('click', (event) => { event.preventDefault(); step(way, names); });
     }
     holder.append(before, dot, after);
-    return { names, name: holder.dataset.name, before, dot, after };
+    return { holder, names, name: holder.dataset.name, before, dot, after };
   });
   const graph = $('ease-graph');
   const choice = $('ease-choice');
@@ -71,8 +79,9 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     const source = entry && sourceOf(entry);
     const here = new Set(entry ? keysAt(entry.clip, source) : []);
     const inside = reachable(entry);
-    for (const { names, name, before, dot, after } of navs) {
-      if (!limits.scale || !entry?.clip.assetId) continue;
+    for (const { holder, names, name, before, dot, after } of navs) {
+      holder.hidden = !names.some((key) => limits[key]);
+      if (holder.hidden) continue;
       const times = keyTimes(entry.clip, names);
       const at = inside && names.some((key) => here.has(key));
       dot.className = `key-dot${times.length ? ' is-animated' : ''}${at ? ' is-here' : ''}`;
@@ -115,8 +124,8 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     paintDots(entry);
     paintPath(entry);
     const panel = $('keyframe-settings');
-    // The settings of a picture have their own ways to add keyframes.
-    panel.hidden = !entry || entry.track.kind === 'video' && !entry.clip.keys;
+    // Every setting has its own way to add keyframes. This is for the ones that are there.
+    panel.hidden = !entry?.clip.keys;
     if (!entry) return;
     const { clip } = entry;
     panel.disabled = entry.track.locked;

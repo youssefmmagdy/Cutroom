@@ -54,7 +54,9 @@ Rows work like layers: the row above covers the row below, in the preview and in
 
 ## The settings of a clip
 
-Click an item on the timeline and its settings open at the top right, sorted into tabs in one row that scrolls. A video has Video, Audio, Speed, Animation, and Adjust, and Video is split into Basic, Remove BG, Mask, and Retouch. A sound has Basic and Speed. A text has Text and Animation.
+Click an item on the timeline and its settings open at the top right, sorted into tabs in one row that scrolls. A video has Video, Audio, Speed, Animation, and Adjust, and Video is split into Basic, Remove BG, Mask, and Retouch. A sound has Basic, Voice changer, and Speed. A text has Text (Basic, Bubble, Effects), Animation, Tracking, and Text to speech. An effect or a filter has Basic and Mask.
+
+Every slider has a number box: click the number to type, or use its arrows. The diamond at the end of a row adds a keyframe, and the small arrows beside it go to the keyframe before or after.
 
 - **Transform** (in Basic) has the size, place and rotation of a picture. Use the sliders and arrows, type a number, or turn the dial, and line the picture up with the edges or the middle of the frame. Switch **Uniform scale** off to set the width and the height apart. The round arrow puts a section back as it was.
 - **Mask** shows one part of the picture: split, strip, circle, rectangle, heart, or star. Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead. **Inside the mask** can also blur or pixelate that part, for a face or a number plate, and **Follow what is inside** keeps the mask on it while it moves.
@@ -62,13 +64,16 @@ Click an item on the timeline and its settings open at the top right, sorted int
 - **Behind the person** (in Remove BG) puts a text, a blur, a dark layer or a background without color between the person and the rest. The person gets a row of their own, and anything you move between the two rows appears behind them.
 - **Remove BG** also removes a green or blue screen.
 - **Retouch** smooths and evens skin, brightens eyes and teeth, and adds lip color and blush. It stays on every face in the clip while it moves, and the shape of the face stays as it is. **Hide faces** blurs or pixelates them all. A face that is turned away or half covered can be missed, so watch the whole clip before you share it.
+- **Text**: Basic has the font, size, bold, underline, italic, capitals and small letters, color, spacing, outline and place. **Bubble** puts one of 13 shapes behind the text, such as a speech bubble, and it grows with the text. **Effects** has the ready styles. **Save as preset** keeps your look there for other texts, on this computer.
+- **Effects and filters** have a strength, an opacity and, when they move, a speed. Their **Mask** makes them work in one part of the picture only.
 - **Blend** (in Basic) sets how a picture mixes with the rows below it, and its opacity. Its check mark switches both off and on again.
-- **Animation** sets how a clip or a text comes in and goes out. **Repeat** adds a small movement that goes on: pulse, sway, float, turn, and more.
+- Click a sticker, a text or a picture on the preview to get a box around it. Drag a **corner** to change its size, the round arrow to turn it and the × to remove it. It holds on to every eighth of a turn, and Ctrl turns freely.
+- **Animation** has cards for how an item comes in (**In**), goes out (**Out**) and moves while it is shown (**Loop**). Rest the mouse on a card to see its movement. Choosing one plays it once on the preview.
 - **Adjust** has sliders for light, contrast, highlights, shadows, color, tint, fade, sharpness, vignette and grain. **Auto adjust** measures the picture and sets them. Double-click a slider to reset it. Below them are color curves, wheels for dark, middle and bright tones, sliders for single colors, and LUTs. You can open your own .cube files, or **match** the colors of another clip.
 - **Speed** can change inside a clip. Choose a ready curve or draw your own. **Smooth slow motion** makes new frames for slow clips. It takes about ten seconds for each second of Full HD video.
 - **Improve picture** (in Basic) steadies a shaking camera and calms grain and flicker. Cutroom works on a copy, and your file stays as it is.
 - **Reframe** (in Basic) keeps something in the middle, for example to turn a wide video into a tall one. **Keep the person in the middle** finds the person by itself. For anything else, click on it, and the picture moves with it.
-- **Follow something in the video** (in Animation) ties a text, a sticker or a clip on an upper row to a moving thing. Click on the thing in the preview. It works best on something with edges or a pattern. **Or follow a person** finds the head, a hand or the body without a click.
+- **Tracking** ties a text, a sticker or a clip on an upper row to a moving thing. Choose **Motion tracking** and click on the thing in the preview. It works best on something with edges or a pattern. **Head**, **Left hand**, **Right hand** and **Body** find a person without a click.
 - **Motion blur** (in Animation) softens a clip while its animations and keyframes move it.
 
 The **Adjustment** filter is a layer without a look of its own. It has the same color tools as a clip and changes everything below it.
@@ -148,7 +153,8 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - **Lower under speech:** select the music and press **Lower it under speech** under **Clip audio**. Cutroom listens to the other clips and makes the music quieter while somebody speaks. The result is ordinary points that you can move or remove. It cannot tell speech from other loud sounds in your videos, such as wind, so listen to the result.
 - **Mixer:** the button beside the level meter, under the preview, has a volume for every track, a meter for each, and the loudness of the whole project. **Play as loud as the export** raises or lowers the preview by the same amount as the export, so the two sound alike.
 - **Tone** has five bands from bass to air. **More even** brings quiet parts up and loud parts down. **Softer S** takes the sharpness out of S and T sounds. Double-click a slider to put it back.
-- **Clean up voice** lowers hum and hiss and evens the level. Use it for speech, not for music.
+- **Volume** is in decibels: 0 dB is the sound as it is in the file. **Normalize loudness** brings a clip to the loudness that social apps play at.
+- **Enhance voice** lowers hum and hiss and evens the level. Use it for speech, not for music.
 - The waves on the timeline show a hundred moments of every second. Zoom in to cut between two words.
 - In the export, a sound that starts or stops at a cut gets a fade of four thousandths of a second, so it does not click.
 
@@ -166,7 +172,7 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - Press **R** or the microphone button to record your voice while the video plays. Press it again to stop. The recording lands on an audio row.
 - The **Zoom** effect moves in on a point you drag in the preview. At its end it zooms back out the same way. Set how strong it is and how long each way takes. **Zoom back** at 0 keeps the zoom until the end.
 - **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part.
-- **Sound effect**, under **Clip audio**, changes a voice: deep, high, robot, telephone, echo, and more. **Even volume** and **Clearer speech** help quiet recordings.
+- **Voice changer** changes a voice: deep, high, robot, telephone, echo, and more. Search for one, star the ones you use, or tick **Apply to all** to give every clip the same voice. **Even volume** and **Clearer speech** help quiet recordings.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
 - **Audio** has its parts on the left: your files, your sounds, halal music, and 67 built-in sound effects in groups. Click a sound to listen, and use the player at the bottom to pause or move through it. Press + or drag it to the timeline. The star keeps it in **Favorites**, and the search looks through all sounds.
@@ -174,7 +180,7 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected for all projects**, under **Import**, takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
 - **Make a sound with AI** is optional and paid. Add your own ElevenLabs API key, describe a sound and choose its length. Cutroom shows the cost before you press the button, sends only the description, the length and whether it should repeat, and keeps the result in **Your sounds**. The AI chat cannot use it, so only you can spend money there.
 - The picture button under the preview saves the current frame as a cover image.
-- **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type and intensity in the inspector, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
+- **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type, strength and opacity at the top right, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
 
 ## Automatic captions
 
