@@ -106,7 +106,7 @@ function validatedProject(project, registry) {
     if (clip.transform && kind === 'video') {
       const t = clip.transform;
       result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
-        scale: bounded(t.scale, 0.05, 4, 1), angle: bounded(t.angle, -360, 360, 0), opacity: bounded(t.opacity, 0, 1, 1),
+        scale: bounded(t.scale, 0.05, 4, 1), tall: bounded(t.tall, 0.05, 20, 1), angle: bounded(t.angle, -360, 360, 0), opacity: bounded(t.opacity, 0, 1, 1),
         fit: t.fit === 'fill' ? 'fill' : 'fit', flipX: Boolean(t.flipX), flipY: Boolean(t.flipY),
         left: bounded(t.left, 0, 0.95, 0), top: bounded(t.top, 0, 0.95, 0),
         right: bounded(t.right, 0, 0.95, 0), bottom: bounded(t.bottom, 0, 0.95, 0) };

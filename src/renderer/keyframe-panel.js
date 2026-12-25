@@ -6,12 +6,13 @@ import { elapsedAt } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
 const [width, height, edge] = [260, 140, 12];
-const names = { x: 'Position X', y: 'Position Y', scale: 'Scale', angle: 'Rotation', opacity: 'Opacity', left: 'Crop left', right: 'Crop right', top: 'Crop top', bottom: 'Crop bottom', volume: 'Volume', intensity: 'Strength', 'zoom.x': 'Zoom point X', 'zoom.y': 'Zoom point Y' };
+const names = { x: 'Position X', y: 'Position Y', scale: 'Scale', tall: 'Height', angle: 'Rotation', opacity: 'Opacity', left: 'Crop left', right: 'Crop right', top: 'Crop top', bottom: 'Crop bottom', volume: 'Volume', intensity: 'Strength', 'zoom.x': 'Zoom point X', 'zoom.y': 'Zoom point Y' };
 const nameOf = (name) => names[name] ?? `${name.startsWith('mask.') ? 'Mask' : 'Color'}: ${name.split('.')[1]}`;
 
 // The settings on the page that belong to a property of the selected item.
 function propertyOf({ id, dataset }) {
   if (dataset.transform) return dataset.transform;
+  if (dataset.tall !== undefined) return 'tall';
   if (dataset.color) return `color.${dataset.color}`;
   if (dataset.mask) return `mask.${dataset.mask}`;
   if (dataset.zoom) return `zoom.${dataset.zoom}`;
@@ -20,8 +21,9 @@ function propertyOf({ id, dataset }) {
 
 export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek, show, flash }) {
   const possible = { ...keyLimits({ assetId: '', mask: {} }), ...keyLimits({ preset: 'zoom' }) };
-  const fields = [...document.querySelectorAll('[data-transform], [data-color], [data-mask], [data-zoom], #volume, #layer-intensity, #title-size, #title-angle, #title-opacity, #title-x, #title-y')]
+  const fields = [...document.querySelectorAll('[data-transform], [data-tall], [data-color], [data-mask], [data-zoom], #volume, #layer-intensity, #title-size, #title-angle, #title-opacity, #title-x, #title-y')]
     .map((input) => ({ input, name: propertyOf(input) })).filter(({ name }) => possible[name]).map((field) => {
+      if (field.input.closest('[data-own-keys]')) return field;
       const dot = document.createElement('button');
       dot.type = 'button';
       dot.className = 'key-dot';
@@ -31,6 +33,24 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
       row.append(dot);
       return { ...field, dot };
     });
+  // A diamond for one or more settings, between the ways to the keyframes before and after.
+  const navs = [...document.querySelectorAll('.key-nav')].map((holder) => {
+    const names = holder.dataset.keys.split(' ');
+    const [before, dot, after] = ['key-step', 'key-dot', 'key-step after'].map((className) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      return button;
+    });
+    dot.dataset.key = holder.dataset.keys;
+    for (const [button, way, label] of [[before, -1, 'Previous'], [after, 1, 'Next']]) {
+      button.title = `${label} keyframe of ${holder.dataset.name}`;
+      button.setAttribute('aria-label', button.title);
+      button.addEventListener('click', (event) => { event.preventDefault(); step(way, names); });
+    }
+    holder.append(before, dot, after);
+    return { names, name: holder.dataset.name, before, dot, after };
+  });
   const graph = $('ease-graph');
   const choice = $('ease-choice');
   const property = $('keyframe-property');
@@ -51,7 +71,23 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     const source = entry && sourceOf(entry);
     const here = new Set(entry ? keysAt(entry.clip, source) : []);
     const inside = reachable(entry);
+    for (const { names, name, before, dot, after } of navs) {
+      if (!limits.scale || !entry?.clip.assetId) continue;
+      const times = keyTimes(entry.clip, names);
+      const at = inside && names.some((key) => here.has(key));
+      dot.className = `key-dot${times.length ? ' is-animated' : ''}${at ? ' is-here' : ''}`;
+      dot.disabled = !inside;
+      dot.setAttribute('aria-pressed', String(at));
+      dot.title = `${at ? 'Remove this keyframe of' : 'Add a keyframe for'} ${name}${at ? '' : ' at the playhead'}`;
+      dot.setAttribute('aria-label', dot.title);
+      before.disabled = !times.some((time) => time >= entry.clip.in - 0.004 && time < source - 0.004);
+      after.disabled = !times.some((time) => time <= entry.clip.out + 0.004 && time > source + 0.004);
+    }
     for (const { input, name, dot } of fields) {
+      if (!dot) {
+        if (limits[name] && entry.clip.keys?.[name] && !input.matches(':active') && (input.type === 'range' || input !== document.activeElement)) show(input, name, valueNow(entry.clip, name, source));
+        continue;
+      }
       dot.hidden = !limits[name];
       if (dot.hidden) continue;
       const animated = Boolean(entry.clip.keys?.[name]);
@@ -79,7 +115,8 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     paintDots(entry);
     paintPath(entry);
     const panel = $('keyframe-settings');
-    panel.hidden = !entry;
+    // The settings of a picture have their own ways to add keyframes.
+    panel.hidden = !entry || entry.track.kind === 'video' && !entry.clip.keys;
     if (!entry) return;
     const { clip } = entry;
     panel.disabled = entry.track.locked;
@@ -156,16 +193,22 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     const dot = event.target.closest?.('.key-dot');
     if (!dot) return;
     event.preventDefault();
-    const name = dot.dataset.key;
-    save((clip, source) => keysAt(clip, source).includes(name) ? dropKeys(clip, source, [name]) : putKeys(clip, source, { [name]: valueNow(clip, name, source) }));
+    const names = dot.dataset.key.split(' ');
+    save((clip, source) => {
+      const here = keysAt(clip, source).filter((name) => names.includes(name));
+      if (here.length) return dropKeys(clip, source, here);
+      // The height only gets keyframes of its own when it differs from the width.
+      const wanted = names.filter((name) => name !== 'tall' || clip.keys?.tall || valueNow(clip, 'tall', source) !== 1);
+      return putKeys(clip, source, Object.fromEntries(wanted.map((name) => [name, valueNow(clip, name, source)])));
+    });
   });
   $('keyframe-previous').addEventListener('click', () => step(-1));
   $('keyframe-next').addEventListener('click', () => step(1));
-  function step(direction) {
+  function step(direction, names) {
     const entry = getEntry();
     if (!entry?.clip.keys) return false;
     const source = sourceOf(entry);
-    const times = keyTimes(entry.clip).filter((time) => time >= entry.clip.in - 0.004 && time <= entry.clip.out + 0.004);
+    const times = keyTimes(entry.clip, names).filter((time) => time >= entry.clip.in - 0.004 && time <= entry.clip.out + 0.004);
     const target = direction < 0 ? times.findLast((time) => time < source - 0.004) : times.find((time) => time > source + 0.004);
     if (target !== undefined) go(target);
     return true;
