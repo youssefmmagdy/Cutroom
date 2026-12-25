@@ -7,7 +7,7 @@ const { analyzeFile } = require('./analyze.cjs');
 const { base, ffmpeg, imageFormat, inputs, run } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
 const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, workClip, workRange } = require('../renderer/project-model.js');
-const { sounds } = require('../renderer/sound-library.js');
+const { sounds, templateSong } = require('../renderer/sound-library.js');
 const { shapesIn, videoTemplates } = require('../renderer/templates.js');
 
 const round = (value) => Number(value.toFixed(3));
@@ -118,7 +118,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     async edit_project({ revision, summary, edits }) {
       if (typeof summary !== 'string' || !summary.trim()) throw new Error('Say in summary what you are doing.');
       const keys = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')).map((edit) => edit.sound));
-      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) keys.add(`music-${videoTemplates[edit.template].music}`);
+      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const plain of [false, true]) keys.add(templateSong(videoTemplates[edit.template].music, plain));
       const drawn = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')).map((edit) => edit.asset.slice(6)));
       for (const edit of Array.isArray(edits) ? edits : []) {
         const { open, close } = edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '') ? videoTemplates[edit.template] : {};

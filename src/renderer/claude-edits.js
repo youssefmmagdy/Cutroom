@@ -9,7 +9,7 @@ import { addTrack, adjustRipple, animatedProperties, blendModes, canvasSize, cle
   cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { shapeInks, shapeNames } from './shape-library.js';
-import { sounds, startingVolume } from './sound-library.js';
+import { sounds, startingVolume, templateSong } from './sound-library.js';
 import { voiceEffects } from './voice-effects.js';
 import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
 
@@ -30,7 +30,8 @@ export const catalog = () => ({
   text_templates: Object.fromEntries(Object.entries(textTemplates).map(([id, { name, detail, parts }]) => [id, `${name}: ${detail}. Texts: ${parts.filter((part) => part.text).map((part) => `"${part.text.replaceAll('\n', ' / ')}"`).join(', ')}`])),
   video_templates: Object.fromEntries(Object.entries(videoTemplates).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   mask_effects: Object.keys(maskEffects),
-  sounds: Object.fromEntries(Object.entries(sounds).map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
+  sounds: Object.fromEntries(Object.entries(sounds).map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`])),
+  sounds_with_instruments: Object.keys(sounds).filter((key) => sounds[key].instruments)
 });
 
 function fail(message) { throw new Error(message); }
@@ -170,7 +171,7 @@ const editFields = {
 export const editNames = Object.keys(editFields);
 
 // Applies a list of edits in order. Nothing is kept unless all of them work.
-export function applyEdits(original, assets, edits) {
+export function applyEdits(original, assets, edits, { noInstruments = false } = {}) {
   let project = original;
   const created = [];
   const id = () => crypto.randomUUID();
@@ -423,7 +424,7 @@ export function applyEdits(original, assets, edits) {
       if (media.some(({ kind, missing }) => kind === 'audio' || missing)) fail('A video template takes only videos and images that are on this computer.');
       open(trackOf(mainTrackId));
       const before = new Set(project.tracks.flatMap(({ clips }) => clips.map((clip) => clip.id)));
-      const made = addVideoTemplate(project, template, { media, assets, shapeAsset: (key) => assets.get(`shape-${key}`), music: assets.get(`sound-music-${videoTemplates[template].music}`) });
+      const made = addVideoTemplate(project, template, { media, assets, shapeAsset: (key) => assets.get(`shape-${key}`), music: assets.get(`sound-${templateSong(videoTemplates[template].music, noInstruments)}`) });
       const fresh = [];
       project = { ...made.project, tracks: made.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => {
         if (before.has(clip.id)) return clip;
@@ -435,6 +436,7 @@ export function applyEdits(original, assets, edits) {
     add_filter(edit) { return addLayer('filter', edit); },
     add_effect(edit) { return addLayer('effect', edit); },
     add_sound(edit) {
+      if (noInstruments && Object.hasOwn(sounds, edit.sound ?? '') && sounds[edit.sound].instruments) fail(`The user turned on "No instruments", so "${edit.sound}" is not allowed. Use one of these, or another effect: ${Object.keys(sounds).filter((key) => sounds[key].group === 'halal').join(', ')}.`);
       const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". Use a library sound (${Object.keys(sounds).join(', ')}) or an asset id with sound.`);
       if (!asset.hasAudio) fail(`${asset.name} has no sound.`);
       const from = number(edit.source_in ?? 0, 'source_in', 0, asset.duration);

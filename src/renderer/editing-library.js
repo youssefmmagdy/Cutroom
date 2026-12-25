@@ -45,7 +45,7 @@ const library = {
     ] }
 };
 
-export function createEditingLibrary({ change, apply, drag, sample, own }) {
+export function createEditingLibrary({ change, apply, drag, sample, own, plain }) {
   const lookCards = createLookCards({ apply, drag, sample });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
@@ -155,6 +155,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
     };
     const fill = (grid, cards) => grid.replaceChildren(...cards.map((entry) => {
       const made = makeCard('sounds', entry);
+      if (sounds[entry.id]?.instruments) made.dataset.instruments = '';
       made.dataset.search = `${entry.name} ${entry.detail}`.toLowerCase();
       return made;
     }));
@@ -189,7 +190,21 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
       paint();
     };
 
-    const parts = [part('mine', 'Your sounds', about, buttons, mine), ...groups.map(({ group, name, cards }) => part(group, name, gridOf(cards))),
+    const only = document.createElement('label');
+    only.className = 'check-setting no-instruments';
+    only.title = 'Hides sounds with musical instruments. Templates and the AI chat then use only the halal music too.';
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = plain.get();
+    box.addEventListener('change', () => {
+      plain.set(box.checked);
+      if (box.checked && soundGroup === 'music') soundGroup = 'halal';
+      listening?.pause();
+      paint();
+    });
+    only.append(box, ' No instruments, also in templates and AI chat');
+    const parts = [part('mine', 'Your sounds', about, buttons, mine), ...groups.map(({ group, name, cards }) => part(group, name,
+      ...group === 'halal' ? [note('No instruments. Each card says what is in it: only duff, only voices, or both. The voices are made by the computer.')] : [], gridOf(cards))),
       part('mix', section.heading, ...showSection('audio', { ...section, heading: '' }))];
     const paint = () => {
       const wanted = search.value.trim().toLowerCase();
@@ -197,14 +212,18 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
       for (const element of parts) {
         const { group } = element.dataset;
         const cards = [...element.querySelectorAll('.sound-card')];
-        for (const entry of cards) entry.hidden = !entry.dataset.search.includes(wanted);
-        element.hidden = wanted ? !cards.some((entry) => !entry.hidden) : soundGroup !== 'all' && soundGroup !== group;
+        for (const entry of cards) entry.hidden = !entry.dataset.search.includes(wanted) || box.checked && 'instruments' in entry.dataset;
+        const none = !cards.some((entry) => !entry.hidden);
+        element.hidden = wanted ? none : soundGroup !== 'all' && soundGroup !== group || group !== 'mine' && cards.length > 0 && none;
         any ||= !element.hidden;
       }
       about.hidden = buttons.hidden = Boolean(wanted);
       chips.hidden = Boolean(wanted);
       nothing.hidden = any;
-      for (const chip of chips.children) chip.setAttribute('aria-pressed', String(chip.dataset.group === soundGroup));
+      for (const chip of chips.children) {
+        chip.setAttribute('aria-pressed', String(chip.dataset.group === soundGroup));
+        chip.hidden = box.checked && chip.dataset.group === 'music';
+      }
     };
     for (const [group, name] of [['all', 'All'], ['mine', 'Yours'], ...groups.map((entry) => [entry.group, entry.name])]) {
       const chip = document.createElement('button');
@@ -218,7 +237,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
     showOwn = showMine;
     showMine([]);
     own.list().then(showMine, () => {});
-    return [note('Click to listen. Press + to add at the playhead, or drag it to the timeline.'), search, chips, nothing, ...parts];
+    return [note('Click to listen. Press + to add at the playhead, or drag it to the timeline.'), search, only, chips, nothing, ...parts];
   }
 
   // Many small buttons in groups, with a search over all of them.

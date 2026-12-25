@@ -328,3 +328,29 @@ test('sounds from ElevenLabs: one request, one file, and problems in plain words
   await assert.rejects(createSoundMaker({ key: async () => { throw new Error('x'); } }).make({ text: 'a', seconds: 1 }, folder), /Add your ElevenLabs key/);
   assert.deepEqual(['con', '...', '../../a', 'ضحك جمهور'].map(nameOf), ['Sound con', 'Sound', '.. .. a', 'ضحك جمهور']);
 });
+
+test('without instruments, templates and the AI use only drums and voices, on the same beat', async () => {
+  const { soundFile, sounds, templateSong } = require('../src/renderer/sound-library.js');
+  const { music } = require('../scripts/generate-music.cjs');
+  assert.deepEqual(Object.keys(sounds).filter((id) => sounds[id].group === 'halal').sort(), [...music].sort());
+  assert.ok(Object.values(sounds).every(({ group, instruments }) => group === 'music' ? instruments : group !== 'halal' || !instruments));
+  const beats = (id) => Number(/(\d+) beats/.exec(sounds[id].detail)[1]);
+  const lengths = {};
+  for (const song of ['upbeat', 'calm', 'reflective']) {
+    const [usual, plain] = [templateSong(song, false), templateSong(song, true)];
+    assert.equal(sounds[plain].group, 'halal');
+    assert.equal(beats(plain), beats(usual));
+    for (const id of [usual, plain]) lengths[id] = (await media.inspect(path.join(__dirname, '../assets/sounds', soundFile(id)), null, os.tmpdir())).duration;
+    assert.ok(lengths[plain] >= lengths[usual], `${plain} is at least as long as ${usual}`);
+  }
+  const video = { id: 'a'.repeat(32), name: 'a', kind: 'video', duration: 60, width: 1920, height: 1080, fps: 30, hasAudio: true };
+  const audio = (id) => ({ id: `sound-${id}`, name: id, kind: 'audio', duration: lengths[id] ?? 2, hasAudio: true });
+  const assets = new Map([video, ...['music-upbeat', 'nasheed-upbeat', 'fanfare', 'boom'].map(audio), ...Object.keys(shapes).map((key) => ({ id: `shape-${key}`, kind: 'image', width: 512, height: 512 }))].map((asset) => [asset.id, asset]));
+  const project = { name: 'p', items: [video.id], captions: [], transitions: [], canvas: { mode: 'landscape', background: '#000000' }, tracks: [{ id: mainTrackId, kind: 'video', name: 'Main', clips: [] }] };
+  const used = (edit, options) => { const { project: made } = applyEdits(project, assets, [edit], options); return made.tracks.filter(({ kind }) => kind === 'audio').flatMap(({ clips }) => clips.map(({ assetId }) => assetId)); };
+  const template = { do: 'add_video_template', template: 'quick', assets: [video.id] };
+  assert.deepEqual([...new Set(used(template))], ['sound-music-upbeat']);
+  assert.deepEqual([...new Set(used(template, { noInstruments: true }))], ['sound-nasheed-upbeat']);
+  assert.deepEqual(used({ do: 'add_sound', sound: 'boom', start: 0 }, { noInstruments: true }), ['sound-boom']);
+  assert.throws(() => used({ do: 'add_sound', sound: 'fanfare', start: 0 }, { noInstruments: true }), /No instruments/);
+});

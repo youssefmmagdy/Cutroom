@@ -10,7 +10,7 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
   sequence, sourceAt, splitCaption, splitClip, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, trimRoom,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
-import { sounds, startingVolume } from './sound-library.js';
+import { sounds, startingVolume, templateSong } from './sound-library.js';
 import { createPictureControls, createPicturePreview } from './picture-preview.js';
 import { createTitleEditor } from './title-editor.js';
 import { soundVariant, voiceEffects } from './voice-effects.js';
@@ -173,6 +173,7 @@ const titleEditor = createTitleEditor({ selection: currentEntry, update: replace
     const { x, y, scale } = followShift(cue.follow, position, { width, height, assets }, onScreen(position));
     return { x: x * width, y: y * height, scale };
   } });
+const noInstruments = () => localStorage.getItem('no-instruments') === 'yes';
 // Which file of the project a library sound became.
 const soundAssets = new Map();
 const editingLibrary = createEditingLibrary({
@@ -183,6 +184,7 @@ const editingLibrary = createEditingLibrary({
   },
   apply: applyLibraryItem,
   // The sounds kept for all projects. Each answers with the new list, or nothing when it did not change.
+  plain: { get: noInstruments, set: (on) => localStorage.setItem('no-instruments', on ? 'yes' : 'no') },
   own: {
     list: () => bridge.mySounds(),
     async add() {
@@ -1154,7 +1156,7 @@ async function applyVideoTemplate(id) {
   const { open, close, music: song, name } = videoTemplates[id];
   let music;
   try {
-    [music] = await Promise.all([bridge.sound(`music-${song}`), loadShapes([...shapesIn(open), ...shapesIn(close)])]);
+    [music] = await Promise.all([bridge.sound(templateSong(song, noInstruments())), loadShapes([...shapesIn(open), ...shapesIn(close)])]);
   } catch (error) { flash(message(error), true); return; }
   if (generation !== currentGeneration) return;
   if (!assets.has(music.id) || assets.get(music.id).missing) assets.set(music.id, music);
@@ -2900,7 +2902,7 @@ const claudeRequests = {
     claudeCanWork();
     const changes = seenByClaude?.token === projectToken && seenByClaude.project !== project ? changesBetween(seenByClaude.project, project) : [];
     seenByClaude = { token: projectToken, project };
-    return { revision, playhead: cleanTime(time), selected_by_user: [...selectedClips, ...selectedCaptions],
+    return { revision, playhead: cleanTime(time), selected_by_user: [...selectedClips, ...selectedCaptions], ...(noInstruments() && { no_instruments: true }),
       ...(changes.length && { user_changes_since_your_last_read: changes }), project: describeProject(project, assets, { from, to }) };
   },
   async edit({ revision: expected, summary, edits, assets: extra }) {
@@ -2909,7 +2911,7 @@ const claudeRequests = {
     sameRevision(expected);
     addAssets(extra);
     const before = project;
-    const { project: next, created } = applyEdits(project, assets, edits);
+    const { project: next, created } = applyEdits(project, assets, edits, { noInstruments: noInstruments() });
     const checked = await bridge.claude('check', next);
     if (project !== before || navigating) throw new Error('Nothing was changed: the user edited the project at the same moment. Call get_project and try again.');
     commit(checked, selected, time, selectedClips, selectedCaptions);
