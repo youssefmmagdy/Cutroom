@@ -1,11 +1,10 @@
 // The export window, and the list of exports that run while the editing goes on.
 import { icon } from './icons.js';
-import { audioStems, canvasSize, evaluate, exportBytes, exportSize } from './project-model.js';
+import { audioStems, canvasSize, evaluate, exportBytes, exportSize, projectRate } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
-const rates = [24, 25, 30, 50, 60];
 const upright = { size: '1080', quality: 'high', format: 'mp4', loudness: true };
-// What each place takes. The frame rate always follows the footage.
+// What each place takes. The frame rate is always the one of the project.
 const presets = {
   reels: { ...upright, name: 'Instagram Reels' }, tiktok: { ...upright, name: 'TikTok' }, shorts: { ...upright, name: 'YouTube Shorts' },
   youtube: { ...upright, name: 'YouTube' }
@@ -77,8 +76,6 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     if (!scene.entries.length) return;
     const { project, assets, entries, selectedClips, markers, total } = scene;
     const canvas = canvasSize(project, assets);
-    const footage = entries.map(({ clip }) => assets.get(clip.assetId)).filter((asset) => asset?.kind === 'video');
-    const rate = Math.round(footage[0]?.fps || 30);
     field('name').textContent = project.name;
     field('preset').value = 'own';
     for (const option of field('size').options) {
@@ -87,7 +84,7 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     }
     field('size').value = 'source';
     field('format').value = 'mp4';
-    field('fps').value = rates.includes(rate) ? rate : 30;
+    field('fps').value = projectRate(project, assets);
     const silent = !audioStems(evaluate(project).entries, assets).length;
     for (const option of field('format').options) if (['wav', 'mp3'].includes(option.value)) option.disabled = silent;
     const parts = [...field('part').options];

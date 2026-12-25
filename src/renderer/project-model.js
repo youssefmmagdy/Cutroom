@@ -874,11 +874,32 @@ export function addTrack(next, kind, row) {
 
 const between = (value, low, high) => Math.max(low, Math.min(value, high));
 
-// Cuts a clip in two at a timeline moment, on a whole frame of its source.
-export function splitClip(project, entry, asset, time) {
+// The frame rates a project can have. Without a choice of its own it follows the first video on the main track.
+export const frameRates = [24, 25, 30, 50, 60];
+export function projectRate(project, assets, asset) {
+  if (frameRates.includes(project.fps)) return project.fps;
+  const main = project.tracks.find(({ id }) => id === mainTrackId)?.clips ?? [];
+  const fps = [...main, ...project.tracks.flatMap(({ clips }) => clips)].map(({ assetId }) => assets.get(assetId)).concat(asset).find((item) => item?.kind === 'video' && item.fps > 0)?.fps ?? 30;
+  // 120 and 240 frames play as 60, and 29.97 is 30 here.
+  return frameRates.toSorted((a, b) => Math.abs(a - fps) - Math.abs(b - fps))[0];
+}
+export const onFrame = (time, rate) => roundTime(Math.round(time * rate) / rate);
+// The source moment for an edge that is dragged to a time, so that the cut lands on a whole frame of the project.
+export function frameEdge({ clip, track, start, end }, edge, time, rate) {
+  // On the main video the start stays and the end moves, so there the end has to land on a frame.
+  if (edge === 'in' && track.id === mainTrackId) return roundTime(sourceAfter(clip, end - onFrame(end - (time - start), rate)));
+  return roundTime(sourceAfter(clip, onFrame(time, rate) - start));
+}
+
+// Cuts a clip in two at a timeline moment: on a whole frame of the project, or without a rate on one of its source.
+function cutSource(entry, asset, time, rate) {
+  const step = clipStep(asset);
+  return rate ? sourceAt(entry, onFrame(time, rate)) : Math.round(sourceAt(entry, time) / step) * step;
+}
+export function splitClip(project, entry, asset, time, rate) {
   const { clip, start, track } = entry;
-  const minimum = clipStep(asset);
-  const source = roundTime(between(Math.round(sourceAt(entry, time) / minimum) * minimum, clip.in + minimum, clip.out - minimum));
+  const minimum = Math.min(clipStep(asset), (clip.out - clip.in) / 2);
+  const source = roundTime(between(cutSource(entry, asset, time, rate), clip.in + minimum, clip.out - minimum));
   const cutTime = start + elapsedAt(clip, source);
   const right = { ...clip, id: crypto.randomUUID(), in: source, ...(clip.fadeIn && { fadeIn: 0 }) };
   delete right.motionIn;
@@ -892,10 +913,10 @@ export function splitClip(project, entry, asset, time) {
 }
 
 // Holds one frame of a clip for `length` seconds and moves the rest of the clip after it. `next` is null when other tracks have no room.
-export function freezeClip(project, entry, asset, time, length) {
+export function freezeClip(project, entry, asset, time, length, rate) {
   const { clip, track, start } = entry;
   const step = clipStep(asset);
-  const source = roundTime(between(Math.round(sourceAt(entry, time) / step) * step, clip.in, clip.out));
+  const source = roundTime(between(cutSource(entry, asset, time, rate), clip.in, clip.out));
   const cutTime = roundTime(start + elapsedAt(clip, source));
   const { speed, curve, preservePitch, fadeIn, fadeOut, start: placed, motionIn, motionOut, ...look } = clipAt(clip, source);
   const still = { ...look, id: crypto.randomUUID(), in: 0, out: length, muted: true,

@@ -3,14 +3,15 @@
 import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, normalizeCaptionAppearance,
   projectCaptionAppearance, titlePresets } from './caption-styles.js';
 import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
-  colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, freezeClip, isFrozen, isLayerKind,
+  colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isLayerKind,
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
-  picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, splitClip, trackEntries, transitionKinds,
+  picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
   cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { shapeInks, shapeNames } from './shape-library.js';
 import { sounds, startingVolume, templateSong } from './sound-library.js';
+import { groupItems, splitTogether, ungroupItems } from './arrange.js';
 import { voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, lowerUnder, toneBands, toneTools } from './sound-mix.js';
 import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
@@ -103,7 +104,7 @@ function describeKeys(clip, start) {
 const shorten = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
 
 function describeClip({ clip, track, start, end }, assets) {
-  const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip), ...(clip.keys && { animate: describeKeys(clip, start) }) };
+  const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip), ...(clip.group && { group: clip.group.slice(0, 8) }), ...(clip.keys && { animate: describeKeys(clip, start) }) };
   if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.reveal && { line2_at: round(start + clip.reveal) }), ...(clip.follow && { follows_something: true }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
   if (isLayerKind(track.kind)) return { ...item, preset: clip.preset, ...((clip.intensity ?? 1) !== 1 && { intensity: clip.intensity }),
     ...(clip.preset === 'zoom' && { zoom: layerZoom(clip) }), ...(clip.color && { color: clip.color }), ...(clip.grade && { grade: clip.grade }) };
@@ -130,7 +131,7 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
   const [width, height] = canvasSize(project, assets);
   const inside = ({ start, end }) => end > from && start < to;
   return {
-    name: project.name, duration: round(duration), canvas: { width, height, background: project.canvas.background },
+    name: project.name, duration: round(duration), canvas: { width, height, background: project.canvas.background, fps: projectRate(project, assets) },
     tracks: tracks.map(({ track, entries }) => ({ track: track.id, name: track.name, kind: track.kind,
       ...(track.volume !== undefined && { volume: track.volume }), ...(track.locked && { locked: true }), ...(track.hidden && { hidden: true }), ...(track.muted && { muted: true }),
       items: entries.filter(inside).map((entry) => describeClip(entry, assets)) })),
@@ -156,7 +157,7 @@ export function changesBetween(before, after) {
     else if (old.get(id).value !== item.value) changes.push(`changed ${item.label} (${id})`);
   }
   for (const [id, item] of old) if (!now.has(id)) changes.push(`removed ${item.label}`);
-  if (JSON.stringify(before.canvas) !== JSON.stringify(after.canvas)) changes.push('changed the canvas');
+  if (JSON.stringify([before.canvas, before.fps]) !== JSON.stringify([after.canvas, after.fps])) changes.push('changed the canvas');
   if (JSON.stringify(before.transitions) !== JSON.stringify(after.transitions)) changes.push('changed the transitions');
   if (JSON.stringify(before.markers) !== JSON.stringify(after.markers)) changes.push('changed the markers');
   return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
@@ -176,10 +177,12 @@ const editFields = {
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
   freeze: ['at', 'length', 'id'],
+  group: ['ids'],
+  ungroup: ['ids'],
   work: ['id', 'copy', 'work', 'face'],
   lower_under_speech: ['id', 'speech', 'to', 'fade'],
   set_markers: ['times', 'beats'],
-  set_canvas: ['width', 'height', 'background'],
+  set_canvas: ['width', 'height', 'background', 'fps'],
   set_transition: ['after', 'kind', 'duration'],
   set_caption_look: ['look', 'clear_own_looks'],
   set_track: ['track', 'name', 'hidden', 'muted', 'volume', 'below', 'above']
@@ -602,7 +605,7 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
       const asset = assets.get(entry.clip.assetId);
       const step = clipStep(asset) / speedAt(entry.clip, sourceAt(entry, at));
       if (number(at, 'at') - entry.start < step || entry.end - at < step) fail(`at must fall inside the item, between ${round(entry.start)} and ${round(entry.end)}.`);
-      const { next, right } = splitClip(project, entry, asset, at);
+      const { next, right } = splitTogether(project, assets, entry, at, projectRate(project, assets));
       project = next;
       return [right.id];
     },
@@ -614,7 +617,7 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
       open(entry.track);
       if (entry.track.kind !== 'video' || asset?.kind !== 'video' || isFrozen(entry.clip) || at < entry.start || at > entry.end) fail('Choose a moment inside a video clip.');
       const main = entry.track.id === mainTrackId;
-      const { next, still, cutTime } = freezeClip({ ...project, rippleOthers: false }, entry, asset, at, length);
+      const { next, still, cutTime } = freezeClip({ ...project, rippleOthers: false }, entry, asset, at, length, projectRate(project, assets));
       for (const track of next.tracks) for (const clip of track.clips) if (clip.id === still.id) clip.by = 'claude';
       project = main ? ripple({ ...next, rippleOthers: project.rippleOthers }, cutTime, length) : { ...next, rippleOthers: project.rippleOthers };
       return [still.id];
@@ -652,7 +655,20 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
       project = next.length ? { ...rest, markers: next } : rest;
       return [];
     },
-    set_canvas({ width, height, background }) {
+    // Grouped items move together when the user drags one of them, or when the main video under them moves.
+    group({ ids }) {
+      if (!Array.isArray(ids) || ids.length < 2) fail('ids must name two or more clips, texts or sounds.');
+      for (const wanted of ids) open(find(wanted).track);
+      project = groupItems(project, new Set(ids), id());
+      return [];
+    },
+    ungroup({ ids }) {
+      if (!Array.isArray(ids) || !ids.length) fail('ids must be a list of items.');
+      for (const wanted of ids) open(find(wanted).track);
+      project = ungroupItems(project, new Set(ids));
+      return [];
+    },
+    set_canvas({ width, height, background, fps }) {
       const canvas = { ...defaultCanvas, ...project.canvas };
       if (width !== undefined || height !== undefined) {
         const [w, h] = canvasSize(project, assets);
@@ -666,6 +682,7 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
       }
       if (background !== undefined) canvas.background = validBackground(background) ? background : fail('background must be a color such as #ffffff, or "blur".');
       project = { ...project, canvas };
+      if (fps !== undefined) project.fps = frameRates.includes(fps) ? fps : fail(`fps must be one of ${frameRates.join(', ')}.`);
       return [];
     },
     set_transition({ after, kind, duration = 0.5 }) {

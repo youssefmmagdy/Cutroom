@@ -52,8 +52,8 @@
     </div>
     <div class="header-actions">
       <div class="undo-group">
-        <button id="undo" class="icon-button" title="Undo (Ctrl Z)" aria-label="Undo"><i data-icon="undo"></i></button>
-        <button id="redo" class="icon-button" title="Redo (Ctrl Shift Z)" aria-label="Redo"><i data-icon="redo"></i></button>
+        <button id="undo" data-command="undo" class="icon-button" title="Undo (Ctrl Z)" aria-label="Undo"><i data-icon="undo"></i></button>
+        <button id="redo" data-command="redo" class="icon-button" title="Redo (Ctrl Shift Z)" aria-label="Redo"><i data-icon="redo"></i></button>
       </div>
       <span class="action-divider"></span>
       <button id="claude-toggle" class="button secondary claude-button" type="button" aria-expanded="false" aria-controls="claude-chat"><i data-icon="sparkles"></i>AI chat</button>
@@ -154,6 +154,17 @@
       <div class="panel-heading">
         <i data-icon="monitor"></i><h2 id="preview-title">Preview</h2>
         <div class="preview-meta"><span id="preview-size"></span>
+          <div class="guides-holder">
+            <button type="button" class="icon-button" id="guides-open" data-command="guides" aria-expanded="false" aria-controls="guides-menu" aria-label="Guides" title="Guides: what the apps cover, thirds and the center"><i data-icon="guides"></i></button>
+            <div class="popup guides-menu" id="guides-menu" role="group" aria-label="Guides" hidden>
+              <label>Buttons of <select data-guide="area"><option value="none">No app</option><option value="reels">Instagram Reels</option><option value="tiktok">TikTok</option><option value="shorts">YouTube Shorts</option></select></label>
+              <p class="setting-note" id="guides-note" hidden></p>
+              <label class="check-setting"><input type="checkbox" data-guide="thirds"> Thirds</label>
+              <label class="check-setting"><input type="checkbox" data-guide="center"> Center</label>
+              <label class="check-setting"><input type="checkbox" data-guide="snap"> Hold on to edges, the center and these lines</label>
+            </div>
+          </div>
+          <button type="button" class="icon-button" id="scopes-open" data-command="scopes" aria-pressed="false" aria-label="Color scopes" title="Color scopes"><i data-icon="scope"></i></button>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
             <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (wheel down)" disabled><i data-icon="minus"></i></button>
             <button class="preview-zoom-level" id="preview-zoom-level" title="Fit preview" disabled>100%</button>
@@ -180,7 +191,12 @@
             <div class="caption-overlay title-overlay" id="title-overlay"></div>
             <div class="caption-overlay" id="caption-overlay"></div>
           </div>
+          <div class="guides" id="guides" aria-hidden="true"></div>
           <div class="preview-notice" id="preview-notice" hidden></div>
+        </div>
+        <div class="scopes" id="scopes" role="group" aria-label="Color scopes" hidden>
+          <div class="scope-tabs"><button type="button" data-scope="light" title="How bright the picture is, from left to right. 0 is black and 100 is white">Brightness</button><button type="button" data-scope="rgb" title="Red, green and blue side by side. White things have all three at the same height">RGB</button><button type="button" data-scope="color" title="Which colors there are and how strong. Skin of every shade lies along the line">Color</button></div>
+          <canvas id="scope-picture" role="img" width="256" height="128"></canvas>
         </div>
         <div class="preview-empty" id="preview-empty">
           <span><i data-icon="play-square"></i></span>
@@ -190,14 +206,14 @@
       </div>
       <div class="transport">
         <div class="monitor-time" aria-label="Playhead time and project duration">
-          <span id="current-time">00:00:00</span><span class="time-slash">/</span><span id="total-time">00:00:00</span>
+          <span id="current-time">00:00:00</span><span class="time-slash">/</span><span id="total-time">00:00:00</span><b id="pace" aria-live="polite"></b>
         </div>
         <div class="transport-buttons">
-          <button class="icon-button" id="previous-cut" aria-label="Previous edit" title="Previous edit (Home / Up)"><i data-icon="skip-back"></i></button>
-          <button class="icon-button frame-step" id="previous-frame" aria-label="Previous frame" title="Previous frame (Left arrow)"><i data-icon="frame-back"></i></button>
+          <button class="icon-button" id="previous-cut" data-command="previous-cut" aria-label="Previous edit" title="Previous edit (Home / Up)"><i data-icon="skip-back"></i></button>
+          <button class="icon-button frame-step" id="previous-frame" data-command="previous-frame" aria-label="Previous frame" title="Previous frame (Left arrow)"><i data-icon="frame-back"></i></button>
           <button class="icon-button play-button" id="play" aria-label="Play" title="Play (Space)"><i data-icon="play"></i></button>
-          <button class="icon-button frame-step" id="next-frame" aria-label="Next frame" title="Next frame (Right arrow)"><i data-icon="frame-next"></i></button>
-          <button class="icon-button" id="next-cut" aria-label="Next edit" title="Next edit (End / Down)"><i data-icon="skip-next"></i></button>
+          <button class="icon-button frame-step" id="next-frame" data-command="next-frame" aria-label="Next frame" title="Next frame (Right arrow)"><i data-icon="frame-next"></i></button>
+          <button class="icon-button" id="next-cut" data-command="next-cut" aria-label="Next edit" title="Next edit (End / Down)"><i data-icon="skip-next"></i></button>
         </div>
         <div class="transport-right">
           <div class="canvas-holder">
@@ -208,6 +224,7 @@
                 <option value="portrait">9:16 Portrait</option><option value="square">1:1 Square</option>
                 <option value="social">4:5 Portrait</option><option value="custom">Custom</option>
               </select></label>
+              <label title="Cuts, steps, the time display and the export use it">Frame rate <select id="canvas-rate"><option value="auto">Like the video</option></select></label>
               <div id="canvas-custom" hidden>
                 <label>Width <input id="canvas-width" type="number" min="16" max="4096" step="2"></label>
                 <label>Height <input id="canvas-height" type="number" min="16" max="4096" step="2"></label>
@@ -297,11 +314,11 @@
           <h3><i data-icon="trim"></i>Trim</h3>
           <div class="trim-row">
             <label for="trim-in" id="trim-in-label">In point</label><input id="trim-in" type="text" autocomplete="off" spellcheck="false" inputmode="decimal">
-            <button class="icon-button field-button" id="mark-in" title="Set in point at playhead (I)" aria-label="Set in point at playhead"><i data-icon="mark-in"></i></button>
+            <button class="icon-button field-button" id="mark-in" data-command="mark-in" title="Set in point at playhead (I)" aria-label="Set in point at playhead"><i data-icon="mark-in"></i></button>
           </div>
           <div class="trim-row">
             <label for="trim-out" id="trim-out-label">Out point</label><input id="trim-out" type="text" autocomplete="off" spellcheck="false" inputmode="decimal">
-            <button class="icon-button field-button" id="mark-out" title="Set out point at playhead (O)" aria-label="Set out point at playhead"><i data-icon="mark-out"></i></button>
+            <button class="icon-button field-button" id="mark-out" data-command="mark-out" title="Set out point at playhead (O)" aria-label="Set out point at playhead"><i data-icon="mark-out"></i></button>
           </div>
           <div class="duration-row"><span>Duration</span><output id="trim-duration"></output></div>
           <div class="trim-row start-row" id="start-row" hidden>
@@ -528,9 +545,9 @@
         <fieldset class="clip-settings" id="keyframe-settings" hidden>
           <legend>Keyframes</legend>
           <div class="keyframe-bar">
-            <button type="button" class="button secondary" id="keyframe-previous" title="Previous keyframe ([)">Previous</button>
+            <button type="button" class="button secondary" id="keyframe-previous" title="Previous keyframe ([)" data-command="previous-key">Previous</button>
             <button type="button" class="button secondary" id="keyframe-add">Add</button>
-            <button type="button" class="button secondary" id="keyframe-next" title="Next keyframe (])">Next</button>
+            <button type="button" class="button secondary" id="keyframe-next" title="Next keyframe (])" data-command="next-key">Next</button>
           </div>
           <p class="layer-hint" id="keyframe-count"></p>
           <div id="keyframe-more" hidden>
@@ -612,6 +629,7 @@
               </select>
               <button class="button primary" id="caption-generate">Generate</button>
             </div>
+            <button type="button" class="button secondary" id="caption-import" title="Loads captions with their times from an SRT or VTT file"><i data-icon="folder"></i>Load SRT or VTT</button>
             <div id="caption-progress-row" class="caption-progress-row" hidden>
               <progress id="caption-progress" max="1" value="0" aria-label="Caption generation progress"></progress>
               <button id="caption-cancel" class="button secondary">Stop</button>
@@ -729,12 +747,12 @@
     <div class="timeline-header">
       <div class="timeline-tools">
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
-        <button class="button toolbar-button" id="split" title="Split at playhead (Ctrl+B or S)"><i data-icon="scissors"></i>Split</button>
-        <button class="button toolbar-button" id="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
+        <button class="button toolbar-button" id="split" data-command="split" title="Split at playhead (Ctrl+B or S)"><i data-icon="scissors"></i>Split</button>
+        <button class="button toolbar-button" id="freeze" data-command="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
         <button class="icon-button" id="reverse" title="Play the clip backwards. Press again to turn it back" aria-label="Play the clip backwards"><i data-icon="reverse"></i></button>
-        <button class="icon-button" id="marker" title="Add or remove a marker at the playhead (M)" aria-label="Add or remove a marker"><i data-icon="flag"></i></button>
-        <button class="icon-button" id="record" title="Record your voice from the playhead (R)" aria-label="Record your voice" aria-pressed="false"><i data-icon="microphone"></i></button>
-        <button class="icon-button" id="delete" title="Remove clip (Delete)" aria-label="Remove clip"><i data-icon="trash"></i></button>
+        <button class="icon-button" id="marker" data-command="marker" title="Add or remove a marker at the playhead (M)" aria-label="Add or remove a marker"><i data-icon="flag"></i></button>
+        <button class="icon-button" id="record" data-command="record" title="Record your voice from the playhead (R)" aria-label="Record your voice" aria-pressed="false"><i data-icon="microphone"></i></button>
+        <button class="icon-button" id="delete" data-command="delete" title="Remove clip (Delete)" aria-label="Remove clip"><i data-icon="trash"></i></button>
         <span class="action-divider"></span>
         <label class="check-setting" title="Move clips and captions after main track edits"><input id="ripple-other" type="checkbox"> Ripple other tracks</label>
       </div>
@@ -772,7 +790,7 @@
   <footer class="status-bar">
     <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text">Opening editor…</span><button type="button" class="text-button" id="work-cancel" hidden>Cancel</button></span>
     <div class="status-right"><span id="edit-summary" aria-live="polite">0 clips</span><span class="action-divider"></span>
-      <button id="shortcuts" class="text-button" title="Keyboard shortcuts (?)"><i data-icon="keyboard"></i>Shortcuts</button>
+      <button id="shortcuts" data-command="shortcuts" class="text-button" title="Keyboard shortcuts (?)"><i data-icon="keyboard"></i>Shortcuts</button>
     </div>
   </footer>
   <div id="toast" class="toast" role="status" hidden></div>
@@ -829,52 +847,47 @@
     <button type="button" role="menuitem" data-kind="audio"><i data-icon="wave"></i>Audio row</button>
   </div>
   <div class="popup edit-menu" id="edit-menu" role="menu" aria-label="Edit" hidden>
-    <button type="button" role="menuitem" data-edit="cut">Cut<kbd>Ctrl X</kbd></button>
-    <button type="button" role="menuitem" data-edit="copy">Copy<kbd>Ctrl C</kbd></button>
-    <button type="button" role="menuitem" data-edit="paste">Paste<kbd>Ctrl V</kbd></button>
-    <button type="button" role="menuitem" data-edit="duplicate">Duplicate<kbd>Ctrl D</kbd></button>
+    <button type="button" role="menuitem" data-edit="cut" data-command="cut">Cut<kbd>Ctrl X</kbd></button>
+    <button type="button" role="menuitem" data-edit="copy" data-command="copy">Copy<kbd>Ctrl C</kbd></button>
+    <button type="button" role="menuitem" data-edit="paste" data-command="paste">Paste<kbd>Ctrl V</kbd></button>
+    <button type="button" role="menuitem" data-edit="duplicate" data-command="duplicate">Duplicate<kbd>Ctrl D</kbd></button>
     <hr>
-    <button type="button" role="menuitem" data-edit="copy-look">Copy look<kbd>Ctrl Shift C</kbd></button>
-    <button type="button" role="menuitem" data-edit="paste-look">Paste look<kbd>Ctrl Shift V</kbd></button>
+    <button type="button" role="menuitem" data-edit="copy-look" data-command="copy-look">Copy look<kbd>Ctrl Shift C</kbd></button>
+    <button type="button" role="menuitem" data-edit="paste-look" data-command="paste-look">Paste look<kbd>Ctrl Shift V</kbd></button>
     <hr>
-    <button type="button" role="menuitem" data-edit="split">Split at playhead<kbd>Ctrl B</kbd></button>
-    <button type="button" role="menuitem" data-edit="remove-left">Remove left of playhead<kbd>Q</kbd></button>
-    <button type="button" role="menuitem" data-edit="remove-right">Remove right of playhead<kbd>W</kbd></button>
-    <button type="button" role="menuitem" data-edit="freeze">Freeze frame<kbd>F</kbd></button>
+    <button type="button" role="menuitem" data-edit="split" data-command="split">Split at playhead<kbd>Ctrl B</kbd></button>
+    <button type="button" role="menuitem" data-edit="remove-left" data-command="remove-left">Remove left of playhead<kbd>Q</kbd></button>
+    <button type="button" role="menuitem" data-edit="remove-right" data-command="remove-right">Remove right of playhead<kbd>W</kbd></button>
+    <button type="button" role="menuitem" data-edit="freeze" data-command="freeze">Freeze frame<kbd>F</kbd></button>
     <button type="button" role="menuitem" data-edit="reverse">Play backwards</button>
     <button type="button" role="menuitem" data-edit="detach">Detach audio</button>
     <hr>
-    <button type="button" role="menuitem" data-edit="delete">Delete<kbd>Delete</kbd></button>
+    <button type="button" role="menuitem" data-edit="group" data-command="group">Group<kbd></kbd></button>
+    <button type="button" role="menuitem" data-edit="ungroup" data-command="ungroup">Ungroup or unlink<kbd></kbd></button>
+    <button type="button" role="menuitem" data-edit="close-gap" data-command="close-gap">Close this gap<kbd></kbd></button>
+    <hr>
+    <button type="button" role="menuitem" data-edit="delete" data-command="delete">Delete<kbd>Delete</kbd></button>
   </div>
 
   <dialog id="shortcuts-dialog">
     <div class="dialog-heading"><span class="dialog-icon"><i data-icon="keyboard"></i></span><h2>Keyboard shortcuts</h2>
       <button class="icon-button dialog-close" type="button" data-close="shortcuts-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+    <div id="shortcuts-keys"></div>
+    <h3>With the mouse</h3>
     <dl class="shortcuts-list">
-      <div><dt>Play / pause</dt><dd><kbd>Space</kbd></dd></div>
-      <div><dt>Cut / copy / paste / duplicate</dt><dd><kbd>Ctrl X</kbd> <kbd>Ctrl C</kbd> <kbd>Ctrl V</kbd> <kbd>Ctrl D</kbd></dd></div>
-      <div><dt>Copy / paste the look of a clip</dt><dd><kbd>Ctrl Shift C</kbd> <kbd>Ctrl Shift V</kbd></dd></div>
       <div><dt>Select across tracks</dt><dd>Drag from empty timeline space</dd></div>
-      <div><dt>Add to selection</dt><dd><kbd>Ctrl</kbd> + click or drag</dd></div>
-      <div><dt>Step by one frame</dt><dd><kbd>←</kbd> <kbd>→</kbd></dd></div>
-      <div><dt>Previous / next cut</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd></div>
-      <div><dt>Set in / out point</dt><dd><kbd>I</kbd> <kbd>O</kbd></dd></div>
-      <div><dt>Split at playhead</dt><dd><kbd>Ctrl B</kbd> or <kbd>S</kbd></dd></div>
-      <div><dt>Remove left / right of the playhead</dt><dd><kbd>Q</kbd> <kbd>W</kbd></dd></div>
-      <div><dt>Freeze the frame at the playhead</dt><dd><kbd>F</kbd></dd></div>
-      <div><dt>Previous / next keyframe</dt><dd><kbd>[</kbd> <kbd>]</kbd></dd></div>
-      <div><dt>Add / remove a marker</dt><dd><kbd>M</kbd></dd></div>
-      <div><dt>Record your voice / stop</dt><dd><kbd>R</kbd></dd></div>
-      <div><dt>Remove selected clip</dt><dd><kbd>Delete</kbd></dd></div>
-      <div><dt>Import media</dt><dd><kbd>Ctrl I</kbd></dd></div>
-      <div><dt>Select multiple sources</dt><dd><kbd>Ctrl + click</kbd></dd></div>
-      <div><dt>Zoom preview</dt><dd><kbd>Wheel</kbd> over the preview</dd></div>
+      <div><dt>Add to the selection</dt><dd><kbd>Ctrl</kbd> + click or drag</dd></div>
+      <div><dt>Choose one item of a group</dt><dd><kbd>Alt</kbd> + click or drag</dd></div>
+      <div><dt>Move the picture inside a clip (slip)</dt><dd><kbd>Shift</kbd> + drag the clip</dd></div>
+      <div><dt>Move a cut between two clips (roll)</dt><dd><kbd>Shift</kbd> + drag the edge</dd></div>
+      <div><dt>Move in the preview without snapping</dt><dd><kbd>Ctrl</kbd> + drag</dd></div>
+      <div><dt>Zoom timeline around playhead</dt><dd><kbd>Ctrl</kbd> + wheel</dd></div>
+      <div><dt>Scroll timeline left / right</dt><dd><kbd>Alt</kbd> + wheel</dd></div>
+      <div><dt>Zoom preview</dt><dd>Wheel over the preview</dd></div>
       <div><dt>Pan zoomed preview</dt><dd>Drag the picture</dd></div>
-      <div><dt>Zoom timeline around playhead</dt><dd><kbd>Ctrl + wheel</kbd></dd></div>
-      <div><dt>Scroll timeline left / right</dt><dd><kbd>Alt + wheel</kbd></dd></div>
-      <div><dt>Save project</dt><dd><kbd>Ctrl S</kbd></dd></div>
-      <div><dt>Undo / redo</dt><dd><kbd>Ctrl Z</kbd> <kbd>Ctrl Shift Z</kbd></dd></div>
+      <div><dt>Select multiple sources</dt><dd><kbd>Ctrl</kbd> + click</dd></div>
     </dl>
+    <div class="shortcuts-foot"><p class="setting-note" id="shortcuts-note" role="status"></p><button class="button secondary" id="shortcuts-reset" type="button">Reset all</button></div>
   </dialog>
 
   <dialog id="claude-dialog">

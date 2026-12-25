@@ -21,11 +21,12 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
     To lower music under speech use lower_under_speech.
 - change: id plus any of the fields above. source_in and source_out trim a clip.
 - remove: ids: [...], [move_others].
-- split: id, at.
+- split: id, at. The cut lands on the nearest whole frame. Sound that is linked to the picture is cut with it.
+- group: ids. The items move together from then on, such as a title and its card. ungroup: ids. Items with the same group in get_project belong together, and sound taken out of a video is grouped with its picture: move or trim both, or neither.
 - freeze: at, length. Holds the frame at that moment of the main video. To hold the last frame of a shot, give a time just before its cut, not the cut itself. Everything after it moves along.
 - lower_under_speech: id (the music), speech: [[start, end], ...] on the timeline, as analyze gives it for the whole project (leave out what comes from the music itself, see the item column), [to 0-1 (part of its volume, 0.25 when left out)], [fade (seconds, 0.3)]. Makes ordinary volume points, which the user can move.
 - set_markers: [times: [...]] the user's marks on the ruler, [beats: [...]]. Each list replaces the old one of its kind. Read markers and beats in get_project: a marker is often the user pointing at the place they mean.
-- set_canvas: [width, height], [background: "#rrggbb" or "blur"].
+- set_canvas: [width, height], [background: "#rrggbb" or "blur"], [fps: 24, 25, 30, 50 or 60, only when the user asks].
 - set_transition: after (id of a main clip), kind (null removes it), [duration]. Needs no spare footage: a clip without any holds its first or last frame.
 - set_caption_look: look, [clear_own_looks]. The look of every caption without its own.
 - set_track: track, [name], [hidden], [muted], [volume 0-3 (for every item on it)], [below or above: another track]. Any kind of track can go anywhere. A picture covers the text on the tracks below it, so text can stand behind a cut-out or a smaller picture. Filters and effects do not change text. Captions always stay on top.

@@ -23,7 +23,7 @@ const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
-const { audioStems, exportSizes, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows } = require('../renderer/project-model.js');
+const { audioStems, exportSizes, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows, projectRate } = require('../renderer/project-model.js');
 const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
@@ -43,7 +43,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -753,7 +753,7 @@ async function writeMovie({ project, used, options, file: destination, signal, a
     size: exportSizes.includes(options?.size) ? options.size : 'source',
     format: Object.hasOwn(exportFormats, options?.format ?? '') ? options.format : 'mp4',
     range: options?.range && { from, to },
-    fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : 30,
+    fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : projectRate(project, used),
     quality: options?.quality, loudnessTarget: options?.loudness === false ? undefined : -14, advance
   });
   recentOutputs.add(destination);
@@ -1084,6 +1084,16 @@ function connect() {
   });
   handle('captions:cancel', () => captionJob?.abort());
   handle('captions:presets', captionPresets);
+  handle('captions:read', async () => {
+    const result = await dialog.showOpenDialog(window, { title: 'Load captions', filters: [{ name: 'Subtitle files', extensions: ['srt', 'vtt'] }], properties: ['openFile'] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    const file = result.filePaths[0];
+    if ((await fs.stat(file)).size > 10e6) throw new Error('This file is too large for captions.');
+    const cues = subtitles.parse(subtitles.decode(await fs.readFile(file)));
+    if (!cues.length) throw new Error(`No captions with times were found in ${path.basename(file)}.`);
+    if (cues.length > 20000) throw new Error('This file has more than 20,000 captions.');
+    return cues;
+  });
   handle('captions:save', async (projectData) => {
     const project = validatedProject(projectData, assets);
     const { duration } = evaluate(project);

@@ -79,6 +79,22 @@ The **Adjustment** filter is a layer without a look of its own. It has the same 
 - Use **Ctrl + mouse wheel** over the timeline, the zoom slider, or **+** and **−** to zoom around the playhead. Click **Fit** to see the whole timeline.
 - Use a horizontal scroll gesture or **Alt + mouse wheel** over the timeline to move left and right.
 
+## Working with several items
+
+- Drag from an empty place over the items, or **Ctrl**+click them. Then drag one, and all of them move with the same spacing. Clips of the main video move as one block. Drag an edge, and every selected item that starts or ends at the same moment gets the same new edge.
+- **Ctrl+G** groups the selected items, so a click on one selects all. **Alt**+click chooses one item alone. **Ctrl+Shift+G** ungroups them. Captions move with a selection but do not stay in groups.
+- **Detach audio** links the sound to its picture. Moving, cutting, trimming, freezing or changing the speed keeps them in step, also when something before them changes. To make the sound start earlier or later than the picture, use **Alt**+drag on its edge.
+- **Shift**+drag inside a clip shows an earlier or later part of it in the same place. **Shift**+drag on an edge moves the cut between two neighbours, and nothing else moves.
+- **A** selects everything after the playhead and **Ctrl+A** everything. To close a gap, right-click it, or put the playhead in it and press **Shift+Delete**.
+
+## Frames, guides and scopes
+
+- A project has one frame rate, for cuts, steps, the time display and the export. It follows your first video. The button with the format under the preview changes it. The last number of the time counts frames.
+- **J**, **K** and **L** play backwards, stop and play. Press **J** or **L** again for 2× and 4×. Backwards there is no sound.
+- The grid button above the preview shows what the buttons of Instagram Reels, TikTok and YouTube Shorts cover, thirds and the center. The apps do not publish exact numbers, so the areas are approximate. Pictures and texts you drag hold on to the edges, the center and these lines. Hold **Ctrl** to move freely. Guides are never in the export.
+- The button beside it shows **color scopes** for the finished picture under the playhead. **Brightness** goes from black at 0 to white at 100, from left to right as in the picture. **RGB** shows the three colors side by side. **Color** shows which colors there are and how strong, and skin of every shade lies along the line.
+- **Shortcuts**, at the bottom right, lists every key. Click a key to change it.
+
 ## Edit with AI
 
 Claude or GPT can work on the project that is open in Cutroom: read it, look at frames, and add captions, sounds, zooms, color, text, graphics and cards. Everything they add is a normal item on the timeline with a small orange dot. You can move, change, delete or undo it like your own. Both ways below are optional. Cutroom works fully without them.
@@ -168,7 +184,7 @@ Open **Appearance** to change the selected caption's alignment, scale, font, col
 
 Enable **Highlight spoken words** in **Appearance** and save the look as a named preset to reuse it in other projects. Use **Find** and **Replace all** in **Text & timing** to correct repeated text. Regenerate captions when you want fresh word timings.
 
-Use **Regenerate** after changing cuts that affect speech timing. **Burn captions into the video** preserves each caption's appearance in the exported MP4. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
+Use **Regenerate** after changing cuts that affect speech timing. **Burn captions into the video** preserves each caption's appearance in the exported MP4. **Load SRT or VTT** replaces the captions with the ones from a file, also from older Arabic files. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
 
 ## Reading aloud and translating
 

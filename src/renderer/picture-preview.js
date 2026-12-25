@@ -2,7 +2,7 @@ import { createPainter } from './picture-painter.js';
 import { sourceAfter, speedAt, continues, defaultTransform, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
 
 // Moves and scales the selected picture on the preview, or its mask while the mask settings are open.
-export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel }) {
+export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel, guides }) {
   const overlay = document.getElementById('picture-controls');
   const box = document.getElementById('picture-box');
   const grip = document.getElementById('picture-move');
@@ -65,6 +65,15 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
       x: bound(transform.x + (event.clientX - x) / rect.width, -2, 2),
       y: bound(transform.y + (event.clientY - y) / rect.height, -2, 2) }
       : { ...transform, scale: bound(transform.scale * Math.hypot(event.clientX - centerX, event.clientY - centerY) / radius, 0.05, 4) };
+    if (kind === 'move') {
+      // The outline of the picture holds on to the edges, the center and the guides. Ctrl moves freely.
+      const { asset, width, height } = active;
+      const g = pictureGeometry(dragging.next, asset.width, asset.height, width, height);
+      const [cos, sin] = [Math.abs(Math.cos(g.angle)), Math.abs(Math.sin(g.angle))];
+      const [halfWide, halfHigh] = [(g.w * cos + g.h * sin) / 2, (g.w * sin + g.h * cos) / 2];
+      const by = guides.snap({ left: (g.x - halfWide) / width, right: (g.x + halfWide) / width, top: (g.y - halfHigh) / height, bottom: (g.y + halfHigh) / height }, rect, event.ctrlKey);
+      dragging.next = { ...dragging.next, x: bound(dragging.next.x + by.x, -2, 2), y: bound(dragging.next.y + by.y, -2, 2) };
+    }
     paint(dragging.next);
     draft(entry, dragging.next);
   });
@@ -72,6 +81,7 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     if (dragging?.id !== event.pointerId) return;
     const { entry, next, mask } = dragging;
     dragging = undefined;
+    guides.letGo();
     if (event.type === 'pointerup' && next) (mask ? finishMask : finish)(entry, next);
     else cancel();
     refresh();
@@ -109,6 +119,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   let height = 1080;
   let background;
   let copying = false;
+  let pace = 1;
 
   // The copy keeps the graphics chip busy, so the picture on screen goes first.
   async function firstPicture() {
@@ -172,6 +183,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       const presented = () => {
         if (!valid()) return;
         player.presented = true;
+        player.waiting = false;
         if (!moving) draw();
         element.requestVideoFrameCallback(presented);
       };
@@ -309,9 +321,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
         : Math.max(extend || early ? 0 : clip.in, Math.min(exact, extend ? Infinity : clip.out - 0.0001, element.duration - 0.0001));
       // A player that started a little late catches up while it is still unseen.
       const speed = frozen ? 1 : speedAt(clip, target);
-      const rate = Math.min(16, speed * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1));
+      const rate = Math.min(16, speed * pace * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1));
       if (element.playbackRate !== rate) element.playbackRate = rate;
-      if (mustJump(element, target, running && (early || !element.paused) ? 0.12 * Math.max(1, speed) : 0.002, playing)) element.currentTime = target;
+      if (mustJump(element, target, running && (early || !element.paused) ? 0.12 * Math.max(1, speed * pace) : 0.002, playing)) { element.currentTime = target; player.waiting = true; }
       if (running && element.paused) element.play().catch(() => {});
     }
     for (const id of players.keys()) if (!needed.has(id)) release(id);
@@ -319,6 +331,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   }
 
   return {
+    setPace(value) { pace = value; },
+    // Whether a picture that was asked for is not on screen yet.
+    get waiting() { return [...players.values()].some((player) => player.waiting && !player.failed); },
     setTimeline(next, registry, w, h, end, edits = [], fill = undefined, texts = []) {
       titles = texts;
       entries = next;

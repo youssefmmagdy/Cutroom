@@ -61,6 +61,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     players.delete(player.entry.clip.id);
   }
 
+  let pace = 1;
   function sync(player, seek = false) {
     const { element, entry } = player;
     const inside = position >= entry.start && position < entry.end;
@@ -72,9 +73,9 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     if (element.readyState < HTMLMediaElement.HAVE_METADATA) return;
     const target = early ? sourceAfter(entry.clip, -Math.min(early, entry.start - position)) : Math.max(entry.clip.in, sourceAt(entry, position));
     const speed = speedAt(entry.clip, target);
-    const rate = Math.min(16, speed * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1));
+    const rate = Math.min(16, speed * pace * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1));
     if (element.playbackRate !== rate) element.playbackRate = rate;
-    const tolerance = seek || element.paused && !(early && running) ? 0.005 : 0.12 * Math.max(1, speed);
+    const tolerance = seek || element.paused && !(early && running) ? 0.005 : 0.12 * Math.max(1, speed * pace);
     if (mustJump(element, target, tolerance, moving && !seek)) element.currentTime = target;
     if (running && element.paused && !element.ended) element.play().catch(() => {});
   }
@@ -159,6 +160,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   }
 
   return {
+    setPace(value) { pace = value; },
     setTimeline(nextEntries, nextAssets) {
       for (const player of players.values()) release(player);
       entries = nextEntries;

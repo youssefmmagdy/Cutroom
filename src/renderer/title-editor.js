@@ -3,7 +3,7 @@ import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer
 
 const $ = (id) => document.getElementById(id);
 
-export function createTitleEditor({ selection, update, edit, now, select, pause, invalid, shiftOf }) {
+export function createTitleEditor({ selection, update, edit, now, select, pause, invalid, shiftOf, guides }) {
   const settings = $('title-settings');
   const overlay = $('title-overlay');
   const text = $('title-text');
@@ -154,13 +154,15 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const { width, height } = overlay.getBoundingClientRect();
     if (!width || !height) return;
     const { clip } = entry;
-    drag = { id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
+    drag = { box: guides.boxOf(block, overlay), id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
     overlay.setPointerCapture(event.pointerId);
   });
   overlay.addEventListener('pointermove', (event) => {
     if (drag?.id !== event.pointerId) return;
-    const { layout, x, y, width, height, free } = drag;
-    const place = { x: layout.x + (event.clientX - x) * 100 / width, y: layout.y + (event.clientY - y) * 100 / height };
+    const { layout, x, y, width, height, free, box } = drag;
+    const [right, down1] = [(event.clientX - x) / width, (event.clientY - y) / height];
+    const by = guides.snap({ left: box.left + right, right: box.right + right, top: box.top + down1, bottom: box.bottom + down1 }, { width, height }, event.ctrlKey);
+    const place = { x: layout.x + (right + by.x) * 100, y: layout.y + (down1 + by.y) * 100 };
     // A text that moves can go anywhere, a still one stays inside the picture.
     const { x: across, y: down } = free ? { x: Math.max(-100, Math.min(200, place.x)), y: Math.max(-100, Math.min(200, place.y)) } : normalizeCaptionLayout({ ...layout, ...place });
     drag.next = { x: across, y: down };
@@ -170,6 +172,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     if (drag?.id !== event.pointerId) return;
     const { next } = drag;
     drag = undefined;
+    guides.letGo();
     showTime(shownAt);
     if (event.type === 'pointerup' && next) edit(next);
   }

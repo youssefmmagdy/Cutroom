@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   removeRecent: (id) => ipcRenderer.invoke('project:remove', id),
   generateCaptions: (project, language) => ipcRenderer.invoke('captions:run', project, language),
   cancelCaptions: () => ipcRenderer.invoke('captions:cancel'),
+  readSubtitles: () => ipcRenderer.invoke('captions:read'),
   saveSubtitles: (project) => ipcRenderer.invoke('captions:save', project),
   captionPresets: (action, name, appearance) => ipcRenderer.invoke('captions:presets', action, name, appearance),
   onCaptionProgress: (callback) => listen('captions:progress', callback),

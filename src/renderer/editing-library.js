@@ -30,6 +30,7 @@ const library = {
       card('auto', 'Auto captions', 'Choose a language and generate', 'wave'),
       card('manual', 'Add caption', 'Insert at the playhead', 'plus'),
       card('appearance', 'Appearance', 'Style captions and save presets', 'sliders'),
+      card('load-srt', 'Load SRT or VTT', 'Replace the captions with a file', 'plus'),
       card('srt', 'Save SRT', 'Export timed subtitles', 'export')
     ] },
   effects: { title: 'Effects', looks: true, hint: 'Click to add at the playhead, or drag to the timeline. An effect changes every video row below it.' },

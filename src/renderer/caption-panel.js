@@ -5,7 +5,7 @@ import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer
 const $ = (id) => document.getElementById(id);
 
 export function createCaptionPanel({ bridge, project, commit, commitCaptionInput, seek, flash, message, duration, canGenerate,
-  parseTime, formatTime, updateInspector, updateTrack, aspect }) {
+  parseTime, formatTime, updateInspector, updateTrack, aspect, guides }) {
   const panel = $('caption-panel');
   const list = $('caption-list');
   const editor = $('caption-edit');
@@ -247,6 +247,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     if (!drag) return;
     const { id } = drag;
     drag = null;
+    guides.letGo();
     if (frame.hasPointerCapture(id)) frame.releasePointerCapture(id);
     overlay.classList.remove('dragging');
     if (save && draft) saveAppearance();
@@ -282,16 +283,17 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     select(target.closest('[data-cue]').dataset.cue, false);
     seek(previewTime);
     const anchor = (editingCue?.appearance ?? defaults).layout;
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor, box: guides.boxOf(target, frame) };
     frame.setPointerCapture(event.pointerId);
     overlay.classList.add('dragging');
   });
   document.addEventListener('pointermove', (event) => {
     if (event.pointerId !== drag?.id) return;
     if (!(event.buttons & 1)) { endDrag(); return; }
-    const { x, y, width, height, anchor } = drag;
-    previewAppearance({ layout: { ...anchor, x: anchor.x + 100 * (event.clientX - x) / width,
-      y: anchor.y + 100 * (event.clientY - y) / height } });
+    const { x, y, width, height, anchor, box } = drag;
+    const [right, down] = [(event.clientX - x) / width, (event.clientY - y) / height];
+    const by = guides.snap({ left: box.left + right, right: box.right + right, top: box.top + down, bottom: box.bottom + down }, { width, height }, event.ctrlKey);
+    previewAppearance({ layout: { ...anchor, x: anchor.x + 100 * (right + by.x), y: anchor.y + 100 * (down + by.y) } });
   });
   document.addEventListener('pointerup', (event) => { if (event.pointerId === drag?.id) endDrag(true); });
   document.addEventListener('pointercancel', (event) => { if (event.pointerId === drag?.id) endDrag(); });
@@ -605,6 +607,17 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     if (!selection || busy) return;
     const current = project();
     commit({ ...current, captions: current.captions.filter((cue) => cue.id !== selection) });
+  });
+  $('caption-import').addEventListener('click', async () => {
+    try {
+      const cues = await bridge.readSubtitles();
+      if (!cues) return;
+      const current = project();
+      const captions = cues.map((cue) => ({ ...cue, id: crypto.randomUUID() }));
+      commit({ ...current, captions });
+      const late = captions.filter(({ start }) => start >= duration()).length;
+      flash(`Loaded ${captions.length} ${captions.length === 1 ? 'caption' : 'captions'}.${current.captions.length ? ' Ctrl+Z brings back the old ones.' : ''}${late ? ` ${late} ${late === 1 ? 'starts' : 'start'} after the end of the video and will not show.` : ''}`);
+    } catch (error) { feedback(message(error), true); }
   });
   $('caption-srt').addEventListener('click', async () => {
     try { if (await bridge.saveSubtitles(project())) flash('SRT saved.'); }
