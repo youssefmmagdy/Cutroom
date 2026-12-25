@@ -165,6 +165,20 @@ export function createTimeline(callbacks) {
     content.style.setProperty('--grid-px', `${major * pixels}px`);
   }
 
+  function renderMarks() {
+    $('ruler-marks').replaceChildren(...state.markers.map(({ time, beat }) => {
+      const flag = node('button', beat ? 'ruler-mark beat' : 'ruler-mark');
+      flag.type = 'button';
+      flag.tabIndex = -1;
+      flag.style.left = `${xAt(time)}px`;
+      flag.title = beat ? 'Beat' : 'Marker. Double-click removes it';
+      flag.addEventListener('pointerdown', (event) => event.stopPropagation());
+      flag.addEventListener('click', () => callbacks.seek(clamp(time, 0, duration)));
+      flag.addEventListener('dblclick', () => callbacks.removeMarker(time));
+      return flag;
+    }));
+  }
+
   function makeClip(entry) {
     const { clip, start, end, track } = entry;
     const asset = state.assets.get(clip.assetId);
@@ -304,6 +318,7 @@ export function createTimeline(callbacks) {
     sheetWidth = Math.max(viewportWidth(), Math.ceil(xAt(duration) + Math.max(origin * 2, viewportWidth() * 0.18)));
     content.style.width = `${sheetWidth}px`;
     renderRuler();
+    renderMarks();
     lanes.replaceChildren(...evaluated.map(({ track, items }) => {
       const lane = node('div', `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`);
       lane.dataset.lane = track.id;
@@ -382,6 +397,7 @@ export function createTimeline(callbacks) {
     if (dragging?.cue) points.push(...dragging.captions.filter(({ id }) => id !== excludeId).flatMap(({ start, end }) => [start, end]));
     points.push(0);
     if (excludeId) points.push(state.time);
+    points.push(...state.markers.map((mark) => mark.time));
     let nearest = time;
     let distance = 7 / pixels;
     for (const point of points) {

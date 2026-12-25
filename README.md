@@ -4,7 +4,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.11.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.12.0-x64.exe**, then open Cutroom from the Start menu.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media and caption engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -38,7 +38,8 @@ Click an item on the timeline and its settings open at the top right, sorted int
 - **Mask** shows one part of the picture: split, strip, circle, rectangle, heart, or star. Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead.
 - **Cutout** removes a green or blue screen. It cannot cut a person out of an ordinary background.
 - **Blend** (in Basic) sets how a picture mixes with the rows below it.
-- **Animation** sets how a clip or a text comes in and goes out.
+- **Animation** sets how a clip or a text comes in and goes out. **Repeat** adds a small movement that goes on: pulse, sway, float, turn, and more.
+- **Adjust** has sliders for light, contrast, highlights, shadows, color, tint, fade, sharpness, vignette and grain. **Auto adjust** measures the picture and sets them. Double-click a slider to reset it.
 
 ## Selecting and navigating
 
@@ -82,13 +83,18 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 
 ## Text, transitions, and adjustments
 
-- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. Drag the text into position in the preview.
-- **Stickers** has several hundred emoji, words in English and Arabic, and symbols, in groups with a search. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
-- Click the transition marker between two main-track clips to choose **Dissolve** or **Fade through black**. Dissolves use available source footage beyond the cut. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
-- Select a picture clip to drag its position and resize it in the preview. Use **Transform keyframes** to animate position, scale, and opacity. Use **Color** to adjust a clip's brightness, contrast, saturation, and warmth.
+- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview.
+- **Stickers** has over 700 stickers in groups with a search: moving ones, drawn arrows, circles and speech bubbles in six colors, emoji, words in English and Arabic, and symbols. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
+- **Transitions** has 35 kinds with moving pictures. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
+- The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
+- Select a picture clip to drag its position and resize it in the preview. Use **Transform keyframes** to animate position, scale, and opacity.
 - Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
+- The **Reverse** button plays a clip backwards. Press it again to turn the clip back. Clips can be up to 10 minutes long.
+- Press **M** to add or remove a marker at the playhead. Clips snap to markers. With music selected, **Mark the beats** puts a small marker on every beat.
+- Press **R** or the microphone button to record your voice while the video plays. Press it again to stop. The recording lands on an audio row.
 - The **Zoom** effect moves in on a point you drag in the preview. At its end it zooms back out the same way. Set how strong it is and how long each way takes. **Zoom back** at 0 keeps the zoom until the end.
 - **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part.
+- **Sound effect**, under **Clip audio**, changes a voice: deep, high, robot, telephone, echo, and more. **Even volume** and **Clearer speech** help quiet recordings.
 - **Clean up voice**, under **Clip audio**, lowers hum and hiss and evens the level. Use it for speech, not for music.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.

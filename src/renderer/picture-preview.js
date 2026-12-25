@@ -297,7 +297,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       const extend = crossing.includes(entry);
       const frozen = clip.freeze !== undefined;
       const early = !extend && time < entry.start && override?.entry.clip.id !== clip.id ? rollIn(entry) : 0;
-      const running = playing && !frozen && (extend || time >= entry.start - early && time < entry.end);
+      // Past the ends of its source a clip holds its first or last frame.
+      const held = extend && (sourceAt(entry, time) < 0 || sourceAt(entry, time) > element.duration - 0.01);
+      const running = playing && !frozen && !held && (extend || time >= entry.start - early && time < entry.end);
       if (!running) element.pause();
       const exact = override?.entry.clip.id === clip.id ? override.sourceTime
         : early ? clip.in - Math.min(early, entry.start - time) * clipSpeed(clip) : sourceAt(entry, time);

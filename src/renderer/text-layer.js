@@ -1,4 +1,22 @@
-import { captionHighlight, captionPlacement, captionStyles, textMotion, textRuns, textState } from './caption-styles.js';
+import { captionFonts, captionHighlight, captionPlacement, captionStyles, installedFonts, textMotion, textRuns, textState } from './caption-styles.js';
+
+// The font lists: the ones that suit captions first, then everything else on this computer.
+export function fillFonts(select, chosen = select.value) {
+  const group = (label, names) => {
+    const part = Object.assign(document.createElement('optgroup'), { label });
+    part.append(...names.map((name) => { const option = new Option(name, name); option.style.fontFamily = `"${name}"`; return option; }));
+    return part;
+  };
+  const others = [...installedFonts].filter((name) => !captionFonts.includes(name)).sort((a, b) => a.localeCompare(b));
+  select.replaceChildren(group('Suggested', captionFonts), ...(others.length ? [group('On this computer', others)] : []));
+  chooseFont(select, chosen);
+}
+
+export function chooseFont(select, name) {
+  if (!name) return;
+  if (![...select.options].some(({ value }) => value === name)) select.add(new Option(`${name} (not on this computer)`, name));
+  select.value = name;
+}
 
 export function paintStyle(element, appearance) {
   const style = captionStyles[appearance.style];
@@ -12,11 +30,19 @@ export function paintStyle(element, appearance) {
   set('font', `"${appearance.font}"`);
   set('font-style', appearance.italic ? 'italic' : 'normal');
   set('line', style.lineHeight ?? 1.2);
-  set('outline', appearance.outline ?? style.outline);
+  set('outline', style.hollow ? appearance.color : appearance.outline ?? style.outline);
   set('weight', appearance.bold ? style.weight ?? 700 : 400);
   set('stroke', `${(appearance.stroke ?? style.stroke) * 2}em`);
-  set('shadow', `${style.shadow}em`);
-  set('blur', `${style.blur ?? style.shadow}em`);
+  const outline = appearance.outline ?? style.outline;
+  set('shade', style.hollow ? 'none' : style.glow ? [0.04, 0.12, 0.3, 0.6].map((blur) => `0 0 ${blur}em ${outline}`).join(', ')
+    : style.layers ? style.layers.map(([x, y, blur, color]) => `${x}em ${y}em ${blur}em ${color === 'outline' ? outline : color}`).join(', ')
+      : `0 ${style.shadow}em ${style.blur ?? style.shadow}em #0f1214b8`);
+  const gradient = style.gradient && appearance.color === style.color;
+  set('gradient', gradient ? `linear-gradient(${style.gradient})` : 'none');
+  set('spacing', appearance.spacing ? `${appearance.spacing}em` : 'normal');
+  properties.opacity = appearance.opacity ?? '';
+  element.classList.toggle('caption-gradient', Boolean(gradient));
+  element.classList.toggle('caption-hollow', Boolean(style.hollow));
   set('padding', `${style.box?.padding ?? 0}em`);
   set('radius', `${style.box?.radius ?? 0}em`);
   const alpha = style.box ? Math.round(255 * style.box.opacity).toString(16).padStart(2, '0') : '';
@@ -32,6 +58,8 @@ export function paintTextPosition(element, layout) {
   element.style.setProperty('--caption-y', `${layout.y}%`);
   element.style.setProperty('--caption-offset-y', { top: '0%', middle: '-50%', bottom: '-100%' }[vertical]);
   element.style.setProperty('--caption-align', horizontal);
+  element.style.setProperty('--caption-angle', `${layout.angle ?? 0}deg`);
+  element.style.setProperty('--caption-origin', `${horizontal} ${{ top: '0%', middle: '50%', bottom: '100%' }[vertical]}`);
 }
 
 // A line with any Arabic or Hebrew reads right to left, even when it opens with a number or an English name.
@@ -84,10 +112,16 @@ export function createTextBlock() {
         return span;
       }));
     }
-    const { entering, animation } = state;
-    const { scale, shift } = textMotion(animation, entering);
-    motion.style.opacity = entering < 1 ? entering : '';
-    motion.style.transform = entering === 1 ? '' : `translateY(${shift}em) scale(${scale})`;
+    if (state.entering === 1 && !state.turn) {
+      motion.style.opacity = motion.style.transform = motion.style.filter = '';
+      return;
+    }
+    const { scale, wide, x, y, angle, blur, opacity } = textMotion(state);
+    // The block itself may stand at an angle. The way it comes in is measured on the screen, so that angle is taken back.
+    const lean = (appearance.layout.angle ?? 0) * Math.PI / 180;
+    motion.style.opacity = opacity;
+    motion.style.filter = blur ? `blur(${blur}em)` : '';
+    motion.style.transform = `translate(${x * Math.cos(lean) + y * Math.sin(lean)}em, ${y * Math.cos(lean) - x * Math.sin(lean)}em) rotate(${angle}rad) scale(${scale * wide}, ${scale})`;
   }
 
   return { element, motion, ink, paint, paintState };

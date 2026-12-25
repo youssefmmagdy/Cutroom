@@ -66,7 +66,7 @@ test('title timing and transition limits follow track edits', () => {
   const assets = new Map([['a', { duration: 2.25 }], ['b', { duration: 4 }]]);
   const edit = { from: 'a', to: 'b', kind: 'dissolve', duration: 1 };
   const result = transitionWindows({ tracks, transitions: [edit] }, assets)[0];
-  assert.deepEqual([result.start, result.cut, result.end], [1.75, 2, 2.25]);
+  assert.deepEqual([result.start, result.cut, result.end], [1.5, 2, 2.5]); // a clip without spare footage holds its first or last frame
   assert.equal(evaluate({ tracks }).duration, 6);
   assert.equal(evaluate({ tracks }).titles[0].text, 'Hello');
   assert.equal(evaluate({ tracks: [{ ...titles, hidden: true }, tracks[1]] }).titles.length, 0);

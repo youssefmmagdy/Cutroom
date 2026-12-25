@@ -1,5 +1,5 @@
-import { captionAnimations, captionExits, captionFonts, captionStyles, normalizeCaptionAppearance } from './caption-styles.js';
-import { createTextBlock, paintStyle, paintTextPosition } from './text-layer.js';
+import { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance } from './caption-styles.js';
+import { chooseFont, createTextBlock, fillFonts, paintStyle, paintTextPosition } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,7 +35,12 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
   }
   for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
   for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
-  for (const family of captionFonts) font.add(new Option(family, family));
+  fillFonts(font);
+  const loop = $('title-loop');
+  const loopTime = $('title-loop-time');
+  const angle = $('title-angle');
+  loop.add(new Option('None', ''));
+  for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
   const blocks = new Map();
   let timeline = [];
   let drag;
@@ -48,7 +53,7 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     const appearance = normalizeCaptionAppearance(clip.appearance);
     if (text !== document.activeElement || text.dataset.clip !== clip.id) text.value = clip.text;
     text.dataset.clip = clip.id;
-    font.value = appearance.font;
+    chooseFont(font, appearance.font);
     color.value = appearance.color;
     scale.value = appearance.layout.scale;
     for (const button of styles.children) button.setAttribute('aria-pressed', String(button.dataset.style === appearance.style));
@@ -56,6 +61,16 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     exit.value = appearance.exit ?? 'none';
     accent.value = appearance.accent ?? appearance.color;
     const boxed = captionStyles[appearance.style].box;
+    $('title-outline').value = appearance.outline ?? captionStyles[appearance.style].outline;
+    $('title-stroke').value = Math.round((appearance.stroke ?? captionStyles[appearance.style].stroke) * 1000) / 10;
+    $('title-spacing').value = Math.round((appearance.spacing ?? 0) * 100);
+    $('title-opacity').value = Math.round((appearance.opacity ?? 1) * 100);
+    $('title-bold').checked = appearance.bold;
+    $('title-italic').checked = appearance.italic;
+    angle.value = appearance.layout.angle ?? 0;
+    loop.value = appearance.loop?.kind ?? '';
+    loopTime.disabled = !appearance.loop;
+    loopTime.value = appearance.loop?.duration ?? 1;
     box.disabled = !boxed;
     box.value = appearance.box ?? boxed?.color ?? '#000000';
   }
@@ -80,6 +95,9 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     }
   }
 
+  const valueOf = (field) => field.type === 'checkbox' ? field.checked : field.dataset.percent === undefined ? field.value
+    : Number.isFinite(field.valueAsNumber) ? field.valueAsNumber / 100 : undefined;
+
   function change(event) {
     const entry = selection();
     if (!entry || entry.track.locked) return;
@@ -90,7 +108,10 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
       else { text.value = clip.text; invalid('Enter some text.'); }
     } else {
       const next = event.target === scale ? { layout: { ...appearance.layout, scale: scale.valueAsNumber } }
-        : { [event.target.dataset.look]: event.target.value };
+        : event.target === angle ? { layout: { ...appearance.layout, angle: angle.valueAsNumber || 0 } }
+          : event.target === loop ? { loop: { kind: loop.value } }
+            : event.target === loopTime ? { loop: { ...appearance.loop, duration: loopTime.valueAsNumber } }
+              : { [event.target.dataset.look]: valueOf(event.target) };
       update(clip, { appearance: normalizeCaptionAppearance({ ...appearance, ...next }) });
     }
   }
@@ -143,5 +164,5 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
     if (event.target.closest('[data-title]')) event.stopPropagation();
   });
 
-  return { render, showTime, setTimeline(titles) { timeline = titles; } };
+  return { render, showTime, refreshFonts: () => fillFonts(font), setTimeline(titles) { timeline = titles; } };
 }

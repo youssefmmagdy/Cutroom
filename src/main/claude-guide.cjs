@@ -5,20 +5,23 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
 - add_filter: preset, start, end, [intensity 0-1], [track]. A color look over every video track below it.
 - add_effect: preset, start, end, [intensity], [zoom], [track]. For "zoom": zoom: {from, to (1 = full frame), x, y (0-1, the point to zoom on), ramp (seconds to get there; 0 = slow drift over the whole item), release (seconds to zoom back out before the item ends; the same as ramp when left out; 0 = stay zoomed, for example up to a cut)}.
 - add_sound: sound (a library sound or an asset id), start, [end], [source_in], [volume 0-3], [fade_in], [fade_out], [track].
-- add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [clean_voice: true (less hum and hiss, even level; speech only)], [muted], [speed], [fade_in], [fade_out], [color], [mask], [blend], [cutout], [enter], [leave], [track], [move_others].
+- add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [clean_voice: true (less hum and hiss, even level; speech only)], [voice_effect: deep, echo, phone and more; null removes it], [muted], [speed], [fade_in], [fade_out], [color], [mask], [blend], [cutout], [enter], [leave], [repeat], [track], [move_others].
   mask: {shape, x, y (the middle, as parts of the picture away from its own middle), width, height (parts of the picture), angle, feather 0-1, round 0-1, invert}. Shows one part of the picture. null removes it.
   blend: how the picture mixes with the ones below, for example screen for light on black. cutout: {color: "green" or "blue", strength 0-1} removes a green or blue screen.
-  enter, leave: {kind, duration}. How a clip comes in and goes out.
+  enter, leave: {kind, duration}. How a clip comes in and goes out. repeat: {kind, [duration of one round]} is a small movement that goes on while the clip lasts.
+  color: {brightness, contrast, saturation 0-2 (1 = unchanged), light 0.5-2 (middle tones, 1 = unchanged), warmth, tint, highlights, shadows -1 to 1, fade, sharpen, vignette, grain 0-1}. null resets it.
   animate: [{at, [x], [y], [scale], [opacity]}] moves between points; x and y are parts of the canvas away from its middle.
 - change: id plus any of the fields above. source_in and source_out trim a clip.
 - remove: ids: [...], [move_others].
 - split: id, at.
 - freeze: at, length. Holds the frame at that moment of the main video. To hold the last frame of a shot, give a time just before its cut, not the cut itself. Everything after it moves along.
+- set_markers: [times: [...]] the user's marks on the ruler, [beats: [...]]. Each list replaces the old one of its kind. Read markers and beats in get_project: a marker is often the user pointing at the place they mean.
 - set_canvas: [width, height], [background: "#rrggbb" or "blur"].
-- set_transition: after (id of a main clip), kind (null removes it), [duration].
+- set_transition: after (id of a main clip), kind (null removes it), [duration]. Needs no spare footage: a clip without any holds its first or last frame.
 - set_caption_look: look, [clear_own_looks]. The look of every caption without its own.
 - set_track: track, [name], [hidden], [muted], [below or above: another track]. Any kind of track can go anywhere. A picture covers the text on the tracks below it, so text can stand behind a cut-out or a smaller picture. Filters and effects do not change text. Captions always stay on top.
-look: {style, color, line2_color, animation, exit, size (percent), x, y (percent of the canvas), anchor (the corner or side of the text that sits at x, y), font, bold, italic, stroke, outline, box, line2_size, highlight}.
+look: {style, color, line2_color, animation, exit, size (percent), x, y (percent of the canvas), anchor (the corner or side of the text that sits at x, y), font, bold, italic, stroke, outline, box, line2_size, highlight, rotation (degrees), spacing (between letters, in letter sizes, -0.1 to 1), opacity 0-1, repeat {kind, [duration]} (a movement that goes on; null stops it)}.
+font takes any font installed on the computer by its exact name. Arabic text without letters in that font is drawn with Noto Sans Arabic.
 track takes an id or a name. A name that does not exist makes a new track with that name.
 When the main track gets longer or shorter, later items on other tracks move along unless move_others is false.`;
 
@@ -54,6 +57,7 @@ You and the user work on the same timeline. Their cut and their changes come fir
 - Second language: add_text on its own track, for example track "English", smaller and under the first one. Translate the meaning, one line each, and leave it up longer. Export two files with hide_tracks. Keep the original version.
 
 ## Stickers
+- A drawn mark is a sticker too: add_clip with asset "shape-ring-red" and the like (see drawn_stickers) circles, points at or underlines something. Give it start, end and a transform.
 - An emoji is a sticker: add_text with just the emoji, look.style "plain", look.size about 260 and look.x and look.y for its place. One at a time, next to what it is about.
 
 ## Zooms

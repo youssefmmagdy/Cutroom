@@ -1,4 +1,5 @@
 import { audioGain, clipSpeed, continues, mustJump, readyAhead, rollIn, sourceAt } from './project-model.js';
+import { soundVariant } from './voice-effects.js';
 
 export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   const players = new Map();
@@ -50,10 +51,10 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     if (running && element.paused && !element.ended) element.play().catch(() => {});
   }
 
-  // Cleaned speech has its own file. If that fails, the clip plays its normal sound.
+  // Cleaned speech and voice effects have their own file. If that fails, the clip plays its normal sound.
   function useVoice(player, asset) {
-    const key = `${asset.preview} voice`;
-    if (!proxies.has(key)) proxies.set(key, makeVoice(asset.id));
+    const key = `${asset.preview} ${soundVariant(player.entry.clip)}`;
+    if (!proxies.has(key)) proxies.set(key, makeVoice(asset.id, soundVariant(player.entry.clip)));
     player.voice = true;
     proxies.get(key).then((source) => { if (players.get(player.entry.clip.id) === player) player.element.src = source; })
       .catch(() => { proxies.delete(key); recover(player, asset); });
@@ -86,7 +87,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   }
 
   // The other half of a split goes on with the player that is already running, without a gap.
-  const alike = (a, b) => continues(a, b) && Boolean(a.clip.voice) === Boolean(b.clip.voice) && (a.clip.preservePitch !== false) === (b.clip.preservePitch !== false);
+  const alike = (a, b) => continues(a, b) && soundVariant(a.clip) === soundVariant(b.clip) && (a.clip.preservePitch !== false) === (b.clip.preservePitch !== false);
   function takeOver(entry) {
     const donor = entries.find((other) => players.has(other.clip.id) && (position >= other.end || position < other.start) && (alike(other, entry) || alike(entry, other)));
     if (!donor) return;
@@ -113,7 +114,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     element.addEventListener('error', () => recover(player, asset));
     container.append(element);
     const proxy = proxies.get(asset.preview);
-    if (entry.clip.voice) useVoice(player, asset);
+    if (soundVariant(entry.clip)) useVoice(player, asset);
     else if (proxy) {
       proxy.then((source) => {
         if (players.get(player.entry.clip.id) !== player) return;

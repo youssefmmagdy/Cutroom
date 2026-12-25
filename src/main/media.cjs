@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { audioStems, clipFades, clipLength, clipSpeed, evaluate } = require('../renderer/project-model.js');
+const { soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
 const mediaDirectory = process.resourcesPath && __dirname.includes('app.asar')
   ? path.join(process.resourcesPath, 'ffmpeg')
@@ -172,23 +173,58 @@ async function noiseLevel(asset) {
   return Math.round(Math.min(-32, Math.max(-75, (levels[Math.floor(levels.length * 0.1)] ?? -60) + 4)));
 }
 
-async function cleanVoice(asset) {
-  if (await cached(asset.voice)) return asset.voice;
-  asset.voiceWork ??= (async () => {
-    const temp = `${asset.voice}.${randomUUID()}.m4a`;
+// A finished sound of a file: cleaned, with an effect, or both. The name says which, see `soundVariant`.
+const voiceFile = (asset, variant) => variant === 'clean' ? asset.voice : asset.voice.replace(/\.m4a$/, `-${variant}.m4a`);
+const voiceWork = new Map();
+
+async function finishedVoice(asset, variant) {
+  const file = voiceFile(asset, variant);
+  if (await cached(file)) return file;
+  if (!voiceWork.has(file)) voiceWork.set(file, (async () => {
+    const [first, second] = variant.split('-');
+    const effect = first === 'clean' ? second : first;
+    if (effect && !Object.hasOwn(voiceEffects, effect)) throw new Error('This voice effect does not exist.');
+    const cleaned = first === 'clean' && effect ? await finishedVoice(asset, 'clean') : null;
+    const temp = `${file}.${randomUUID()}.m4a`;
+    const filters = effect ? `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,${voiceEffects[effect][1]}` : voiceFilters(await noiseLevel(asset));
     try {
-      await run(ffmpeg, [...base, ...workload, ...inputs, '-i', asset.file, '-map', `0:${asset.audioIndex}`, '-vn', '-ac', '2',
-        '-af', voiceFilters(await noiseLevel(asset)), '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', temp], { quiet: true });
-      await fs.rename(temp, asset.voice);
+      await run(ffmpeg, [...base, ...workload, ...inputs, '-i', cleaned ?? asset.file, '-map', `0:${cleaned ? 0 : asset.audioIndex}`, '-vn', '-ac', '2',
+        '-af', filters, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', temp], { quiet: true });
+      await fs.rename(temp, file);
     } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
-  })().finally(() => { asset.voiceWork = null; });
-  await asset.voiceWork;
-  return asset.voice;
+  })().finally(() => voiceWork.delete(file)));
+  await voiceWork.get(file);
+  return file;
 }
 
-async function voicePreview(asset) {
-  await cleanVoice(asset);
-  return url(asset, 'voice');
+async function voicePreview(asset, variant) {
+  await finishedVoice(asset, variant);
+  return url(asset, `voice-${variant}`);
+}
+
+// What a frame looks like in a few numbers: how light its middle is, how far dark and light lie apart, how colorful it is,
+// and whether it leans to red (above 0) or blue.
+async function measure(asset, time) {
+  const chunks = [];
+  const at = asset.kind === 'image' ? [] : ['-ss', Math.max(0, Math.min(time, asset.duration - 0.1)).toFixed(3)];
+  await run(ffmpeg, [...base, ...workload, ...inputs, ...at, '-i', asset.file, '-map', `0:${asset.videoIndex ?? 'v:0'}`, '-frames:v', '1',
+    '-vf', 'scale=96:96:flags=area,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { quiet: true, onOutput: (chunk) => chunks.push(chunk) });
+  const data = Buffer.concat(chunks);
+  if (data.length < 3) throw new Error('This frame could not be read.');
+  const levels = [];
+  let [red, blue, colorful] = [0, 0, 0];
+  for (let index = 0; index + 2 < data.length; index += 3) {
+    const [r, g, b] = [data[index] / 255, data[index + 1] / 255, data[index + 2] / 255];
+    levels.push(0.213 * r + 0.715 * g + 0.072 * b);
+    const top = Math.max(r, g, b);
+    colorful += top ? (top - Math.min(r, g, b)) / top : 0;
+    red += r;
+    blue += b;
+  }
+  levels.sort((a, b) => a - b);
+  const part = (portion) => levels[Math.floor((levels.length - 1) * portion)];
+  const sum = levels.reduce((total, level) => total + level, 0) || 1;
+  return { mid: sum / levels.length, spread: part(0.96) - part(0.04), colorful: colorful / levels.length, cast: (red - blue) / sum };
 }
 
 async function thumbnail(asset, cache, sampleDirectory) {
@@ -302,14 +338,18 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
   const batches = Math.ceil(stems.length / batchSize);
   const stereo = 'aformat=sample_rates=48000:sample_fmts=fltp:channel_layouts=stereo';
   const voices = new Map();
-  for (const { voice, assetId } of stems) if (voice && !voices.has(assetId)) voices.set(assetId, await cleanVoice(assets.get(assetId)));
+  for (const clip of stems) {
+    const variant = soundVariant(clip);
+    const key = `${clip.assetId} ${variant}`;
+    if (variant && !voices.has(key)) voices.set(key, await finishedVoice(assets.get(clip.assetId), variant));
+  }
   let previous;
   for (let batch = 0; batch < batches; batch++) {
     const clips = stems.slice(batch * batchSize, (batch + 1) * batchSize);
     const graph = [];
     const sources = clips.flatMap((clip, index) => {
       const asset = assets.get(clip.assetId);
-      const voice = clip.voice && voices.get(clip.assetId);
+      const voice = voices.get(`${clip.assetId} ${soundVariant(clip)}`);
       const samples = Math.round(clipLength(clip) * 48000);
       const delay = Math.round(clip.start * 48000);
       const fades = clipFades(clip);
@@ -347,5 +387,5 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
   return duration;
 }
 
-module.exports = { extensions, audioExtensions, inspect, publicAsset, makePreview, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
+module.exports = { extensions, audioExtensions, inspect, measure, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
   base, ffmpeg, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio };

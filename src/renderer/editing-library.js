@@ -1,11 +1,13 @@
 import { icon } from './icons.js';
-import { effectPresets, filterPresets, transitionKinds } from './project-model.js';
+import { createLookCards } from './look-cards.js';
 import { sounds, soundUrl } from './sound-library.js';
+import { shapeInks, shapes } from './shape-library.js';
 import { stickerGroups } from './sticker-library.js';
 import { normalizeCaptionAppearance } from './caption-styles.js';
 import { paintStyle } from './text-layer.js';
 
-const card = (id, name, detail, glyph, color) => ({ id, name, detail, glyph, color });
+const readable = (name) => name[0].toUpperCase() + name.slice(1);
+const card = (id, name, detail, glyph) => ({ id, name, detail, glyph });
 const library = {
   media: { title: 'Media library' },
   audio: { title: 'Audio library', sections: [true, false].map((music) => ({ heading: music ? 'Music' : 'Sound effects',
@@ -22,8 +24,7 @@ const library = {
   text: { title: 'Text', hint: 'Click to add text at the playhead, or drag it to the timeline. Choose its style at the top right.',
     cards: [card('text', 'Add text', 'At the playhead', 'text')] },
   stickers: { title: 'Stickers', groups: stickerGroups },
-  transitions: { title: 'Transitions', hint: 'Select the outgoing clip on the main track, or move the playhead near a cut.',
-    cards: Object.entries(transitionKinds).map(([id, { name, detail, overlap }]) => card(id, name, detail, overlap ? 'transition' : '=◐')) },
+  transitions: { title: 'Transitions', looks: true, hint: 'Click one for the cut nearest to the playhead, or drag it onto a cut.' },
   captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
     cards: [
       card('auto', 'Auto captions', 'Choose a language and generate', 'wave'),
@@ -31,10 +32,8 @@ const library = {
       card('appearance', 'Appearance', 'Style captions and save presets', 'sliders'),
       card('srt', 'Save SRT', 'Export timed subtitles', 'export')
     ] },
-  effects: { title: 'Effects', hint: 'Adds an effect layer at the playhead. It changes every video track below it while it runs.',
-    cards: Object.entries(effectPresets).map(([id, { name, detail, glyph }]) => card(id, name, detail, glyph)) },
-  filters: { title: 'Filters', hint: 'Adds a filter layer at the playhead. Overlapping filters on separate tracks stack, like CapCut.',
-    cards: Object.entries(filterPresets).map(([id, { name, detail, swatch }]) => card(id, name, detail, '=◉', swatch)) },
+  effects: { title: 'Effects', looks: true, hint: 'Click to add at the playhead, or drag to the timeline. An effect changes every video row below it.' },
+  filters: { title: 'Filters', looks: true, hint: 'Click to add at the playhead, or drag to the timeline. Filters on separate rows stack.' },
   canvas: { title: 'Canvas', hint: 'Choose the shape of your preview and export.',
     cards: [
       card('source', 'Match source', 'Use the first source ratio', 'fit'),
@@ -46,7 +45,8 @@ const library = {
     ] }
 };
 
-export function createEditingLibrary({ change, apply, drag }) {
+export function createEditingLibrary({ change, apply, drag, sample }) {
+  const lookCards = createLookCards({ apply, drag, sample });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];
@@ -65,7 +65,7 @@ export function createEditingLibrary({ change, apply, drag }) {
     listening.play().catch(() => {});
   }
 
-  function makeCard(type, { id, name, detail, glyph, color, listen: url }) {
+  function makeCard(type, { id, name, detail, glyph, listen: url }) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'library-card';
@@ -74,7 +74,6 @@ export function createEditingLibrary({ change, apply, drag }) {
     art.setAttribute('aria-hidden', 'true');
     if (glyph.startsWith('=')) art.textContent = glyph.slice(1);
     else art.innerHTML = icon(glyph);
-    if (color) art.style.color = color;
     const label = document.createElement('strong');
     label.textContent = name;
     button.append(art, label);
@@ -83,7 +82,7 @@ export function createEditingLibrary({ change, apply, drag }) {
       summary.textContent = detail;
       button.append(summary);
     }
-    if (url || ['text', 'stickers', 'filters', 'effects'].includes(type)) {
+    if (url || type === 'text') {
       button.draggable = true;
       button.addEventListener('dragstart', (event) => { listening?.pause(); drag(url ? 'sounds' : type, id, event.dataTransfer); });
     }
@@ -110,12 +109,17 @@ export function createEditingLibrary({ change, apply, drag }) {
       label.textContent = heading;
       parts.push(label);
     }
-    const description = document.createElement('p');
-    description.textContent = hint;
+    const description = note(hint);
     const grid = document.createElement('div');
     grid.className = 'library-grid';
     grid.append(...cards.map((entry) => makeCard(type, entry)));
     return [...parts, description, grid];
+  }
+
+  function note(text) {
+    const description = document.createElement('p');
+    description.textContent = text;
+    return description;
   }
 
   // Many small buttons in groups, with a search over all of them.
@@ -130,7 +134,7 @@ export function createEditingLibrary({ change, apply, drag }) {
     const nothing = document.createElement('p');
     nothing.textContent = 'No sticker has this name.';
     nothing.hidden = true;
-    const parts = groups.map(({ name, items, wide }) => {
+    const parts = groups.map(({ name, icon, items, wide }) => {
       const part = document.createElement('section');
       const heading = document.createElement('h2');
       heading.textContent = name;
@@ -143,19 +147,26 @@ export function createEditingLibrary({ change, apply, drag }) {
         button.title = item.name;
         button.dataset.search = item.name.toLowerCase();
         button.draggable = true;
-        const ink = document.createElement('span');
-        ink.className = 'caption-ink';
-        ink.textContent = item.text;
-        button.append(ink);
-        paintStyle(button, normalizeCaptionAppearance(item.look));
+        if (item.shape) {
+          button.className = 'sticker shape-sticker';
+          button.dataset.ink = item.ink;
+          button.innerHTML = shapes[item.shape].svg;
+        } else {
+          const ink = document.createElement('span');
+          ink.className = 'caption-ink';
+          ink.textContent = item.text;
+          button.append(ink);
+          paintStyle(button, normalizeCaptionAppearance(item.look));
+          if (item.look.loop) button.dataset.loop = item.look.loop.kind;
+        }
         button.addEventListener('click', () => apply('stickers', item.id));
         button.addEventListener('dragstart', (event) => drag('stickers', item.id, event.dataTransfer));
         return button;
       }));
-      part.append(heading, grid);
+      part.append(heading, ...(items[0].shape ? [inkChoice(grid)] : []), grid);
       const jump = document.createElement('button');
       jump.type = 'button';
-      jump.textContent = items[0].text;
+      jump.textContent = icon ?? items[0].text;
       jump.title = name;
       jump.setAttribute('aria-label', name);
       jump.addEventListener('click', () => part.scrollIntoView({ block: 'start' }));
@@ -178,6 +189,28 @@ export function createEditingLibrary({ change, apply, drag }) {
     return [search, jumps, nothing, ...parts];
   }
 
+  // Drawn stickers come in a few colors. One row of dots chooses which of them is shown.
+  function inkChoice(grid) {
+    const row = document.createElement('div');
+    row.className = 'ink-choice';
+    const choose = (ink) => {
+      grid.dataset.ink = ink;
+      for (const dot of row.children) dot.setAttribute('aria-pressed', String(dot.dataset.ink === ink));
+    };
+    row.append(...Object.entries(shapeInks).map(([ink, color]) => {
+      const dot = document.createElement('button');
+      dot.type = 'button';
+      dot.dataset.ink = ink;
+      dot.title = readable(ink);
+      dot.setAttribute('aria-label', dot.title);
+      dot.style.background = color;
+      dot.addEventListener('click', () => choose(ink));
+      return dot;
+    }));
+    choose('red');
+    return row;
+  }
+
   function select(tab) {
     if (tab === active) return;
     active.setAttribute('aria-selected', 'false');
@@ -186,15 +219,16 @@ export function createEditingLibrary({ change, apply, drag }) {
     active.setAttribute('aria-selected', 'true');
     active.tabIndex = 0;
     const type = tab.dataset.library;
-    const { title, sections = [], groups, ...own } = library[type];
+    const { title, sections = [], groups, looks, ...own } = library[type];
     listening?.pause();
+    lookCards.stop();
     content.setAttribute('aria-labelledby', tab.id);
     content.scrollTop = 0;
     get('media-title').textContent = title;
     get('library-sources').hidden = get('media-count').hidden = type !== 'media' && type !== 'audio';
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
-    tools.hidden = !own.cards && !groups;
-    tools.replaceChildren(...groups ? showStickers(groups) : own.cards ? [...sections, own].flatMap((section) => showSection(type, section)) : []);
+    tools.hidden = !own.cards && !groups && !looks;
+    tools.replaceChildren(...groups ? showStickers(groups) : looks ? [note(own.hint), ...lookCards.show(type)] : own.cards ? [...sections, own].flatMap((section) => showSection(type, section)) : []);
     change(type);
     content.scrollTop = 0;
   }

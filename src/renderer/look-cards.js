@@ -1,0 +1,229 @@
+// The library of transitions, effects and filters: cards with a picture of each look, which moves under the mouse.
+import { createPainter } from './picture-painter.js';
+import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
+
+const [width, height] = [224, 140];
+const tables = { transitions: transitionKinds, effects: effectPresets, filters: filterPresets };
+const favoritesKey = 'favorite-looks';
+const track = (kind) => ({ id: kind, kind });
+
+function readFavorites() {
+  try { return new Set(JSON.parse(localStorage.getItem(favoritesKey)) ?? []); } catch { return new Set(); }
+}
+
+function canvas(w = width, h = height) {
+  const element = document.createElement('canvas');
+  Object.assign(element, { width: w, height: h });
+  return element;
+}
+
+// Two small landscapes, for projects without a picture and for the second side of a transition.
+function scene(evening) {
+  const [w, h] = [448, 280];
+  const picture = canvas(w, h);
+  const context = picture.getContext('2d');
+  const down = (from, to, colors) => {
+    const fall = context.createLinearGradient(0, from, 0, to);
+    colors.forEach((color, index) => fall.addColorStop(index / (colors.length - 1), color));
+    return fall;
+  };
+  const hill = (base, tall, stretch, shift, fill) => {
+    context.beginPath();
+    context.moveTo(0, h);
+    for (let x = 0; x <= w; x += 8) context.lineTo(x, base - tall * (0.5 + 0.5 * Math.sin(x / stretch + shift)));
+    context.lineTo(w, h);
+    context.fillStyle = fill;
+    context.fill();
+  };
+  context.fillStyle = evening ? down(0, 200, ['#2b2a6b', '#b14f8f', '#ffb072']) : down(0, 200, ['#3f9be8', '#a9d9f7', '#fdf0d8']);
+  context.fillRect(0, 0, w, h);
+  context.fillStyle = evening ? '#fff1c9' : '#fff7dc';
+  context.beginPath();
+  context.arc(evening ? 110 : 340, evening ? 120 : 70, 26, 0, 7);
+  context.fill();
+  hill(190, 70, 60, evening ? 2 : 0.4, evening ? '#5a3f82' : '#7fa7c4');
+  hill(215, 46, 42, evening ? 0 : 2.2, evening ? '#37295f' : '#5f9d6a');
+  hill(258, 34, 90, 1, evening ? '#1f1b44' : '#8cc152');
+  if (!evening) {
+    context.fillStyle = '#e8503a';
+    context.beginPath();
+    context.arc(150, 92, 34, 0, 7);
+    context.fill();
+    context.fillStyle = '#ffd34d';
+    context.beginPath();
+    context.ellipse(150, 92, 12, 34, 0, 0, 7);
+    context.fill();
+    context.fillStyle = '#6b4a2f';
+    context.fillRect(143, 136, 14, 11);
+  } else for (let star = 0; star < 24; star++) {
+    context.fillStyle = 'rgba(255,255,255,.8)';
+    context.fillRect((star * 97) % w, (star * 41) % 90, 2, 2);
+  }
+  return picture;
+}
+
+export function createLookCards({ apply, drag, sample }) {
+  const favorites = readFavorites();
+  const shared = canvas();
+  const paint = createPainter(shared, { smoothing: 'medium' });
+  let scenes;
+  let pictures;
+  let moving = 0;
+
+  // The first picture is the project's own, cut to the shape of a card.
+  function prepare() {
+    scenes ??= [scene(false), scene(true)];
+    const own = sample();
+    const fitted = [own, ...scenes].filter(Boolean).slice(0, 2).map((source) => {
+      const picture = canvas(2 * width, 2 * height);
+      const [w, h] = [source.naturalWidth || source.width, source.naturalHeight || source.height];
+      const factor = Math.max(picture.width / w, picture.height / h);
+      const context = picture.getContext('2d');
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(source, (picture.width - w * factor) / 2, (picture.height - h * factor) * 0.4, w * factor, h * factor);
+      return picture;
+    });
+    pictures = new Map(fitted.map((image, index) => [String(index), { image, width: image.width, height: image.height }]));
+  }
+
+  const assets = new Map(['0', '1'].map((id) => [id, { id, kind: 'image', width: 2 * width, height: 2 * height }]));
+  const picture = (id, start, end) => ({ track: track('video'), clip: { id, assetId: id, in: 0, out: end - start }, start, end });
+
+  function draw(target, type, id, time) {
+    const scene = { assets, width, height, pictureOf: ({ clip }) => pictures.get(clip.id), sourceTime: () => 0 };
+    if (type === 'transitions') {
+      const [left, right] = [picture('0', 0, 1), picture('1', 1, 2)];
+      paint({ ...scene, position: time, visible: [time < 1 ? left : right], transition: { kind: id, left, right, start: 0.5, end: 1.5, duration: 1 } });
+    } else {
+      const length = tables[type][id].length ?? 3;
+      const look = { track: track(type === 'filters' ? 'filter' : 'effect'), clip: { id: 'look', preset: id, intensity: 1, in: 0, out: length }, start: 0, end: length };
+      paint({ ...scene, position: time, visible: [look, picture('0', 0, length)] });
+    }
+    target.getContext('2d').drawImage(shared, 0, 0);
+  }
+
+  // The moment that shows a look best while nothing moves.
+  const still = (type, id) => type === 'transitions' ? 0.92 : type === 'filters' ? 0 : (tables.effects[id].length ?? 3) * 0.42;
+
+  function play(target, type, id) {
+    const turn = ++moving;
+    const from = performance.now();
+    const length = type === 'transitions' ? 2 : tables[type][id].length ?? 3;
+    const step = (now) => {
+      if (turn !== moving || !target.isConnected) return;
+      draw(target, type, id, Math.max(0, now - from) / 1000 % length);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  function rest(target, type, id) {
+    moving++;
+    draw(target, type, id, still(type, id));
+  }
+
+  function star(type, id, holder, changed) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'look-star';
+    const key = `${type}:${id}`;
+    const show = () => {
+      const on = favorites.has(key);
+      button.textContent = on ? '★' : '☆';
+      button.setAttribute('aria-pressed', String(on));
+      button.title = on ? 'Remove from favorites' : 'Add to favorites';
+      button.setAttribute('aria-label', `${button.title}: ${tables[type][id].name}`);
+      holder.classList.toggle('favorite', on);
+    };
+    button.addEventListener('click', () => {
+      if (!favorites.delete(key)) favorites.add(key);
+      localStorage.setItem(favoritesKey, JSON.stringify([...favorites]));
+      show();
+      changed();
+    });
+    show();
+    return button;
+  }
+
+  // Everything inside one library tab.
+  function show(type) {
+    prepare();
+    const table = tables[type];
+    const groups = [...new Set(Object.values(table).map(({ group }) => group))];
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.className = 'sticker-search';
+    search.placeholder = `Search ${type}`;
+    search.setAttribute('aria-label', search.placeholder);
+    const jumps = document.createElement('div');
+    jumps.className = 'look-groups';
+    const nothing = document.createElement('p');
+    const grid = document.createElement('div');
+    grid.className = 'library-grid looks';
+    let chosen = 'All';
+
+    const waiting = new Map();
+    const watcher = new IntersectionObserver((seen) => {
+      for (const { isIntersecting, target } of seen) {
+        if (!isIntersecting) continue;
+        watcher.unobserve(target);
+        const id = waiting.get(target);
+        requestAnimationFrame(() => draw(target, type, id, still(type, id)));
+      }
+    }, { rootMargin: '200px' });
+
+    const cards = Object.entries(table).map(([id, { name, group, detail }]) => {
+      const holder = document.createElement('div');
+      holder.className = 'look-card';
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'library-card';
+      button.title = detail;
+      const art = canvas();
+      art.className = 'look-art';
+      art.setAttribute('aria-hidden', 'true');
+      waiting.set(art, id);
+      watcher.observe(art);
+      const label = document.createElement('strong');
+      label.textContent = name;
+      button.append(art, label);
+      button.addEventListener('click', () => apply(type, id));
+      button.draggable = true;
+      button.addEventListener('dragstart', (event) => drag(type, id, event.dataTransfer));
+      if (type !== 'filters') {
+        for (const start of ['pointerenter', 'focus']) button.addEventListener(start, () => play(art, type, id));
+        for (const stop of ['pointerleave', 'blur', 'dragend']) button.addEventListener(stop, () => rest(art, type, id));
+      }
+      holder.append(button, star(type, id, holder, filter));
+      return { holder, id, group, words: `${name} ${group} ${detail}`.toLowerCase() };
+    });
+
+    function filter() {
+      const wanted = search.value.trim().toLowerCase();
+      let found = 0;
+      for (const { holder, id, group, words } of cards) {
+        const fits = wanted ? words.includes(wanted) : chosen === 'All' || (chosen === 'Favorites' ? favorites.has(`${type}:${id}`) : group === chosen);
+        holder.hidden = !fits;
+        if (fits) found++;
+      }
+      for (const button of jumps.children) button.setAttribute('aria-pressed', String(!wanted && button.textContent === chosen));
+      nothing.hidden = found > 0;
+      nothing.textContent = wanted ? `No ${type} match this search.` : 'Press the star on a card to keep it here.';
+    }
+
+    jumps.append(...['All', 'Favorites', ...groups].map((name) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = name;
+      button.addEventListener('click', () => { search.value = ''; chosen = name; filter(); });
+      return button;
+    }));
+    search.addEventListener('input', filter);
+    grid.append(...cards.map(({ holder }) => holder));
+    filter();
+    return [search, jumps, nothing, grid];
+  }
+
+  return { show, stop: () => { moving++; } };
+}
+

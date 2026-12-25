@@ -6,9 +6,9 @@ const stage = document.getElementById('stage');
 window.drawText = async ({ width, height, item, appearance, state }) => {
   stage.style.width = `${width}px`;
   stage.style.height = `${height}px`;
-  await document.fonts.load(`700 20px "${appearance.font}"`, item.text).catch(() => {});
+  await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load(`700 20px "${font}"`, item.text).catch(() => {})));
   const block = createTextBlock();
-  block.paintState(item, appearance, { ...state, entering: 1 });
+  block.paintState(item, appearance, { ...state, entering: 1, turn: undefined });
   stage.replaceChildren(block.element);
   const { ink, motion } = block;
   const boxes = [...ink.getClientRects(), ...[...ink.children].flatMap((run) => [...run.getClientRects()])]

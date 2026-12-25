@@ -1,3 +1,5 @@
+import { shapes } from './shape-library.js';
+
 // Stickers are texts: a color emoji from Windows, a word with a look of its own, or a plain symbol that takes any color.
 // Each emoji is followed by the words that find it in the search. The first word group is its name.
 const emoji = {
@@ -36,12 +38,24 @@ const symbols = `★ star #ffd866|♥ heart #ff829a|➜ arrow right #d5f887|✓ 
 const split = (line) => { const [text, ...rest] = line.split(' '); return [text, rest.join(' ')]; };
 const readable = (name) => name[0].toUpperCase() + name.slice(1);
 
+// Stickers that keep moving. The word after each one is its movement.
+const moving = `❤️ heartbeat heart love beating|🔥 tremble fire hot|👋🏻 sway waving hand hello|⭐ sway star|🎉 hop party|👇 hop point down below|👆 hop point up above|👉 float point right|💯 pulse hundred|😂 tremble laughing|😍 pulse heart eyes|🚀 float rocket|⚡ blink lightning|🎈 float balloon|👻 float ghost|🪙 coin coin money|🎁 tremble gift|🔔 pendulum bell subscribe|👏 pulse clapping|💥 pulse boom|⚽ hop football|🌟 turn glowing star turning|🎯 pulse target|🚨 blink alarm light|✨ breathe sparkles|🌸 turn flower|⏰ tremble alarm clock|🦋 float butterfly`;
+const movingWords = [['SUBSCRIBE', 'breaking', 'pulse'], ['NEW', 'marker', 'sway'], ['WOW', 'fire', 'heartbeat'], ['SALE', 'breaking', 'tremble'], ['LIVE', 'neon', 'blink'], ['OPEN', 'neonBlue', 'blink'],
+  ['POW!', 'comic', 'pulse'], ['OMG', 'sunset', 'tremble'], ['جديد', 'breaking', 'pulse'], ['خصم', 'marker', 'sway'], ['واو', 'fire', 'heartbeat'], ['اشترك', 'breaking', 'pulse']];
+
 export const stickerGroups = [
+  { name: 'Moving', icon: '💫', items: moving.split('|').map((line) => {
+    const [text, rest] = split(line);
+    const [loop, search] = split(rest);
+    return { id: `moving-${text}`, text, name: readable(search), look: { style: 'plain', font: 'Segoe UI', bold: false, loop: { kind: loop } }, scale: 260 };
+  }) },
+  { name: 'Moving words', icon: '📣', wide: true, items: movingWords.map(([text, style, loop]) => ({ id: `moving-word-${text}`, text, name: text, look: { style, loop: { kind: loop } }, scale: 130 })) },
+  { name: 'Drawn marks and shapes', items: Object.entries(shapes).map(([key, shape]) => ({ id: `shape-${key}`, name: shape.name, text: '✎', shape: key, ink: shape.ink })) },
   ...Object.entries(emoji).map(([name, list]) => ({ name, items: list.split('|').map((line) => {
     const [text, search] = split(line);
     return { id: `emoji-${text}`, text, name: readable(search), look: { style: 'plain', font: 'Segoe UI', bold: false }, scale: 260 };
   }) })),
-  { name: 'Words', wide: true, items: words.map((item) => ({ ...item, id: `word-${item.text}`, scale: 130 })) },
+  { name: 'Words', icon: '🔤', wide: true, items: words.map((item) => ({ ...item, id: `word-${item.text}`, scale: 130 })) },
   { name: 'Symbols in any color', items: symbols.split('|').map((line) => {
     const [text, rest] = split(line);
     return { id: `symbol-${text}`, text: `${text}\ufe0e`, name: readable(rest.slice(0, -8)), look: { style: 'gold', color: rest.slice(-7) }, scale: 200 };

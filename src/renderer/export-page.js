@@ -97,7 +97,9 @@ function createScene({ job, project, assetList, fps, width, height }) {
       const frozen = isFrozen(clip);
       const { start, end } = span(entry);
       picture.first = Math.max(frame, Math.ceil(start * fps - 0.00001));
-      const count = frozen ? 1 : Math.ceil(end * fps - 0.00001) - picture.first;
+      // A transition may ask for moments before the source begins. Its first frame stands still until then.
+      if (!frozen) picture.first += Math.max(0, Math.ceil(-sourceAt(entry, picture.first / fps) / clipSpeed(clip) * fps - 0.00001));
+      const count = frozen ? 1 : Math.max(1, Math.ceil(end * fps - 0.00001) - picture.first);
       const format = asset.transparent ? 'RGBA' : 'NV12';
       const query = new URLSearchParams({ asset: asset.id, w, h, count, fps, speed: clipSpeed(clip), format,
         time: frozen ? clip.freeze : Math.max(0, sourceAt(entry, picture.first / fps)) });
@@ -128,7 +130,7 @@ function createScene({ job, project, assetList, fps, width, height }) {
   async function load(entry, frame) {
     const picture = pictures.get(entry.clip.id) ?? open(entry, frame);
     if (picture.ready) { await picture.ready; return; }
-    const target = picture.frozen ? 0 : frame - picture.first;
+    const target = picture.frozen ? 0 : Math.max(0, frame - picture.first);
     while (picture.last < target) { await picture.advance(); picture.last++; }
     if (!picture.current) throw new Error(`${assets.get(entry.clip.assetId).name} could not be read.`);
   }
@@ -186,12 +188,16 @@ function createScene({ job, project, assetList, fps, width, height }) {
       coverUntil(texts[index].item.row ?? -1);
       const box = await drawing;
       if (!box) continue;
-      const { scale, shift } = textMotion(state.animation, state.entering);
+      const motion = textMotion(state);
+      const lean = (texts[index].appearance.layout.angle ?? 0) * Math.PI / 180;
       context.save();
-      context.globalAlpha = state.entering;
+      context.globalAlpha = motion.opacity;
       context.imageSmoothingQuality = 'high';
-      context.translate(box.centerX, box.centerY + shift * box.em);
-      context.scale(scale, scale);
+      if (motion.blur) context.filter = `blur(${motion.blur * box.em}px)`;
+      context.translate(box.centerX + motion.x * box.em, box.centerY + motion.y * box.em);
+      context.rotate(lean + motion.angle);
+      context.scale(motion.scale * motion.wide, motion.scale);
+      context.rotate(-lean);
       context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
       context.restore();
     }

@@ -1,3 +1,6 @@
+import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, transitionKinds } from './preset-library.js';
+
+export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, transitionKinds };
 export const mainTrackId = 'main';
 export const roundTime = (value) => Number(value.toFixed(6));
 export const clipSpeed = (clip) => clip.speed ?? 1;
@@ -15,66 +18,13 @@ export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, angle: 0, 
 // `background` fills whatever the pictures leave empty: a color, or 'blur' for a soft copy of the picture itself.
 export const defaultCanvas = Object.freeze({ mode: 'source', width: 1920, height: 1080, background: '#000000' });
 export const validBackground = (value) => value === 'blur' || typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
-// `overlap` transitions show both shots at once, so they need spare footage on each side of the cut.
-export const transitionKinds = Object.freeze({
-  dissolve: { name: 'Dissolve', detail: 'Blend adjacent shots', overlap: true },
-  slide: { name: 'Slide', detail: 'Push the next shot in', overlap: true },
-  wipe: { name: 'Wipe', detail: 'Uncover the next shot', overlap: true },
-  black: { name: 'Fade through black', detail: 'Dip to black at the cut', overlap: false },
-  white: { name: 'White flash', detail: 'A quick flash at the cut', overlap: false }
-});
 export const makeTrack = (id, kind, name) => ({ id, kind, name, locked: false, hidden: false, muted: false, clips: [] });
 export const animatedProperties = Object.freeze({ x: [-2, 2], y: [-2, 2], scale: [0.05, 4], opacity: [0, 1] });
-export const colorProperties = Object.freeze({ brightness: [0, 2], contrast: [0, 2], saturation: [0, 2], warmth: [-1, 1], light: [0.5, 2] });
+export const colorProperties = Object.freeze({ brightness: [0, 2], contrast: [0, 2], saturation: [0, 2], warmth: [-1, 1], light: [0.5, 2],
+  tint: [-1, 1], highlights: [-1, 1], shadows: [-1, 1], fade: [0, 1], sharpen: [0, 1], vignette: [0, 1], grain: [0, 1] });
 export const keyframeLimit = 200;
-export const neutralColor = Object.freeze({ brightness: 1, contrast: 1, saturation: 1, warmth: 0, light: 1 });
-export const filterPresets = Object.freeze({
-  // Bright looks: each one lifts the middle tones and keeps black and white in place.
-  bright: { name: 'Bright', detail: 'More light, natural color', swatch: '#fff2b8', color: { contrast: 1.02, saturation: 1.1, light: 1.3 } },
-  clean: { name: 'Clean white', detail: 'White walls, clear skin', swatch: '#ffffff', color: { brightness: 1.08, saturation: 1.04, light: 1.22 } },
-  glow: { name: 'Skin glow', detail: 'Soft, warm and bright faces', swatch: '#ffd9bd', color: { brightness: 1.03, contrast: 0.95, saturation: 1.08, warmth: 0.18, light: 1.3 } },
-  sunny: { name: 'Sunny day', detail: 'Bright, warm and rich', swatch: '#ffd75e', color: { brightness: 1.05, saturation: 1.22, warmth: 0.35, light: 1.24 } },
-  candy: { name: 'Candy', detail: 'Bright with strong color', swatch: '#ff8fb8', color: { brightness: 1.03, saturation: 1.5, light: 1.3 } },
-  crisp: { name: 'Crisp', detail: 'Bright with clear contrast', swatch: '#bfe8ff', color: { brightness: 1.06, contrast: 1.14, saturation: 1.15, light: 1.34 } },
-  garden: { name: 'Garden', detail: 'Fresh greens, lots of light', swatch: '#a9e05f',
-    color: { brightness: 0.98, light: 1.28, matrix: [[1.22, -0.05, 0.05], [0.02, 1.26, -0.03], [0.03, 0.1, 1.08]] } },
-  sky: { name: 'Clear sky', detail: 'Cool, bright blues', swatch: '#8fd0ff', color: { brightness: 1.05, saturation: 1.25, warmth: -0.25, light: 1.28 } },
-  airy: { name: 'Airy', detail: 'Very light and soft', swatch: '#eef6f2', color: { brightness: 1.12, contrast: 0.9, saturation: 1.05, light: 1.25 } },
-  pastel: { name: 'Pastel', detail: 'Pale, gentle color', swatch: '#e3d0ff', color: { brightness: 1.1, contrast: 0.82, saturation: 0.92, light: 1.22 } },
-  rose: { name: 'Rose', detail: 'Light with a touch of pink', swatch: '#ffc2d1',
-    color: { light: 1.28, matrix: [[1.1, 0.03, 0], [-0.02, 1.03, 0], [0.03, 0.02, 1.05]] } },
-  honey: { name: 'Honey', detail: 'Golden evening light', swatch: '#ffc266', color: { brightness: 1.04, saturation: 1.15, warmth: 0.65, light: 1.28 } },
-  daylight: { name: 'Bright film', detail: 'Warm film color, open shadows', swatch: '#f3dcae', color: { brightness: 1.04, contrast: 0.88, saturation: 1.18, warmth: 0.2, light: 1.25 } },
-  paper: { name: 'Bright black & white', detail: 'Light greys, no color', swatch: '#f2f2f2', color: { brightness: 1.05, contrast: 1.04, saturation: 0, light: 1.34 } },
-  // Measured from a finished grade: bright middle tones, rich color, greens kept natural.
-  fresh: { name: 'Fresh', detail: 'Bright, saturated spring color', swatch: '#b9d95a',
-    color: { brightness: 0.872, contrast: 1.018, light: 1.18,
-      matrix: [[1.3442, -0.085, 0.0947], [0.0333, 1.385, -0.0422], [0.05, 0.1646, 1.1427]] } },
-  vivid: { name: 'Vivid', detail: 'Richer color', swatch: '#f7b66f', color: { brightness: 1.04, contrast: 1.13, saturation: 1.4 } },
-  soft: { name: 'Soft light', detail: 'Brighter, softer tones', swatch: '#f2c3d7', color: { brightness: 1.09, contrast: 0.84, saturation: 0.78 } },
-  mono: { name: 'Monochrome', detail: 'Black and white', swatch: '#d5dae0', color: { contrast: 1.12, saturation: 0 } },
-  matte: { name: 'Matte', detail: 'Muted color and contrast', swatch: '#aab598', color: { contrast: 0.75, saturation: 0.68 } },
-  punch: { name: 'High contrast', detail: 'Deeper shadows', swatch: '#b0a6f3', color: { brightness: 0.98, contrast: 1.35, saturation: 1.1 } },
-  bold: { name: 'Bold Saturation', detail: 'Rich, warm color', swatch: '#ffb347',
-    color: { brightness: 1.04, contrast: 1.08, saturation: 1.6, warmth: 0.4 } },
-  spring: { name: 'Spring Scene', detail: 'Bright golden light', swatch: '#f6d77a',
-    color: { brightness: 1.1, contrast: 0.95, saturation: 1.3, warmth: 0.75 } }
-});
-// Effects change the picture beneath them; `adjustable` effects scale with intensity.
-export const effectPresets = Object.freeze({
-  zoom: { name: 'Zoom to point', detail: 'Zoom in on a face or detail, then back out', glyph: 'expand', adjustable: false },
-  zoomIn: { name: 'Slow zoom in', detail: 'Push in across the layer', glyph: 'expand', adjustable: true },
-  zoomOut: { name: 'Slow zoom out', detail: 'Pull back across the layer', glyph: 'fit', adjustable: true },
-  blur: { name: 'Blur', detail: 'Soften the whole frame', glyph: '=◌', adjustable: true },
-  vignette: { name: 'Vignette', detail: 'Darken the edges', glyph: '=◍', adjustable: true },
-  mirror: { name: 'Mirror', detail: 'Flip the frame', glyph: 'transition', adjustable: false },
-  shake: { name: 'Camera shake', detail: 'A hit or a loud moment', glyph: '=≋', adjustable: true, length: 0.6 },
-  flash: { name: 'White flash', detail: 'Bright, then back to the picture', glyph: '=✺', adjustable: true, length: 0.4 },
-  dip: { name: 'Dip to black', detail: 'Dark in the middle of the layer', glyph: '=◐', adjustable: true, length: 1 },
-  glitch: { name: 'Glitch', detail: 'Broken signal, split colors', glyph: '=▚', adjustable: true, length: 0.6 },
-  film: { name: 'Old film', detail: 'Grain, warm color, flicker', glyph: 'film', adjustable: true },
-  camcorder: { name: 'Camcorder', detail: 'REC sign, corners, scan lines', glyph: '=⏺', adjustable: false }
-});
+export const neutralColor = Object.freeze({ brightness: 1, contrast: 1, saturation: 1, warmth: 0, light: 1,
+  tint: 0, highlights: 0, shadows: 0, fade: 0, sharpen: 0, vignette: 0, grain: 0 });
 // Filter and effect tracks hold layers that change every video track beneath them while they run.
 export const layerPresets = Object.freeze({ filter: filterPresets, effect: effectPresets });
 export const isLayerKind = (kind) => Object.hasOwn(layerPresets, kind);
@@ -83,9 +33,6 @@ export const maskShapes = Object.freeze({ split: 'Split', strip: 'Strip', circle
 export const maskProperties = Object.freeze({ x: [-1, 1], y: [-1, 1], width: [0.02, 3], height: [0.02, 3], angle: [-360, 360], feather: [0, 1], round: [0, 1] });
 export const blendModes = Object.freeze({ 'source-over': 'Normal', lighten: 'Lighten', screen: 'Screen', 'color-dodge': 'Color dodge', lighter: 'Add',
   darken: 'Darken', multiply: 'Multiply', 'color-burn': 'Color burn', overlay: 'Overlay', 'soft-light': 'Soft light', 'hard-light': 'Hard light' });
-// How a clip comes in or goes out. The same list serves both ends.
-export const clipMotions = Object.freeze({ fade: 'Fade', grow: 'Grow', shrink: 'Shrink', pop: 'Pop', left: 'Slide, left side', right: 'Slide, right side',
-  up: 'Slide, from below', down: 'Slide, from above', spin: 'Spin' });
 export const motionLimits = Object.freeze([0.1, 5]);
 
 // A new mask covers the middle of the picture; round shapes start out round.
@@ -97,8 +44,11 @@ export function newMask(shape, asset, previous) {
     width: even ? roundTime(side / width) : 0.7, height: even ? roundTime(side / height) : shape === 'strip' ? 0.4 : 0.7 };
 }
 
+export const cleanLoop = (loop) => loop && Object.hasOwn(clipLoops, loop.kind) ? { kind: loop.kind,
+  duration: Number.isFinite(loop.duration) ? Math.max(loopLimits[0], Math.min(loopLimits[1], loop.duration)) : clipLoops[loop.kind][1] } : undefined;
+
 // Keeps only what is valid of the mask, the blend mode, the cutout and the animations of a picture.
-export function pictureLooks({ mask, blend, key, motionIn, motionOut }) {
+export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop }) {
   const number = (value, [low, high], fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
   const motion = (value) => value && Object.hasOwn(clipMotions, value.kind) && { kind: value.kind, duration: number(value.duration, motionLimits, 0.5) };
   const looks = {};
@@ -111,12 +61,15 @@ export function pictureLooks({ mask, blend, key, motionIn, motionOut }) {
   if (key && ['green', 'blue'].includes(key.color)) looks.key = { color: key.color, strength: number(key.strength, [0, 1], 0.4) };
   if (motion(motionIn)) looks.motionIn = motion(motionIn);
   if (motion(motionOut)) looks.motionOut = motion(motionOut);
+  const loop = cleanLoop(motionLoop);
+  if (loop) looks.motionLoop = loop;
   return looks;
 }
 
 // How far a clip is from its resting place, `since` seconds after it starts and `left` seconds before it ends.
-export function clipMotion({ motionIn, motionOut }, since, left) {
-  const rest = { x: 0, y: 0, scale: 1, angle: 0, opacity: 1 };
+export function clipMotion({ motionIn, motionOut, motionLoop }, since, left) {
+  const rest = { x: 0, y: 0, scale: 1, wide: 1, tall: 1, angle: 0, opacity: 1, blur: 0 };
+  if (motionLoop) repeat(rest, motionLoop, since);
   if (!motionIn && !motionOut) return rest;
   const wanted = (motionIn?.duration ?? 0) + (motionOut?.duration ?? 0);
   const fit = Math.min(1, Math.max(0.001, since + left) / wanted);
@@ -126,15 +79,51 @@ export function clipMotion({ motionIn, motionOut }, since, left) {
     const away = (1 - progress) ** 3;
     if (!away) continue;
     const { kind } = motion;
-    if (['fade', 'grow', 'shrink', 'spin'].includes(kind)) rest.opacity *= kind === 'fade' ? progress : 1 - away;
+    if (['fade', 'grow', 'shrink', 'spin', 'zoom', 'blur', 'rise'].includes(kind)) rest.opacity *= kind === 'fade' ? progress : 1 - away;
     if (kind === 'grow') rest.scale *= 1 - 0.5 * away;
     if (kind === 'shrink') rest.scale *= 1 + 0.6 * away;
     if (kind === 'pop') rest.scale *= Math.max(0, 1 + 2.7 * (progress - 1) ** 3 + 1.7 * (progress - 1) ** 2);
     if (kind === 'spin') { rest.angle -= Math.PI * away; rest.scale *= 1 - 0.6 * away; }
     if (kind === 'left' || kind === 'right') rest.x += kind === 'left' ? -away : away;
     if (kind === 'up' || kind === 'down') rest.y += kind === 'up' ? away : -away;
+    if (kind === 'zoom') rest.scale *= 1 + 2.2 * away;
+    if (kind === 'blur') { rest.blur = Math.max(rest.blur, away); rest.scale *= 1 + 0.12 * away; }
+    if (kind === 'bounce') rest.scale *= Math.max(0, landing(progress));
+    if (kind === 'drop') rest.y -= 1 - landing(progress);
+    if (kind === 'swing') rest.angle += 0.6 * away * Math.cos(progress * 11);
+    if (kind === 'flipX') rest.wide *= Math.cos(away * Math.PI / 2);
+    if (kind === 'flipY') rest.tall *= Math.cos(away * Math.PI / 2);
+    if (kind === 'stretch') { rest.wide *= 1 + 1.4 * away; rest.tall *= 1 - away; }
+    if (kind === 'roll') { rest.x -= away; rest.angle -= 2 * Math.PI * away; }
+    if (kind === 'rise') rest.y += 0.12 * away;
+    if (kind === 'flicker') rest.opacity *= progress > 0.75 || Math.floor(progress * 11) % 2 ? 1 : 0;
   }
   return rest;
+}
+
+// From 0 to 1 like something that lands and hops a few times.
+export function landing(progress) {
+  for (const [until, middle, floor] of [[4 / 11, 0, 0], [8 / 11, 6 / 11, 0.75], [10 / 11, 9 / 11, 0.9375]])
+    if (progress < until) return 7.5625 * (progress - middle) ** 2 + floor;
+  return 7.5625 * (progress - 21 / 22) ** 2 + 0.984375;
+}
+
+// One moment of a movement that goes round and round.
+function repeat(rest, { kind, duration }, since) {
+  const turn = Math.max(0, since) / duration;
+  const at = turn % 1;
+  const wave = Math.sin(2 * Math.PI * turn);
+  if (kind === 'pulse') rest.scale *= 1 + 0.06 * (1 - Math.cos(2 * Math.PI * turn));
+  if (kind === 'breathe') rest.scale *= 1 + 0.03 * (1 - Math.cos(2 * Math.PI * turn));
+  if (kind === 'heartbeat') rest.scale *= 1 + 0.14 * (Math.exp(-(((at - 0.12) / 0.06) ** 2)) + 0.7 * Math.exp(-(((at - 0.34) / 0.07) ** 2)));
+  if (kind === 'sway') rest.angle += 0.09 * wave;
+  if (kind === 'pendulum') { rest.angle += 0.28 * wave; rest.x += 0.05 * wave; }
+  if (kind === 'hop') { const up = 4 * at * (1 - at); rest.y -= 0.08 * up; rest.tall *= 0.94 + 0.08 * up; rest.wide *= 1.05 - 0.06 * up; }
+  if (kind === 'float') { rest.y += 0.025 * wave; rest.x += 0.012 * Math.sin(Math.PI * turn); }
+  if (kind === 'tremble') { rest.x += 0.008 * wave; rest.y += 0.008 * Math.sin(2 * Math.PI * turn * 1.7 + 1); rest.angle += 0.02 * Math.sin(2 * Math.PI * turn * 2.3); }
+  if (kind === 'turn' || kind === 'turnBack') rest.angle += (kind === 'turn' ? 2 : -2) * Math.PI * at;
+  if (kind === 'coin') rest.wide *= Math.cos(2 * Math.PI * turn);
+  if (kind === 'blink') rest.opacity *= at < 0.55 ? 1 : 0.1;
 }
 
 export const isTimedKind = (kind) => kind === 'title' || isLayerKind(kind);
@@ -158,8 +147,16 @@ export function transformAt(clip, sourceTime) {
 }
 
 export function colorAdjustments(clip) {
-  const { brightness = 1, contrast = 1, saturation = 1, warmth = 0, light = 1 } = clip.color ?? {};
-  return { brightness, contrast, saturation, warmth, light };
+  return Object.fromEntries(Object.entries(neutralColor).map(([key, neutral]) => [key, clip.color?.[key] ?? neutral]));
+}
+
+// Balanced color for a picture, from what its pixels look like: { mid, spread, colorful, cast }, each from 0 to 1.
+export function balancedColor({ mid, spread, colorful, cast }) {
+  const within = (value, low, high) => roundTime(Math.min(high, Math.max(low, value)));
+  const from = Math.min(0.92, Math.max(0.05, mid));
+  const goal = from + (0.52 - from) * 0.6;
+  return { ...neutralColor, light: within(Math.log(from) / Math.log(goal), 0.85, 1.6), contrast: within(1 + (0.85 - spread) * 0.3, 1, 1.16),
+    saturation: within(1 + (0.55 - colorful) * 0.6, 1.04, 1.3), warmth: within(-cast * 0.18, -0.12, 0.12), sharpen: 0.15 };
 }
 
 const isNeutral = (color) => !color.matrix && Object.entries(neutralColor).every(([key, value]) => color[key] === value);
@@ -215,7 +212,8 @@ export function layerLook(entry, time) {
     case 'film': return intensity ? { film: intensity, beat: Math.floor((time - start) * 18 + 0.0001),
       color: scaledColor({ brightness: 1.02, contrast: 0.92, saturation: 0.68, warmth: 0.5 }, intensity) } : null;
     case 'camcorder': return { camcorder: true, elapsed: time - start };
-    default: return null;
+    // The rest is drawn by picture-effects.js.
+    default: return intensity && Object.hasOwn(effectPresets, clip.preset) ? { paint: clip.preset, force: intensity, elapsed: time - start, length: end - start } : null;
   }
 }
 
@@ -246,10 +244,10 @@ const vignetteRange = Math.PI / 3;
 export const blurSigma = (look, height) => look.blur * height;
 
 // Saturation followed by a warm/cool channel balance, as one 3x3 RGB matrix (rows: output r, g, b).
-export function colorMatrix({ saturation = 1, warmth = 0, matrix }) {
+export function colorMatrix({ saturation = 1, warmth = 0, tint = 0, matrix }) {
   if (matrix) return matrix;
   const weights = [0.213, 0.715, 0.072];
-  const gains = [1 + 0.16 * warmth, 1 + 0.1 * warmth, 1 - 0.22 * warmth];
+  const gains = [1 + 0.16 * warmth + 0.06 * tint, 1 + 0.1 * warmth - 0.1 * tint, 1 - 0.22 * warmth + 0.06 * tint];
   return gains.map((gain, row) => weights.map((weight, col) =>
     Number((gain * (weight * (1 - saturation) + (row === col ? saturation : 0))).toFixed(6))));
 }
@@ -270,14 +268,8 @@ export function audioGain(clip, elapsed) {
 
 export function transitionLimit(left, right, kind, assets) {
   if (!left || !right) return 0;
-  let limit = Math.min(2, left.end - left.start, right.end - right.start);
-  if (transitionKinds[kind].overlap) {
-    const outgoing = assets.get(left.clip.assetId);
-    const incoming = assets.get(right.clip.assetId);
-    if (!outgoing || !incoming) return 0;
-    if (outgoing.kind !== 'image' && !isFrozen(left.clip)) limit = Math.min(limit, 2 * (outgoing.duration - left.clip.out) / clipSpeed(left.clip));
-    if (incoming.kind !== 'image' && !isFrozen(right.clip)) limit = Math.min(limit, 2 * right.clip.in / clipSpeed(right.clip));
-  }
+  const limit = Math.min(2, left.end - left.start, right.end - right.start);
+  if (transitionKinds[kind].overlap && !(assets.get(left.clip.assetId) && assets.get(right.clip.assetId))) return 0;
   return Math.max(0, Math.floor(limit * 1e6 + 0.00001) / 1e6);
 }
 
@@ -386,6 +378,28 @@ export function pictureGroups(visible, titles) {
   const rows = [...new Set(titles.map(({ row }) => row))].filter((row) => pictures.some((entry) => entry.row < row)).sort((a, b) => b - a);
   return [Infinity, ...rows].map((top, index) => ({ row: top,
     visible: rows.length ? visible.filter((entry) => isLayerKind(entry.track.kind) || entry.row < top && entry.row > (rows[index] ?? -1)) : visible }));
+}
+
+// Marks on the ruler: moments of the timeline, in order, none twice.
+export const markerLimit = 5000;
+export function cleanMarkers(markers) {
+  if (!Array.isArray(markers)) return [];
+  const times = new Map();
+  for (const mark of markers.slice(0, markerLimit)) {
+    if (!Number.isFinite(mark?.time) || mark.time < 0 || mark.time > 1e6) continue;
+    const time = Math.round(mark.time * 1000) / 1000;
+    if (!times.has(time) || times.get(time).beat) times.set(time, { time, ...(mark.beat === true && { beat: true }) });
+  }
+  return [...times.values()].sort((a, b) => a.time - b.time);
+}
+
+// A clip played backwards uses a reversed copy of its part of the file. `reversed` says which part that was.
+export function reverseClip(clip, copy) {
+  const { reversed, keyframes, ...rest } = clip;
+  const turned = (at) => (point) => ({ ...point, time: roundTime(Math.max(0, at - point.time)) });
+  const keys = (at) => keyframes?.length ? { keyframes: keyframes.map(turned(at)).reverse() } : {};
+  if (!copy) return { ...rest, ...keys(reversed.out), assetId: reversed.assetId, in: roundTime(Math.max(0, reversed.out - clip.out)), out: roundTime(reversed.out - clip.in) };
+  return { ...rest, ...keys(clip.out), assetId: copy.id, in: 0, out: roundTime(Math.min(copy.duration, clip.out - clip.in)), reversed: { assetId: clip.assetId, in: clip.in, out: clip.out } };
 }
 
 export function audioStems(entries, assets) {

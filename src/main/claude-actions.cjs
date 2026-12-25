@@ -27,7 +27,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ ask, project, media, importPaths, soundAsset, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
+function createActions({ ask, project, media, importPaths, soundAsset, shapeAsset, reverseMedia, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -89,8 +89,28 @@ function createActions({ ask, project, media, importPaths, soundAsset, publicAss
     async edit_project({ revision, summary, edits }) {
       if (typeof summary !== 'string' || !summary.trim()) throw new Error('Say in summary what you are doing.');
       const keys = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')).map((edit) => edit.sound));
-      const known = await Promise.all([...keys].map(soundAsset));
+      const drawn = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')).map((edit) => edit.asset.slice(6)));
+      const known = await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)]);
       return ask('edit', { revision, summary: summary.trim().slice(0, 200), edits, assets: known });
+    },
+    async reverse_clip({ id, revision }) {
+      const { project: current } = await project();
+      const clip = current.tracks.flatMap((track) => track.clips).find((item) => item.id === id && item.assetId);
+      if (!clip || clip.freeze !== undefined) throw new Error(`There is no video or sound clip with id "${id}".`);
+      const source = clip.reversed && media().get(clip.reversed.assetId);
+      if (source && !source.missing) return ask('edit', { revision, summary: 'Play a clip forwards again', edits: [{ do: 'reverse', id }], assets: [] });
+      const { imported: [copy], errors } = await reverseMedia(clip.assetId, clip.in, clip.out);
+      if (!copy) throw new Error(errors[0]);
+      return ask('edit', { revision, summary: 'Play a clip backwards', edits: [{ do: 'reverse', id, copy: copy.id }], assets: [copy] });
+    },
+    async find_beats({ id }) {
+      const { project: current } = await project();
+      const entry = evaluate(current).entries.find(({ clip }) => clip.id === id);
+      const asset = entry && media().get(entry.clip.assetId);
+      if (!asset?.hasAudio) throw new Error(`There is no clip with sound and id "${id}".`);
+      const beats = (await findBeats(asset)).filter((beat) => beat >= entry.clip.in && beat <= entry.clip.out)
+        .map((beat) => round(entry.start + (beat - entry.clip.in) / (entry.clip.speed ?? 1)));
+      return { beats, ...(beats.length > 1 && { beats_per_minute: Math.round(60 * (beats.length - 1) / (beats.at(-1) - beats[0])) }), next: 'Times are seconds on the timeline. To show them to the user, pass them to set_markers as beats.' };
     },
     undo_last_edit: () => ask('undo', {}),
     async look({ times, asset: id, size = 720 }) {

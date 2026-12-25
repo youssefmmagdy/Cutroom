@@ -72,16 +72,25 @@ async function closePages() {
 
 // Raw frames of one clip at the project's frame rate. Windows decodes large files on the graphics chip and Intel
 // graphics shrink them. QuickSync's own decoder is not used here: it lands a few frames early after a seek.
-async function* decode(job, asset, { w, h, count, fps, speed, time, format }) {
-  const seek = Math.max(0, Math.min(time, asset.duration - 1 / (asset.fps || fps)));
-  const offset = Math.max(0, time - seek);
-  const timing = [`setpts=(PTS-STARTPTS)/${speed}-(${offset}/${speed})/TB`, `fps=${fps}:start_time=0`,
+async function* decode(job, asset, settings) {
+  // At the very end, or after it in a transition, the last frame stands still. The sound of a file can be longer than
+  // its picture, so when nothing is left there, the frames a little earlier are used.
+  const last = Math.max(0, asset.duration - 1.5 / (asset.fps || settings.fps));
+  for (const time of [...(settings.time < last ? [settings.time] : []), last, ...[0.25, 1, 4].map((back) => Math.max(0, asset.duration - back))]) {
+    let any = false;
+    for await (const chunk of decodeFrom(job, asset, { ...settings, time })) { any = true; yield chunk; }
+    if (any || job.stopped) return;
+  }
+}
+
+async function* decodeFrom(job, asset, { w, h, count, fps, speed, time, format }) {
+  const timing = [`setpts=(PTS-STARTPTS)/${speed}`, `fps=${fps}:start_time=0`,
     'tpad=stop_mode=clone:stop_duration=3600'];
   const matrix = asset.matrix ? `in_color_matrix=${asset.matrix}:` : '';
   const pixels = format === 'RGBA' ? 'format=rgba' : 'format=nv12';
   const scale = `scale=${w}:${h}:flags=bicubic:${format === 'RGBA' ? matrix.slice(0, -1) || 'eval=init' : `${matrix}out_color_matrix=bt709:out_range=tv`}`;
   const output = ['-an', '-frames:v', String(count), '-f', 'rawvideo', 'pipe:1'];
-  const software = [...inputs, ...(asset.decoder ? ['-c:v', asset.decoder] : []), '-ss', seek.toFixed(6), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
+  const software = [...inputs, ...(asset.decoder ? ['-c:v', asset.decoder] : []), '-ss', time.toFixed(6), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
     '-vf', [...timing, scale, pixels].join(','), ...output];
   const hardware = ['-hwaccel', 'd3d11va', '-hwaccel_output_format', 'd3d11', ...software.slice(0, software.indexOf('-vf')),
     '-vf', ['hwmap=derive_device=qsv', 'format=qsv', `vpp_qsv=w=${w}:h=${h}:scale_mode=hq`, 'hwdownload', 'format=nv12', ...timing].join(','), ...output];

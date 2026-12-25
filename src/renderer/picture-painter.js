@@ -1,54 +1,8 @@
 // Draws one moment of the timeline. The editor preview and the export both use this, so they always agree.
-import { blurSigma, chance, clipMotion, colorMatrix, colorStages, isLayerKind, layerLook, pictureGeometry, transformAt, transitionKinds } from './project-model.js';
-
-const svgNamespace = 'http://www.w3.org/2000/svg';
-let colorFilterHost;
-const colorFilterIds = new Map();
-
-// Canvas filters can only reach a channel mix or a tone curve through an SVG filter in the document.
-function svgFilter(key, build) {
-  if (!colorFilterIds.has(key)) {
-    if (!colorFilterHost) {
-      colorFilterHost = document.createElementNS(svgNamespace, 'svg');
-      colorFilterHost.setAttribute('aria-hidden', 'true');
-      colorFilterHost.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
-      document.body.append(colorFilterHost);
-    }
-    const id = `clip-color-${colorFilterIds.size}`;
-    const filter = document.createElementNS(svgNamespace, 'filter');
-    filter.id = id;
-    filter.setAttribute('color-interpolation-filters', 'sRGB');
-    filter.append(build((name, attributes) => {
-      const node = document.createElementNS(svgNamespace, name);
-      for (const [attribute, value] of Object.entries(attributes)) node.setAttribute(attribute, value);
-      return node;
-    }));
-    colorFilterHost.append(filter);
-    colorFilterIds.set(key, id);
-  }
-  return `url(#${colorFilterIds.get(key)})`;
-}
-
-function colorFilterUrl(color) {
-  const values = colorMatrix(color).map((row) => [...row, 0, 0].join(' ')).concat('0 0 0 1 0').join(' ');
-  return svgFilter(values, (node) => node('feColorMatrix', { type: 'matrix', values }));
-}
-
-function lightFilterUrl(light) {
-  return svgFilter(`light ${light}`, (node) => {
-    const transfer = node('feComponentTransfer', {});
-    for (const channel of ['R', 'G', 'B'])
-      transfer.append(node(`feFunc${channel}`, { type: 'gamma', amplitude: 1, exponent: 1 / light, offset: 0 }));
-    return transfer;
-  });
-}
-
-// One color pass as CSS filter functions. `light` lifts or lowers the middle tones and leaves black and white alone.
-function colorFilterCss(color) {
-  const { brightness, contrast, saturation, warmth, light = 1, matrix } = color;
-  const mix = warmth !== 0 || matrix ? colorFilterUrl(color) : saturation !== 1 ? `saturate(${saturation})` : '';
-  return `${mix} contrast(${contrast}) brightness(${brightness}) ${light === 1 ? '' : lightFilterUrl(light)}`.trim();
-}
+import { colorFilterCss, svgFilter } from './canvas-filters.js';
+import { effectPainters, jumpStrips, movingEffects, speckle, splitChannels } from './picture-effects.js';
+import { transitionPainters } from './picture-transitions.js';
+import { blurSigma, chance, clipMotion, colorStages, isLayerKind, layerLook, pictureGeometry, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
 // The green or blue light that the screen throws on the subject goes too.
@@ -97,35 +51,23 @@ function maskPath(context, { shape, width, height, round }, w, h) {
   }
 }
 
-// Film grain: one small tile of noise, moved to a new place on every beat.
-let grain;
-function grainTile() {
-  if (grain) return grain;
-  grain = document.createElement('canvas');
-  grain.width = grain.height = 256;
-  const context = grain.getContext('2d');
-  const noise = context.createImageData(256, 256);
-  let seed = 7;
-  for (let at = 0; at < noise.data.length; at += 4) {
-    seed = Math.imul(seed, 1664525) + 1013904223 >>> 0;
-    noise.data[at] = noise.data[at + 1] = noise.data[at + 2] = seed >>> 24;
-    noise.data[at + 3] = 255;
-  }
-  context.putImageData(noise, 0, 0);
-  return grain;
-}
-
-const oneChannel = (row) => svgFilter(`channel ${row}`, (node) => node('feColorMatrix', { type: 'matrix',
-  values: [0, 1, 2].map((index) => [0, 1, 2].map((other) => Number(index === row && other === row)).concat(0, 0).join(' ')).concat('0 0 0 1 0').join(' ') }));
-
 // Finds the picture for an entry with `pictureOf(entry)`, which returns { image, width, height } or nothing yet.
 // A `clear` painter leaves everything around its pictures transparent, for pictures that lie above text.
 export function createPainter(canvas, { smoothing = 'low', clear = false } = {}) {
   const context = canvas.getContext('2d', { alpha: clear });
   const alternate = document.createElement('canvas');
   const alternateContext = alternate.getContext('2d', { alpha: clear });
+  let leaving;
 
   let cutting;
+  let shape;
+
+  function keepSheet() {
+    shape ??= document.createElement('canvas').getContext('2d');
+    if (shape.canvas.width !== canvas.width || shape.canvas.height !== canvas.height) Object.assign(shape.canvas, { width: canvas.width, height: canvas.height });
+    shape.clearRect(0, 0, canvas.width, canvas.height);
+    shape.drawImage(cutting.canvas, 0, 0);
+  }
 
   function matchAlternate() {
     if (alternate.width === canvas.width && alternate.height === canvas.height) return;
@@ -193,24 +135,26 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       const { zoom, x, y } = views.get(entry) ?? view;
       const scale = { x: picture.width / asset.width, y: picture.height / asset.height };
       const motion = clipMotion(clip, position - entry.start, entry.end - position);
-      if (motion.scale < 0.001) return;
+      if (Math.min(Math.abs(motion.scale), Math.abs(motion.wide), Math.abs(motion.tall)) < 0.001) return;
       target.save();
       target.transform(zoom, 0, 0, zoom, x, y);
       target.translate(g.x + motion.x * width, g.y + motion.y * height);
       target.rotate(g.angle + motion.angle);
-      target.scale(motion.scale, motion.scale);
+      target.scale(motion.scale * motion.wide, motion.scale * motion.tall);
       function draw(onto) {
         onto.scale(g.flipX ? -1 : 1, g.flipY ? -1 : 1);
         onto.imageSmoothingQuality = smoothing;
-        const filters = [...(clip.key ? [screenFilterUrl(clip.key)] : []), ...stages.map(colorFilterCss)];
+        const filters = [...(clip.key ? [screenFilterUrl(clip.key)] : []), ...stages.map((color) => colorFilterCss(color, canvas.height)),
+          ...(motion.blur > 0.001 ? [`blur(${(motion.blur * 0.06 * canvas.height).toFixed(2)}px)`] : [])];
         if (filters.length) onto.filter = filters.join(' ');
         onto.drawImage(picture.image, g.sx * scale.x, g.sy * scale.y, g.cw * scale.x, g.ch * scale.y, -g.w / 2, -g.h / 2, g.w, g.h);
       }
       target.globalAlpha = g.opacity * motion.opacity;
       target.globalCompositeOperation = clip.blend ?? 'source-over';
-      if (clip.mask) {
-        // The picture is cut to its shape on a canvas of its own first.
-        const { mask } = clip;
+      const { mask } = clip;
+      const { vignette = 0, grain = 0 } = stages[0] ?? {};
+      if (mask || vignette || grain) {
+        // The picture is finished on a canvas of its own first: darker edges and grain stay on it, and a mask cuts only it.
         cutting ??= document.createElement('canvas').getContext('2d');
         const sheet = cutting.canvas;
         if (sheet.width !== canvas.width || sheet.height !== canvas.height) Object.assign(sheet, { width: canvas.width, height: canvas.height });
@@ -220,6 +164,38 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         cutting.save();
         draw(cutting);
         cutting.restore();
+        if (vignette || grain) finish(vignette, grain);
+        if (mask) cutOut();
+        target.resetTransform();
+        target.drawImage(sheet, 0, 0);
+      } else draw(target);
+      target.restore();
+
+      function finish(vignette, grain) {
+        cutting.save();
+        cutting.globalCompositeOperation = 'source-atop';
+        if (vignette) {
+          cutting.save();
+          cutting.scale(g.w / 2, g.h / 2);
+          const edge = cutting.createRadialGradient(0, 0, 0.45, 0, 0, 1.42);
+          edge.addColorStop(0, 'rgba(0,0,0,0)');
+          edge.addColorStop(1, `rgba(0,0,0,${vignette})`);
+          cutting.fillStyle = edge;
+          cutting.fillRect(-1, -1, 2, 2);
+          cutting.restore();
+        }
+        if (grain) {
+          // Grain mixes with the picture through a copy, because it must not fill clear parts.
+          keepSheet();
+          cutting.resetTransform();
+          speckle(cutting, canvas.width, canvas.height, Math.floor(position * 18 + 0.0001), 0.4 * grain);
+          cutting.globalCompositeOperation = 'destination-in';
+          cutting.drawImage(shape.canvas, 0, 0);
+        }
+        cutting.restore();
+      }
+
+      function cutOut() {
         cutting.save();
         cutting.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in';
         const soft = mask.feather * 0.15 * Math.min(g.w, g.h) * zoom * motion.scale * canvas.height / height;
@@ -229,17 +205,14 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         maskPath(cutting, mask, g.w, g.h);
         cutting.fill();
         cutting.restore();
-        target.resetTransform();
-        target.drawImage(sheet, 0, 0);
-      } else draw(target);
-      target.restore();
+      }
     }
 
     // Filter and effect layers rework everything already drawn beneath them.
     function adjust(entry) {
       const look = looks.get(entry);
       if (!look) return;
-      const overlaid = look.wash || look.camcorder || look.vignette || look.glitch || look.film;
+      const overlaid = look.wash || look.camcorder || look.vignette || look.glitch || look.film || look.paint && !movingEffects.has(look.paint);
       if (clear && overlaid) keepCopy();
       change(look);
       if (!clear || !overlaid) return;
@@ -281,12 +254,18 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         return;
       }
       keepCopy();
+      if (look.paint) {
+        if (movingEffects.has(look.paint) && clear) context.clearRect(0, 0, w, h);
+        effectPainters[look.paint](context, alternate, { w, h, ...look });
+        context.restore();
+        return;
+      }
       if (look.glitch) {
         glitch(look, w, h);
         context.restore();
         return;
       }
-      if (look.color) context.filter = colorFilterCss(look.color);
+      if (look.color) context.filter = colorFilterCss(look.color, h);
       if (look.blur) context.filter = `blur(${blurSigma(look, canvas.height)}px)`;
       if (look.zoom || look.mirror) {
         const zoom = look.zoom ?? 1;
@@ -305,36 +284,14 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     // Red and blue slide apart, and a few strips of the picture jump sideways. Some beats stay calm.
     function glitch({ glitch: force, beat }, w, h) {
       const strength = force * (0.35 + 0.65 * chance(beat));
-      const shift = Math.round(w * 0.014 * strength) * (chance(beat + 0.3) < 0.5 ? -1 : 1);
-      context.fillStyle = '#000';
-      context.fillRect(0, 0, w, h);
-      context.globalCompositeOperation = 'lighter';
-      for (const [row, x] of [[0, shift], [1, 0], [2, -shift]]) {
-        context.filter = oneChannel(row);
-        context.drawImage(alternate, x - Math.abs(shift), 0, w + 2 * Math.abs(shift), h);
-      }
-      context.filter = 'none';
-      context.globalCompositeOperation = 'source-over';
-      for (let strip = 0; strip < 7; strip++) {
-        const seed = beat * 11 + strip;
-        if (chance(seed + 0.5) > 0.35 + 0.5 * force) continue;
-        const top = Math.floor(chance(seed) * h);
-        const tall = Math.max(2, Math.min(h - top, Math.round(h * (0.01 + 0.06 * chance(seed + 0.2)))));
-        context.drawImage(alternate, 0, top, w, tall, Math.round((chance(seed + 0.7) - 0.5) * w * 0.16 * strength), top, w, tall);
-      }
+      splitChannels(context, alternate, w, h, Math.round(w * 0.014 * strength) * (chance(beat + 0.3) < 0.5 ? -1 : 1));
+      jumpStrips(context, alternate, w, h, beat, force, strength);
     }
 
     function film({ film: force, beat }, w, h) {
       context.filter = 'none';
       const size = h / 540;
-      context.save();
-      context.globalCompositeOperation = 'overlay';
-      context.globalAlpha = 0.26 * force;
-      context.scale(size, size);
-      context.translate(-256 * chance(beat), -256 * chance(beat + 0.4));
-      context.fillStyle = context.createPattern(grainTile(), 'repeat');
-      context.fillRect(0, 0, w / size + 256, h / size + 256);
-      context.restore();
+      speckle(context, w, h, beat, 0.26 * force);
       context.globalAlpha = 0.09 * force * chance(beat + 0.8);
       context.fillStyle = '#000';
       context.fillRect(0, 0, w, h);
@@ -403,6 +360,17 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
           layer(transition.left, context);
           context.restore();
           context.drawImage(alternate, width * (1 - eased), 0, width, height);
+        } else if (transitionPainters[transition.kind]) {
+          layer(transition.left, context);
+          leaving ??= document.createElement('canvas').getContext('2d', { alpha: clear });
+          if (leaving.canvas.width !== canvas.width || leaving.canvas.height !== canvas.height) Object.assign(leaving.canvas, { width: canvas.width, height: canvas.height });
+          if (clear) leaving.clearRect(0, 0, canvas.width, canvas.height);
+          leaving.drawImage(canvas, 0, 0);
+          context.save();
+          context.resetTransform();
+          context.clearRect(0, 0, canvas.width, canvas.height);
+          transitionPainters[transition.kind](context, leaving.canvas, alternate, progress, canvas.width, canvas.height);
+          context.restore();
         } else {
           layer(transition.left, context);
           if (transition.kind === 'dissolve') {

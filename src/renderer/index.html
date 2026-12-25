@@ -192,6 +192,15 @@
             <label>Color <input id="title-color" type="color" data-look="color"></label>
             <label>Second line <input id="title-accent" type="color" data-look="accent"></label>
             <label>Background <input id="title-box" type="color" data-look="box"></label>
+            <label title="On a glowing style this is the color of the glow">Outline color <input id="title-outline" type="color" data-look="outline"></label>
+            <label>Outline (%) <input id="title-stroke" type="number" min="0" max="30" step=".5" data-look="stroke" data-percent></label>
+            <label>Letter spacing (%) <input id="title-spacing" type="number" min="-10" max="100" step="1" data-look="spacing" data-percent></label>
+            <label>Rotation (°) <input id="title-angle" type="number" min="-180" max="180" step="1"></label>
+            <label>Opacity (%) <input id="title-opacity" type="number" min="5" max="100" step="1" data-look="opacity" data-percent></label>
+          </div>
+          <div class="caption-type-options">
+            <label class="check-setting"><input id="title-bold" type="checkbox" data-look="bold"> Bold</label>
+            <label class="check-setting"><input id="title-italic" type="checkbox" data-look="italic"> Italic</label>
           </div>
         </fieldset>
         <fieldset class="clip-settings" id="title-moves" hidden>
@@ -199,6 +208,8 @@
           <div class="clip-fields">
             <label>In <select id="title-animation" data-look="animation"></select></label>
             <label>Out <select id="title-exit" data-look="exit"></select></label>
+            <label>Repeat <select id="title-loop"></select></label>
+            <label>One round (s) <input id="title-loop-time" type="number" min=".2" max="10" step=".1"></label>
           </div>
         </fieldset>
         <fieldset class="clip-settings layer-settings" id="layer-settings" hidden>
@@ -245,7 +256,9 @@
             <label>Fade out (s) <input type="number" data-fade="fadeOut" min="0" step="any"></label>
           </div>
           <label class="check-setting" id="voice-control" title="Less hum and hiss, and an even level. For speech, not for music"><input id="clean-voice" type="checkbox"> Clean up voice</label>
+          <label class="voice-effect-row" id="voice-effect-row">Sound effect <select id="voice-effect"></select></label>
           <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
+          <button type="button" class="button secondary" id="mark-beats" title="Put a small marker on every beat of this music. Clips snap to markers">Mark the beats</button>
         </section>
         <fieldset class="clip-settings" id="speed-settings">
           <legend>Speed</legend>
@@ -319,17 +332,33 @@
             <label>In takes (s) <input type="number" data-motion-time="motionIn" min="0.1" max="5" step=".05"></label>
             <label>Out <select data-motion="motionOut"></select></label>
             <label>Out takes (s) <input type="number" data-motion-time="motionOut" min="0.1" max="5" step=".05"></label>
+            <label>Repeat <select id="motion-loop"></select></label>
+            <label>One round (s) <input type="number" id="motion-loop-time" min="0.2" max="10" step=".1"></label>
           </div>
+          <p class="layer-hint">A repeating movement goes on for as long as the clip lasts.</p>
         </fieldset>
         <fieldset class="clip-settings" id="color-settings" hidden>
           <legend>Color</legend>
-          <div class="clip-fields">
-            <label>Brightness (%) <input type="number" data-color="brightness" min="0" max="200" step="1"></label>
-            <label>Contrast (%) <input type="number" data-color="contrast" min="0" max="200" step="1"></label>
-            <label>Saturation (%) <input type="number" data-color="saturation" min="0" max="200" step="1"></label>
-            <label>Light (%) <input type="number" data-color="light" min="50" max="200" step="1" title="Lifts or lowers the middle tones and keeps black and white"></label>
-            <label>Warmth <input type="number" data-color="warmth" min="-100" max="100" step="1"></label>
+          <div class="clip-fields color-actions">
+            <button type="button" class="button secondary" id="color-auto" title="Looks at the picture under the playhead and sets light, contrast and color">Auto adjust</button>
+            <button type="button" class="button secondary" id="color-reset">Reset</button>
           </div>
+          <h4>Color</h4>
+          <label class="slider-row">Warmth <input type="range" data-color="warmth" min="-100" max="100" step="1"><output></output></label>
+          <label class="slider-row" title="To the left green, to the right pink">Tint <input type="range" data-color="tint" min="-100" max="100" step="1"><output></output></label>
+          <label class="slider-row">Saturation <input type="range" data-color="saturation" min="0" max="200" step="1"><output></output></label>
+          <h4>Light</h4>
+          <label class="slider-row" title="Lifts or lowers the middle tones and keeps black and white">Light <input type="range" data-color="light" min="50" max="200" step="1"><output></output></label>
+          <label class="slider-row">Brightness <input type="range" data-color="brightness" min="0" max="200" step="1"><output></output></label>
+          <label class="slider-row">Contrast <input type="range" data-color="contrast" min="0" max="200" step="1"><output></output></label>
+          <label class="slider-row" title="The bright parts only">Highlights <input type="range" data-color="highlights" min="-100" max="100" step="1"><output></output></label>
+          <label class="slider-row" title="The dark parts only">Shadows <input type="range" data-color="shadows" min="-100" max="100" step="1"><output></output></label>
+          <label class="slider-row" title="Black turns grey, like an old print">Fade <input type="range" data-color="fade" min="0" max="100" step="1"><output></output></label>
+          <h4>Effects</h4>
+          <label class="slider-row">Sharpen <input type="range" data-color="sharpen" min="0" max="100" step="1"><output></output></label>
+          <label class="slider-row">Dark edges <input type="range" data-color="vignette" min="0" max="100" step="1"><output></output></label>
+          <label class="slider-row">Grain <input type="range" data-color="grain" min="0" max="100" step="1"><output></output></label>
+          <button type="button" class="button secondary" id="color-everywhere">Same color on every clip</button>
         </fieldset>
         <section class="inspector-section order-section" id="order-section">
           <h3><i data-icon="layers"></i>Clip order</h3>
@@ -419,7 +448,12 @@
               <label class="check-setting"><input id="caption-italic" type="checkbox"> Italic</label>
             </div>
             <div class="clip-fields">
-              <label>Animation <select id="caption-animation"></select></label>
+              <label>In <select id="caption-animation"></select></label>
+              <label>Out <select id="caption-exit"></select></label>
+              <label>Repeat <select id="caption-loop"></select></label>
+              <label>Rotation (°) <input id="caption-angle" type="number" min="-180" max="180" step="1"></label>
+              <label>Letter spacing (%) <input id="caption-spacing" type="number" min="-10" max="100" step="1"></label>
+              <label>Opacity (%) <input id="caption-opacity" type="number" min="5" max="100" step="1"></label>
               <label>Outline (%) <input id="caption-stroke" type="number" min="0" max="30" step=".5"></label>
               <label>Outline color <input id="caption-outline-color" type="color"></label>
               <label>Second line color <input id="caption-accent" type="color"></label>
@@ -504,6 +538,9 @@
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
         <button class="button toolbar-button" id="split" title="Split at playhead (Ctrl+B or S)"><i data-icon="scissors"></i>Split</button>
         <button class="button toolbar-button" id="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
+        <button class="icon-button" id="reverse" title="Play the clip backwards. Press again to turn it back" aria-label="Play the clip backwards"><i data-icon="reverse"></i></button>
+        <button class="icon-button" id="marker" title="Add or remove a marker at the playhead (M)" aria-label="Add or remove a marker"><i data-icon="flag"></i></button>
+        <button class="icon-button" id="record" title="Record your voice from the playhead (R)" aria-label="Record your voice" aria-pressed="false"><i data-icon="microphone"></i></button>
         <button class="icon-button" id="delete" title="Remove clip (Delete)" aria-label="Remove clip"><i data-icon="trash"></i></button>
         <span class="action-divider"></span>
         <label class="check-setting" title="Move clips and captions after main track edits"><input id="ripple-other" type="checkbox"> Ripple other tracks</label>
@@ -527,6 +564,7 @@
           </div>
           <div class="timeline-content" id="timeline-content">
             <div class="ruler" id="ruler" aria-label="Timeline scrubber"></div>
+            <div class="ruler-marks" id="ruler-marks"></div>
             <div id="media-lanes"></div>
             <div class="clip-lane caption-lane" id="caption-lane" aria-label="Captions track" hidden></div>
             <div class="playhead" id="playhead" aria-hidden="true"><span></span></div>
@@ -559,6 +597,7 @@
       <p class="dialog-note" id="transition-limit"></p>
       <div class="dialog-actions">
         <button class="button secondary" type="button" id="transition-remove">Remove</button>
+        <button class="button secondary" type="button" id="transition-everywhere">Apply to every cut</button>
         <button class="button primary" type="submit" id="transition-apply">Apply</button>
       </div>
     </form>
@@ -609,6 +648,7 @@
     <button type="button" role="menuitem" data-edit="remove-left">Remove left of playhead<kbd>Q</kbd></button>
     <button type="button" role="menuitem" data-edit="remove-right">Remove right of playhead<kbd>W</kbd></button>
     <button type="button" role="menuitem" data-edit="freeze">Freeze frame<kbd>F</kbd></button>
+    <button type="button" role="menuitem" data-edit="reverse">Play backwards</button>
     <button type="button" role="menuitem" data-edit="detach">Detach audio</button>
     <hr>
     <button type="button" role="menuitem" data-edit="delete">Delete<kbd>Delete</kbd></button>
@@ -629,6 +669,8 @@
       <div><dt>Split at playhead</dt><dd><kbd>Ctrl B</kbd> or <kbd>S</kbd></dd></div>
       <div><dt>Remove left / right of the playhead</dt><dd><kbd>Q</kbd> <kbd>W</kbd></dd></div>
       <div><dt>Freeze the frame at the playhead</dt><dd><kbd>F</kbd></dd></div>
+      <div><dt>Add / remove a marker</dt><dd><kbd>M</kbd></dd></div>
+      <div><dt>Record your voice / stop</dt><dd><kbd>R</kbd></dd></div>
       <div><dt>Remove selected clip</dt><dd><kbd>Delete</kbd></dd></div>
       <div><dt>Import media</dt><dd><kbd>Ctrl I</kbd></dd></div>
       <div><dt>Select multiple sources</dt><dd><kbd>Ctrl + click</kbd></dd></div>

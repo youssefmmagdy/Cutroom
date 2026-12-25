@@ -1,6 +1,6 @@
-import { captionAnimations, captionFonts, captionLayoutLimits, captionPositions, captionStyles,
+import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, captionPositions, captionStyles,
   normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption } from './caption-styles.js';
-import { createTextBlock, paintStyle } from './text-layer.js';
+import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,7 +51,11 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     return { key, input, min, max, output: input.nextElementSibling };
   });
   for (const [id, style] of Object.entries(captionStyles)) stylePicker.add(new Option(style.label, id));
-  for (const font of captionFonts) fontPicker.add(new Option(font, font));
+  fillFonts(fontPicker);
+  const [exit, loop, angle, spacing, opacity] = ['exit', 'loop', 'angle', 'spacing', 'opacity'].map((name) => $(`caption-${name}`));
+  for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
+  loop.add(new Option('None', ''));
+  for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
   for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
   for (const { label, alignment } of captionPositions) positionPicker.add(new Option(label, alignment));
   const originalDefaults = normalizeCaptionAppearance();
@@ -183,7 +187,12 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const appearance = draft ?? editingCue?.appearance ?? defaults;
     const { style, layout, font, color } = appearance;
     stylePicker.value = style;
-    fontPicker.value = font;
+    chooseFont(fontPicker, font);
+    exit.value = appearance.exit ?? 'none';
+    loop.value = appearance.loop?.kind ?? '';
+    angle.value = layout.angle ?? 0;
+    spacing.value = Math.round((appearance.spacing ?? 0) * 100);
+    opacity.value = Math.round((appearance.opacity ?? 1) * 100);
     colorPicker.value = color;
     bold.checked = appearance.bold;
     italic.checked = appearance.italic;
@@ -254,7 +263,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     input.addEventListener('change', () => saveAppearance(change()));
   }
   resetAppearance.addEventListener('click', () => {
-    if (!editingCue) { saveAppearance({ accentScale: undefined, stroke: undefined, outline: undefined, box: undefined, exit: undefined, ...originalDefaults, highlight: false }); return; }
+    if (!editingCue) { saveAppearance({ accentScale: undefined, stroke: undefined, outline: undefined, box: undefined, exit: undefined, loop: undefined, spacing: undefined, opacity: undefined, ...originalDefaults, highlight: false }); return; }
     const cue = { ...editingCue };
     delete cue.appearance;
     replaceCue(cue);
@@ -373,6 +382,11 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   italic.addEventListener('change', () => saveAppearance({ italic: italic.checked }));
   highlight.addEventListener('change', () => saveAppearance({ highlight: highlight.checked }));
   animation.addEventListener('change', () => saveAppearance({ animation: animation.value }));
+  exit.addEventListener('change', () => saveAppearance({ exit: exit.value }));
+  loop.addEventListener('change', () => saveAppearance({ loop: { kind: loop.value } }));
+  angle.addEventListener('change', () => saveAppearance({ layout: { ...(draft ?? editingCue?.appearance ?? defaults).layout, angle: angle.valueAsNumber || 0 } }));
+  spacing.addEventListener('change', () => saveAppearance({ spacing: (spacing.valueAsNumber || 0) / 100 }));
+  opacity.addEventListener('change', () => saveAppearance({ opacity: (opacity.valueAsNumber || 100) / 100 }));
   accentOn.addEventListener('change', () => saveAppearance({ accent: accentOn.checked ? accent.value : null }));
   accent.addEventListener('input', () => previewAppearance({ accent: accent.value }));
   accent.addEventListener('change', () => saveAppearance({ accent: accent.value }));
@@ -598,6 +612,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   });
 
   return {
+    refreshFonts: () => fillFonts(fontPicker),
     get opened() { return !panel.hidden; },
     get selection() { return selection; },
     get busy() { return busy; },

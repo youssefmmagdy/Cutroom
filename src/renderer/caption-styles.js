@@ -1,8 +1,16 @@
+import { clipLoops } from './preset-library.js';
+import { cleanLoop, clipMotion, landing } from './project-model.js';
+
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
 export const captionLayoutLimits = Object.freeze({ scale: [30, 400], x: [4, 96], y: [3, 97] });
 export const reelFont = 'Noto Sans Arabic';
 export const captionFonts = Object.freeze(['Segoe UI', reelFont, 'Arial', 'Calibri', 'Georgia', 'Tahoma', 'Consolas']);
+
+// Any font of this computer can be used. The names above come first in the lists and are always there.
+export const installedFonts = new Set(captionFonts);
+export const validFont = (name) => typeof name === 'string' && /^[\p{L}\p{N}][\p{L}\p{N} ._&'()+-]{0,59}$/u.test(name);
+export function registerFonts(names) { for (const name of names) if (validFont(name)) installedFonts.add(name); }
 
 export const captionPositions = Object.freeze([
   { alignment: 7, label: 'Top left', x: 10, y: 10 },
@@ -16,6 +24,8 @@ export const captionPositions = Object.freeze([
   { alignment: 3, label: 'Bottom right', x: 90, y: 93 }
 ]);
 
+// Besides the plain parts, a style can have a `gradient` for its letters, a `glow` in its outline color, `layers` of hard
+// shadows ([right, down, blur, color], in font sizes) or `hollow` letters. Choosing another text color turns a gradient off.
 export const captionStyles = {
   classic: { label: 'Classic', size: 0.052, color: '#ffffff', outline: '#0f1214', stroke: 0.07, shadow: 0.045, bold: true },
   boxed: { label: 'Boxed', size: 0.052, color: '#ffffff', outline: '#0f1214', stroke: 0, shadow: 0, bold: true,
@@ -30,14 +40,48 @@ export const captionStyles = {
     weight: 600, lineHeight: 1.4, animation: 'pop', box: { color: '#ffffff', opacity: 1, padding: 0.62, radius: 0.62, whole: true } },
   plain: { label: 'Plain', font: reelFont, size: 0.0611, color: '#ffffff', outline: '#120e18', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35 },
   tag: { label: 'Name tag', font: reelFont, size: 0.0352, color: '#ffffff', outline: '#18141f', stroke: 0, shadow: 0, bold: true,
-    weight: 700, lineHeight: 1.4, box: { color: '#181420', opacity: 0.86, padding: 0.72, radius: 0.58, whole: true } }
+    weight: 700, lineHeight: 1.4, box: { color: '#181420', opacity: 0.86, padding: 0.72, radius: 0.58, whole: true } },
+  subtitle: { label: 'Yellow', font: 'Arial', size: 0.052, color: '#ffe94a', outline: '#000000', stroke: 0.06, shadow: 0.03, bold: true },
+  sticker: { label: 'Sticker', font: reelFont, size: 0.0667, color: '#ff3f74', outline: '#ffffff', stroke: 0.14, shadow: 0.04, blur: 0.1, bold: true, weight: 900, lineHeight: 1.4 },
+  sweet: { label: 'Sweet', font: reelFont, size: 0.0667, color: '#ffffff', outline: '#ff86b5', stroke: 0.13, shadow: 0.05, blur: 0.16, bold: true, weight: 900, lineHeight: 1.4 },
+  marker: { label: 'Marker', font: reelFont, size: 0.0556, color: '#17131f', outline: '#ffffff', stroke: 0, shadow: 0, bold: true, weight: 800, lineHeight: 1.6,
+    box: { color: '#ffe14d', opacity: 1, padding: 0.18 } },
+  breaking: { label: 'Red bar', font: reelFont, size: 0.0556, color: '#ffffff', outline: '#000000', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.4,
+    box: { color: '#d81f2a', opacity: 1, padding: 0.42, radius: 0.1, whole: true } },
+  glass: { label: 'Glass', font: reelFont, size: 0.05, color: '#ffffff', outline: '#000000', stroke: 0, shadow: 0.02, blur: 0.14, bold: true, weight: 700, lineHeight: 1.4,
+    box: { color: '#ffffff', opacity: 0.26, padding: 0.62, radius: 0.5, whole: true } },
+  neon: { label: 'Neon pink', font: reelFont, size: 0.0667, color: '#fff4fa', outline: '#ff2fa0', stroke: 0, shadow: 0, bold: true, weight: 600, lineHeight: 1.4, glow: true },
+  neonBlue: { label: 'Neon blue', font: reelFont, size: 0.0667, color: '#f1fbff', outline: '#12a8ff', stroke: 0, shadow: 0, bold: true, weight: 600, lineHeight: 1.4, glow: true },
+  neonGreen: { label: 'Neon green', font: reelFont, size: 0.0667, color: '#f4fff3', outline: '#2bf05e', stroke: 0, shadow: 0, bold: true, weight: 600, lineHeight: 1.4, glow: true },
+  fire: { label: 'Fire', font: reelFont, size: 0.072, color: '#ffa726', outline: '#5e1206', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, gradient: '#fff59a 26%, #ffb22e 50%, #f2380f 76%' },
+  ice: { label: 'Ice', font: reelFont, size: 0.072, color: '#a5e3ff', outline: '#0d3f7d', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, gradient: '#ffffff 28%, #9fe2ff 52%, #3587ee 78%' },
+  sunset: { label: 'Sunset', font: reelFont, size: 0.072, color: '#ff8a6b', outline: '#3b1236', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, gradient: '90deg, #ff4f8b, #ff9a4d, #ffd45c' },
+  mint: { label: 'Mint', font: reelFont, size: 0.072, color: '#3fe0b0', outline: '#0b3140', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, gradient: '90deg, #7dffa8, #25dcc4, #38a7ff' },
+  metal: { label: 'Gold metal', font: reelFont, size: 0.072, color: '#f0c050', outline: '#3a2503', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, gradient: '#fffbe0 26%, #f4c644 50%, #b07a18 55%, #ffe99a 76%' },
+  silver: { label: 'Silver', font: reelFont, size: 0.072, color: '#d5dbe2', outline: '#20262e', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, gradient: '#ffffff 26%, #cfd6de 50%, #7c8794 55%, #f4f7fa 76%' },
+  comic: { label: 'Comic', font: 'Impact', size: 0.072, color: '#ffe03d', outline: '#121212', stroke: 0.09, shadow: 0, bold: false, lineHeight: 1.35, layers: [[0.09, 0.09, 0, 'outline']] },
+  block: { label: '3D', font: reelFont, size: 0.072, color: '#ffffff', outline: '#e2354b', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.4,
+    layers: [1, 2, 3, 4, 5, 6].map((step) => [step * 0.018, step * 0.018, 0, 'outline']) },
+  retro: { label: 'Retro', font: reelFont, size: 0.072, color: '#fff3d6', outline: '#ff6b4a', stroke: 0, shadow: 0, bold: true, weight: 900, lineHeight: 1.4,
+    layers: [[0.05, 0.05, 0, 'outline'], [0.1, 0.1, 0, '#226f8f']] },
+  glitch: { label: 'Glitch', font: reelFont, size: 0.0667, color: '#ffffff', outline: '#ff2a5f', stroke: 0, shadow: 0, bold: true, weight: 800, lineHeight: 1.4,
+    layers: [[-0.045, 0, 0, 'outline'], [0.045, 0, 0, '#19e3ff'], [0, 0.03, 0.2, '#0f1214b8']] },
+  hollow: { label: 'Outline', font: reelFont, size: 0.08, color: '#ffffff', outline: '#ffffff', stroke: 0.022, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, hollow: true },
+  typed: { label: 'Typewriter', font: 'Courier New', size: 0.05, color: '#26221c', outline: '#ffffff', stroke: 0, shadow: 0, bold: true, lineHeight: 1.45, animation: 'type',
+    box: { color: '#f5edd9', opacity: 1, padding: 0.5, radius: 0.08, whole: true } },
+  hand: { label: 'Handwriting', font: 'Segoe Print', size: 0.06, color: '#ffffff', outline: '#111111', stroke: 0, shadow: 0.04, blur: 0.18, bold: false, lineHeight: 1.5 }
 };
 
 export const captionAnimations = Object.freeze({
-  none: 'None', pop: 'Pop', fade: 'Fade', slide: 'Slide up', words: 'Word by word'
+  none: 'None', pop: 'Pop', fade: 'Fade', slide: 'Slide up', words: 'Word by word', type: 'Typewriter', down: 'Slide down', left: 'From the left', right: 'From the right',
+  zoom: 'Zoom', bounce: 'Bounce', drop: 'Drop', spin: 'Spin', swing: 'Swing', blur: 'Blur', flicker: 'Flicker'
 });
 // How a text leaves. Without one it is simply gone at its end.
-export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Shrink', slide: 'Slide down' });
+export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Shrink', slide: 'Slide down', down: 'Slide up', left: 'To the left', right: 'To the right',
+  zoom: 'Zoom', drop: 'Fly up', spin: 'Spin', blur: 'Blur', flicker: 'Flicker' });
+// Movements that go on while a text is shown. Everything a clip can do except what bends the letters.
+export const captionLoops = Object.freeze(Object.fromEntries(Object.entries(clipLoops).map(([id, [name]]) => [id, name])));
+export const spacingLimits = Object.freeze([-0.1, 1]);
 export const strokeLimit = 0.3;
 
 export const titlePresets = Object.freeze({
@@ -60,6 +104,7 @@ export function normalizeCaptionLayout(layout) {
     const value = layout?.[key];
     if (Number.isFinite(value)) result[key] = Math.round(Math.max(min, Math.min(max, value)));
   }
+  if (Number.isFinite(layout?.angle) && Math.round(layout.angle) % 360) result.angle = Math.round(Math.max(-180, Math.min(180, layout.angle)));
   if (Number.isInteger(layout?.alignment) && layout.alignment >= 1 && layout.alignment <= 9) result.alignment = layout.alignment;
   return result;
 }
@@ -77,8 +122,11 @@ export function normalizeCaptionAppearance(appearance) {
   const accentScale = bounded(appearance?.accentScale, 50, 300);
   const outline = hexColor(appearance?.outline);
   const box = preset.box && hexColor(appearance?.box);
+  const opacity = bounded(appearance?.opacity, 0.05, 1);
+  const spacing = bounded(appearance?.spacing, ...spacingLimits);
+  const loop = cleanLoop(appearance?.loop);
   return { style, layout: normalizeCaptionLayout(appearance?.layout),
-    font: captionFonts.includes(appearance?.font) ? appearance.font : preset.font ?? captionFonts[0],
+    font: validFont(appearance?.font) ? appearance.font : preset.font ?? captionFonts[0],
     color: hexColor(appearance?.color) ?? preset.color,
     bold: typeof appearance?.bold === 'boolean' ? appearance.bold : preset.bold,
     italic: appearance?.italic === true, accent, animation,
@@ -87,6 +135,7 @@ export function normalizeCaptionAppearance(appearance) {
     ...(outline && outline !== preset.outline && { outline }),
     ...(box && box !== preset.box.color && { box }),
     ...(accentScale !== undefined && accentScale !== 100 && { accentScale: Math.round(accentScale) }),
+    ...(opacity !== undefined && opacity !== 1 && { opacity }), ...(spacing && { spacing }), ...(loop && { loop }),
     ...(appearance?.highlight === true && { highlight: true }) };
 }
 
@@ -134,7 +183,7 @@ export function styleEveryCaption(project, previous, next, aspect, keep) {
   const whole = !previous || previous.style !== next.style;
   const keys = [...new Set([...Object.keys(previous ?? {}), ...Object.keys(next)])]
     .filter((key) => key !== 'layout' && (whole || previous[key] !== next[key]));
-  const places = Object.keys(next.layout).filter((key) => !previous || previous.layout[key] !== next.layout[key]);
+  const places = [...new Set([...Object.keys(previous?.layout ?? {}), ...Object.keys(next.layout)])].filter((key) => !previous || previous.layout[key] !== next.layout[key]);
   const change = (look) => normalizeCaptionAppearance({ ...(whole ? {} : look), ...Object.fromEntries(keys.map((key) => [key, next[key]])),
     layout: { ...look.layout, ...Object.fromEntries(places.map((key) => [key, next.layout[key]])) } });
   const defaults = change(projectCaptionAppearance(project));
@@ -158,6 +207,10 @@ export function styleEveryCaption(project, previous, next, aspect, keep) {
 
 export const textEntrance = 0.13;
 export const textLeave = 0.2;
+// The movements that need more time than the short ones to be seen.
+const movingTimes = Object.freeze({ down: 0.3, left: 0.35, right: 0.35, zoom: 0.35, bounce: 0.7, drop: 0.6, spin: 0.5, swing: 0.8, blur: 0.4, flicker: 0.5 });
+const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const typingSpeed = 18;
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
 
 // Where a caption or title stands `elapsed` seconds after it starts. The preview draws this and the export
@@ -177,19 +230,52 @@ export function textState(item, appearance, elapsed) {
     }).at(-1);
     shown = Math.min(shown, visible ? visible.index + visible[0].length : 0);
   }
+  if (animation === 'type') {
+    const parts = [...letters.segment(text)];
+    const speed = Math.max(typingSpeed, parts.length / Math.max(0.1, (item.end - item.start) * 0.7));
+    const next = parts[Math.floor(elapsed * speed + 0.0001) + 1];
+    shown = Math.min(shown, next ? next.index : text.length);
+  }
   const lit = appearance.highlight ? words.find(({ start, end }) => elapsed >= start && elapsed < end) : undefined;
   // One frame of head start, so the first frame of a caption is never empty.
-  const entering = ['pop', 'fade', 'slide'].includes(animation) ? easeOut((elapsed + 1 / 30) / textEntrance) : 1;
-  const leaving = appearance.exit ? easeOut((item.end - item.start - elapsed) / textLeave) : 1;
-  if (leaving < Math.min(1, entering)) return { shown, accentFrom, lit, entering: leaving, animation: appearance.exit };
-  return { shown, accentFrom, lit, entering, animation };
+  const length = item.end - item.start;
+  const part = (kind, time, short) => movingTimes[kind] ? Math.min(1, Math.max(0, time / Math.min(movingTimes[kind], length * 0.45))) : easeOut(time / short);
+  const entering = ['pop', 'fade', 'slide'].includes(animation) || movingTimes[animation] ? part(animation, elapsed + 1 / 30, textEntrance) : 1;
+  const leaving = appearance.exit ? part(appearance.exit, length - elapsed, textLeave) : 1;
+  const state = leaving < Math.min(1, entering) ? { shown, accentFrom, lit, entering: leaving, animation: appearance.exit } : { shown, accentFrom, lit, entering, animation };
+  return appearance.loop ? { ...state, turn: clipMotion({ motionLoop: appearance.loop }, elapsed, 0) } : state;
 }
 
-// How far an entering text is from its resting place: a scale around its middle and a drop in font sizes.
-export const textMotion = (animation, entering) => ({
-  scale: animation === 'pop' ? 0.82 + 0.18 * entering : 1,
-  shift: animation === 'slide' ? (1 - entering) * 0.7 : 0
-});
+// How far a text is from its resting place: `scale` around its middle, `x` and `y` in font sizes, `angle` in radians.
+// `turn` is where a repeating movement stands.
+export function textMotion({ animation, entering, turn }) {
+  const motion = { scale: 1, wide: 1, x: 0, y: 0, angle: 0, blur: 0, opacity: 1 };
+  if (turn) {
+    motion.scale = turn.scale;
+    motion.wide = turn.wide;
+    motion.angle = turn.angle;
+    motion.opacity = turn.opacity;
+    // Clips move by parts of the frame. For a text a few font sizes look the same.
+    motion.x = turn.x * 5;
+    motion.y = turn.y * 5;
+  }
+  if (entering >= 1) return motion;
+  const away = (1 - entering) ** 3;
+  if (!movingTimes[animation]) motion.opacity *= entering;
+  else if (animation !== 'flicker' && animation !== 'bounce') motion.opacity *= Math.min(1, entering * 3);
+  if (animation === 'pop') motion.scale *= 0.82 + 0.18 * entering;
+  if (animation === 'slide') motion.y += (1 - entering) * 0.7;
+  if (animation === 'down') motion.y -= away * 1.6;
+  if (animation === 'left' || animation === 'right') motion.x += (animation === 'left' ? -4 : 4) * away;
+  if (animation === 'zoom') motion.scale *= 1 + 1.8 * away;
+  if (animation === 'bounce') motion.scale *= Math.max(0.01, landing(entering));
+  if (animation === 'drop') motion.y -= 5 * (1 - landing(entering));
+  if (animation === 'spin') { motion.angle -= 2 * Math.PI * away; motion.scale *= 1 - 0.8 * away; }
+  if (animation === 'swing') motion.angle += 0.5 * away * Math.cos(entering * 11);
+  if (animation === 'blur') { motion.blur = 0.5 * away; motion.scale *= 1 + 0.15 * away; }
+  if (animation === 'flicker') motion.opacity *= entering > 0.75 || Math.floor(entering * 11) % 2 ? 1 : 0.05;
+  return motion;
+}
 
 // The text cut where its look changes: accent line, highlighted word, or still hidden.
 export function textRuns(text, { shown, accentFrom, lit }) {

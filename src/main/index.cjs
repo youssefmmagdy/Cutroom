@@ -6,7 +6,9 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
-const { closePages, renderMovie, renderStill, serveRender } = require('./render.cjs');
+const { closePages, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
+const { findBeats, reversedCopy, saveRecording } = require('./clip-tools.cjs');
+const { installedFonts } = require('./fonts.cjs');
 const { createActions } = require('./claude-actions.cjs');
 const { companies, createChat } = require('./claude-chat.cjs');
 const { createLink } = require('./claude-link.cjs');
@@ -14,9 +16,11 @@ const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { titlePresets, captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
-const { animatedProperties, audioStems, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, defaultCanvas, defaultZoom, evaluate,
+const { animatedProperties, audioStems, cleanMarkers, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, defaultCanvas, defaultZoom, evaluate,
   keyframeLimit, mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { soundFile, sounds } = require('../renderer/sound-library.js');
+const { shapes } = require('../renderer/shape-library.js');
+const { voiceEffects } = require('../renderer/voice-effects.js');
 
 const renderer = path.join(__dirname, '../renderer');
 const sampleDir = app.isPackaged ? path.join(process.resourcesPath, 'sample') : path.join(__dirname, '../../assets/sample');
@@ -24,7 +28,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'sound-library.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -39,7 +43,7 @@ const analysis = new Map();
 const recentOutputs = new Set();
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
 const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
-  typeof value === 'string' && value.startsWith('sound-') && Object.hasOwn(sounds, value.slice(6));
+  typeof value === 'string' && (value.startsWith('sound-') && Object.hasOwn(sounds, value.slice(6)) || value.startsWith('shape-') && Object.hasOwn(shapes, value.slice(6)));
 const projectType = { name: 'Cutroom project', extensions: ['cutroom'] };
 const mediaType = { name: 'Video, audio and image files', extensions: media.extensions };
 const subtitleType = { name: 'SubRip subtitle file', extensions: ['srt'] };
@@ -106,7 +110,8 @@ async function serve(request) {
           return await streamFile(asset.file, request, type || 'application/octet-stream');
         }
         if (kind === 'proxy') return await streamFile(asset.proxy, request, `${asset.kind}/mp4`);
-        if (kind === 'voice') return await streamFile(asset.voice, request, 'audio/mp4');
+        const [, variant] = /^voice-((?:clean-)?[a-z]+)$/.exec(kind) ?? [];
+        if (variant) return await streamFile(media.voiceFile(asset, variant), request, 'audio/mp4');
         if (kind === 'cover' && asset.kind !== 'audio') {
           const cover = await media.thumbnail(asset, cache, sampleDir);
           return await streamFile(cover, request, 'image/jpeg');
@@ -194,6 +199,10 @@ function validatedProject(project, registry) {
     }
     if (clip.preservePitch === false) result.preservePitch = false;
     if (clip.voice === true && asset.hasAudio) result.voice = true;
+    if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
+    const origin = clip.reversed;
+    if (origin && used.has(origin.assetId) && Number.isFinite(origin.in) && Number.isFinite(origin.out) && origin.in >= 0 && origin.out > origin.in)
+      result.reversed = { assetId: origin.assetId, in: origin.in, out: origin.out };
     if (clip.transform && kind === 'video') {
       const t = clip.transform;
       result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
@@ -268,7 +277,8 @@ function validatedProject(project, registry) {
     transitionCuts.add(edit.from);
     return false;
   })) throw new Error('This project has an invalid transition.');
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items,
+  const markers = cleanMarkers(project.markers);
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: transitionWindows({ tracks, transitions }, registry).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
@@ -320,6 +330,35 @@ async function soundAsset(key) {
   return media.publicAsset(assets.get(id));
 }
 
+async function reverseMedia(id, from, to) {
+  const asset = assets.get(id);
+  if (!asset || asset.missing || asset.kind === 'image') throw new Error('This clip cannot be reversed.');
+  return importPaths([await reversedCopy(asset, from, to, path.join(app.getPath('userData'), 'graphics', 'reversed'))]);
+}
+
+// Drawn stickers are kept as pictures. A missing one is simply drawn again.
+async function shapeFile(key) {
+  const { svg, width, height } = shapes[key];
+  const file = path.join(app.getPath('userData'), 'graphics', 'shapes', `${key}.png`);
+  try { await fs.access(file); } catch {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    const temp = `${file}.${randomUUID()}.png`;
+    await fs.writeFile(temp, await renderGraphic({ svg, width, height }));
+    await fs.rename(temp, file);
+  }
+  return file;
+}
+
+async function shapeAsset(key) {
+  if (!Object.hasOwn(shapes, key ?? '')) throw new Error('This sticker is not in the library.');
+  const id = `shape-${key}`;
+  if (!assets.has(id) || assets.get(id).missing) {
+    const found = await media.inspect(await shapeFile(key), null, cache);
+    assets.set(id, { ...found, id, name: shapes[key].name, shapeKey: key });
+  }
+  return media.publicAsset(assets.get(id));
+}
+
 function nameForFile(name) {
   const safe = name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim();
   return safe.replace(/[. ]+$/, '') || 'Cutroom project';
@@ -336,7 +375,7 @@ async function writeText(file, content) {
 async function writeProject(project, file, registry, position) {
   const sourceList = project.items.map((id) => {
     const asset = registry.get(id);
-    const source = asset.sampleKey ? { sampleKey: asset.sampleKey } : asset.soundKey ? { soundKey: asset.soundKey } : { file: asset.file };
+    const source = asset.sampleKey ? { sampleKey: asset.sampleKey } : asset.soundKey ? { soundKey: asset.soundKey } : asset.shapeKey ? { shapeKey: asset.shapeKey } : { file: asset.file };
     if (source.file && path.isAbsolute(source.file)) {
       const relative = path.relative(path.dirname(file), source.file);
       if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) source.relative = relative;
@@ -539,18 +578,19 @@ async function openProject(file, previousFile) {
         !Number.isFinite(source.duration) || source.duration <= 0) throw new Error('This project has invalid source information.');
     const sampleKey = Object.hasOwn(sampleFiles, source.sampleKey) ? source.sampleKey : null;
     const soundKey = Object.hasOwn(sounds, source.soundKey ?? '') ? source.soundKey : null;
+    const shapeKey = Object.hasOwn(shapes, source.shapeKey ?? '') ? source.shapeKey : null;
     const kind = ['audio', 'image'].includes(source.kind) ? source.kind : 'video';
     const directory = path.dirname(file);
     const relative = typeof source.relative === 'string' && !path.isAbsolute(source.relative) ? path.resolve(directory, source.relative) : null;
     const fallback = typeof source.file === 'string' && path.isAbsolute(source.file) ? source.file : null;
     const candidates = sampleKey ? [path.join(sampleDir, sampleFiles[sampleKey])]
-      : soundKey ? [path.join(soundDir, soundFile(soundKey))] : [relative, fallback];
+      : soundKey ? [path.join(soundDir, soundFile(soundKey))] : shapeKey ? [await shapeFile(shapeKey).catch(() => null)] : [relative, fallback];
     let asset;
     for (const candidate of candidates.filter(Boolean)) {
       try {
         const found = await media.inspect(candidate, sampleKey, cache);
         if (found.kind === kind && !used.some((clip) => clip?.assetId === source.id && clip.out > sourceLimit(clip, found) + 0.002)) {
-          asset = { ...found, id: source.id, ...(soundKey && { name: sounds[soundKey].name, soundKey }) };
+          asset = { ...found, id: source.id, ...(soundKey && { name: sounds[soundKey].name, soundKey }), ...(shapeKey && { name: shapes[shapeKey].name, shapeKey }) };
           break;
         }
       } catch {}
@@ -559,7 +599,7 @@ async function openProject(file, previousFile) {
       id: source.id, name: source.name.slice(0, 250), file: fallback || relative,
       kind, duration: source.duration, width: Number(source.width) || 1920, height: Number(source.height) || 1080,
       fps: Number(source.fps) || 30, sampleRate: Number(source.sampleRate) || 0,
-      hasAudio: Boolean(source.hasAudio), sample: Boolean(sampleKey), sampleKey, soundKey, missing: true
+      hasAudio: Boolean(source.hasAudio), sample: Boolean(sampleKey), sampleKey, soundKey, shapeKey, missing: true
     });
   }
   const project = validatedProject(data.project, registry);
@@ -673,7 +713,7 @@ function connectClaude() {
     const project = validatedProject((await ask('project', {})).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ ask, project: current, media: () => assets, importPaths, soundAsset, recentProjects: listRecent,
+  const call = createActions({ ask, project: current, media: () => assets, importPaths, soundAsset, shapeAsset, reverseMedia, findBeats, recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
     transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
@@ -756,6 +796,8 @@ function connect() {
   });
   handle('media:drop', importPaths);
   handle('media:sound', soundAsset);
+  handle('media:shape', shapeAsset);
+  handle('fonts:list', installedFonts);
   handle('media:relink', async (id, minimumDuration) => {
     const original = assets.get(id);
     if (!original?.missing || !Number.isFinite(minimumDuration) || minimumDuration < 0) return null;
@@ -789,10 +831,26 @@ function connect() {
     if (!asset || asset.missing) throw new Error('Source media unavailable.');
     return media.makePreview(asset);
   });
-  handle('media:voice', async (id) => {
+  handle('media:measure', async (id, time) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing || asset.kind === 'audio' || !Number.isFinite(time) || time < 0) throw new Error('This clip has no picture to look at.');
+    return media.measure(asset, time);
+  });
+  handle('media:reverse', reverseMedia);
+  handle('media:beats', async (id) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing || !asset.hasAudio) throw new Error('This clip has no sound to listen to.');
+    return findBeats(asset);
+  });
+  handle('media:record', async (data, skip) => {
+    if (!(data instanceof Uint8Array) || !data.length || data.length > 300e6 || !Number.isFinite(skip) || skip < 0 || skip > 1) throw new Error('The recording is empty.');
+    return importPaths([await saveRecording(data, skip, path.join(app.getPath('userData'), 'recordings'))]);
+  });
+  handle('media:voice', async (id, variant) => {
     const asset = assets.get(id);
     if (!asset || asset.missing || !asset.hasAudio) throw new Error('This clip has no sound to clean.');
-    return media.voicePreview(asset);
+    if (typeof variant !== 'string' || !/^(clean|(clean-)?[a-z]+)$/.test(variant)) throw new Error('This voice effect does not exist.');
+    return media.voicePreview(asset, variant);
   });
   projectAction('project:save', saveProject);
   handle('captions:run', async (projectData, language) => {
@@ -875,10 +933,12 @@ app.whenReady().then(async () => {
   // A copy that was being written when the app closed is no use.
   for (const name of await fs.readdir(cache)) if (/\.[a-f\d-]{36}\.\w+$/.test(name)) await fs.rm(path.join(cache, name), { force: true }).catch(() => {});
   protocol.handle('cutroom', serve);
-  // The page may fill the screen with the preview. Everything else stays off.
-  session.defaultSession.setPermissionRequestHandler((contents, permission, respond) =>
-    respond(permission === 'fullscreen' && contents === window?.webContents));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  // The page may fill the screen with the preview and listen to the microphone for a voice-over. Everything else stays off.
+  const microphoneOnly = (types) => Array.isArray(types) && types.length === 1 && types[0] === 'audio';
+  session.defaultSession.setPermissionRequestHandler((contents, permission, respond, details) =>
+    respond(contents === window?.webContents && (permission === 'fullscreen' || permission === 'media' && microphoneOnly(details.mediaTypes))));
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === 'media' && details.mediaType === 'audio' && contents !== null && contents === window?.webContents);
   Menu.setApplicationMenu(null);
   app.setAppUserModelId('studio.cutroom.editor');
   connect();
