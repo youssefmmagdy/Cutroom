@@ -1,35 +1,14 @@
-// Sounds and music that ship with Cutroom. The effects and the instrument music are generated. The music without instruments is
-// built from recordings of real men and a real frame drum, see scripts/generate-music.py.
+// Sounds and music that ship with Cutroom. All of them are generated.
 const effect = (group) => (name, detail, level = 0.6) => ({ name, detail, level, group, file: 'flac' });
 const [move, hit, tension, screen, win, fun, machine, place] = ['moves', 'hits', 'tension', 'screen', 'wins', 'fun', 'machines', 'places'].map(effect);
 const music = (name, detail) => ({ name, detail, level: 0.15, group: 'music', file: 'm4a', music: true, instruments: true });
-// Music for people who want none with instruments. The detail says exactly what is in it, because opinions differ on what is allowed.
-const halal = (name, what, beats, level = 0.15) => ({ name, detail: beats ? `${what} · ${beats} beats a minute` : what, level, group: 'halal', file: 'm4a', music: true });
 // An effect that plays a melody or chords.
 const plays = (sound) => ({ ...sound, instruments: true });
 
-// The licence of the voices asks for this line where a video with them is published.
-export const voiceCredit = 'Voices made with VocalSet by J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo (doi.org/10.5281/zenodo.1442513), CC BY 4.0 (creativecommons.org/licenses/by/4.0), changed.';
+// The halal group holds only what people add themselves.
 export const soundGroups = Object.freeze({ halal: 'Halal music', moves: 'Moves', hits: 'Hits', tension: 'Tension', screen: 'Phone and screen', wins: 'Wins', fun: 'Fun', machines: 'Camera and machines', places: 'Places', music: 'Music' });
 
 export const sounds = Object.freeze({
-  'ahat-solo': halal('Solo aah', 'Only one man’s voice, slow and free'),
-  'ahat-low': halal('Aah over low voices', 'Only men’s voices, slow and free'),
-  'ahat-men': halal('Aah, men together', 'Only men’s voices', 66),
-  'ahat-sad': halal('Soft, sad aah', 'Only men’s voices, slow and free'),
-  'ahat-epic': halal('Epic aah', 'Men’s voices and drums', 80),
-  'beat-duff': halal('Calm duff', 'Only duff', 84, 0.2),
-  'beat-khaleeji': halal('Khaleeji duff', 'Only duff and claps', 96, 0.2),
-  'beat-lively': halal('Lively duff', 'Only duff', 108, 0.2),
-  'beat-fast': halal('Fast duff', 'Only duff and claps', 132, 0.2),
-  'beat-epic': halal('Big drums', 'Only drums', 90, 0.25),
-  'beat-claps': halal('Claps and stomps', 'Only claps and stomps', 100, 0.2),
-  'voices-calm': halal('Calm voices', 'Only men’s voices', 72),
-  'voices-hopeful': halal('Hopeful voices', 'Only men’s voices', 84),
-  'voices-deep': halal('Deep voices', 'Only men’s voices, slow and free'),
-  'nasheed-calm': halal('Calm voices and duff', 'Men’s voices and duff', 84),
-  'nasheed-upbeat': halal('Upbeat voices and duff', 'Men’s voices, duff and claps', 117),
-  'nasheed-epic': halal('Epic voices and drums', 'Men’s voices and drums', 90),
   zoom: move('Soft zoom', 'For a push in'),
   whoosh: move('Whoosh', 'For a cut or a slide'),
   'whoosh-down': move('Whoosh down', 'For something leaving'),
@@ -109,9 +88,8 @@ export const sounds = Object.freeze({
   'music-reflective': music('Reflective', '72 beats a minute')
 });
 
-// The song of a video template. The ones without instruments have the same tempo, so the cuts stay on the beat.
-const halalSongs = { upbeat: 'nasheed-upbeat', calm: 'nasheed-calm', reflective: 'voices-calm' };
-export const templateSong = (song, noInstruments) => noInstruments ? halalSongs[song] : `music-${song}`;
+// The song of a video template. Without instruments there is none, because Cutroom has no such song on the right beat.
+export const templateSong = (song, noInstruments) => noInstruments ? null : `music-${song}`;
 export const soundFile = (id) => `${id}.${sounds[id].file}`;
 export const soundUrl = (id) => `cutroom://sounds/${id.startsWith('mine-') ? `mine/${id.slice(5)}` : soundFile(id)}`;
 // Library sounds start at a level that sits under a voice.

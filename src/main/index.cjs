@@ -31,7 +31,7 @@ const { findSpeech } = require('./analyze.cjs');
 const { isSoundVariant } = require('../renderer/voice-effects.js');
 const { trackMotion } = require('./track-motion.cjs');
 const { closePeople, faceFolder, findFaces, followPerson, useModels } = require('./people.cjs');
-const { soundFile, sounds, voiceCredit } = require('../renderer/sound-library.js');
+const { soundFile, sounds } = require('../renderer/sound-library.js');
 const mySounds = require('./my-sounds.cjs');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
@@ -214,10 +214,10 @@ function importPaths(files) {
 const ownSounds = () => mySounds(path.join(app.getPath('userData'), 'my-sounds'));
 
 // Keeps sound files for every project. Says which ones could not be kept.
-async function keepSounds(files) {
+async function keepSounds(files, halal) {
   const errors = [];
   for (const file of files) {
-    try { await ownSounds().add(file, (source) => media.inspect(source, null, cache)); }
+    try { await ownSounds().add(file, (source) => media.inspect(source, null, cache), halal); }
     catch (error) { errors.push(`${path.basename(file)} · ${error.code ? 'File unavailable.' : error.message}`); }
   }
   return { sounds: await ownSounds().list(), errors };
@@ -951,10 +951,10 @@ function connect() {
   handle('media:drop', importPaths);
   handle('media:sound', soundAsset);
   handle('sounds:list', () => ownSounds().list());
-  handle('sounds:add', async () => {
-    const result = await dialog.showOpenDialog(window, { title: 'Add to your sounds', filters: [{ name: 'Audio files', extensions: media.audioExtensions }],
+  handle('sounds:add', async (halal) => {
+    const result = await dialog.showOpenDialog(window, { title: halal === true ? 'Add halal tracks' : 'Add to your sounds', filters: [{ name: 'Audio files', extensions: media.audioExtensions }],
       properties: ['openFile', 'multiSelections'] });
-    return keepSounds(result.canceled ? [] : result.filePaths);
+    return keepSounds(result.canceled ? [] : result.filePaths, halal === true);
   });
   handle('sounds:keep', (ids) => {
     if (!Array.isArray(ids)) throw new Error('Invalid request.');
@@ -1024,7 +1024,6 @@ function connect() {
   handle('media:work', (id, from, to, work) => workMedia(id, from, to, work));
   handle('media:track', (id, options) => trackSpot(id, options));
   useModels((name) => extras().find(name), () => needExtra(['people'], 'This tool'));
-  handle('sounds:credit', () => clipboard.writeText(voiceCredit));
   handle('extras:list', () => extras().status());
   handle('extras:get', (id) => extras().download(id, (news) => tell('extras:progress', news)));
   handle('extras:stop', () => extras().stop());

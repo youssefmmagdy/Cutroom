@@ -210,11 +210,10 @@ const editingLibrary = createEditingLibrary({
   // The sounds kept for all projects. Each answers with the new list, or nothing when it did not change.
   plain: { get: noInstruments, set: (on) => localStorage.setItem('no-instruments', on ? 'yes' : 'no') },
   own: {
-    credit: () => bridge.copyVoiceCredit().then(() => flash('Credit copied. Paste it into the description of your video.'), (error) => flash(message(error), true)),
     list: () => bridge.mySounds(),
-    async add() {
+    async add(halal) {
       try {
-        const { sounds: list, errors } = await bridge.addMySounds();
+        const { sounds: list, errors } = await bridge.addMySounds(halal);
         if (errors.length) flash(errors[0], true);
         return list;
       } catch (error) { flash(message(error), true); }
@@ -1194,22 +1193,25 @@ async function applyVideoTemplate(id) {
   if (!media.length) { flash('Import your videos or photos first, then choose a template.', true); return; }
   if (mainTrack().locked) { flash('The main track is locked.', true); return; }
   const currentGeneration = generation;
-  const { open, close, music: song, name } = videoTemplates[id];
-  let music;
+  const { open, close, music, name } = videoTemplates[id];
+  const song = templateSong(music, noInstruments());
+  let sound;
   try {
-    [music] = await Promise.all([bridge.sound(templateSong(song, noInstruments())), loadShapes([...shapesIn(open), ...shapesIn(close)])]);
+    [sound] = await Promise.all([song && bridge.sound(song), loadShapes([...shapesIn(open), ...shapesIn(close)])]);
   } catch (error) { flash(message(error), true); return; }
   if (generation !== currentGeneration) return;
-  if (!assets.has(music.id) || assets.get(music.id).missing) assets.set(music.id, music);
-  loadArt(assets.get(music.id));
+  if (sound) {
+    if (!assets.has(sound.id) || assets.get(sound.id).missing) assets.set(sound.id, sound);
+    loadArt(assets.get(sound.id));
+  }
   // A second template takes the place of the first one, as long as nothing was changed in between.
   const swap = lastTemplate?.after === project;
   if (swap) history(undo, redo);
-  const { project: next, start, ids } = addVideoTemplate(project, id, { media, assets, shapeAsset, music: assets.get(music.id) });
+  const { project: next, start, ids } = addVideoTemplate(project, id, { media, assets, shapeAsset, music: assets.get(sound?.id) });
   captionPanel.close();
   commit(next, ids[0], start);
   lastTemplate = { after: project };
-  flash(`${name} is on the timeline. Press Space to watch it, or choose another template to swap it.`);
+  flash(`${name} is on the timeline${song ? '' : ', without music'}. Press Space to watch it, or choose another template to swap it.`);
 }
 
 async function addShape(key, position) {

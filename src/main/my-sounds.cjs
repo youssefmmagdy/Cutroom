@@ -21,7 +21,7 @@ module.exports = (folder) => {
     const name = (await fs.readdir(place).catch(() => [])).find((entry) => entry !== note);
     if (!name) throw new Error('This sound is not in your sounds.');
     const about = await fs.readFile(path.join(place, note), 'utf8').then(JSON.parse).catch(() => ({}));
-    return { key, name: path.basename(name, path.extname(name)), duration: Number.isFinite(about?.duration) ? about.duration : 0, hidden: about?.hidden === true, file: path.join(place, name) };
+    return { key, name: path.basename(name, path.extname(name)), duration: Number.isFinite(about?.duration) ? about.duration : 0, hidden: about?.hidden === true, halal: about?.halal === true, file: path.join(place, name) };
   }
 
   const write = (key, about) => fs.writeFile(path.join(folder, key, note), JSON.stringify(about));
@@ -29,11 +29,12 @@ module.exports = (folder) => {
   async function list() {
     const keys = (await fs.readdir(folder).catch(() => [])).filter(validKey);
     const found = await Promise.all(keys.map((key) => read(key).catch(() => null)));
-    return found.filter((sound) => sound && !sound.hidden).map(({ key, name, duration }) => ({ key, name, duration }))
+    return found.filter((sound) => sound && !sound.hidden).map(({ key, name, duration, halal }) => ({ key, name, duration, halal }))
       .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   }
 
-  async function add(file, inspect) {
+  // `halal` marks music that the person says has no instruments. It stays marked when the same file is added again.
+  async function add(file, inspect, halal = false) {
     if ((await fs.stat(file)).size > largest) throw new Error('This sound is too large. Import it into the project instead.');
     const { kind, hasAudio, duration } = await inspect(file);
     if (kind !== 'audio' || !hasAudio) throw new Error('This is not a sound file.');
@@ -48,7 +49,7 @@ module.exports = (folder) => {
         await fs.rename(draft, path.join(folder, key));
       } finally { await fs.rm(draft, { recursive: true, force: true }); }
     }
-    await write(key, { duration });
+    await write(key, { duration, halal: halal || Boolean(known?.halal && !known.hidden) });
     return key;
   }
 

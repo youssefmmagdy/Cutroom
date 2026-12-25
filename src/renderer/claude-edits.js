@@ -471,7 +471,7 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
       if (media.some(({ kind, missing }) => kind === 'audio' || missing)) fail('A video template takes only videos and images that are on this computer.');
       open(trackOf(mainTrackId));
       const before = new Set(project.tracks.flatMap(({ clips }) => clips.map((clip) => clip.id)));
-      const made = addVideoTemplate(project, template, { media, assets, shapeAsset: (key) => assets.get(`shape-${key}`), music: assets.get(`sound-${templateSong(videoTemplates[template].music, noInstruments)}`) });
+      const made = addVideoTemplate(project, template, { media, assets, shapeAsset: (key) => assets.get(`shape-${key}`), music: noInstruments ? undefined : assets.get(`sound-${templateSong(videoTemplates[template].music)}`) });
       const fresh = [];
       project = { ...made.project, tracks: made.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => {
         if (before.has(clip.id)) return clip;
@@ -483,7 +483,7 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
     add_filter(edit) { return addLayer('filter', edit); },
     add_effect(edit) { return addLayer('effect', edit); },
     add_sound(edit) {
-      if (noInstruments && Object.hasOwn(sounds, edit.sound ?? '') && sounds[edit.sound].instruments) fail(`The user turned on "No instruments", so "${edit.sound}" is not allowed. Use one of these, or another effect: ${Object.keys(sounds).filter((key) => sounds[key].group === 'halal').join(', ')}.`);
+      if (noInstruments && Object.hasOwn(sounds, edit.sound ?? '') && sounds[edit.sound].instruments) fail(`The user turned on "No instruments", so "${edit.sound}" is not allowed. Use another effect, or one of your_sounds marked no_instruments.`);
       const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". Use a library sound (${Object.keys(sounds).join(', ')}) or an asset id with sound.`);
       if (!asset.hasAudio) fail(`${asset.name} has no sound.`);
       const from = number(edit.source_in ?? 0, 'source_in', 0, asset.duration);

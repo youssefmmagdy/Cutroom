@@ -169,8 +169,12 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
 
     const mine = gridOf([]);
     const about = note('');
-    const buttons = document.createElement('div');
-    buttons.className = 'own-sounds';
+    const row = (...content) => {
+      const element = document.createElement('div');
+      element.className = 'own-sounds';
+      element.append(...content);
+      return element;
+    };
     const button = (label, work) => {
       const element = document.createElement('button');
       element.type = 'button';
@@ -182,18 +186,23 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
       });
       return element;
     };
-    buttons.append(button('Add sounds', own.add), button('Keep selected', own.keep));
+    const buttons = row(button('Add sounds', () => own.add(false)), button('Keep selected', own.keep));
     buttons.lastChild.title = 'Keep the audio files you selected above for all projects';
+    const halal = gridOf([]);
+    const halalButtons = row(button('Add halal tracks', () => own.add(true)));
+    const cardsOf = (list, glyph) => list.map(({ key, name, duration }) => ({ ...card(`mine-${key}`, name, duration < 1 ? 'Under a second' : `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}`, glyph),
+        listen: soundUrl(`mine-${key}`), remove: async () => { const left = await own.remove(key); if (left) showMine(left); } }));
     const showMine = (list) => {
-      about.textContent = list.length ? 'Ready in every project.' : 'Sound files you add here are ready in every project.';
-      fill(mine, list.map(({ key, name, duration }) => ({ ...card(`mine-${key}`, name, duration < 1 ? 'Under a second' : `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}`, 'volume'),
-        listen: soundUrl(`mine-${key}`), remove: async () => { const left = await own.remove(key); if (left) showMine(left); } })));
+      const others = list.filter((sound) => !sound.halal);
+      about.textContent = others.length ? 'Ready in every project.' : 'Sound files you add here are ready in every project.';
+      fill(mine, cardsOf(others, 'volume'));
+      fill(halal, cardsOf(list.filter((sound) => sound.halal), 'wave'));
       paint();
     };
 
     const only = document.createElement('label');
     only.className = 'check-setting no-instruments';
-    only.title = 'Hides sounds with musical instruments. Templates and the AI chat then use only the halal music too.';
+    only.title = 'Hides sounds with musical instruments. Templates then come without music, and the AI chat uses only your halal tracks.';
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.checked = plain.get();
@@ -204,13 +213,8 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
       paint();
     });
     only.append(box, ' No instruments, also in templates and AI chat');
-    const creditButton = document.createElement('button');
-    creditButton.type = 'button';
-    creditButton.className = 'button secondary voice-credit';
-    creditButton.textContent = 'Copy credit';
-    creditButton.addEventListener('click', own.credit);
     const parts = [part('mine', 'Your sounds', about, buttons, mine), ...groups.map(({ group, name, cards }) => part(group, name,
-      ...group === 'halal' ? [note('No instruments. Each card says what is in it. All voices are real men. If you publish a video with voices from here, put the credit in its description.'), creditButton] : [], gridOf(cards))),
+      ...group === 'halal' ? [note('Your own nasheeds and vocal backgrounds, ready in every project. Check that you may use them in your videos.'), halalButtons, halal] : [gridOf(cards)])),
       part('mix', section.heading, ...showSection('audio', { ...section, heading: '' }))];
     const paint = () => {
       const wanted = search.value.trim().toLowerCase();
@@ -223,7 +227,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
         element.hidden = wanted ? none : soundGroup !== 'all' && soundGroup !== group || group !== 'mine' && cards.length > 0 && none;
         any ||= !element.hidden;
       }
-      about.hidden = buttons.hidden = Boolean(wanted);
+      about.hidden = buttons.hidden = halalButtons.hidden = Boolean(wanted);
       chips.hidden = Boolean(wanted);
       nothing.hidden = any;
       for (const chip of chips.children) {

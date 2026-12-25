@@ -165,8 +165,8 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - **Sound effect**, under **Clip audio**, changes a voice: deep, high, robot, telephone, echo, and more. **Even volume** and **Clearer speech** help quiet recordings.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
-- **Audio** has 74 built-in sound effects and 20 music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.
-- **Halal music** has 17 tracks without instruments, among them five slow “aah” backgrounds. They are made from recordings of real men and a real frame drum. Each card says what is in it. If you publish a video with voices from here, press **Copy credit** and put that line in its description. Opinions differ on what is allowed, so choose what fits you. Tick **No instruments** to hide every sound with instruments. Templates and the AI chat then use only the halal music too.
+- **Audio** has 74 built-in sound effects and 3 music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.
+- **Halal music** is the place for your own nasheeds and vocal backgrounds. **Add halal tracks** chooses files and keeps them ready for every project. Cutroom comes with none, so check that you may use a track in your videos. Tick **No instruments** to hide every built-in sound with instruments. Templates then come without music, and the AI chat uses only your halal tracks.
 - **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected** takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
 - **Make a sound with AI** is optional and paid. Add your own ElevenLabs API key, describe a sound and choose its length. Cutroom shows the cost before you press the button, sends only the description, the length and whether it should repeat, and keeps the result in **Your sounds**. The AI chat cannot use it, so only you can spend money there.
 - The picture button under the preview saves the current frame as a cover image.
@@ -202,8 +202,6 @@ Use **Regenerate** after changing cuts that affect speech timing. **Burn caption
 ## Built-in sounds
 
 `scripts/generate-sounds.cjs` makes most of the sound effects in `assets/sounds` from code. All built-in sounds are generated, so there is nothing to license or credit. Run it again after a change: `node scripts/generate-sounds.cjs [name ...]`
-
-`scripts/generate-music.py` builds the music without instruments, in Arabic scales, from recordings: the men’s voices of [VocalSet](https://zenodo.org/records/1442513) by J. Wilkins, P. Seetharaman, A. Wahl and B. Pardo ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), changed: pitch, timing and mix), and the frame drum and claps of the [Versilian Community Sample Library](https://github.com/sgossner/VCSL) (CC0).
 
 ## Media engine
 

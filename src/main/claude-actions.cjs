@@ -113,12 +113,12 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       const answer = await ask('read', { from, to });
       for (const item of answer.project.media) item.file = media().get(item.asset)?.file;
       const own = await ownSounds();
-      return own.length ? { ...answer, your_sounds: own.slice(0, 200).map(({ key, name, duration }) => ({ sound: `mine-${key}`, name, duration: round(duration) })) } : answer;
+      return own.length ? { ...answer, your_sounds: own.slice(0, 200).map(({ key, name, duration, halal }) => ({ sound: `mine-${key}`, name, duration: round(duration), ...(halal && { no_instruments: true }) })) } : answer;
     },
     async edit_project({ revision, summary, edits }) {
       if (typeof summary !== 'string' || !summary.trim()) throw new Error('Say in summary what you are doing.');
       const keys = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')).map((edit) => edit.sound));
-      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const plain of [false, true]) keys.add(templateSong(videoTemplates[edit.template].music, plain));
+      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) keys.add(templateSong(videoTemplates[edit.template].music));
       const drawn = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')).map((edit) => edit.asset.slice(6)));
       for (const edit of Array.isArray(edits) ? edits : []) {
         const { open, close } = edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '') ? videoTemplates[edit.template] : {};
