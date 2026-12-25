@@ -1,4 +1,4 @@
-import { captionFonts, captionHighlight, captionPlacement, captionStyles, installedFonts, isSticker, textMotion, textRuns, textState } from './caption-styles.js';
+import { captionFonts, captionHighlight, captionPlacement, captionStyles, installedFonts, isSticker, letterCases, textBubbles, textMotion, textRuns, textState } from './caption-styles.js';
 import { textAt } from './keyframes.js';
 
 // The font lists: the ones that suit captions first, then everything else on this computer.
@@ -40,6 +40,8 @@ export function paintStyle(element, appearance) {
       : `0 ${style.shadow}em ${style.blur ?? style.shadow}em #0f1214b8`);
   const gradient = style.gradient && appearance.color === style.color;
   set('gradient', gradient ? `linear-gradient(${style.gradient})` : 'none');
+  set('underline', appearance.underline ? 'underline' : 'none');
+  set('letters', letterCases[appearance.letters] ?? 'none');
   set('spacing', appearance.spacing ? `${appearance.spacing}em` : 'normal');
   properties.opacity = appearance.opacity ?? '';
   element.classList.toggle('caption-gradient', Boolean(gradient));
@@ -50,6 +52,30 @@ export function paintStyle(element, appearance) {
   set('box', style.box ? (appearance.box ?? style.box.color) + alpha : 'transparent');
   set('scale', style.size * appearance.layout.scale);
   element.classList.toggle('caption-whole', Boolean(style.box?.whole));
+}
+
+// The shape behind a text, as an element that lies under its letters. The tail and the corners grow with the font.
+export function drawBubble({ shape, color }) {
+  const { corners = 0, tail, outline, line } = textBubbles[shape];
+  const bubble = document.createElement('span');
+  bubble.className = 'caption-bubble';
+  bubble.setAttribute('aria-hidden', 'true');
+  const svg = (box, content, name) => {
+    const drawing = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    drawing.setAttribute('viewBox', box);
+    drawing.setAttribute('preserveAspectRatio', 'none');
+    drawing.setAttribute('fill', color);
+    drawing.setAttribute('class', name);
+    drawing.innerHTML = content;
+    bubble.append(drawing);
+  };
+  if (outline) { svg('0 0 100 100', `<path d="M${outline.map((point) => point.map((value) => value.toFixed(2)).join(' ')).join('L')}Z"/>`, 'bubble-body'); return bubble; }
+  bubble.style.borderRadius = `${corners}em`;
+  if (line) bubble.style.border = `.09em solid ${color}`;
+  else bubble.style.backgroundColor = color;
+  if (tail === 'thought') svg('0 0 10 10', '<circle cx="6.6" cy="3" r="2.700"/><circle cx="2.600" cy="7.600" r="1.600"/>', 'bubble-tail at-left');
+  else if (tail) svg('0 0 10 10', `<path d="${{ left: 'M1 0H9C7 4 4 8 0 10C2 6 2 3 1 0Z', right: 'M9 0H1C3 4 6 8 10 10C8 6 8 3 9 0Z', middle: 'M0 0H10L5 9Z' }[tail]}"/>`, `bubble-tail at-${tail}`);
+  return bubble;
 }
 
 export function paintTextPosition(element, layout, sticker = false) {
@@ -93,6 +119,7 @@ export function createTextBlock() {
   let look;
   let lone;
   let drawn;
+  let bubble;
 
   // `shift` is how far the text is from its place, in parts of the canvas, because of what it follows.
   function paint(item, appearance, elapsed, shift) {
@@ -114,11 +141,17 @@ export function createTextBlock() {
       lone = sticker;
       paintStyle(element, appearance);
       paintTextPosition(element, appearance.layout, sticker);
+      const shape = sticker ? undefined : appearance.bubble;
+      bubble = shape && drawBubble(shape);
+      element.classList.toggle('has-bubble', Boolean(shape));
+      const [high, wide] = shape ? textBubbles[shape.shape].room : [0, 0];
+      ink.style.padding = shape ? `${high}em ${wide}em` : '';
+      drawn = undefined;
     }
     const key = `${item.text}\u0000${state.shown}:${state.accentFrom}:${state.lit?.from}`;
     if (drawn !== key) {
       drawn = key;
-      ink.replaceChildren(...textRuns(item.text, state).map((run) => {
+      ink.replaceChildren(...(bubble ? [bubble] : []), ...textRuns(item.text, state).map((run) => {
         const span = document.createElement('span');
         span.textContent = directed(item.text, run.from, run.to);
         span.classList.toggle('caption-accent', run.accent);

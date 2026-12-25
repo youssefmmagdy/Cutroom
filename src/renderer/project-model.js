@@ -1,7 +1,7 @@
-import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds } from './preset-library.js';
+import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds } from './preset-library.js';
 import { carryKeys, clipAt, cropKeys, highestValue, valueNow } from './keyframes.js';
 
-export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds };
+export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds };
 export const mainTrackId = 'main';
 export const roundTime = (value) => Number(value.toFixed(6));
 export const clipSpeed = (clip) => clip.speed ?? 1;
@@ -148,7 +148,7 @@ export function cleanFollow(follow) {
 
 // The zooms and mirrors that lie above one entry and below another. `entries` are on screen now, the top one first.
 const zoomsBetween = (entries, from, to, time) => entries.slice(from, to).reverse().filter(({ track }) => isLayerKind(track.kind))
-  .map((entry) => layerLook(entry, time)).filter((look) => look?.zoom || look?.mirror);
+  .map((entry) => layerLook(entry, time)).filter((look) => (look?.zoom || look?.mirror) && !look.within);
 
 // Where a point of a source picture lies on the canvas, with its size there. `scene` is { width, height, assets }.
 function onCanvas(entry, [x, y, size], time, { width, height, assets }, zooms) {
@@ -391,9 +391,15 @@ function shakeAt(elapsed, length, intensity) {
 const shakeRange = 0.09;
 
 // What a filter or effect layer does at a timeline moment: { color }, { zoom, x, y } or one of the other looks.
+// With `within` it works only there: { mask, opacity }.
 export function layerLook(entry, time) {
-  const { track, start, end } = entry;
   const clip = clipAt(entry.clip, sourceAt(entry, time));
+  const { mask, opacity = 1 } = clip;
+  const look = opacity > 0 ? plainLook(entry, clip, time) : null;
+  return look && (mask || opacity < 1) ? { ...look, within: { mask, opacity } } : look;
+}
+function plainLook({ track, start, end }, clip, time) {
+  const elapsed = (time - start) * (pacedEffects.has(clip.preset) ? clip.pace ?? 1 : 1);
   const intensity = clip.intensity ?? 1;
   if (track.kind === 'filter') {
     // An adjustment layer brings its own color, the others a ready-made one.
@@ -414,12 +420,12 @@ export function layerLook(entry, time) {
     case 'shake': return intensity ? shakeAt(time - start, end - start, intensity) : null;
     case 'flash': return { wash: '#ffffff', amount: intensity * (1 - Math.min(1, (time - start) / (end - start))) ** 2 };
     case 'dip': return { wash: '#000000', amount: intensity * Math.min(1, 1.25 * Math.sin(Math.PI * Math.min(1, (time - start) / (end - start)))) };
-    case 'glitch': return intensity ? { glitch: intensity, beat: Math.floor((time - start) * 14 + 0.0001) } : null;
-    case 'film': return intensity ? { film: intensity, beat: Math.floor((time - start) * 18 + 0.0001),
+    case 'glitch': return intensity ? { glitch: intensity, beat: Math.floor(elapsed * 14 + 0.0001) } : null;
+    case 'film': return intensity ? { film: intensity, beat: Math.floor(elapsed * 18 + 0.0001),
       color: scaledColor({ brightness: 1.02, contrast: 0.92, saturation: 0.68, warmth: 0.5 }, intensity) } : null;
     case 'camcorder': return { camcorder: true, elapsed: time - start };
     // The rest is drawn by picture-effects.js.
-    default: return intensity && Object.hasOwn(effectPresets, clip.preset) ? { paint: clip.preset, force: intensity, elapsed: time - start, length: end - start } : null;
+    default: return intensity && Object.hasOwn(effectPresets, clip.preset) ? { paint: clip.preset, force: intensity, elapsed, length: end - start } : null;
   }
 }
 
@@ -642,7 +648,7 @@ export const trackVolume = (track) => track?.volume ?? 1;
 const soundGoesOn = (before, after) => {
   const [a, b] = [before.clip, after.clip];
   return continues(before, after) && !a.muted && !b.muted && !before.track.muted && !after.track.muted && trackVolume(before.track) === trackVolume(after.track) && !a.fadeOut && !b.fadeIn &&
-    ['voice', 'voiceEffect', 'tone'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
+    ['voice', 'voiceEffect', 'tone', 'level'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
 };
 
 export function audioStems(entries, assets) {

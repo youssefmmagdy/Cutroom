@@ -24,13 +24,16 @@ export const voiceEffects = Object.freeze({
   choir: ['Several voices', 'chorus=0.6:0.9:45|60|75:0.4|0.36|0.3:0.25|0.4|0.3:2|2.3|1.6,alimiter=limit=0.94']
 });
 
+// Brings a clip to the loudness that social apps play at. It comes last, after everything that changes the loudness.
+export const levelFilter = 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
+
 // Which finished sound a clip plays. Empty for the sound as it is in the file.
 export const soundVariant = (clip) => [clip.voice && 'clean', Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && clip.voiceEffect,
-  toneCode(clip.tone)].filter(Boolean).join('-');
+  toneCode(clip.tone), clip.level && 'level'].filter(Boolean).join('-');
 // These names become names of files, so only real ones pass.
 export function isSoundVariant(variant) {
   if (typeof variant !== 'string' || !variant) return false;
   const parts = variant.split('-');
-  for (const fits of [(part) => part === 'clean', (part) => Object.hasOwn(voiceEffects, part), isToneCode]) if (parts.length && fits(parts[0])) parts.shift();
+  for (const fits of [(part) => part === 'clean', (part) => Object.hasOwn(voiceEffects, part), isToneCode, (part) => part === 'level']) if (parts.length && fits(parts[0])) parts.shift();
   return !parts.length;
 }

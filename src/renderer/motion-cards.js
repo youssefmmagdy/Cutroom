@@ -2,10 +2,11 @@
 // so a click does the same as choosing from a list.
 import { normalizeCaptionAppearance, textMotion, textState } from './caption-styles.js';
 import { clipMotion } from './project-model.js';
+import { createChoiceCards } from './setting-rows.js';
 
 const star = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.8 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.8Z"/></svg>';
 const nothing = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.700 5.700 12.600 12.600"/></svg>';
-const sample = 'One two';
+const sample = 'ABC 123';
 const typed = ['words', 'type'];
 const shown = 3;
 // How long a card moves before it starts again. The end of it stands still.
@@ -42,15 +43,13 @@ export function stillTime(pose, part, kind) {
 // `chosen` hears which part got a new animation.
 export function createMotionCards(holder, parts, pose, chosen) {
   const tabs = document.createElement('div');
-  tabs.className = 'motion-parts';
+  tabs.className = 'segments motion-parts';
   tabs.setAttribute('role', 'group');
   tabs.setAttribute('aria-label', 'Which animation');
-  const grid = document.createElement('div');
-  grid.className = 'motion-cards';
-  holder.append(tabs, grid);
+  holder.append(tabs);
+  const choices = createChoiceCards(holder, { key: `stars-${holder.id}`, label: 'animations', draw: drawCard, choose });
   let open = parts[0];
   let skipped = false;
-  let built;
   let turn = 0;
 
   for (const part of parts) {
@@ -64,7 +63,7 @@ export function createMotionCards(holder, parts, pose, chosen) {
   function place(card, kind, time) {
     const { x, y, scale, wide, tall, angle, blur, opacity, text } = pose(open.id, kind, time);
     const drawing = card.querySelector('i');
-    if (text !== undefined) drawing.textContent = text;
+    if (drawing.classList.contains('is-text')) drawing.textContent = text ?? sample;
     drawing.style.transform = `translate(${x}em, ${y}em) rotate(${angle}rad) scale(${scale * wide}, ${scale * tall})`;
     drawing.style.opacity = opacity;
     drawing.style.filter = blur ? `blur(${blur}em)` : '';
@@ -82,45 +81,42 @@ export function createMotionCards(holder, parts, pose, chosen) {
     requestAnimationFrame(step);
   }
 
-  function build() {
-    turn++;
+  // Words show their movement on letters, everything else on a star.
+  function drawCard(value, name, card) {
     const part = open;
-    grid.replaceChildren(...[...part.select.options].filter(({ value }) => !skipped || !typed.includes(value)).map(({ value, text }) => {
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.dataset.kind = value;
-      const none = !value || value === 'none';
-      card.innerHTML = `<span><i${typed.includes(value) ? ' class="is-text"' : ''}>${none ? nothing : star}</i></span><small></small>`;
-      card.lastElementChild.textContent = card.title = text;
-      card.addEventListener('click', () => {
-        if (part.select.value === value) return;
-        part.select.value = value;
-        part.select.dispatchEvent(new Event('change', { bubbles: true }));
-        if (!none) chosen(part.id);
-      });
-      if (none) return card;
-      const still = stillTime(pose, part.id, value);
-      place(card, value, still);
-      for (const start of ['pointerenter', 'focus']) card.addEventListener(start, () => play(card, value));
-      for (const stop of ['pointerleave', 'blur']) card.addEventListener(stop, () => { turn++; place(card, value, still); });
-      return card;
-    }));
+    const none = !value || value === 'none';
+    const face = document.createElement('span');
+    face.innerHTML = `<i${!none && letters() ? ' class="is-text"' : ''}>${none ? nothing : letters() ? sample : star}</i>`;
+    if (none) return face;
+    const still = stillTime(pose, part.id, value);
+    queueMicrotask(() => place(card, value, still));
+    for (const start of ['pointerenter', 'focus']) card.addEventListener(start, () => play(card, value));
+    for (const stop of ['pointerleave', 'blur']) card.addEventListener(stop, () => { turn++; place(card, value, still); });
+    return face;
+  }
+  const letters = () => pose === titlePose && !skipped;
+  function choose(card) {
+    const part = open;
+    // The empty choice has a name of its own in some lists.
+    const value = card || ([...part.select.options].some((option) => option.value === '') ? '' : 'none');
+    if (part.select.value === value) return;
+    part.select.value = value;
+    part.select.dispatchEvent(new Event('change', { bubbles: true }));
+    if (value && value !== 'none') chosen(part.id);
   }
 
   // `sticker` leaves out what only makes sense for words.
   function render(sticker = false) {
-    if (built !== `${open.id} ${sticker}`) {
-      skipped = sticker;
-      built = `${open.id} ${sticker}`;
-      build();
-    }
+    skipped = sticker;
     parts.forEach((part, index) => {
       const button = tabs.children[index];
+      button.setAttribute('aria-selected', String(part === open));
       button.setAttribute('aria-pressed', String(part === open));
       button.classList.toggle('is-set', Boolean(part.select.value) && part.select.value !== 'none');
       if (part.time) part.time.hidden = part !== open || !button.classList.contains('is-set');
     });
-    for (const card of grid.children) card.setAttribute('aria-pressed', String(card.dataset.kind === open.select.value));
+    const items = [...open.select.options].filter(({ value }) => !skipped || !typed.includes(value)).map(({ value, text }) => [value === 'none' ? '' : value, text]);
+    choices.render({ items, group: `${open.id}${sticker ? '-sticker' : ''}`, value: open.select.value === 'none' ? '' : open.select.value });
   }
   return { render };
 }

@@ -1,15 +1,12 @@
 // The Basic settings of a picture: size, place, turn, blend and crop, with sliders, steppers, a dial and alignment.
 import { animatedProperties, defaultTransform } from './project-model.js';
+import { addSteps, fillRange } from './setting-rows.js';
 
 const $ = (id) => document.getElementById(id);
 const foldsKey = 'inspector-folds';
 // What the round arrow of each section puts back.
 const parts = { transform: ['x', 'y', 'scale', 'tall', 'angle'], blend: ['opacity'], frame: ['left', 'right', 'top', 'bottom', 'fit', 'flipX', 'flipY'] };
 const bound = (value, [low, high]) => Math.min(high, Math.max(low, value));
-
-export function fillRange(field) {
-  field.style.setProperty('--fill', `${(field.value - field.min) / (field.max - field.min) * 100}%`);
-}
 
 // `now` gives the transform at the playhead and `box` the size of the picture on the canvas, turned as it is.
 export function createPicturePanel({ getEntry, now, box, change, draft, reset, blend }) {
@@ -67,25 +64,7 @@ export function createPicturePanel({ getEntry, now, box, change, draft, reset, b
     if (entry) draft(entry, { ...now(entry), ...valuesOf(target, entry) });
   });
 
-  for (const number of panel.querySelectorAll('.number')) {
-    const field = number.querySelector('input');
-    const steps = document.createElement('span');
-    steps.className = 'steps';
-    steps.append(...[['More', 1], ['Less', -1]].map(([label, way]) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.tabIndex = -1;
-      button.className = way > 0 ? 'up' : 'down';
-      button.setAttribute('aria-label', `${label}: ${field.getAttribute('aria-label')}`);
-      button.addEventListener('click', () => {
-        if (!Number.isFinite(field.valueAsNumber)) return;
-        field.value = Math.round(bound(field.valueAsNumber + way * Number(field.dataset.step ?? 1), [Number(field.min), Number(field.max)]) * 100) / 100;
-        field.dispatchEvent(new Event('change', { bubbles: true }));
-      });
-      return button;
-    }));
-    number.append(steps);
-  }
+  addSteps(panel);
 
   // The dial turns with the pointer around its middle. Shift holds on to steps of 15 degrees.
   const direction = (event) => {

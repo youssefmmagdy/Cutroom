@@ -72,7 +72,7 @@ export function createMixer({ getProject, getAssets, preview, measure, setTrack,
     render();
     const { tracks } = getProject();
     const heard = evaluate({ tracks, transitions: [] }).entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && !isLayerKind(track.kind) && getAssets().get(clip.assetId)?.hasAudio && highestValue(clip, 'volume') > 0);
-    const key = heard.length && JSON.stringify(heard.map(({ clip, track, start }) => [clip.assetId, clip.in, clip.out, start, clip.volume, clip.keys?.volume, clip.speed, clip.curve, clip.preservePitch, clip.fadeIn, clip.fadeOut, clip.voice, clip.voiceEffect, clip.tone, trackVolume(track)]));
+    const key = heard.length && JSON.stringify(heard.map(({ clip, track, start }) => [clip.assetId, clip.in, clip.out, start, clip.volume, clip.keys?.volume, clip.speed, clip.curve, clip.preservePitch, clip.fadeIn, clip.fadeOut, clip.voice, clip.voiceEffect, clip.tone, clip.level, trackVolume(track)]));
     if (key === measuredKey) return;
     clearTimeout(timer);
     if (!key) { measuredKey = key; result = undefined; working = false; apply(); paintLoudness(); return; }

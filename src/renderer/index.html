@@ -273,37 +273,50 @@
     <aside class="inspector" aria-labelledby="inspector-title">
       <div class="panel-heading" id="inspector-heading"><i data-icon="sliders"></i><h2 id="inspector-title">Inspector</h2></div>
       <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Settings for the selected item" hidden></div>
-      <div class="segments" id="inspector-parts" role="tablist" aria-label="Picture settings" hidden></div>
+      <div class="segments" id="inspector-parts" role="tablist" aria-label="Parts of these settings" hidden></div>
       <div class="inspector-body" id="inspector-content" hidden>
         <div id="missing-source" class="missing-source" hidden>
           <p>Source file is missing.</p><button class="button secondary" id="relink"><i data-icon="folder"></i>Locate file</button>
         </div>
-        <fieldset class="clip-settings title-settings" id="title-settings" hidden>
-          <legend id="title-legend">Text</legend>
-          <label class="title-words">Text <textarea id="title-text" maxlength="1000" dir="auto"></textarea></label>
-          <div class="text-styles" id="title-styles" role="group" aria-label="Text styles"></div>
-          <div class="clip-fields">
-            <label data-words>Font <select id="title-font" data-look="font"></select></label>
-            <label>Size (%) <input id="title-size" type="number" min="10" max="1200" step="1"></label>
-            <label>Color <input id="title-color" type="color" data-look="color"></label>
-            <label data-words>Second line <input id="title-accent" type="color" data-look="accent"></label>
-            <label>Background <input id="title-box" type="color" data-look="box"></label>
-            <label title="On a glowing style this is the color of the glow">Outline color <input id="title-outline" type="color" data-look="outline"></label>
-            <label>Outline (%) <input id="title-stroke" type="number" min="0" max="30" step=".5" data-look="stroke" data-percent></label>
-            <label data-words>Letter spacing (%) <input id="title-spacing" type="number" min="-10" max="100" step="1" data-look="spacing" data-percent></label>
-            <label>Position X (%) <input id="title-x" type="number" min="-100" max="200" step=".1"></label>
-            <label>Position Y (%) <input id="title-y" type="number" min="-100" max="200" step=".1"></label>
-            <label>Rotation (°) <input id="title-angle" type="number" min="-720" max="720" step="1"></label>
-            <label>Opacity (%) <input id="title-opacity" type="number" min="0" max="100" step="1"></label>
+        <fieldset class="clip-settings title-settings" id="title-settings" aria-label="Text" hidden>
+          <div class="plain-rows" data-own-keys>
+            <textarea id="title-text" maxlength="1000" dir="auto" aria-label="Text"></textarea>
+            <div class="setting-row" data-words><label for="title-font">Font</label><select id="title-font" data-look="font"></select></div>
+            <div class="setting-row"><span class="over" id="title-size-name">Font size</span><input type="range" data-twin="title-size" min="10" max="400" step="1" aria-label="Font size"><span class="number" data-unit="%"><input id="title-size" type="number" min="10" max="1200" step="1" aria-label="Font size" data-step="5"></span><span class="key-nav" data-keys="scale" data-name="font size"></span></div>
+            <div class="setting-row" data-words><span>Pattern</span><span class="toggles"><label class="toggle" title="Bold"><input id="title-bold" type="checkbox" data-look="bold" aria-label="Bold"><b>B</b></label><label class="toggle" title="Underline"><input id="title-underline" type="checkbox" data-look="underline" aria-label="Underline"><u>U</u></label><label class="toggle" title="Italic"><input id="title-italic" type="checkbox" data-look="italic" aria-label="Italic"><em>I</em></label></span></div>
+            <div class="setting-row" data-words><span>Case</span><span class="toggles is-joined" id="title-letters" role="group" aria-label="Case"><button type="button" class="toggle" data-letters="upper" title="All capitals">TT</button><button type="button" class="toggle" data-letters="lower" title="All small letters">tt</button><button type="button" class="toggle" data-letters="title" title="A capital at the start of each word">Tt</button></span></div>
+            <div class="setting-row"><label for="title-color">Color</label><input id="title-color" type="color" data-look="color"></div>
+            <div class="setting-row" data-words title="Every line after the first one"><label for="title-accent">Second line</label><input id="title-accent" type="color" data-look="accent"></div>
+            <div class="setting-row" data-words><span class="over">Letter spacing</span><input type="range" data-twin="title-spacing" min="-10" max="100" step="1" aria-label="Letter spacing"><span class="number" data-unit="%"><input id="title-spacing" type="number" min="-10" max="100" step="1" aria-label="Letter spacing" data-look="spacing" data-percent></span></div>
+            <div class="setting-row"><span class="over">Opacity</span><input type="range" data-twin="title-opacity" min="0" max="100" step="1" aria-label="Opacity"><span class="number" data-unit="%"><input id="title-opacity" type="number" min="0" max="100" step="1" aria-label="Opacity"></span><span class="key-nav" data-keys="opacity" data-name="opacity"></span></div>
           </div>
-          <div class="caption-type-options" data-words>
-            <label class="check-setting"><input id="title-bold" type="checkbox" data-look="bold"> Bold</label>
-            <label class="check-setting"><input id="title-italic" type="checkbox" data-look="italic"> Italic</label>
-          </div>
-          <button type="button" class="button secondary" id="title-speak" data-words title="Adds a voice that says this text, at the start of the text. Choose the voice in the Audio library, under Text to speech.">Read it aloud</button>
+          <details class="fold" data-fold="title-stroke">
+            <summary><span class="fold-name">Outline</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="title-stroke" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
+            <div class="setting-row" title="On a glowing style this is the color of the glow"><label for="title-outline">Color</label><input id="title-outline" type="color" data-look="outline"></div>
+            <div class="setting-row"><span class="over">Width</span><input type="range" data-twin="title-stroke" min="0" max="30" step="0.5" aria-label="Outline width"><span class="number" data-unit="%"><input id="title-stroke" type="number" min="0" max="30" step="0.5" aria-label="Outline width" data-look="stroke" data-percent></span></div>
+          </details>
+          <details class="fold" data-fold="title-place" data-own-keys open>
+            <summary><span class="fold-name">Position and rotation</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="title-place" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="x y angle" data-name="position and rotation"></span></span></summary>
+            <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input id="title-x" type="number" min="-100" max="200" step=".1" aria-label="Position X"></span><span class="number" data-unit="%"><b>Y</b><input id="title-y" type="number" min="-100" max="200" step=".1" aria-label="Position Y"></span><span class="key-nav" data-keys="x y" data-name="position"></span></div>
+            <div class="setting-row"><span>Rotate</span><span class="number" data-unit="°"><input id="title-angle" type="number" min="-720" max="720" step="1" aria-label="Rotation"></span><span class="key-nav" data-keys="angle" data-name="rotation"></span></div>
+          </details>
         </fieldset>
-        <fieldset class="clip-settings" id="title-moves" hidden>
-          <legend>Animation</legend>
+        <fieldset class="clip-settings title-settings" id="title-bubbles" aria-label="Bubble" hidden>
+          <div class="plain-rows">
+            <div class="bubble-cards" id="title-bubble-cards" role="group" aria-label="Bubbles"></div>
+            <div class="setting-row" id="title-bubble-row"><label for="title-bubble-color">Bubble color</label><input id="title-bubble-color" type="color"></div>
+            <h4>Styles with a background</h4>
+            <div class="text-styles" id="title-boxes" role="group" aria-label="Styles with a background"></div>
+            <div class="setting-row" id="title-box-row"><label for="title-box">Background color</label><input id="title-box" type="color" data-look="box"></div>
+          </div>
+        </fieldset>
+        <fieldset class="clip-settings title-settings" id="title-effects" aria-label="Effects" hidden>
+          <div class="plain-rows">
+            <div id="title-own" hidden><h4>Your presets</h4><div class="text-styles" id="title-presets" role="group" aria-label="Your presets"></div><h4>All</h4></div>
+            <div class="text-styles" id="title-styles" role="group" aria-label="Text styles"></div>
+          </div>
+        </fieldset>
+        <fieldset class="clip-settings" id="title-moves" aria-label="Animation" hidden>
           <div id="title-motion-cards"></div>
           <div class="clip-fields">
             <label hidden>In <select id="title-animation" data-look="animation"></select></label>
@@ -312,60 +325,67 @@
             <label>One round (s) <input id="title-loop-time" type="number" min=".2" max="10" step=".1"></label>
           </div>
         </fieldset>
-        <fieldset class="clip-settings layer-settings" id="layer-settings" hidden>
-          <legend id="layer-settings-legend">Filter</legend>
-          <div class="clip-fields">
-            <label>Type <select id="layer-preset"></select></label>
-            <label id="layer-intensity-row">Intensity <span class="layer-intensity"><input id="layer-intensity" type="range" min="0" max="100" step="1"><output id="layer-intensity-value"></output></span></label>
+        <fieldset class="clip-settings" id="title-speech" aria-label="Text to speech" hidden>
+          <div class="plain-rows">
+            <p class="layer-hint">Adds a voice that says this text, at the start of the text. It gets a row of its own, so you can move it or change its sound.</p>
+            <div class="setting-row"><label for="title-voice">Voice</label><select id="title-voice"></select></div>
+            <label class="slider-row">Speed <input type="range" id="title-voice-rate" min="50" max="200" step="5" value="100" data-step="5"><output></output></label>
+            <button type="button" class="button secondary wide-button" id="title-speak">Read it aloud</button>
           </div>
-          <div class="clip-fields" id="zoom-fields" hidden>
-            <label>From (%) <input type="number" data-zoom="from" data-percent min="100" max="400" step="1"></label>
-            <label>To (%) <input type="number" data-zoom="to" data-percent min="100" max="400" step="1"></label>
-            <label>Point X (%) <input type="number" data-zoom="x" data-percent min="0" max="100" step=".1"></label>
-            <label>Point Y (%) <input type="number" data-zoom="y" data-percent min="0" max="100" step=".1"></label>
-            <label title="0 drifts slowly across the whole layer">Zoom takes (s) <input type="number" data-zoom="ramp" min="0" max="10" step=".01"></label>
-            <label title="0 stays zoomed until the layer ends">Zoom back (s) <input type="number" data-zoom="release" min="0" max="10" step=".01"></label>
-          </div>
-          <p class="layer-hint">Stack more by adding another; higher tracks apply on top. Drag the edges on the timeline to set when it runs.</p>
         </fieldset>
-        <section class="inspector-section" id="clip-audio-settings">
-          <div class="section-heading">
-            <h3><i data-icon="volume"></i>Clip audio</h3>
-            <button class="switch" role="switch" aria-label="Clip audio" aria-checked="true" id="clip-audio"><span></span></button>
-          </div>
-          <div class="volume-row">
-            <label for="volume">Volume</label><input id="volume" type="range" min="0" max="300" aria-label="Clip volume"><output id="volume-value">100%</output>
-          </div>
-          <div class="clip-fields audio-fade-fields" id="audio-fade-fields">
-            <label>Fade in (s) <input type="number" data-fade="fadeIn" min="0" step="any"></label>
-            <label>Fade out (s) <input type="number" data-fade="fadeOut" min="0" step="any"></label>
-          </div>
-          <label class="check-setting" id="voice-control" title="Less hum and hiss, and an even level. For speech, not for music"><input id="clean-voice" type="checkbox"> Clean up voice</label>
-          <label class="voice-effect-row" id="voice-effect-row">Sound effect <select id="voice-effect"></select></label>
-          <fieldset class="tone-settings" id="tone-settings">
-            <legend>Tone</legend>
-            <div id="tone-sliders"></div>
-            <button type="button" class="button secondary" id="tone-reset">Reset the tone</button>
-          </fieldset>
-          <div class="lower-row" id="lower-row">
-            <strong>Lower under speech</strong>
-            <p class="setting-note">For music: it gets quieter while somebody speaks in another clip.</p>
-            <div class="clip-fields">
-              <label>Down to (%) <input id="lower-to" type="number" min="0" max="100" step="5" value="25"></label>
-              <label>Fade (s) <input id="lower-fade" type="number" min=".05" max="3" step=".05" value="0.3"></label>
+        <fieldset class="clip-settings layer-settings" id="layer-settings" aria-label="Details" hidden>
+          <details class="fold" data-fold="layer" data-own-keys open>
+            <summary><span class="fold-name">Details</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="layer" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="intensity opacity zoom.x zoom.y" data-name="all of these"></span></span></summary>
+            <div class="setting-row"><label for="layer-preset">Name</label><select id="layer-preset"></select></div>
+            <label class="slider-row" id="layer-intensity-row">Strength <input id="layer-intensity" type="range" min="0" max="100" step="1"><output></output><span class="key-nav" data-keys="intensity" data-name="strength"></span></label>
+            <label class="slider-row" id="layer-pace-row" title="How fast it moves">Speed <input id="layer-pace" type="range" min="10" max="400" step="5" data-step="10"><output></output></label>
+            <label class="slider-row" id="layer-opacity-row" title="How much of the plain picture comes through">Opacity <input id="layer-opacity" type="range" min="0" max="100" step="1"><output></output><span class="key-nav" data-keys="opacity" data-name="opacity"></span></label>
+            <div id="zoom-fields" hidden>
+              <div class="setting-row"><span>Zoom</span><span class="number" data-unit="%"><input type="number" data-zoom="from" data-percent min="100" max="400" step="1" data-step="5" aria-label="Zoom from" title="From"></span><span class="number" data-unit="%"><input type="number" data-zoom="to" data-percent min="100" max="400" step="1" data-step="5" aria-label="Zoom to" title="To"></span></div>
+              <div class="setting-row"><span>Point</span><span class="number" data-unit="%"><b>X</b><input type="number" data-zoom="x" data-percent min="0" max="100" step=".1" aria-label="Point X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-zoom="y" data-percent min="0" max="100" step=".1" aria-label="Point Y"></span><span class="key-nav" data-keys="zoom.x zoom.y" data-name="the point"></span></div>
+              <div class="setting-row" title="0 drifts slowly across the whole layer"><span>Zoom takes</span><span class="number" data-unit="s"><input type="number" data-zoom="ramp" min="0" max="10" step=".01" data-step=".1" aria-label="Zoom takes"></span></div>
+              <div class="setting-row" title="0 stays zoomed until the layer ends"><span>Zoom back</span><span class="number" data-unit="s"><input type="number" data-zoom="release" min="0" max="10" step=".01" data-step=".1" aria-label="Zoom back"></span></div>
             </div>
-            <button type="button" class="button secondary" id="lower-music">Lower it under speech</button>
+          </details>
+        </fieldset>
+        <section class="clip-settings" id="clip-audio-settings" aria-label="Sound">
+          <details class="fold" data-fold="sound" open>
+            <summary><span class="fold-name"><input type="checkbox" id="clip-audio" aria-label="Play the sound"> Basic</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="sound" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="volume" data-name="volume"></span></span></summary>
+            <label class="slider-row" id="volume-row">Volume <input id="volume" type="range" min="0" max="1000" step="1" aria-label="Volume"><output></output></label>
+            <div id="audio-fade-fields">
+              <label class="slider-row">Fade in <input type="range" data-fade="fadeIn" min="0" max="10" step=".1" data-step=".1"><output></output></label>
+              <label class="slider-row">Fade out <input type="range" data-fade="fadeOut" min="0" max="10" step=".1" data-step=".1"><output></output></label>
+            </div>
+          </details>
+          <div class="check-row" id="level-row"><label><input id="level-sound" type="checkbox"> Normalize loudness</label><p>Brings this clip to the loudness that social apps play at.</p></div>
+          <div class="check-row" id="voice-control"><label><input id="clean-voice" type="checkbox"> Enhance voice</label><p>Less hum and hiss, and an even level. For speech, not for music.</p></div>
+          <details class="fold" data-fold="tone">
+            <summary><span class="fold-name">Equalizer</span><span class="fold-tools"><button type="button" class="fold-reset" id="tone-reset" title="Reset" aria-label="Reset the equalizer"><i data-icon="reset"></i></button></span></summary>
+            <fieldset class="tone-settings" id="tone-settings" aria-label="Equalizer"><div id="tone-sliders"></div></fieldset>
+          </details>
+          <details class="fold" data-fold="lower" id="lower-row">
+            <summary><span class="fold-name">Lower under speech</span></summary>
+            <p class="setting-note">For music: it gets quieter while somebody speaks in another clip.</p>
+            <div class="setting-row"><span>Down to</span><span class="number" data-unit="%"><input id="lower-to" type="number" min="0" max="100" step="5" data-step="5" value="25" aria-label="Down to"></span></div>
+            <div class="setting-row"><span>Fade</span><span class="number" data-unit="s"><input id="lower-fade" type="number" min=".05" max="3" step=".05" data-step=".05" value="0.3" aria-label="Fade"></span></div>
+            <button type="button" class="button secondary wide-button" id="lower-music">Lower it under speech</button>
+          </details>
+          <div class="button-row">
+            <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
+            <button type="button" class="button secondary" id="mark-beats" title="Put a small marker on every beat of this music. Clips snap to markers">Mark the beats</button>
           </div>
-          <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
-          <button type="button" class="button secondary" id="mark-beats" title="Put a small marker on every beat of this music. Clips snap to markers">Mark the beats</button>
         </section>
-        <fieldset class="clip-settings" id="speed-settings">
-          <legend>Speed</legend>
-          <div class="clip-fields">
-            <label>Rate × <input id="speed" type="number" min=".1" max="10" step=".01"></label>
-            <label>Duration (s) <input id="speed-duration" type="number" min=".001" step="any"></label>
+        <fieldset class="clip-settings" id="voice-settings" aria-label="Voice changer" hidden>
+          <label class="check-setting" title="Every clip with sound gets the voice you choose"><input id="voice-everywhere" type="checkbox"> Apply to all</label>
+          <div id="voice-cards"></div>
+        </fieldset>
+        <fieldset class="clip-settings" id="speed-settings" aria-label="Speed">
+          <div class="plain-rows">
+            <label class="slider-row" id="speed-row">Speed <input id="speed" type="range" min="-100" max="100" step="1" list="speed-marks"><output></output></label>
+            <datalist id="speed-marks"><option value="-100"><option value="-30"><option value="0"><option value="30"><option value="100"></datalist>
+            <div class="setting-row"><span>Duration</span><span class="number is-wide" data-unit="s"><input id="speed-duration" type="number" min=".001" step="any" max="100000" data-step=".1" aria-label="Duration"></span></div>
+            <div class="setting-row" id="pitch-control" title="On, fast speech sounds higher and slow speech deeper"><span>Change audio pitch</span><button type="button" class="switch" role="switch" id="change-pitch" aria-checked="false" aria-label="Change audio pitch"><span></span></button></div>
           </div>
-          <label class="check-setting" id="pitch-control"><input id="preserve-pitch" type="checkbox"> Preserve pitch</label>
           <div id="smooth-row">
             <label class="check-setting"><input id="smooth-slow" type="checkbox"> Smooth slow motion</label>
             <p class="setting-note">Makes new pictures between the real ones, for clips slower than 1×. It takes a while.</p>
@@ -432,28 +452,25 @@
           <p class="layer-hint">Good for turning a wide video into a tall one. The first button finds the person by itself. With the second one, click on a thing and the picture moves with it.</p>
           </details>
         </fieldset>
-        <fieldset class="clip-settings" id="mask-settings" hidden>
-          <legend>Mask</legend>
+        <fieldset class="clip-settings" id="mask-settings" aria-label="Mask" hidden>
           <div class="mask-shapes" id="mask-shapes" role="group" aria-label="Mask shape"></div>
           <div id="mask-fields">
-            <div class="clip-fields">
-              <label>Position X (%) <input type="number" data-mask="x" data-percent min="-100" max="100" step=".1"></label>
-              <label>Position Y (%) <input type="number" data-mask="y" data-percent min="-100" max="100" step=".1"></label>
-              <label data-size>Width (%) <input type="number" data-mask="width" data-percent min="2" max="300" step=".1"></label>
-              <label data-size>Height (%) <input type="number" data-mask="height" data-percent min="2" max="300" step=".1"></label>
-              <label>Rotation (°) <input type="number" data-mask="angle" min="-360" max="360" step=".1"></label>
+            <div data-own-keys>
+              <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input type="number" data-mask="x" data-percent min="-100" max="100" step=".1" aria-label="Mask position X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-mask="y" data-percent min="-100" max="100" step=".1" aria-label="Mask position Y"></span><span class="key-nav" data-keys="mask.x mask.y" data-name="the position of the mask"></span></div>
+              <div class="setting-row" data-sizes><span>Size</span><span class="number" data-size data-unit="%"><b>W</b><input type="number" data-mask="width" data-percent min="2" max="300" step=".1" aria-label="Mask width"></span><span class="number" data-size data-unit="%"><b>H</b><input type="number" data-mask="height" data-percent min="2" max="300" step=".1" aria-label="Mask height"></span><span class="key-nav" data-keys="mask.width mask.height" data-name="the size of the mask"></span></div>
+              <div class="setting-row"><span>Rotate</span><span class="number" data-unit="°"><input type="number" data-mask="angle" min="-360" max="360" step=".1" aria-label="Mask rotation"></span><span class="key-nav" data-keys="mask.angle" data-name="the rotation of the mask"></span></div>
             </div>
-            <div class="clip-fields"><label>Inside the mask <select id="mask-effect" data-mask="effect"><option value="">Show only this part</option><option value="blur">Blur it</option><option value="mosaic">Pixelate it</option></select></label></div>
+            <div class="setting-row" id="mask-effect-row"><label for="mask-effect">Inside</label><select id="mask-effect" data-mask="effect"><option value="">Show only this part</option><option value="blur">Blur it</option><option value="mosaic">Pixelate it</option></select></div>
             <label class="slider-row" id="mask-strength">Strength <input type="range" data-mask="strength" data-percent min="0" max="100" step="1"><output></output></label>
             <label class="slider-row">Soft edge <input type="range" data-mask="feather" data-percent min="0" max="100" step="1"><output></output></label>
             <label class="slider-row" data-round>Round corners <input type="range" data-mask="round" data-percent min="0" max="100" step="1"><output></output></label>
             <label class="check-setting"><input type="checkbox" data-mask="invert"> <span id="mask-invert-name">Hide the inside instead</span></label>
-            <div class="follow-row">
+            <div class="follow-row" id="mask-follow-row">
               <button type="button" class="button secondary" id="mask-follow" title="The mask stays on what it covers now, through the whole clip">Follow what is inside</button>
               <button type="button" class="button secondary" id="mask-unfollow" hidden>Stop following</button>
               <label class="check-setting" id="mask-resize-row" hidden><input type="checkbox" id="mask-resize"> Grow and shrink with it</label>
             </div>
-            <p class="layer-hint">Drag the mask on the preview to move it, and its corners to change its size.</p>
+            <p class="layer-hint" id="mask-hint">Drag the mask on the preview to move it, and its corners to change its size.</p>
           </div>
         </fieldset>
         <fieldset class="clip-settings" id="person-settings" hidden>
@@ -476,16 +493,14 @@
           </div>
           <label class="slider-row" data-outline>Width <input type="range" id="outline-size" min="5" max="100" step="1"><output></output></label>
         </fieldset>
-        <fieldset class="clip-settings" id="face-settings" hidden>
-          <legend>Faces</legend>
+        <fieldset class="clip-settings" id="face-settings" aria-label="Faces" hidden>
           <div id="face-touches"></div>
           <div class="clip-fields" id="face-color-row"><label>Color <select id="face-color"></select></label></div>
           <div class="clip-fields"><label title="Hides every face in the clip">Hide faces <select id="face-cover"><option value="">No</option></select></label></div>
           <label class="slider-row" id="face-strength-row">Strength <input type="range" id="face-strength" min="0" max="100" step="1"><output></output></label>
           <p class="layer-hint">Works on every face in the clip and stays on them while they move. Look through the whole clip before you share it if a face must stay hidden.</p>
         </fieldset>
-        <fieldset class="clip-settings" id="motion-settings" hidden>
-          <legend>Animation</legend>
+        <fieldset class="clip-settings" id="motion-settings" aria-label="Animation" hidden>
           <div id="clip-motion-cards"></div>
           <div class="clip-fields">
             <label hidden>In <select data-motion="motionIn"></select></label>
@@ -497,8 +512,7 @@
           </div>
           <label class="slider-row" title="Softens the clip while it moves: its animations, keyframes and repeats">Motion blur <input type="range" id="motion-blur" min="0" max="100" step="1"><output></output></label>
         </fieldset>
-        <fieldset class="clip-settings" id="tracking-settings" hidden>
-          <legend>Tracking</legend>
+        <fieldset class="clip-settings" id="tracking-settings" aria-label="Tracking" hidden>
           <div class="motion-cards" id="tracking-cards"></div>
           <label class="check-setting" id="tracking-resize-row"><input type="checkbox" id="tracking-resize"> Grow and shrink with it</label>
           <p class="layer-hint" id="tracking-hint"></p>
@@ -583,6 +597,10 @@
           </div>
           </details>
         </section>
+      </div>
+      <div class="inspector-foot" id="inspector-foot" hidden>
+        <button type="button" class="button primary" id="title-save" title="Keeps this look for other texts. You find it under Effects">Save as preset</button>
+        <button type="button" class="button secondary" id="speed-reset">Reset</button>
       </div>
       <div id="inspector-empty" class="inspector-empty">
         <i data-icon="mouse"></i><p>Select a timeline clip to edit it.</p>

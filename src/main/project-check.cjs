@@ -3,7 +3,7 @@ const captionEngine = require('./captions.cjs');
 const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
 const { cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
-  mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+  mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { cleanGrade } = require('../renderer/color-grade.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { sounds } = require('../renderer/sound-library.js');
@@ -60,8 +60,11 @@ function validatedProject(project, registry) {
           !Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
         throw new Error(`This project has an invalid ${kind}.`);
       clipIds.add(clip.id);
+      // Follow and blur belong to the masks of pictures.
+      const { mask: { follow, effect, strength, ...mask } = {} } = pictureLooks({ mask: clip.mask });
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset, ...animated(clip),
-        intensity: bounded(clip.intensity, 0, 1, 1), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
+        intensity: bounded(clip.intensity, 0, 1, 1), ...(clip.opacity !== undefined && { opacity: bounded(clip.opacity, 0, 1, 1) }),
+        ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1) }), ...(mask.shape && { mask }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
           .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
     }
@@ -97,6 +100,7 @@ function validatedProject(project, registry) {
     if (clip.preservePitch === false) result.preservePitch = false;
     if (clip.voice === true && asset.hasAudio) result.voice = true;
     if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
+    if (clip.level === true && asset.hasAudio) result.level = true;
     if (asset.hasAudio && cleanTone(clip.tone)) result.tone = cleanTone(clip.tone);
     // Version 1.12 kept only reversed clips.
     const origin = clip.source ?? clip.reversed;

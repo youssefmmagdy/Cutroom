@@ -67,8 +67,11 @@ export function keyLimits(clip, sound = false) {
     pictureKeys ??= { ...animatedProperties, volume: [0, volumeLimit], ...prefixed('color', colorProperties) };
     return clip.mask ? { ...pictureKeys, ...prefixed('mask', { ...maskProperties, strength: [0, 1] }) } : pictureKeys;
   }
-  return { intensity: [0, 1], ...(clip.preset === 'zoom' && prefixed('zoom', { x: zoomProperties.x, y: zoomProperties.y })), ...(clip.preset === 'adjust' && prefixed('color', colorProperties)) };
+  return { intensity: [0, 1], opacity: [0, 1], ...(clip.mask && prefixed('mask', maskProperties)), ...(clip.preset === 'zoom' && prefixed('zoom', { x: zoomProperties.x, y: zoomProperties.y })), ...(clip.preset === 'adjust' && prefixed('color', colorProperties)) };
 }
+
+// Kept in the item itself. The opacity of a filter or an effect is too, a picture has it in its transform.
+const ofItself = (clip, name) => name === 'volume' || name === 'intensity' || name === 'opacity' && clip.preset !== undefined && clip.assetId === undefined;
 
 // The value a property has without keyframes.
 export function restValue(clip, name) {
@@ -77,7 +80,7 @@ export function restValue(clip, name) {
   if (group === 'color') return colorAdjustments(clip)[key];
   if (group === 'mask') return clip.mask?.[key] ?? (key === 'strength' ? 0.5 : 0);
   if (group === 'zoom') return layerZoom(clip)?.[key] ?? 0.5;
-  if (name === 'volume' || name === 'intensity') return clip[name] ?? 1;
+  if (ofItself(clip, name)) return clip[name] ?? 1;
   return clip.transform?.[name] ?? defaultTransform[name];
 }
 
@@ -92,7 +95,7 @@ export function withRest(clip, values) {
     else if (group === 'color') next.color = { ...colorAdjustments(next), [key]: value };
     else if (group === 'mask') { if (next.mask) next.mask = { ...next.mask, [key]: value }; }
     else if (group === 'zoom') next.zoom = { ...layerZoom(next), [key]: value };
-    else if (name === 'volume' || name === 'intensity') next[name] = value;
+    else if (ofItself(clip, name)) next[name] = value;
     else next.transform = { ...defaultTransform, ...next.transform, [name]: value };
   }
   return next;
