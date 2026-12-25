@@ -723,6 +723,7 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 .ai-pointer svg { display: block; width: 21px; height: 21px; fill: var(--ai); stroke: #2a160d; stroke-width: 1.5; stroke-linejoin: round; filter: drop-shadow(0 2px 4px #000a); }
 .ai-pointer span { position: absolute; left: 17px; top: 17px; padding: 4px 9px; border-radius: 3px 9px 9px; background: var(--ai); color: #2a160d; font-size: 11px; font-weight: 650; white-space: nowrap; box-shadow: 0 3px 12px #0008; }
 .ai-pointer.to-left span { left: auto; right: 4px; border-radius: 9px 3px 9px 9px; }
+.ai-pointer.above span { top: auto; bottom: 23px; }
 .ai-replay { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ai); white-space: nowrap; }
 .ai-replay > i { width: 14px; height: 14px; }
 [data-ai-watch]:not(.is-on) { opacity: .6; }

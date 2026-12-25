@@ -165,6 +165,8 @@ export function createAiReplay({ getTime, seek, follow, exists }) {
     label.textContent = stop.steps.length > 1 ? `${stop.label} and ${stop.steps.length - 1} more` : stop.label;
     pointer.hidden = false;
     pointer.classList.toggle('to-left', place[0] + label.offsetWidth + 40 > innerWidth);
+    // On the lowest row the words go above the pointer, so they never cover Skip in the status bar.
+    pointer.classList.toggle('above', place[1] + 17 + label.offsetHeight > area.bottom);
     pointer.style.translate = `${place[0]}px ${place[1]}px`;
   }
 
