@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, protocol, safeStorage, session, shell } = require('electron');
-const { randomUUID } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -9,6 +9,10 @@ const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
 const { closePages, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createExports } = require('./exports.cjs');
+const { createLog } = require('./log.cjs');
+const { findFiles, packProject } = require('./pack.cjs');
+const { assetId, clipId, repairedProject, validatedProject } = require('./project-check.cjs');
+const { createVersions } = require('./versions.cjs');
 const { findBeats, saveRecording, workedCopy } = require('./clip-tools.cjs');
 const { installedFonts } = require('./fonts.cjs');
 const { createActions } = require('./claude-actions.cjs');
@@ -17,10 +21,9 @@ const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
-const { titlePresets, captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
-const { animatedProperties, audioStems, cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, exportSizes, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom, evaluate,
-  keyframeLimit, mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
-const { cleanGrade, validLutKey } = require('../renderer/color-grade.js');
+const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
+const { audioStems, exportSizes, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows } = require('../renderer/project-model.js');
+const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
 const { trackMotion } = require('./track-motion.cjs');
@@ -30,7 +33,6 @@ const mySounds = require('./my-sounds.cjs');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
 const { shapes } = require('../renderer/shape-library.js');
-const { voiceEffects } = require('../renderer/voice-effects.js');
 
 const renderer = path.join(__dirname, '../renderer');
 const sampleDir = app.isPackaged ? path.join(process.resourcesPath, 'sample') : path.join(__dirname, '../../assets/sample');
@@ -51,19 +53,36 @@ const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm:
 const assets = new Map();
 const analysis = new Map();
 const recentOutputs = new Set();
-const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
-const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
-  typeof value === 'string' && (value.startsWith('sound-') && Object.hasOwn(sounds, value.slice(6)) || value.startsWith('shape-') && Object.hasOwn(shapes, value.slice(6)));
 const projectType = { name: 'Cutroom project', extensions: ['cutroom'] };
 const mediaType = { name: 'Video, audio and image files', extensions: media.extensions };
 const subtitleType = { name: 'SubRip subtitle file', extensions: ['srt'] };
 let window;
 let cache;
+// What to open once the window is ready: a file that was double-clicked, or the project that was open before a crash.
+let asked;
+const log = createLog(path.join(app.getPath('userData'), 'logs', 'cutroom.log'));
+let versionStore;
+const versions = () => { versionStore ??= createVersions(path.join(app.getPath('userData'), 'versions')); return versionStore; };
+const projectIn = (values) => values.slice(1).find((value) => /\.cutroom$/i.test(value) && path.isAbsolute(value));
+
+process.on('uncaughtExceptionMonitor', (error) => log.write('main', error));
+process.on('unhandledRejection', (error) => log.write('promise', error));
+// Two windows with the same project would overwrite each other's work, so a second start only shows the first window.
+if (!app.requestSingleInstanceLock()) app.exit(0);
+asked = projectIn(process.argv) && { file: projectIn(process.argv) };
+app.on('second-instance', (_event, values) => {
+  if (!window || window.isDestroyed()) return;
+  if (window.isMinimized()) window.restore();
+  window.focus();
+  const file = projectIn(values);
+  if (file) { asked = { file }; tell('project:asked'); }
+});
 let captionJob;
 let allowedToClose = false;
 let routeQueue = Promise.resolve();
 let artworkQueue = Promise.resolve();
 let projectSession;
+let dropQuestions = () => {};
 let projectDirectory;
 let recentFile;
 let captionPresetFile;
@@ -149,177 +168,13 @@ async function serve(request) {
 function handle(channel, action) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (event.sender !== window?.webContents || event.senderFrame?.url !== appURL) throw new Error('Invalid request.');
-    return action(...args);
+    try { return await action(...args); }
+    catch (error) { log.write(channel, error); throw error; }
   });
 }
 
 let lutStore;
 const luts = () => { lutStore ??= lutFiles(path.join(app.getPath('userData'), 'graphics', 'luts')); return lutStore; };
-
-function validatedProject(project, registry) {
-  const captions = project?.captions ?? [];
-  if (!project || typeof project.name !== 'string' || !Array.isArray(project.items) ||
-      !Array.isArray(captions) || captions.length > 20000 || project.items.length > 500) {
-    throw new Error('This project is invalid or too large.');
-  }
-  let tracks = project.tracks;
-  if (tracks === undefined && Array.isArray(project.clips) && Array.isArray(project.audioClips ?? []) &&
-      project.clips.length + (project.audioClips?.length ?? 0) <= 1500) {
-    if ((project.audioClips ?? []).some((clip) => !clip || !Number.isFinite(clip.start))) throw new Error('Invalid audio clip.');
-    tracks = legacyTracks(project.clips, project.audioClips);
-  }
-  if (!Array.isArray(tracks) || tracks.length > 1501 || !tracks.some((track) => track?.id === mainTrackId) ||
-      tracks.some((track) => !Array.isArray(track?.clips)) ||
-      tracks.reduce((sum, track) => sum + track.clips.length, 0) > 1500) throw new Error('This project has invalid tracks.');
-  const items = [...new Set(project.items)];
-  if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
-  const used = new Set(items);
-  const clipIds = new Set();
-  const maker = (item) => item.by === 'claude' ? { by: 'claude' } : {};
-  function bounded(value, low, high, fallback) {
-    if (value === undefined) return fallback;
-    if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
-    return value;
-  }
-  // The color of a clip, or of a layer that adjusts everything beneath it.
-  function coloring(clip) {
-    const color = clip.color && Object.fromEntries(Object.entries(colorProperties)
-      .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, neutralColor[key])]));
-    const grade = cleanGrade(clip.grade);
-    return { ...(color && Object.entries(color).some(([key, value]) => value !== neutralColor[key]) && { color }), ...(grade && { grade }) };
-  }
-  function reveal(item, length) {
-    return item.reveal > 0 && item.reveal < length ? { reveal: item.reveal } : {};
-  }
-  function validateClip(clip, kind, timed) {
-    if (isLayerKind(kind)) {
-      if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !Object.hasOwn(layerPresets[kind], clip.preset) ||
-          !Number.isFinite(clip.in) || !Number.isFinite(clip.out) || clip.out <= clip.in || clip.out - clip.in > 1e6 ||
-          !Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
-        throw new Error(`This project has an invalid ${kind}.`);
-      clipIds.add(clip.id);
-      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset,
-        intensity: bounded(clip.intensity, 0, 1, 1), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
-        ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
-          .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
-    }
-    if (kind === 'title') {
-      if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || typeof clip.text !== 'string' ||
-          !clip.text.trim() || clip.text.length > 1000 || !Number.isFinite(clip.in) ||
-          !Number.isFinite(clip.out) || clip.out <= clip.in || !Number.isFinite(clip.start) || clip.start < 0 ||
-          !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
-        throw new Error('This project has an invalid title.');
-      clipIds.add(clip.id);
-      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text,
-        preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
-        ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }),
-        appearance: normalizeCaptionAppearance(clip.appearance) };
-    }
-    const asset = registry.get(clip?.assetId);
-    if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !used.has(clip.assetId) ||
-        (kind === 'video' ? !['video', 'image'].includes(asset?.kind) : !asset?.hasAudio && !asset?.missing) ||
-        !Number.isFinite(clip.in) || !Number.isFinite(clip.out) || clip.in < 0 || clip.out <= clip.in ||
-        clip.out > sourceLimit(clip, asset) + 0.002 ||
-        isFrozen(clip) && (kind !== 'video' || !Number.isFinite(clip.freeze) || clip.freeze < 0 || clip.freeze > asset.duration + 0.002) ||
-        !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > volumeLimit) throw new Error('This project has an invalid clip.');
-    clipIds.add(clip.id);
-    const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted), ...maker(clip) };
-    if (isFrozen(clip)) result.freeze = clip.freeze;
-    if (clip.speed !== undefined) result.speed = bounded(clip.speed, ...speedLimits, 1);
-    const curve = !isFrozen(clip) && asset.kind !== 'image' && cleanCurve(clip.curve);
-    if (curve) { result.curve = curve; delete result.speed; }
-    if (clip.fadeIn !== undefined || clip.fadeOut !== undefined) {
-      const fades = clipFades({ ...result, fadeIn: bounded(clip.fadeIn, 0, 1e6, 0), fadeOut: bounded(clip.fadeOut, 0, 1e6, 0) });
-      if (fades.fadeIn || fades.fadeOut) Object.assign(result, fades);
-    }
-    if (clip.preservePitch === false) result.preservePitch = false;
-    if (clip.voice === true && asset.hasAudio) result.voice = true;
-    if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
-    // Version 1.12 kept only reversed clips.
-    const origin = clip.source ?? clip.reversed;
-    const work = cleanWork(clip.reversed ? { reverse: true } : clip.work);
-    if (work && origin && used.has(origin.assetId) && Number.isFinite(origin.in) && Number.isFinite(origin.out) && origin.in >= 0 && origin.out > origin.in)
-      Object.assign(result, { source: { assetId: origin.assetId, in: origin.in, out: origin.out }, work });
-    if (clip.transform && kind === 'video') {
-      const t = clip.transform;
-      result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
-        scale: bounded(t.scale, 0.05, 4, 1), angle: bounded(t.angle, -360, 360, 0), opacity: bounded(t.opacity, 0, 1, 1),
-        fit: t.fit === 'fill' ? 'fill' : 'fit', flipX: Boolean(t.flipX), flipY: Boolean(t.flipY),
-        left: bounded(t.left, 0, 0.95, 0), top: bounded(t.top, 0, 0.95, 0),
-        right: bounded(t.right, 0, 0.95, 0), bottom: bounded(t.bottom, 0, 0.95, 0) };
-      if (result.transform.left + result.transform.right >= 1 || result.transform.top + result.transform.bottom >= 1)
-        throw new Error('Crop must leave part of the picture visible.');
-    }
-    if (kind === 'video') Object.assign(result, pictureLooks(clip));
-    if (kind === 'video' && clip.keyframes !== undefined) {
-      if (!Array.isArray(clip.keyframes) || clip.keyframes.length > keyframeLimit) throw new Error('Invalid clip keyframes.');
-      let previous = -1;
-      const points = clip.keyframes.map((point) => {
-        if (!point || !Number.isFinite(point.time) || point.time < 0 || point.time <= previous ||
-            point.time > sourceLimit(clip, asset) + 0.002) throw new Error('Invalid keyframe position.');
-        previous = point.time;
-        const transform = Object.fromEntries(Object.entries(animatedProperties)
-          .map(([key, [low, high]]) => [key, bounded(point[key], low, high, key === 'scale' || key === 'opacity' ? 1 : 0)]));
-        return { time: point.time, ...transform };
-      });
-      if (points.length) result.keyframes = points;
-    }
-    if (kind === 'video') Object.assign(result, coloring(clip));
-    if (timed) {
-      if (!Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + clip.out) * 1e6))) {
-        throw new Error('A clip has an invalid timeline position.');
-      }
-      result.start = clip.start;
-    }
-    return result;
-  }
-  const trackIds = new Set();
-  tracks = tracks.map((track) => {
-    const main = track.id === mainTrackId;
-    if (trackIds.has(track.id) || (!main && !clipId(track.id)) || !['video', 'audio', 'title', 'filter', 'effect'].includes(track.kind) ||
-        main && track.kind !== 'video') throw new Error('This project has an invalid track.');
-    trackIds.add(track.id);
-    const clips = track.clips.map((clip) => validateClip(clip, track.kind, !main));
-    if (!main && clips.some((clip) => !roomFor(clips, clip))) throw new Error('Clips on the same track overlap.');
-    return { id: track.id, kind: track.kind, name: String(track.name || (main ? 'Main video' : track.kind)).slice(0, 60),
-      locked: Boolean(track.locked), hidden: track.kind !== 'audio' && Boolean(track.hidden),
-      muted: !isLayerKind(track.kind) && Boolean(track.muted), clips };
-  });
-  const config = project.canvas ?? defaultCanvas;
-  const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
-  const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920) / 2) * 2,
-    height: Math.round(bounded(config.height, 16, 4096, 1080) / 2) * 2,
-    background: validBackground(config.background) ? config.background.toLowerCase() : defaultCanvas.background };
-  const cueIds = new Set();
-  function validateCue(cue) {
-    if (!cue || !clipId(cue.id) || cueIds.has(cue.id) || !Number.isFinite(cue.start) || cue.start < 0 ||
-        !Number.isSafeInteger(Math.round(cue.end * 1e6)) || cue.end <= cue.start ||
-        typeof cue.text !== 'string' || cue.text.length > 1000 || !cue.text.trim()) throw new Error('This project has an invalid caption.');
-    cueIds.add(cue.id);
-    const words = captionWords(cue);
-    return { id: cue.id, start: cue.start, end: cue.end, text: cue.text, ...maker(cue),
-      ...reveal(cue, cue.end - cue.start), ...(words.length && { words }),
-      ...(cue.appearance && { appearance: normalizeCaptionAppearance(cue.appearance) }) };
-  }
-  const captionAppearance = projectCaptionAppearance(project);
-  const transitions = project.transitions ?? [];
-  const transitionCuts = new Set();
-  if (!Array.isArray(transitions) || transitions.length > 1500 || transitions.some((edit) => {
-    if (!edit || !clipId(edit.from) || !clipId(edit.to) || transitionCuts.has(edit.from) ||
-        !Object.hasOwn(transitionKinds, edit.kind ?? '') || !Number.isFinite(edit.duration) || edit.duration < 0.08 || edit.duration > 2) return true;
-    transitionCuts.add(edit.from);
-    return false;
-  })) throw new Error('This project has an invalid transition.');
-  const markers = cleanMarkers(project.markers);
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }),
-    tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
-    transitions: transitionWindows({ tracks, transitions }, registry).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })),
-    captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
-    captionLanguage: captionEngine.languages.has(project.captionLanguage) ? project.captionLanguage : 'auto',
-    captionStyle: captionAppearance.style,
-    captionLayout: captionAppearance.layout,
-    ...(project.captionAppearance && { captionAppearance }) };
-}
 
 async function loadSample() {
   const entries = await Promise.all(Object.entries(sampleFiles).map(([key, file]) => media.inspect(path.join(sampleDir, file), key, cache)));
@@ -483,8 +338,13 @@ async function writeProject(project, file, registry, position) {
     const { preview, ...metadata } = media.publicAsset(asset);
     return { ...metadata, ...source };
   });
-  await writeText(file, JSON.stringify({ version: projectVersion, project, sources: sourceList, position }, null, 2));
+  const data = { version: projectVersion, project, sources: sourceList, position };
+  const content = JSON.stringify(data, null, 2);
+  await writeText(file, content);
+  return { data, content };
 }
+
+const printOf = (content) => createHash('sha256').update(content).digest('hex');
 
 const managedPath = () => path.join(projectDirectory, `${randomUUID()}.cutroom`);
 const samePath = (a, b) => a?.toLowerCase() === b?.toLowerCase();
@@ -609,10 +469,10 @@ function coverOf(id) {
   return work;
 }
 
-function setActiveProject(project, registry, file, version, time = 0) {
+function setActiveProject(project, registry, file, version, content, time = 0) {
   assets.clear();
   for (const [id, asset] of registry) assets.set(id, asset);
-  projectSession = { token: randomUUID(), file, version };
+  projectSession = { token: randomUUID(), file, version, print: printOf(content) };
   return { project, assets: project.items.map((id) => media.publicAsset(registry.get(id))),
     token: projectSession.token, file, time, legacy: version < projectVersion };
 }
@@ -620,9 +480,9 @@ function setActiveProject(project, registry, file, version, time = 0) {
 async function createProject(data = { name: 'Untitled', items: [], clips: [], audioClips: [] }, registry = new Map(), time = 0) {
   const project = validatedProject(data, registry);
   const file = managedPath();
-  await writeProject(project, file, registry, time);
+  const { content } = await writeProject(project, file, registry, time);
   await remember(file, project.name, Date.now(), true);
-  return setActiveProject(project, registry, file, projectVersion, time);
+  return setActiveProject(project, registry, file, projectVersion, content, time);
 }
 
 async function saveProject(projectData, token, saveAs, position) {
@@ -640,8 +500,14 @@ async function saveProject(projectData, token, saveAs, position) {
     if (upgrade && samePath(file, active.file)) throw new Error('Choose a different filename for the upgraded project.');
   }
   const same = samePath(file, active.file);
+  let written;
   try {
-    await writeProject(project, file, registry, Number.isFinite(position) && position >= 0 ? position : 0);
+    if (same && !saveAs) {
+      const there = await fs.readFile(file, 'utf8').catch((error) => { if (error.code === 'ENOENT') return null; throw error; });
+      if (there !== null && printOf(there) !== active.print)
+        throw new Error('Another program changed this project file. Choose Save as… to keep your version in a new file.');
+    }
+    written = await writeProject(project, file, registry, Number.isFinite(position) && position >= 0 ? position : 0);
   } catch (error) {
     if (error.code === 'ENOSPC') throw new Error('The destination disk is full. Retry or save to another drive.');
     if (error.code === 'ENOENT') throw new Error('The project folder is unavailable. Retry or choose Save as.');
@@ -650,7 +516,8 @@ async function saveProject(projectData, token, saveAs, position) {
     throw error;
   }
   await remember(file, project.name, Date.now(), !same, upgrade && !saveAs ? active.file : undefined);
-  Object.assign(active, { file, version: projectVersion });
+  Object.assign(active, { file, version: projectVersion, print: printOf(written.content) });
+  await versions().keep(file, written.data, saveAs || upgrade).catch((error) => log.write('versions', error));
   return { file };
 }
 
@@ -659,31 +526,23 @@ async function chooseProject() {
   return result.canceled ? null : result.filePaths[0];
 }
 
-async function openProject(file, previousFile) {
-  const stat = await fs.stat(file).catch(() => null);
-  if (!stat?.isFile()) return { missing: true };
-  if (stat.size > maxProjectBytes) throw new Error('This project file is too large.');
-  let data;
-  try { data = JSON.parse(await fs.readFile(file, 'utf8')); } catch { throw new Error('This is not a readable Cutroom project.'); }
-  if (!Number.isInteger(data?.version) || data.version < 1 || data.version > projectVersion ||
-      !Array.isArray(data.sources) || data.sources.length > 500) {
-    throw new Error('This project version is unsupported.');
-  }
+// The files behind a project, looked for at their old places. Without `look` nothing is read from the disk.
+async function sourcesOf(data, directory, look = true) {
   const used = [...(Array.isArray(data.project?.clips) ? data.project.clips : []),
     ...(Array.isArray(data.project?.audioClips) ? data.project.audioClips : []),
     ...(Array.isArray(data.project?.tracks) ? data.project.tracks.flatMap((track) => Array.isArray(track?.clips) ? track.clips : []) : [])];
   const registry = new Map();
+  const left = [];
   for (const source of data.sources) {
     if (!source || !assetId(source.id) || registry.has(source.id) || typeof source.name !== 'string' ||
-        !Number.isFinite(source.duration) || source.duration <= 0) throw new Error('This project has invalid source information.');
+        !Number.isFinite(source.duration) || source.duration <= 0) { left.push(typeof source?.name === 'string' ? `the file “${source.name.slice(0, 80)}”` : 'one media file'); continue; }
     const sampleKey = Object.hasOwn(sampleFiles, source.sampleKey) ? source.sampleKey : null;
     const soundKey = Object.hasOwn(sounds, source.soundKey ?? '') ? source.soundKey : null;
     const shapeKey = Object.hasOwn(shapes, source.shapeKey ?? '') ? source.shapeKey : null;
     const kind = ['audio', 'image'].includes(source.kind) ? source.kind : 'video';
-    const directory = path.dirname(file);
     const relative = typeof source.relative === 'string' && !path.isAbsolute(source.relative) ? path.resolve(directory, source.relative) : null;
     const fallback = typeof source.file === 'string' && path.isAbsolute(source.file) ? source.file : null;
-    const candidates = sampleKey ? [path.join(sampleDir, sampleFiles[sampleKey])]
+    const candidates = !look ? [] : sampleKey ? [path.join(sampleDir, sampleFiles[sampleKey])]
       : soundKey ? [path.join(soundDir, soundFile(soundKey))] : shapeKey ? [await shapeFile(shapeKey).catch(() => null)] : [relative, fallback];
     let asset;
     for (const candidate of candidates.filter(Boolean)) {
@@ -702,9 +561,126 @@ async function openProject(file, previousFile) {
       hasAudio: Boolean(source.hasAudio), sample: Boolean(sampleKey), sampleKey, soundKey, shapeKey, missing: true
     });
   }
-  const project = validatedProject(data.project, registry);
+  return { registry, left };
+}
+
+function readProject(content) {
+  let data;
+  try { data = JSON.parse(content); } catch { throw new Error('This is not a readable Cutroom project.'); }
+  if (Number.isInteger(data?.version) && data.version > projectVersion) throw Object.assign(new Error('This project was made with a newer version of Cutroom.'), { newer: true });
+  if (!Number.isInteger(data?.version) || data.version < 1 || !data.project) throw new Error('This is not a readable Cutroom project.');
+  if (!Array.isArray(data.sources)) data.sources = [];
+  if (data.sources.length > 500) throw new Error('This project version is unsupported.');
+  return data;
+}
+
+// The newest copy of a project that opens without a repair.
+async function goodVersion(file) {
+  const key = versions().keyOf(file);
+  for (const { id, time } of await versions().list(key)) {
+    try {
+      const { data } = await versions().read(key, id);
+      const { registry, left } = await sourcesOf(readProject(JSON.stringify(data)), path.dirname(file), false);
+      if (left.length) continue;
+      validatedProject(data.project, registry);
+      return { key, id, time };
+    } catch {}
+  }
+  return null;
+}
+
+async function openProject(file, previousFile) {
+  const stat = await fs.stat(file).catch(() => null);
+  if (!stat?.isFile()) return { missing: true };
+  if (stat.size > maxProjectBytes) throw new Error('This project file is too large.');
+  const content = await fs.readFile(file, 'utf8');
+  let data;
+  let registry;
+  let repaired;
+  try {
+    data = readProject(content);
+    const found = await sourcesOf(data, path.dirname(file));
+    registry = found.registry;
+    repaired = repairedProject(data.project, registry);
+    repaired.left.unshift(...found.left);
+  } catch (error) {
+    const version = !error.newer && await goodVersion(file);
+    if (!version) throw error;
+    log.write('open', error);
+    return { damaged: { left: null, version } };
+  }
+  const { project, left } = repaired;
+  await luts().take(path.join(path.dirname(file), 'luts'));
+  const position = Number.isFinite(data.position) ? data.position : 0;
+  if (left.length) {
+    // The damaged file stays as it is. What could be read goes on in a new file.
+    log.write('repair', left.join('; '));
+    const result = await createProject({ ...project, name: `${project.name.slice(0, 88)} (repaired)` }, registry, position);
+    return { ...result, damaged: { left, version: await goodVersion(file) } };
+  }
   await remember(file, project.name, stat.mtimeMs, true, previousFile);
-  return setActiveProject(project, registry, file, data.version, Number.isFinite(data.position) ? data.position : 0);
+  await versions().keep(file, data, true).catch((error) => log.write('versions', error));
+  return setActiveProject(project, registry, file, data.version, content, position);
+}
+
+// Opens an earlier copy as a new project, so the current one stays.
+async function openVersion(key, id) {
+  const { file, data: kept, time } = await versions().read(key, id);
+  const data = readProject(JSON.stringify(kept));
+  const { registry } = await sourcesOf(data, path.dirname(file));
+  const { project } = repairedProject(data.project, registry);
+  const day = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(time);
+  return createProject({ ...project, name: `${project.name.replace(/ \([A-Z][a-z]{2} \d+, \d\d:\d\d\)$/, '').slice(0, 80)} (${day})` }, registry, Number.isFinite(data.position) ? data.position : 0);
+}
+
+async function listVersions() {
+  if (!projectSession) return { versions: [] };
+  const key = versions().keyOf(projectSession.file);
+  return { key, versions: (await Promise.all((await versions().list(key)).map(async ({ id, time }) => {
+    try {
+      const { project } = (await versions().read(key, id)).data;
+      const tracks = project.tracks ?? legacyTracks(project.clips, project.audioClips ?? []);
+      return { id, time, duration: evaluate({ ...project, tracks }).duration, clips: tracks.reduce((sum, track) => sum + track.clips.length, 0), captions: project.captions?.length ?? 0 };
+    } catch { return null; }
+  }))).filter(Boolean) };
+}
+
+async function packOpenProject(projectData, position) {
+  const registry = new Map(assets);
+  const project = validatedProject(projectData, registry);
+  const result = await dialog.showOpenDialog(window, { title: 'Choose where to put the project folder', buttonLabel: 'Pack here', properties: ['openDirectory', 'createDirectory'] });
+  if (result.canceled) return null;
+  const known = new Set((await luts().list()).map(({ key }) => key));
+  const keys = new Set([...JSON.stringify(project.tracks).matchAll(/"([a-f\d]{16})"/g)].map(([, key]) => key).filter((key) => known.has(key)));
+  const { folder, project: file, missing } = await packProject({ name: nameForFile(project.name), parent: result.filePaths[0],
+    assets: new Map(project.items.map((id) => [id, registry.get(id)])), luts: [...keys].map((key) => luts().fileOf(key)),
+    write: (place, moved) => writeProject(project, place, moved, Number.isFinite(position) && position >= 0 ? position : 0),
+    advance: (fraction) => tell('media:pack', fraction) });
+  recentOutputs.add(file);
+  return { file, name: path.basename(folder), missing };
+}
+
+// Looks for all missing files at once. A file counts when its name, kind and length are the same.
+async function findMissing(needs) {
+  const missing = [...assets.values()].filter((asset) => asset.missing && !asset.sampleKey && !asset.soundKey && !asset.shapeKey);
+  if (!missing.length) return { found: [], left: 0 };
+  const result = await dialog.showOpenDialog(window, { title: 'Choose a folder to search', buttonLabel: 'Search here', properties: ['openDirectory'] });
+  if (result.canceled) return null;
+  const names = (asset) => [...new Set([asset.name, asset.file && path.basename(asset.file)].filter(Boolean))];
+  const places = await findFiles(result.filePaths[0], [...new Set(missing.flatMap(names))]);
+  const found = [];
+  for (const original of missing) {
+    for (const file of names(original).flatMap((name) => places.get(name)).slice(0, 8)) {
+      const asset = await media.inspect(file, null, cache).catch(() => null);
+      if (asset?.kind !== original.kind || asset.kind !== 'image' && Math.abs(asset.duration - original.duration) > 0.1 ||
+          asset.duration + 0.002 < (Number(needs?.[original.id]) || 0) || assets.get(original.id) !== original) continue;
+      asset.id = original.id;
+      assets.set(original.id, asset);
+      found.push(media.publicAsset(asset));
+      break;
+    }
+  }
+  return { found, left: missing.length - found.length };
 }
 
 function withExtension(file, extension) {
@@ -861,6 +837,7 @@ function connectClaude() {
   const switchFile = path.join(app.getPath('userData'), 'claude.json');
   const setup = createSetup({ command: process.execPath, args: [...(app.isPackaged ? [] : [app.getAppPath()]), '--mcp'] });
   const questions = new Map();
+  dropQuestions = () => { for (const { reject } of questions.values()) reject(new Error('The Cutroom window stopped and is opening again. Read the project again, then continue.')); questions.clear(); };
   let count = 0;
   function ask(action, args) {
     if (!window || window.isDestroyed()) throw new Error('Cutroom is closing.');
@@ -945,6 +922,22 @@ function connect() {
     if (!locate) return openProject(entry.file);
     const file = await chooseProject();
     return file ? openProject(file, entry.file) : null;
+  });
+  projectAction('project:asked', async () => {
+    const wish = asked;
+    asked = undefined;
+    if (!wish) return null;
+    const result = await openProject(wish.file);
+    return wish.crashed ? { ...result, crashed: true } : result;
+  });
+  projectAction('project:versions', listVersions);
+  projectAction('project:version', openVersion);
+  projectAction('project:pack', packOpenProject);
+  handle('project:missing', findMissing);
+  handle('log:show', async () => {
+    if (!await fs.access(log.file).then(() => true, () => false)) return false;
+    shell.showItemInFolder(log.file);
+    return true;
   });
   handle('media:choose', async (audioOnly) => {
     const audio = audioOnly === true;
@@ -1165,10 +1158,31 @@ app.whenReady().then(async () => {
     event.preventDefault();
     window.webContents.send('window:close-request');
   });
+  window.webContents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+    if (level === 'error') log.write('window', `${message} (${sourceId}:${lineNumber})`);
+  });
+  // A window that stopped comes back with the project as it was last saved, unless it stops again and again.
+  const crashes = [];
+  window.webContents.on('render-process-gone', (_event, { reason, exitCode }) => {
+    if (reason === 'clean-exit' || allowedToClose) return;
+    log.write('crash', `${reason} ${exitCode}`);
+    crashes.push(Date.now());
+    captionJob?.abort();
+    dropQuestions();
+    if (crashes.filter((time) => Date.now() - time < 60_000).length > 3) {
+      dialog.showErrorBox('Cutroom keeps stopping', `Your project is saved. Restart the computer, then open Cutroom again. The details are in ${log.file}`);
+      app.exit(1);
+      return;
+    }
+    asked = projectSession && { file: projectSession.file, crashed: true };
+    setImmediate(() => window.loadURL(appURL).catch((error) => log.write('crash', error)));
+  });
+  app.on('child-process-gone', (_event, { type, reason, exitCode }) => { if (reason !== 'clean-exit') log.write('crash', `${type} ${reason} ${exitCode}`); });
   window.once('ready-to-show', () => window.show());
   connectClaude();
   await window.loadURL(appURL);
 }).catch((error) => {
+  log.write('start', error);
   dialog.showErrorBox('Cutroom could not start', error.message);
   app.exit(1);
 });

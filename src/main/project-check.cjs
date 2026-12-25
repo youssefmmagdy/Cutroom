@@ -1,0 +1,254 @@
+// Checks every value of a project before it is saved or opened, and saves what it can of a damaged one.
+const captionEngine = require('./captions.cjs');
+const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
+const { animatedProperties, cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
+  keyframeLimit, mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+const { cleanGrade } = require('../renderer/color-grade.js');
+const { shapes } = require('../renderer/shape-library.js');
+const { sounds } = require('../renderer/sound-library.js');
+const { voiceEffects } = require('../renderer/voice-effects.js');
+
+const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
+const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
+  typeof value === 'string' && (value.startsWith('sound-') && Object.hasOwn(sounds, value.slice(6)) || value.startsWith('shape-') && Object.hasOwn(shapes, value.slice(6)));
+
+function validatedProject(project, registry) {
+  const captions = project?.captions ?? [];
+  if (!project || typeof project.name !== 'string' || !Array.isArray(project.items) ||
+      !Array.isArray(captions) || captions.length > 20000 || project.items.length > 500) {
+    throw new Error('This project is invalid or too large.');
+  }
+  let tracks = project.tracks;
+  if (tracks === undefined && Array.isArray(project.clips) && Array.isArray(project.audioClips ?? []) &&
+      project.clips.length + (project.audioClips?.length ?? 0) <= 1500) {
+    if ((project.audioClips ?? []).some((clip) => !clip || !Number.isFinite(clip.start))) throw new Error('Invalid audio clip.');
+    tracks = legacyTracks(project.clips, project.audioClips);
+  }
+  if (!Array.isArray(tracks) || tracks.length > 1501 || !tracks.some((track) => track?.id === mainTrackId) ||
+      tracks.some((track) => !Array.isArray(track?.clips)) ||
+      tracks.reduce((sum, track) => sum + track.clips.length, 0) > 1500) throw new Error('This project has invalid tracks.');
+  const items = [...new Set(project.items)];
+  if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
+  const used = new Set(items);
+  const clipIds = new Set();
+  const maker = (item) => item.by === 'claude' ? { by: 'claude' } : {};
+  function bounded(value, low, high, fallback) {
+    if (value === undefined) return fallback;
+    if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
+    return value;
+  }
+  // The color of a clip, or of a layer that adjusts everything beneath it.
+  function coloring(clip) {
+    const color = clip.color && Object.fromEntries(Object.entries(colorProperties)
+      .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, neutralColor[key])]));
+    const grade = cleanGrade(clip.grade);
+    return { ...(color && Object.entries(color).some(([key, value]) => value !== neutralColor[key]) && { color }), ...(grade && { grade }) };
+  }
+  function reveal(item, length) {
+    return item.reveal > 0 && item.reveal < length ? { reveal: item.reveal } : {};
+  }
+  function validateClip(clip, kind, timed) {
+    if (isLayerKind(kind)) {
+      if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !Object.hasOwn(layerPresets[kind], clip.preset) ||
+          !Number.isFinite(clip.in) || !Number.isFinite(clip.out) || clip.out <= clip.in || clip.out - clip.in > 1e6 ||
+          !Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
+        throw new Error(`This project has an invalid ${kind}.`);
+      clipIds.add(clip.id);
+      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset,
+        intensity: bounded(clip.intensity, 0, 1, 1), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
+        ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
+          .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
+    }
+    if (kind === 'title') {
+      if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || typeof clip.text !== 'string' ||
+          !clip.text.trim() || clip.text.length > 1000 || !Number.isFinite(clip.in) ||
+          !Number.isFinite(clip.out) || clip.out <= clip.in || !Number.isFinite(clip.start) || clip.start < 0 ||
+          !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
+        throw new Error('This project has an invalid title.');
+      clipIds.add(clip.id);
+      return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text,
+        preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
+        ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }),
+        appearance: normalizeCaptionAppearance(clip.appearance) };
+    }
+    const asset = registry.get(clip?.assetId);
+    if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || !used.has(clip.assetId) ||
+        (kind === 'video' ? !['video', 'image'].includes(asset?.kind) : !asset?.hasAudio && !asset?.missing) ||
+        !Number.isFinite(clip.in) || !Number.isFinite(clip.out) || clip.in < 0 || clip.out <= clip.in ||
+        clip.out > sourceLimit(clip, asset) + 0.002 ||
+        isFrozen(clip) && (kind !== 'video' || !Number.isFinite(clip.freeze) || clip.freeze < 0 || clip.freeze > asset.duration + 0.002) ||
+        !Number.isFinite(clip.volume) || clip.volume < 0 || clip.volume > volumeLimit) throw new Error('This project has an invalid clip.');
+    clipIds.add(clip.id);
+    const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted), ...maker(clip) };
+    if (isFrozen(clip)) result.freeze = clip.freeze;
+    if (clip.speed !== undefined) result.speed = bounded(clip.speed, ...speedLimits, 1);
+    const curve = !isFrozen(clip) && asset.kind !== 'image' && cleanCurve(clip.curve);
+    if (curve) { result.curve = curve; delete result.speed; }
+    if (clip.fadeIn !== undefined || clip.fadeOut !== undefined) {
+      const fades = clipFades({ ...result, fadeIn: bounded(clip.fadeIn, 0, 1e6, 0), fadeOut: bounded(clip.fadeOut, 0, 1e6, 0) });
+      if (fades.fadeIn || fades.fadeOut) Object.assign(result, fades);
+    }
+    if (clip.preservePitch === false) result.preservePitch = false;
+    if (clip.voice === true && asset.hasAudio) result.voice = true;
+    if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
+    // Version 1.12 kept only reversed clips.
+    const origin = clip.source ?? clip.reversed;
+    const work = cleanWork(clip.reversed ? { reverse: true } : clip.work);
+    if (work && origin && used.has(origin.assetId) && Number.isFinite(origin.in) && Number.isFinite(origin.out) && origin.in >= 0 && origin.out > origin.in)
+      Object.assign(result, { source: { assetId: origin.assetId, in: origin.in, out: origin.out }, work });
+    if (clip.transform && kind === 'video') {
+      const t = clip.transform;
+      result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
+        scale: bounded(t.scale, 0.05, 4, 1), angle: bounded(t.angle, -360, 360, 0), opacity: bounded(t.opacity, 0, 1, 1),
+        fit: t.fit === 'fill' ? 'fill' : 'fit', flipX: Boolean(t.flipX), flipY: Boolean(t.flipY),
+        left: bounded(t.left, 0, 0.95, 0), top: bounded(t.top, 0, 0.95, 0),
+        right: bounded(t.right, 0, 0.95, 0), bottom: bounded(t.bottom, 0, 0.95, 0) };
+      if (result.transform.left + result.transform.right >= 1 || result.transform.top + result.transform.bottom >= 1)
+        throw new Error('Crop must leave part of the picture visible.');
+    }
+    if (kind === 'video') Object.assign(result, pictureLooks(clip));
+    if (kind === 'video' && clip.keyframes !== undefined) {
+      if (!Array.isArray(clip.keyframes) || clip.keyframes.length > keyframeLimit) throw new Error('Invalid clip keyframes.');
+      let previous = -1;
+      const points = clip.keyframes.map((point) => {
+        if (!point || !Number.isFinite(point.time) || point.time < 0 || point.time <= previous ||
+            point.time > sourceLimit(clip, asset) + 0.002) throw new Error('Invalid keyframe position.');
+        previous = point.time;
+        const transform = Object.fromEntries(Object.entries(animatedProperties)
+          .map(([key, [low, high]]) => [key, bounded(point[key], low, high, key === 'scale' || key === 'opacity' ? 1 : 0)]));
+        return { time: point.time, ...transform };
+      });
+      if (points.length) result.keyframes = points;
+    }
+    if (kind === 'video') Object.assign(result, coloring(clip));
+    if (timed) {
+      if (!Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + clip.out) * 1e6))) {
+        throw new Error('A clip has an invalid timeline position.');
+      }
+      result.start = clip.start;
+    }
+    return result;
+  }
+  const trackIds = new Set();
+  tracks = tracks.map((track) => {
+    const main = track.id === mainTrackId;
+    if (trackIds.has(track.id) || (!main && !clipId(track.id)) || !['video', 'audio', 'title', 'filter', 'effect'].includes(track.kind) ||
+        main && track.kind !== 'video') throw new Error('This project has an invalid track.');
+    trackIds.add(track.id);
+    const clips = track.clips.map((clip) => validateClip(clip, track.kind, !main));
+    if (!main && clips.some((clip) => !roomFor(clips, clip))) throw new Error('Clips on the same track overlap.');
+    return { id: track.id, kind: track.kind, name: String(track.name || (main ? 'Main video' : track.kind)).slice(0, 60),
+      locked: Boolean(track.locked), hidden: track.kind !== 'audio' && Boolean(track.hidden),
+      muted: !isLayerKind(track.kind) && Boolean(track.muted), clips };
+  });
+  const config = project.canvas ?? defaultCanvas;
+  const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
+  const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920) / 2) * 2,
+    height: Math.round(bounded(config.height, 16, 4096, 1080) / 2) * 2,
+    background: validBackground(config.background) ? config.background.toLowerCase() : defaultCanvas.background };
+  const cueIds = new Set();
+  function validateCue(cue) {
+    if (!cue || !clipId(cue.id) || cueIds.has(cue.id) || !Number.isFinite(cue.start) || cue.start < 0 ||
+        !Number.isSafeInteger(Math.round(cue.end * 1e6)) || cue.end <= cue.start ||
+        typeof cue.text !== 'string' || cue.text.length > 1000 || !cue.text.trim()) throw new Error('This project has an invalid caption.');
+    cueIds.add(cue.id);
+    const words = captionWords(cue);
+    return { id: cue.id, start: cue.start, end: cue.end, text: cue.text, ...maker(cue),
+      ...reveal(cue, cue.end - cue.start), ...(words.length && { words }),
+      ...(cue.appearance && { appearance: normalizeCaptionAppearance(cue.appearance) }) };
+  }
+  const captionAppearance = projectCaptionAppearance(project);
+  const transitions = project.transitions ?? [];
+  const transitionCuts = new Set();
+  if (!Array.isArray(transitions) || transitions.length > 1500 || transitions.some((edit) => {
+    if (!edit || !clipId(edit.from) || !clipId(edit.to) || transitionCuts.has(edit.from) ||
+        !Object.hasOwn(transitionKinds, edit.kind ?? '') || !Number.isFinite(edit.duration) || edit.duration < 0.08 || edit.duration > 2) return true;
+    transitionCuts.add(edit.from);
+    return false;
+  })) throw new Error('This project has an invalid transition.');
+  const markers = cleanMarkers(project.markers);
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }),
+    tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
+    transitions: transitionWindows({ tracks, transitions }, registry).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })),
+    captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
+    captionLanguage: captionEngine.languages.has(project.captionLanguage) ? project.captionLanguage : 'auto',
+    captionStyle: captionAppearance.style,
+    captionLayout: captionAppearance.layout,
+    ...(project.captionAppearance && { captionAppearance }) };
+}
+
+// What a clip loses first when one of its settings is damaged, in words.
+const extras = { keyframes: 'the keyframes', color: 'the color', grade: 'the color grade', transform: 'the position', mask: 'the mask', speed: 'the speed', curve: 'the speed curve', fadeIn: 'the fades', fadeOut: 'the fades',
+  zoom: 'the zoom', intensity: 'the strength', appearance: 'the style', words: 'the word times', volume: 'the volume' };
+const needed = new Set(['id', 'assetId', 'in', 'out', 'start', 'text', 'preset', 'freeze', 'end']);
+const short = (text) => { const line = String(text ?? '').replace(/\s+/g, ' ').trim(); return line.length > 40 ? `${line.slice(0, 39)}…` : line; };
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+// Opens as much as possible of a damaged project. `left` names, in words, what had to stay out.
+function repairedProject(project, registry) {
+  try { return { project: validatedProject(project, registry), left: [] }; } catch {}
+  if (!project || typeof project !== 'object' || Array.isArray(project)) throw new Error('This is not a readable Cutroom project.');
+  const left = [];
+  const works = (value) => { try { validatedProject(value, registry); return true; } catch { return false; } };
+  const plain = { id: mainTrackId, kind: 'video', name: 'Main video', clips: [] };
+  const base = { name: typeof project.name === 'string' ? project.name : 'Untitled project', tracks: [plain],
+    items: [...new Set(Array.isArray(project.items) ? project.items : [])].filter((id) => assetId(id) && registry.has(id)).slice(0, 500) };
+  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
+    if (project[key] === undefined) continue;
+    if (works({ ...base, [key]: project[key] })) base[key] = project[key];
+    else if (name) left.push(name);
+  }
+  // The whole item, or the item without its damaged setting, or nothing.
+  function rescue(item, name, fits) {
+    if (!item || typeof item !== 'object') { left.push(name); return null; }
+    if (fits(item)) return item;
+    const optional = Object.keys(item).filter((key) => !needed.has(key));
+    const without = (keys) => Object.fromEntries(Object.entries(item).filter(([key]) => !keys.includes(key)).concat(keys.includes('volume') ? [['volume', 1]] : []));
+    for (const key of [...optional, 'volume']) if (fits(without([key]))) { left.push(`${extras[key] ?? 'one setting'} of ${name}`); return without([key]); }
+    if (fits(without([...optional, 'volume']))) { left.push(`the settings of ${name}`); return without([...optional, 'volume']); }
+    left.push(name);
+    return null;
+  }
+
+  let source = Array.isArray(project.tracks) ? project.tracks : null;
+  if (!source) try { source = legacyTracks(Array.isArray(project.clips) ? project.clips : [], Array.isArray(project.audioClips) ? project.audioClips : []); } catch { source = []; }
+  const tracks = [];
+  const ids = new Set();
+  for (const track of source) {
+    if (!track || typeof track !== 'object') { left.push('one row'); continue; }
+    const main = track.id === mainTrackId;
+    const clips = Array.isArray(track.clips) ? track.clips : [];
+    const row = short(track.name) || 'one row';
+    let shell = { ...track, clips: [] };
+    const around = (found) => main ? [{ ...shell, clips: found }] : [plain, { ...shell, clips: found }];
+    if (tracks.some(({ id }) => id === track.id) || !works({ ...base, tracks: around([]) })) {
+      if (!main || tracks.some(({ id }) => id === mainTrackId)) { left.push(`the row “${row}”${clips.length ? ` with ${clips.length} item${clips.length === 1 ? '' : 's'}` : ''}`); continue; }
+      shell = plain;
+    }
+    const kept = [];
+    for (const [index, clip] of clips.entries()) {
+      const title = short(registry.get(clip?.assetId)?.name ?? clip?.text);
+      const place = Number.isFinite(clip?.start) ? `at ${clock(clip.start)}` : `number ${index + 1}`;
+      const good = rescue(clip, `${title ? `“${title}”` : 'one item'} ${place} in “${row}”`, (item) => !ids.has(item.id) && works({ ...base, tracks: around([item]) }) && (main || roomFor(kept, item)));
+      if (good) { kept.push(good); ids.add(good.id); }
+    }
+    tracks.push({ ...shell, clips: kept });
+  }
+  if (!tracks.some(({ id }) => id === mainTrackId)) tracks.push(plain);
+
+  const cues = new Set();
+  const captions = (Array.isArray(project.captions) ? project.captions : []).map((cue) => {
+    const good = rescue(cue, `the caption “${short(cue?.text)}”`, (item) => !cues.has(item.id) && works({ ...base, captions: [item] }));
+    if (good) cues.add(good.id);
+    return good;
+  }).filter(Boolean).slice(0, 20000);
+  const cuts = new Set();
+  const transitions = (Array.isArray(project.transitions) ? project.transitions : []).filter((edit) => {
+    const good = edit && !cuts.has(edit.from) && works({ ...base, transitions: [edit] });
+    if (good) cuts.add(edit.from); else left.push('one transition');
+    return good;
+  });
+  return { project: validatedProject({ ...base, tracks, captions, transitions }, registry), left };
+}
+
+module.exports = { assetId, clipId, repairedProject, validatedProject };

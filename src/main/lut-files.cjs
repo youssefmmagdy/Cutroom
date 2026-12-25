@@ -44,5 +44,17 @@ module.exports = (folder) => {
     return found.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  return { add, fileOf, list, read, save };
+  // Takes over the LUT files that came with a packed project.
+  async function take(from) {
+    for (const name of await fs.readdir(from).catch(() => [])) {
+      const key = /^([a-f\d]{16})\.cube$/.exec(name)?.[1];
+      if (!key || (await fs.stat(path.join(from, name))).size > largest) continue;
+      const text = await fs.readFile(path.join(from, name), 'utf8');
+      if (createHash('sha256').update(text).digest('hex').slice(0, 16) !== key) continue;
+      await fs.mkdir(folder, { recursive: true });
+      await fs.writeFile(fileOf(key), text, { flag: 'wx' }).catch((error) => { if (error.code !== 'EEXIST') throw error; });
+    }
+  }
+
+  return { add, fileOf, list, read, save, take };
 };

@@ -24,6 +24,14 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
    - **Part** exports the whole video, the selected clips, the part between two markers, or a time range that you type.
    - You can keep editing, or open another project, while files are being made. The button at the top shows the progress, the time left and the files that wait. Each file shows the project as it was when you exported it.
 
+### Your work is safe
+
+- **Earlier versions** in the project menu lists dated copies of the project: the last 20, taken a few minutes apart, and one for each day of two weeks. A copy opens as a new project.
+- A damaged project still opens. Cutroom names what it had to leave out, never changes the damaged file, and offers the last whole copy.
+- Cutroom runs once. Starting it again, or double-clicking a `.cutroom` file, uses the window that is open. If another program changed the project file, Cutroom warns you and does not overwrite it.
+- If the window stops, it opens again with the project as it was last saved. Errors are written to a log on this computer (**Show the error log**) and are never sent anywhere.
+- **Pack project** copies the project and all its files into one folder that opens on another computer. **Find missing files** searches a folder for everything that was moved.
+
 HDR videos from phones are converted to ordinary colors, in the preview and in the export, so they do not look gray and pale.
 
 Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP stills, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.

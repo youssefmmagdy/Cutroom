@@ -31,9 +31,13 @@
         <button role="menuitem" data-project="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
         <button role="menuitem" data-project="save-as"><i data-icon="copy"></i>Save as…<kbd>Ctrl Shift S</kbd></button>
         <button role="menuitem" data-project="rename"><i data-icon="edit"></i>Rename project…</button>
+        <button role="menuitem" data-project="versions"><i data-icon="undo"></i>Earlier versions…</button>
         <hr>
+        <button role="menuitem" data-project="pack" title="Copies the project and all its files into one folder, to move or to keep"><i data-icon="folder"></i>Pack project…</button>
+        <button role="menuitem" data-project="find-missing"><i data-icon="library"></i>Find missing files…</button>
         <button role="menuitem" data-project="sample"><i data-icon="play-square"></i>Open sample project</button>
         <button role="menuitem" data-project="downloads"><i data-icon="save"></i>Downloads…</button>
+        <button role="menuitem" data-project="log"><i data-icon="info"></i>Show the error log</button>
       </div>
     </div>
     <span class="project-status" id="project-status" role="status"></span>
@@ -94,6 +98,7 @@
       </div>
       <div class="media-body" role="tabpanel" id="library-panel" aria-labelledby="library-media" tabindex="0">
         <div id="library-sources">
+        <div class="missing-files" id="missing-files" hidden><span id="missing-files-text"></span><button type="button" class="button secondary" id="find-missing">Find them…</button></div>
         <button id="import" class="import-button">
           <span class="import-icon"><i data-icon="plus"></i></span>
           <span><strong id="library-import-label">Import media</strong><small>or drop files here</small></span>
@@ -869,12 +874,20 @@
     </form>
   </dialog>
 
+  <dialog id="versions-dialog">
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="undo"></i></span><h2>Earlier versions</h2>
+      <button class="icon-button dialog-close" type="button" data-close="versions-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+    <p class="dialog-note">Cutroom keeps a copy every few minutes while you work: the last 20, and one for each day of two weeks. A copy opens as a new project, and this one stays as it is.</p>
+    <ul id="versions-list" class="versions-list"></ul>
+    <p id="versions-empty" class="dialog-note" hidden>There is no earlier version yet.</p>
+  </dialog>
+
   <dialog id="confirm-dialog">
     <form method="dialog">
       <div class="dialog-heading"><span class="dialog-icon"><i data-icon="info"></i></span><h2 id="confirm-title">Save changes?</h2></div>
       <p id="confirm-message" class="dialog-note"></p>
       <div class="dialog-actions">
-        <button class="button secondary" value="cancel" autofocus>Cancel</button>
+        <button class="button secondary" id="confirm-cancel" value="cancel" autofocus>Cancel</button>
         <button class="button secondary" id="confirm-discard" value="discard">Discard</button>
         <button class="button primary" id="confirm-save" value="save">Save project</button>
       </div>

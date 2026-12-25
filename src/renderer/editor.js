@@ -300,6 +300,9 @@ function renderMedia() {
   const fragment = document.createDocumentFragment();
   let nextFocus;
   const ids = librarySourceIds();
+  const gone = [...assets.values()].filter((asset) => asset.missing).length;
+  $('missing-files').hidden = !gone;
+  $('missing-files-text').textContent = `${gone} file${gone === 1 ? ' is' : 's are'} missing`;
   for (const id of ids) {
     const asset = assets.get(id);
     if (!asset) continue;
@@ -2537,6 +2540,20 @@ function importFiles(files) {
   return performImport(() => bridge.importDropped(files));
 }
 
+// Files that were found again at another place.
+function replaceSources(found) {
+  if (!found.length) return;
+  for (const asset of found) {
+    assets.set(asset.id, asset);
+    artwork.delete(asset.id);
+    coversRequested.delete(asset.id);
+  }
+  saved = '';
+  refresh();
+  scheduleSave();
+  for (const asset of found) loadArt(asset);
+}
+
 async function relink(id) {
   if (importBusy || navigating) return;
   importBusy = true;
@@ -2544,13 +2561,7 @@ async function relink(id) {
     const inUse = allEntries.map(({ clip }) => clip).filter((clip) => clip.assetId === id);
     const result = await bridge.relink(id, Math.max(0, ...inUse.map((clip) => clip.out)));
     if (!result || !project.items.includes(id)) return;
-    assets.set(id, result);
-    artwork.delete(id);
-    coversRequested.delete(id);
-    saved = '';
-    refresh();
-    scheduleSave();
-    loadArt(result);
+    replaceSources([result]);
   } catch (error) { flash(message(error), true); }
   finally { importBusy = false; }
 }
@@ -2642,11 +2653,13 @@ async function save(saveAs = false, flush = false, force = false) {
   return success;
 }
 
-function confirmChoice({ heading, question, discard, canSave }) {
+function confirmChoice({ heading, question, discard, canSave, cancel = 'Cancel' }) {
   const dialog = $('confirm-dialog');
   $('confirm-title').textContent = heading;
   $('confirm-message').textContent = question;
   $('confirm-discard').textContent = discard;
+  $('confirm-discard').hidden = !discard;
+  $('confirm-cancel').textContent = cancel;
   $('confirm-save').hidden = !canSave;
   dialog.returnValue = 'cancel';
   dialog.showModal();
@@ -2721,9 +2734,14 @@ function projectMenu(open, focus = false) {
 async function projectAction(action, id) {
   projectMenu(false);
   if (action === 'downloads') { downloads.open().catch((error) => flash(message(error), true)); return; }
+  if (action === 'log') { if (!await bridge.showLog()) flash('No errors have been written down.'); return; }
+  let damaged;
   if (!ready || projectBusy || importBusy) return;
+  if (action === 'find-missing') return findMissing();
   projectBusy = true;
   try {
+    if (action === 'versions') { if (await save(false, true)) await showVersions(); return; }
+    if (action === 'pack') { await packProject(); return; }
     if (action === 'save' || action === 'save-as') {
       if (await save(action === 'save-as', true, true)) flash('Project saved.');
       return;
@@ -2733,20 +2751,88 @@ async function projectAction(action, id) {
       $('rename-dialog').showModal();
       $('rename-value').select();
     }
-    if (['new', 'open', 'sample', 'home', 'recent', 'locate', 'remove'].includes(action)) {
+    if (['new', 'open', 'sample', 'home', 'recent', 'locate', 'remove', 'asked', 'version'].includes(action)) {
       if (captionPanel.busy) { flash('Finish the current caption job first.'); return; }
       navigating = true;
       if (!await save(false, true)) return;
       if (action === 'home') { setProject(null); await renderRecent(); return; }
       if (action === 'remove') { await bridge.removeRecent(id); await renderRecent(); flash('Removed from the list. The project file is still there.'); return; }
       const result = action === 'new' ? await bridge.newProject() : action === 'sample' ? await bridge.sample()
+        : action === 'asked' ? await bridge.askedProject() : action === 'version' ? await bridge.openVersion(id.key, id.id)
         : await bridge.open(id, action === 'locate');
       if (result?.missing) { await renderRecent(); flash('Project file is unavailable.', true); }
-      else if (result) setProject(result);
+      else if (result) {
+        if (result.project) setProject(result);
+        if (result.crashed) flash('The window stopped and opened again. This is your project as it was last saved.');
+        damaged = result.damaged;
+      }
     }
   } catch (error) { flash(message(error), true); }
   finally { projectBusy = navigating = false; }
+  if (damaged) await tellDamage(damaged);
 }
+
+// Says what a damaged project lost, and offers the last copy that was whole.
+async function tellDamage({ left, version }) {
+  const when = version && new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(version.time);
+  const list = left && [...new Set(left)];
+  const choice = await confirmChoice({ heading: left ? 'This project was damaged' : 'This project cannot be read',
+    question: [left && `Everything else opened as a new project, and the original file was not changed. Left out: ${list.slice(0, 8).join(', ')}${list.length > 8 ? ` and ${list.length - 8} more` : ''}.`,
+      version && `There is a whole copy from ${when}.`].filter(Boolean).join('\n\n'),
+    discard: version ? 'Open that copy' : '', cancel: !left ? 'Cancel' : version ? 'Keep this one' : 'Close', canSave: false });
+  if (choice === 'discard' && version) await projectAction('version', version);
+}
+
+async function showVersions() {
+  const { key, versions } = await bridge.versions();
+  const days = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  const hours = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+  $('versions-list').replaceChildren(...versions.map((version) => {
+    const item = document.createElement('li');
+    const text = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = `${days.format(version.time)}, ${hours.format(version.time)}`;
+    const detail = document.createElement('small');
+    detail.textContent = `${bareTime(version.duration)} long · ${version.clips} item${version.clips === 1 ? '' : 's'}${version.captions ? ` · ${version.captions} captions` : ''}`;
+    text.append(name, detail);
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.className = 'button secondary';
+    open.textContent = 'Open';
+    open.setAttribute('aria-label', `Open the version of ${name.textContent}`);
+    open.addEventListener('click', () => { $('versions-dialog').close(); projectAction('version', { key, id: version.id }); });
+    item.append(text, open);
+    return item;
+  }));
+  $('versions-empty').hidden = versions.length > 0;
+  $('versions-dialog').showModal();
+}
+
+async function packProject() {
+  status('Packing the project…', true);
+  try {
+    const result = await bridge.pack(project, time);
+    if (!result) return;
+    flash(`Packed into the folder “${result.name}”.${result.missing.length ? ` These files are missing and not in it: ${result.missing.slice(0, 5).join(', ')}${result.missing.length > 5 ? '…' : ''}` : ''}`, result.missing.length > 0);
+    bridge.reveal(result.file);
+  } finally { status('Ready'); }
+}
+
+async function findMissing() {
+  if (![...assets.values()].some((asset) => asset.missing)) { flash('No file of this project is missing.'); return; }
+  importBusy = true;
+  status('Searching for the missing files…', true);
+  try {
+    const needs = {};
+    for (const { clip } of allEntries) if (clip.assetId) needs[clip.assetId] = Math.max(needs[clip.assetId] ?? 0, clip.out);
+    const result = await bridge.findMissing(needs);
+    if (!result) return;
+    replaceSources(result.found);
+    flash(`Found ${result.found.length} of ${result.found.length + result.left} missing files.${result.left ? ' Try another folder, or click a missing file to choose it yourself.' : ''}`, !result.found.length);
+  } catch (error) { flash(message(error), true); }
+  finally { importBusy = false; status('Ready'); }
+}
+$('find-missing').addEventListener('click', findMissing);
 
 const downloads = createDownloads({ bridge, message, flash,
   confirm: async (heading, question) => await confirmChoice({ heading, question, discard: 'Remove', canSave: false }) === 'discard' });
@@ -3502,9 +3588,13 @@ async function initialize() {
       if (await save(false, true)) await bridge.close();
     } finally { closeBusy = false; }
   });
+  bridge.onPack((fraction) => status(`Packing the project… ${Math.floor(fraction * 100)}%`, true));
+  bridge.onAsked(() => { if (!document.querySelector('dialog[open]')) projectAction('asked'); });
   try { await renderRecent(); status('Ready'); }
   catch (error) { status('Ready'); flash(message(error), true); }
   finally { ready = true; }
+  exportPanel.show(await bridge.exports('list'));
+  await projectAction('asked');
 }
 
 initialize();
