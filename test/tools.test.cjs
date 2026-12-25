@@ -283,3 +283,48 @@ test('your sounds are kept once, under their own name, and stay after removing',
   for (const bad of ['..', '../../x', '', null, 'ABCDEF0123456789']) await assert.rejects(own.read(bad));
   assert.equal((await fs.readdir(path.join(folder, 'my-sounds'))).length, 1, 'nothing half copied is left');
 });
+
+test('sounds from ElevenLabs: one request, one file, and problems in plain words', async (t) => {
+  const { createSoundMaker, nameOf } = require('../src/main/sound-maker.cjs');
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-maker-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const good = 'sk_pretend_key_for_tests_0123456789';
+  let calls = [];
+  let answer;
+  const maker = createSoundMaker({ key: async () => good, fetch: async (url, options) => { calls.push([url, options]); if (answer instanceof Error) throw answer; return answer(); } });
+  const reply = (status, detail) => () => new Response(JSON.stringify({ detail }), { status });
+
+  await assert.rejects(maker.checkKey('sk-ant-api03-pretend-key-for-tests-1234'), /not an ElevenLabs key/);
+  assert.equal(calls.length, 0, 'the key of another company is never sent');
+  answer = reply(401, { status: 'invalid_api_key', message: 'no' });
+  await assert.rejects(maker.checkKey(good), /does not accept this key/);
+  answer = reply(401, { status: 'missing_permissions', message: 'user_read' });
+  await maker.checkKey(good);
+  answer = () => new Response('{}');
+  await maker.checkKey(good);
+  assert.ok(calls.every(([url, { method }]) => url === 'https://api.elevenlabs.io/v1/user' && !method), 'checking a key makes no sound');
+
+  calls = [];
+  for (const wish of [{ text: ' ', seconds: 2 }, { text: 'x'.repeat(451), seconds: 2 }, { text: 'a', seconds: 31 }, { text: 'a', seconds: NaN }, { text: 'a' }]) await assert.rejects(maker.make(wish, folder));
+  assert.equal(calls.length, 0, 'a wrong wish costs nothing');
+  answer = () => new Response(Buffer.from('sound'));
+  const file = await maker.make({ text: '  Crowd:  "yes!" / wow ', seconds: 2.5, loop: true }, folder);
+  assert.equal(path.basename(file), 'Crowd yes! wow.mp3');
+  assert.equal(await fs.readFile(file, 'utf8'), 'sound');
+  assert.deepEqual(JSON.parse(calls[0][1].body), { text: 'Crowd: "yes!" / wow', duration_seconds: 2.5, model_id: 'eleven_text_to_sound_v3', loop: true });
+  assert.equal(calls[0][1].headers['xi-api-key'], good);
+
+  for (const [status, detail, said] of [[402, { code: 'insufficient_credits' }, /no credits/], [401, { status: 'quota_exceeded' }, /no credits/], [403, { code: 'insufficient_permissions' }, /may not make sound effects/],
+    [429, { code: 'rate_limit_exceeded' }, /busy/], [503, {}, /problem right now/], [422, [{ msg: 'too odd' }], /too odd/], [400, 'plain', /plain/], [400, null, /another way/]]) {
+    calls = [];
+    answer = reply(status, detail);
+    await assert.rejects(maker.make({ text: 'a', seconds: 1 }, folder), said);
+    assert.equal(calls.length, 1, 'it never tries again on its own');
+  }
+  answer = new Error('gone');
+  await assert.rejects(maker.make({ text: 'a', seconds: 1 }, folder), /may show the cost/);
+  answer = () => new Response('');
+  await assert.rejects(maker.make({ text: 'a', seconds: 1 }, folder), /no sound/);
+  await assert.rejects(createSoundMaker({ key: async () => { throw new Error('x'); } }).make({ text: 'a', seconds: 1 }, folder), /Add your ElevenLabs key/);
+  assert.deepEqual(['con', '...', '../../a', 'ضحك جمهور'].map(nameOf), ['Sound con', 'Sound', '.. .. a', 'ضحك جمهور']);
+});

@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, protocol, saf
 const { randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
@@ -25,6 +26,7 @@ const { trackMotion } = require('./track-motion.cjs');
 const { closePeople, faceFolder, findFaces, followPerson } = require('./people.cjs');
 const { soundFile, sounds } = require('../renderer/sound-library.js');
 const mySounds = require('./my-sounds.cjs');
+const { createSoundMaker } = require('./sound-maker.cjs');
 const { shapes } = require('../renderer/shape-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
 
@@ -34,7 +36,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -750,6 +752,39 @@ async function writeMovie(project, used, destination, options, controller, advan
   recentOutputs.add(destination);
 }
 
+// Sounds from ElevenLabs, with a key the user adds. Windows encrypts it for this account, and the window never gets it back.
+function connectSoundMaker() {
+  const file = path.join(app.getPath('userData'), 'elevenlabs-key.bin');
+  const key = async () => safeStorage.decryptString(await fs.readFile(file));
+  const ending = () => key().then((value) => value.slice(-4), () => null);
+  const maker = createSoundMaker({ fetch: net.fetch, url: app.isPackaged ? undefined : process.env.CUTROOM_ELEVENLABS_URL, key });
+  let making = false;
+  handle('maker:status', ending);
+  handle('maker:key', async (value) => {
+    const next = String(value ?? '').trim();
+    await maker.checkKey(next);
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows cannot encrypt the key on this computer, so Cutroom did not save it.');
+    await fs.writeFile(file, safeStorage.encryptString(next));
+    return ending();
+  });
+  handle('maker:forget', async () => { await fs.rm(file, { force: true }); return ending(); });
+  handle('maker:page', () => shell.openExternal('https://elevenlabs.io/app/settings/api-keys'));
+  handle('maker:make', async (wish) => {
+    if (making) throw new Error('Another sound is being made. Wait for it to finish.');
+    making = true;
+    const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-sound-'));
+    try {
+      const made = await maker.make(wish ?? {}, folder);
+      const key = await ownSounds().add(made, (source) => media.inspect(source, null, cache))
+        .catch(() => { throw new Error('ElevenLabs sent something that is not a sound. Look at your account before you try again.'); });
+      return { key, sounds: await ownSounds().list() };
+    } finally {
+      making = false;
+      await fs.rm(folder, { recursive: true, force: true }).catch(() => {});
+    }
+  });
+}
+
 // The chat uses a Claude or OpenAI API key that the user adds. Windows encrypts it for this account, and the window never gets it back.
 function connectChat(call) {
   const fileOf = (company) => {
@@ -855,6 +890,7 @@ function connectClaude() {
     questions.clear();
   });
   connectChat(call);
+  connectSoundMaker();
   fs.readFile(switchFile, 'utf8').then((data) => { if (JSON.parse(data).on === true) return link.start(); }).catch(() => {});
 }
 

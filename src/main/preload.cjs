@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   sound: (key) => ipcRenderer.invoke('media:sound', key),
   mySounds: () => ipcRenderer.invoke('sounds:list'),
   addMySounds: () => ipcRenderer.invoke('sounds:add'),
+  soundMaker: (action, value) => ipcRenderer.invoke(`maker:${['status', 'key', 'forget', 'page', 'make'].includes(action) ? action : 'none'}`, value),
   keepSounds: (ids) => ipcRenderer.invoke('sounds:keep', ids),
   removeMySound: (key) => ipcRenderer.invoke('sounds:remove', key),
   shape: (key) => ipcRenderer.invoke('media:shape', key),

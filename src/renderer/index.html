@@ -100,6 +100,31 @@
           <button type="button" class="button secondary" id="speech-add">Add at the playhead</button>
           <p class="layer-hint">The voices come from Windows. For more voices and languages: Windows settings, Time &amp; language, Speech, Add voices.</p>
         </details>
+        <details class="speech" id="sound-maker" hidden>
+          <summary>Make a sound with AI (optional, paid)</summary>
+          <form id="maker-key-form">
+            <p>Describe any sound and ElevenLabs makes it. It costs US$0.12 a minute of sound, paid to ElevenLabs. Everything else in Cutroom works without it.</p>
+            <label for="maker-key">ElevenLabs API key</label>
+            <input id="maker-key" type="password" autocomplete="off" spellcheck="false" required>
+            <p id="maker-key-problem" class="maker-problem" role="alert"></p>
+            <button class="button secondary" id="maker-key-save">Save the key</button>
+            <button class="chat-link" id="maker-get-key" type="button">Get a key from ElevenLabs</button>
+            <p>There you can limit the key to sound effects and set a spending limit. Windows encrypts the key on this computer.</p>
+          </form>
+          <form id="maker-form" hidden>
+            <textarea id="maker-text" maxlength="450" rows="3" dir="auto" aria-label="Describe the sound" placeholder="A small crowd cheers and claps in a room"></textarea>
+            <div class="clip-fields">
+              <label>Length (seconds) <input type="number" id="maker-seconds" min="0.5" max="30" step="0.5" value="3"></label>
+              <label class="check-setting"><input type="checkbox" id="maker-loop"> Can repeat</label>
+            </div>
+            <p id="maker-cost"></p>
+            <button class="button secondary" id="maker-make">Make the sound</button>
+            <p id="maker-problem" class="maker-problem" role="alert"></p>
+            <div id="maker-result" class="own-sounds" hidden><button class="button secondary" id="maker-listen" type="button">Listen</button><button class="button secondary" id="maker-add" type="button">Add at the playhead</button></div>
+            <p>Only your description, the length and Can repeat are sent. Check the ElevenLabs terms of your plan before you use a sound in a business video.</p>
+            <p><span id="maker-key-ending"></span> <button class="chat-link" id="maker-forget" type="button">Remove key</button></p>
+          </form>
+        </details>
         <div class="media-caption" id="media-caption" hidden>
           <span id="media-caption-label" aria-live="polite">PROJECT MEDIA</span>
           <button class="button secondary" id="add-selected-media" type="button" hidden><i data-icon="plus"></i>Add to timeline</button>

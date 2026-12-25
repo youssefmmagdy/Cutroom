@@ -4,7 +4,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.15.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.16.0-x64.exe**, then open Cutroom from the Start menu.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -115,6 +115,7 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
 - **Audio** has 74 built-in sound effects and three music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.
 - **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected** takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
+- **Make a sound with AI** is optional and paid. Add your own ElevenLabs API key, describe a sound and choose its length. Cutroom shows the cost before you press the button, sends only the description, the length and whether it should repeat, and keeps the result in **Your sounds**. The AI chat cannot use it, so only you can spend money there.
 - The picture button under the preview saves the current frame as a cover image.
 - **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type and intensity in the inspector, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
 

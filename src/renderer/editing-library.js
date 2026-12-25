@@ -134,6 +134,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
 
   // Sound effects and music in groups, with the sounds a person keeps for all projects on top.
   let soundGroup = 'all';
+  let showOwn = () => {};
   function showSounds(groups, section) {
     const search = document.createElement('input');
     search.type = 'search';
@@ -214,6 +215,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
       chips.append(chip);
     }
     search.addEventListener('input', paint);
+    showOwn = showMine;
     showMine([]);
     own.list().then(showMine, () => {});
     return [note('Click to listen. Press + to add at the playhead, or drag it to the timeline.'), search, chips, nothing, ...parts];
@@ -340,5 +342,5 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
     select(tabs[next]);
     tabs[next].focus();
   });
-  return { stop: () => listening?.pause(), select: (type) => select(get('library-' + type)) };
+  return { stop: () => listening?.pause(), showOwnSounds: (list) => showOwn(list), select: (type) => select(get('library-' + type)) };
 }

@@ -22,6 +22,7 @@ import { faceReach, loadFaces, useFaces, useLuts } from './picture-chip.js';
 import { recolorPixels } from './picture-painter.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
+import { createSoundMaker } from './sound-maker.js';
 import { stickers } from './sticker-library.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
 import { createClaudeChat } from './claude-chat.js';
@@ -177,7 +178,7 @@ const soundAssets = new Map();
 const editingLibrary = createEditingLibrary({
   change(type) {
     audioLibrary = type === 'audio';
-    $('speech').hidden = !audioLibrary;
+    $('speech').hidden = $('sound-maker').hidden = !audioLibrary;
     renderMedia();
   },
   apply: applyLibraryItem,
@@ -226,6 +227,8 @@ const editingLibrary = createEditingLibrary({
     dragItem = { kind, length, ...(kind === 'audio' && { sound: id }), drop: (position) => applyLibraryItem(type, id, position) };
   }
 });
+
+createSoundMaker({ bridge, flash, message, made: (list) => editingLibrary.showOwnSounds(list), add: (id) => applyLibraryItem('sounds', id) });
 
 function setIcon(element, name) {
   element.querySelector('i').innerHTML = icon(name);

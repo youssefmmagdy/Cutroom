@@ -189,6 +189,15 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .sound-card:hover .sound-remove, .sound-remove:focus-visible { opacity: 1; }
 .own-sounds { display: flex; gap: 6px; margin-bottom: 10px; }
 .own-sounds .button { flex: 1; }
+#sound-maker form { display: grid; gap: 7px; margin-top: 9px; }
+#sound-maker p { color: var(--muted); line-height: 1.5; }
+#sound-maker textarea, #sound-maker .button { margin: 0; }
+#sound-maker .own-sounds { margin: 0; }
+#sound-maker .clip-fields { align-items: end; }
+#sound-maker .chat-link { font-size: 11px; }
+#maker-key { height: 30px; padding: 0 8px; border: 1px solid #3b4435; border-radius: 5px; background: #131612; color: var(--text); }
+#sound-maker .maker-problem { color: #f0baab; }
+#sound-maker .maker-problem:empty { display: none; }
 .look-card { position: relative; display: grid; min-width: 0; }
 .look-art { display: block; width: 100%; aspect-ratio: 8 / 5; border-radius: 4px; background: #20261b; }
 .looks .library-card { padding-bottom: 6px; }
