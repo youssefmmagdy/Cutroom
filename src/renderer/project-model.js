@@ -136,11 +136,13 @@ function pathAt(path, time) {
 // A clip or a text can follow something in the video beneath it. It keeps the way of that thing through its file, so it
 // stays with it when the clip is cut, moved, zoomed or played at another speed. `base` is where the thing was on the
 // canvas when the following began: that is where the item has its own place.
+export const followParts = Object.freeze({ head: 'Head', left_hand: 'Left hand', right_hand: 'Right hand', body: 'Body' });
 export function cleanFollow(follow) {
   const path = cleanPath(follow?.path);
   const base = ['x', 'y', 'size'].map((key) => follow?.base?.[key]);
   if (!path.length || !base.every(Number.isFinite) || base[2] <= 0 || typeof follow.assetId !== 'string' || !/^[\w-]{1,80}$/.test(follow.assetId)) return undefined;
-  return { assetId: follow.assetId, base: { x: base[0], y: base[1], size: base[2] }, resize: Boolean(follow.resize), path };
+  return { assetId: follow.assetId, base: { x: base[0], y: base[1], size: base[2] }, resize: Boolean(follow.resize),
+    ...(Object.hasOwn(followParts, follow.part ?? '') && { part: follow.part }), path };
 }
 
 // The zooms and mirrors that lie above one entry and below another. `entries` are on screen now, the top one first.

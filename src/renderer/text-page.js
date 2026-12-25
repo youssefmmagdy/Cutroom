@@ -1,3 +1,4 @@
+import { isSticker } from './caption-styles.js';
 import { createTextBlock } from './text-layer.js';
 
 const stage = document.getElementById('stage');
@@ -7,8 +8,13 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   stage.style.width = `${width}px`;
   stage.style.height = `${height}px`;
   await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load(`700 20px "${font}"`, item.text).catch(() => {})));
+  // A sticker is drawn in the middle of the page and put in its place afterwards. At the edge a part of it would be
+  // missing when it moves into the picture.
+  const { layout } = appearance;
+  const middle = isSticker(item.text) && layout.alignment === 5;
+  const by = middle ? { x: (layout.x - 50) * width / 100, y: (layout.y - 50) * height / 100 } : undefined;
   const block = createTextBlock();
-  block.paintState(item, appearance, { ...state, entering: 1, turn: undefined });
+  block.paintState(item, middle ? { ...appearance, layout: { ...layout, x: 50, y: 50 } } : appearance, { ...state, entering: 1, turn: undefined });
   stage.replaceChildren(block.element);
   const { ink, motion } = block;
   const boxes = [...ink.getClientRects(), ...[...ink.children].flatMap((run) => [...run.getClientRects()])]
@@ -23,7 +29,7 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   const bottom = Math.min(height, Math.ceil(Math.max(...boxes.map((box) => box.bottom)) + margin));
   if (right <= x || bottom <= y) return null;
   const box = motion.getBoundingClientRect();
-  return { x, y, width: right - x, height: bottom - y, em, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2 };
+  return { x, y, width: right - x, height: bottom - y, em, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2, by };
 };
 
 window.drawGraphic = async ({ svg, width, height }) => {

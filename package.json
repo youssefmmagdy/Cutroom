@@ -1,7 +1,7 @@
 {
   "name": "cutroom",
   "productName": "Cutroom",
-  "version": "1.26.0",
+  "version": "1.28.0",
   "description": "A local Windows video editor with multitrack editing, captions, and MP4 export.",
   "private": true,
   "main": "src/main/start.cjs",

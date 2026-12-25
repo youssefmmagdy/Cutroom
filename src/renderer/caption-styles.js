@@ -4,6 +4,8 @@ import { cleanLoop, clipMotion, landing } from './project-model.js';
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
 export const captionLayoutLimits = Object.freeze({ scale: [30, 400], x: [4, 96], y: [3, 97] });
+// Texts and stickers of their own can be made much bigger and smaller than captions.
+export const textSizeLimits = Object.freeze([10, 1200]);
 export const reelFont = 'Noto Sans Arabic';
 export const captionFonts = Object.freeze(['Segoe UI', reelFont, 'Arial', 'Calibri', 'Georgia', 'Tahoma', 'Consolas']);
 
@@ -100,7 +102,7 @@ export function normalizeCaptionStyle(id) {
 
 export function normalizeCaptionLayout(layout) {
   const result = { ...defaultCaptionLayout };
-  for (const [key, [min, max]] of Object.entries(captionLayoutLimits)) {
+  for (const [key, [min, max]] of Object.entries({ ...captionLayoutLimits, scale: textSizeLimits })) {
     const value = layout?.[key];
     if (Number.isFinite(value)) result[key] = Math.round(Math.max(min, Math.min(max, value)));
   }
@@ -307,6 +309,10 @@ export function captionWords(cue) {
 export function projectCaptionAppearance(project) {
   return normalizeCaptionAppearance(project.captionAppearance ?? { style: project.captionStyle, layout: project.captionLayout });
 }
+
+// One emoji or symbol and nothing else.
+const single = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic}\ufe0f?|.\ufe0e)$/v;
+export const isSticker = (text) => single.test(text.trim());
 
 export function captionPlacement({ x, alignment }) {
   const horizontal = ['left', 'center', 'right'][(alignment - 1) % 3];

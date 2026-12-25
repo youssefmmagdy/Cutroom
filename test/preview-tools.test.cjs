@@ -2,7 +2,10 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { decode, parse, srt } = require('../src/main/subtitles.cjs');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
-const { guideLines, safeArea, snapBox } = require('../src/renderer/guides.js');
+const { captionAnimations, captionExits, captionLoops, isSticker } = require('../src/renderer/caption-styles.js');
+const { guideLines, safeArea, snapBox, turned } = require('../src/renderer/guides.js');
+const { clipPose, stillTime, titlePose } = require('../src/renderer/motion-cards.js');
+const { clipLoops, clipMotions } = require('../src/renderer/preset-library.js');
 const { pictureToGrab, spotInPicture } = require('../src/renderer/picture-preview.js');
 const { cleanSizes } = require('../src/renderer/panel-sizes.js');
 const { colorPlace, colorScope, lightScope, rgbScope } = require('../src/renderer/scopes.js');
@@ -108,4 +111,33 @@ test('Claude can group items and set the frame rate', () => {
   assert.equal(seen.tracks[1].items[0].group, seen.tracks[2].items[0].group);
   assert.throws(() => applyEdits(project, assets, [{ do: 'set_canvas', fps: 29 }]), /24, 25, 30, 50, 60/);
   assert.throws(() => applyEdits(project, assets, [{ do: 'group', ids: ['s'] }]), /two or more/);
+});
+
+test('something that is turned follows the pointer and holds on to eighths of a turn', () => {
+  const at = (degrees) => ({ x: 50 * Math.cos(degrees * Math.PI / 180), y: 50 * Math.sin(degrees * Math.PI / 180) });
+  assert.equal(turned(0, at(90), at(120)), 30);
+  assert.equal(turned(0, at(90), at(133)), 45);
+  assert.equal(turned(0, at(90), at(133), { free: true }), 43);
+  // Over the half turn, and the same with keyframes, where it goes on in the same direction.
+  assert.equal(turned(170, at(0), at(30)), -160);
+  assert.equal(turned(170, at(0), at(30), { animated: true }), 200);
+  assert.equal(turned(0, at(170), at(-170)), 20);
+});
+
+test('one emoji or symbol is a sticker, words are not', () => {
+  for (const text of ['🔥', '❤️', '👩‍💻', '🇪🇬', '1️⃣', '✔\ufe0e']) assert.ok(isSticker(text), text);
+  for (const text of ['', 'A', '7', 'SALE', '🔥 hot', '🔥🔥']) assert.ok(!isSticker(text), text);
+});
+
+test('every animation card can be drawn at any moment and shows its movement at rest', () => {
+  const lists = [[titlePose, { in: captionAnimations, out: captionExits, loop: captionLoops }], [clipPose, { in: clipMotions, out: clipMotions, loop: clipLoops }]];
+  for (const [pose, parts] of lists) for (const [part, kinds] of Object.entries(parts)) for (const kind of Object.keys(kinds)) {
+    if (kind === 'none') continue;
+    const blinks = ['flicker', 'blink'].includes(kind);
+    for (const time of [0, 0.1, 0.5, 1.1]) assert.ok(Object.values(pose(part, kind, time)).filter((value) => typeof value !== 'string').every(Number.isFinite), `${part} ${kind}`);
+    const still = pose(part, kind, stillTime(pose, part, kind));
+    assert.ok(still.opacity >= 0.4, `${part} ${kind}`);
+    const plain = still.x === 0 && still.y === 0 && still.scale === 1 && still.wide === 1 && still.tall === 1 && still.angle === 0 && still.blur === 0 && still.opacity === 1;
+    assert.ok(!plain || blinks || still.text !== undefined, `${part} ${kind} does not look still`);
+  }
 });

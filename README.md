@@ -62,12 +62,13 @@ Click an item on the timeline and its settings open at the top right, sorted int
 - **Cutout** also removes a green or blue screen.
 - **Face** smooths and evens skin, brightens eyes and teeth, and adds lip color and blush. It stays on every face in the clip while it moves, and the shape of the face stays as it is. **Hide faces** blurs or pixelates them all. A face that is turned away or half covered can be missed, so watch the whole clip before you share it.
 - **Blend** (in Basic) sets how a picture mixes with the rows below it.
-- **Animation** sets how a clip or a text comes in and goes out. **Repeat** adds a small movement that goes on: pulse, sway, float, turn, and more.
+- Click a sticker, a text or a picture on the preview to get a box around it. Drag a **corner** to change its size, the round arrow to turn it and the × to remove it. It holds on to every eighth of a turn, and Ctrl turns freely.
+- **Animation** has cards for how an item comes in (**In**), goes out (**Out**) and moves while it is shown (**Loop**). Rest the mouse on a card to see its movement. Choosing one plays it once on the preview.
 - **Adjust** has sliders for light, contrast, highlights, shadows, color, tint, fade, sharpness, vignette and grain. **Auto adjust** measures the picture and sets them. Double-click a slider to reset it. Below them are color curves, wheels for dark, middle and bright tones, sliders for single colors, and LUTs. You can open your own .cube files, or **match** the colors of another clip.
 - **Speed** can change inside a clip. Choose a ready curve or draw your own. **Smooth slow motion** makes new frames for slow clips. It takes about ten seconds for each second of Full HD video.
 - **Improve picture** (in Basic) steadies a shaking camera and calms grain and flicker. Cutroom works on a copy, and your file stays as it is.
 - **Reframe** (in Basic) keeps something in the middle, for example to turn a wide video into a tall one. **Keep the person in the middle** finds the person by itself. For anything else, click on it, and the picture moves with it.
-- **Follow something in the video** (in Animation) ties a text, a sticker or a clip on an upper row to a moving thing. Click on the thing in the preview. It works best on something with edges or a pattern. **Or follow a person** finds the head, a hand or the body without a click.
+- **Tracking** ties a text, a sticker or a clip on an upper row to a moving thing. Choose **Motion tracking** and click on the thing in the preview. It works best on something with edges or a pattern. **Head**, **Left hand**, **Right hand** and **Body** find a person without a click.
 - **Motion blur** (in Animation) softens a clip while its animations and keyframes move it.
 
 The **Adjustment** filter is a layer without a look of its own. It has the same color tools as a clip and changes everything below it.

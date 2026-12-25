@@ -413,3 +413,20 @@ test('stickers come out in the exported video, emoji in their own colors', async
   assert.ok(count(0, 70, (r, g, b) => r > 190 && g > 70 && b < 110) > 25, 'the flame is orange');
   assert.ok(count(80, width, (r, g, b) => r > 170 && g < 110 && b < 130) > 60, 'the sale sign is red');
 });
+
+test('a sticker that starts at the edge is whole when it moves into the picture', async (t) => {
+  const media = await fixtures(t);
+  await media.create('a', 'mp4', ['-f', 'lavfi', '-i', `color=c=gray:s=${width}x${height}:r=24:d=1`, '-c:v', 'libx264']);
+  const { text, look } = Object.values(stickers).find((sticker) => sticker.name === 'Fire hot');
+  const job = (x, keys) => ({ tracks: [{ id: 'row', kind: 'title', clips: [{ id: 'fire', start: 0, in: 0, out: 1, text, ...(keys && { keys }),
+    appearance: normalizeCaptionAppearance({ ...look, layout: { scale: 800, alignment: 5, x, y: 50 } }) }] }, main([clip('a', 0, 1)])], transitions: [] });
+  const files = await media.exports([job(50), job(96, { x: [{ time: 0, value: 96 }, { time: 0.4, value: 50 }] })]);
+  const [still, moved] = await Promise.all(files.map(async (file) => {
+    const data = await frame(file, 0.7);
+    let found = 0;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const [r, , b] = pixel(data, x, y); if (r > b + 60) found++; }
+    return found;
+  }));
+  assert.ok(still > 300, `${still}`);
+  assert.ok(Math.abs(moved - still) < still * 0.03, `${moved} of ${still}`);
+});

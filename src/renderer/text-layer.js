@@ -1,4 +1,4 @@
-import { captionFonts, captionHighlight, captionPlacement, captionStyles, installedFonts, textMotion, textRuns, textState } from './caption-styles.js';
+import { captionFonts, captionHighlight, captionPlacement, captionStyles, installedFonts, isSticker, textMotion, textRuns, textState } from './caption-styles.js';
 import { textAt } from './keyframes.js';
 
 // The font lists: the ones that suit captions first, then everything else on this computer.
@@ -52,8 +52,10 @@ export function paintStyle(element, appearance) {
   element.classList.toggle('caption-whole', Boolean(style.box?.whole));
 }
 
-export function paintTextPosition(element, layout) {
-  const { left, right, horizontal, vertical } = captionPlacement(layout);
+export function paintTextPosition(element, layout, sticker = false) {
+  const { left: from, right: until, horizontal, vertical } = captionPlacement(layout);
+  // A sticker has no lines to break. With room on both sides it stays around its place, even when it is big or near an edge.
+  const [left, right] = sticker && horizontal === 'center' ? [layout.x - 100, -layout.x] : [from, until];
   element.style.setProperty('--caption-left', `${left}%`);
   element.style.setProperty('--caption-right', `${right}%`);
   element.style.setProperty('--caption-y', `${layout.y}%`);
@@ -89,6 +91,7 @@ export function createTextBlock() {
   motion.append(ink);
   element.append(motion);
   let look;
+  let lone;
   let drawn;
 
   // `shift` is how far the text is from its place, in parts of the canvas, because of what it follows.
@@ -105,10 +108,12 @@ export function createTextBlock() {
   }
 
   function paintState(item, appearance, state, move) {
-    if (look !== appearance) {
+    const sticker = isSticker(item.text);
+    if (look !== appearance || lone !== sticker) {
       look = appearance;
+      lone = sticker;
       paintStyle(element, appearance);
-      paintTextPosition(element, appearance.layout);
+      paintTextPosition(element, appearance.layout, sticker);
     }
     const key = `${item.text}\u0000${state.shown}:${state.accentFrom}:${state.lit?.from}`;
     if (drawn !== key) {

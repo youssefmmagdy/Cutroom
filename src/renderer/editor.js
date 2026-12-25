@@ -3,11 +3,11 @@ import { createTimeline, mediaDragType, retimeClip, timecode } from './timeline.
 import { createAudioPreview } from './audio-preview.js';
 import { createPreviewZoom } from './preview-zoom.js';
 import { createCaptionPanel } from './caption-panel.js';
-import { captionPlacement, captionStyles, clearCaption, defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance, registerFonts } from './caption-styles.js';
+import { captionPlacement, captionStyles, clearCaption, isSticker, defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance, registerFonts } from './caption-styles.js';
 import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, balancedColor, blendModes, canvasSize, cleanLoop, cleanMarkers,
   clipFades, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, sourceAfter, speedAt, speedLimits, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
   evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isTimedKind, layerPresets, layerZoom, legacyTracks, mainTrackId, makeTrack,
-  followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
+  followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
   sequence, sourceAt, splitCaption, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, trimRoom,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
 import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
@@ -19,6 +19,7 @@ import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
 import { createKeyframePanel } from './keyframe-panel.js';
+import { clipPose, createMotionCards } from './motion-cards.js';
 import { createTitleEditor } from './title-editor.js';
 import { soundVariant, voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, lowerUnder, speechOnTimeline, toneBands, toneTools } from './sound-mix.js';
@@ -103,8 +104,9 @@ const scopes = createScopes({ picture: $('video') });
 const shortcutKeys = createShortcuts();
 // The frame rate that cuts, steps and the time display use.
 const rate = () => projectRate(project, assets);
+const removeItem = () => { chosenKey = null; removeClip(); };
 const pictureControls = createPictureControls({
-  guides,
+  guides, remove: removeItem,
   pause, refresh: paintPictureControls,
   draft(entry, moved) {
     const transform = unshifted(moved, shiftOfClip(entry));
@@ -191,7 +193,7 @@ const captionPanel = createCaptionPanel({
   parseTime: parseTrim, formatTime: trimTime, aspect: canvasAspect, guides,
   updateInspector: () => { renderInspector(); paintPictureControls(); }, updateTrack: () => timeline.render(state())
 });
-const titleEditor = createTitleEditor({ guides, selection: currentEntry, update: replaceClip, select, pause,
+const titleEditor = createTitleEditor({ guides, remove: removeItem, rehearse, selection: currentEntry, update: replaceClip, select, pause,
   edit(values) { const entry = currentEntry(); if (entry) setValues(entry, values, bothWays(entry.clip, values)); },
   now: (entry) => clipAt(entry.clip, keyframeTime(entry)).appearance,
   invalid: (message) => flash(message, true),
@@ -443,16 +445,16 @@ function parseTrim(value) {
 // The settings of the selected item are sorted into tabs, and each kind of item has its own.
 const inspectorTabs = {
   video: { Basic: ['trim-section', 'picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], Mask: ['mask-settings', 'keyframe-settings'], Cutout: ['person-settings', 'cutout-settings'], Face: ['face-settings'],
-    Audio: ['clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'], Animation: ['motion-settings', 'keyframe-settings'], Adjust: ['color-settings', 'keyframe-settings'] },
+    Audio: ['clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'], Animation: ['motion-settings', 'keyframe-settings'], Tracking: ['tracking-settings'], Adjust: ['color-settings', 'keyframe-settings'] },
   audio: { Basic: ['trim-section', 'clip-audio-settings', 'keyframe-settings'], Speed: ['speed-settings'] },
-  title: { Text: ['title-settings', 'trim-section', 'keyframe-settings'], Animation: ['title-moves', 'keyframe-settings'] }
+  title: { Text: ['title-settings', 'trim-section', 'keyframe-settings'], Animation: ['title-moves', 'keyframe-settings'], Tracking: ['tracking-settings'] }
 };
 const tabbed = [...new Set(Object.values(inspectorTabs).flatMap((tabs) => Object.values(tabs).flat()))];
 const chosenTabs = {};
 
 function tabsFor({ track, clip }) {
   const asset = assets.get(clip.assetId);
-  return Object.keys(inspectorTabs[track.kind] ?? {}).filter((name) => !(name === 'Audio' && (!asset?.hasAudio || isFrozen(clip)) || name === 'Speed' && isFrozen(clip)));
+  return Object.keys(inspectorTabs[track.kind] ?? {}).filter((name) => !(name === 'Audio' && (!asset?.hasAudio || isFrozen(clip)) || name === 'Speed' && isFrozen(clip) || name === 'Tracking' && track.id === mainTrackId));
 }
 
 function openTab(entry) {
@@ -465,13 +467,16 @@ function renderTabs(entry) {
   const tabs = entry && !captionPanel.opened ? tabsFor(entry) : [];
   bar.hidden = !tabs.length;
   const open = tabs.length ? openTab(entry) : undefined;
-  if (bar.dataset.tabs !== tabs.join()) {
-    bar.dataset.tabs = tabs.join();
+  const sticker = entry?.track.kind === 'title' && isSticker(entry.clip.text);
+  const shape = `${tabs.join()} ${sticker}`;
+  if (bar.dataset.tabs !== shape) {
+    bar.dataset.tabs = shape;
     bar.replaceChildren(...tabs.map((name) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.role = 'tab';
-      button.dataset.tab = button.textContent = name;
+      button.dataset.tab = name;
+      button.textContent = sticker && name === 'Text' ? 'Sticker' : name;
       return button;
     }));
   }
@@ -510,6 +515,10 @@ for (const field of document.querySelectorAll('[data-motion]')) {
 }
 $('motion-loop').add(new Option('None', ''));
 for (const [id, [name]] of Object.entries(clipLoops)) $('motion-loop').add(new Option(name, id));
+const motionField = (name) => $('motion-settings').querySelector(`[data-motion=${name}]`);
+const motionTime = (name) => $('motion-settings').querySelector(`[data-motion-time=${name}]`).closest('label');
+const clipCards = createMotionCards($('clip-motion-cards'), [{ id: 'in', name: 'In', select: motionField('motionIn'), time: motionTime('motionIn') },
+  { id: 'out', name: 'Out', select: motionField('motionOut'), time: motionTime('motionOut') }, { id: 'loop', name: 'Loop', select: $('motion-loop'), time: $('motion-loop-time').closest('label') }], clipPose, rehearse);
 const maskGlyphs = { '': '<path d="M5 5l14 14"/><circle cx="12" cy="12" r="9.5"/>', split: '<path d="M3 13h18" /><path d="M4 4h16v9H4z" fill="currentColor"/>',
   strip: '<path d="M3 8h18v8H3z" fill="currentColor"/>', circle: '<circle cx="12" cy="12" r="8" fill="currentColor"/>', box: '<rect x="4" y="6" width="16" height="12" rx="1.5" fill="currentColor"/>',
   heart: '<path d="M12 20C8 17 3 13.500 3 8.800A4.700 4.700 0 0 1 12 7a4.700 4.700 0 0 1 9 1.800C21 13.500 16 17 12 20Z" fill="currentColor"/>',
@@ -582,6 +591,7 @@ function renderLooks({ clip, track }, asset) {
   $('motion-loop').value = clip.motionLoop?.kind ?? '';
   $('motion-loop-time').disabled = !clip.motionLoop;
   $('motion-loop-time').value = clip.motionLoop?.duration ?? 1;
+  clipCards.render();
 }
 
 const pictureEntry = () => { const entry = currentEntry(); return entry?.track.kind === 'video' && !entry.track.locked ? entry : undefined; };
@@ -685,7 +695,7 @@ function renderInspector() {
   $('layer-settings').hidden = !isLayer;
   if (isLayer) renderLayerSettings(entry);
   renderColor(entry);
-  if (!isLayer) renderFollow(entry);
+  renderFollow(entry);
   const asset = assets.get(clip.assetId);
   if (!asset && !timedOnly) return;
   renderLooks(entry, asset);
@@ -696,7 +706,7 @@ function renderInspector() {
   setIcon($('clip-cover'), isTitle ? 'text' : isLayer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film');
   $('clip-name').textContent = isTitle ? clip.text : isLayer ? layerPresets[track.kind][clip.preset].name : asset.name;
   $('clip-name').title = $('clip-name').textContent;
-  $('clip-spec').textContent = isTitle ? 'Title' : isLayer ? (track.kind === 'filter' ? 'Filter · changes every video track below it'
+  $('clip-spec').textContent = isTitle ? (isSticker(clip.text) ? 'Sticker' : 'Title') : isLayer ? (track.kind === 'filter' ? 'Filter · changes every video track below it'
     : 'Effect · changes every video track below it') : isFrozen(clip) ? `Frozen frame at ${trimTime(clip.freeze)}`
     : independent ? (asset.sampleRate ? `Audio · ${asset.sampleRate / 1000} kHz` : 'Audio')
     : `${asset.width} × ${asset.height}${asset.kind === 'image' ? '' : ` · ${Number(asset.fps.toFixed(2))} fps`}`;
@@ -929,6 +939,7 @@ function restingMask(entry, mask) {
 
 function paintPictureControls() {
   const entry = currentEntry();
+  titleEditor.frame(entry?.track.kind === 'title' && !entry.track.hidden && !entry.track.locked && !playing && !captionPanel.opened && time >= entry.start && time < entry.end ? entry : null);
   const point = entry?.track.kind === 'effect' && entry.clip.preset === 'zoom' && !entry.track.locked && !entry.track.hidden && !playing &&
     !captionPanel.opened && time >= entry.start && time < entry.end ? layerZoom(clipAt(entry.clip, keyframeTime(entry))) : null;
   $('zoom-point').hidden = !point;
@@ -1564,7 +1575,7 @@ async function followPart(entry, part, moment) {
   const { clip } = target;
   const [from, to] = [Math.max(entry.start, target.start), Math.min(entry.end, target.end)].map((edge) => sourceAfter(clip, edge - target.start));
   const found = await bridge.findPeople(clip.assetId, { from: Math.max(0, from - 0.05), to: to + 0.05, part });
-  const follow = { assetId: clip.assetId, resize: entry.clip.follow?.resize ?? false, path: found.path };
+  const follow = { assetId: clip.assetId, resize: entry.clip.follow?.resize ?? false, part, path: found.path };
   const { x, y, size } = followedSpot(follow, moment, sceneNow(), shown, self);
   return { follow: { ...follow, base: { x, y, size } }, lost: found.lost };
 }
@@ -1624,22 +1635,27 @@ $('mask-resize').addEventListener('change', ({ target }) => {
 });
 
 // Texts, stickers and clips above the main video follow something in the video beneath them.
-const followRows = [...document.querySelectorAll('[data-follow-row]')];
-const followParts = { head: 'the head', left_hand: 'the left hand', right_hand: 'the right hand', body: 'the body' };
-for (const row of followRows) row.innerHTML = `<button type="button" class="button secondary" data-follow="start">Follow something in the video</button>
-  <button type="button" class="button secondary" data-follow="stop">Stop following</button><label class="check-setting" data-follow="resize"><input type="checkbox"> Grow and shrink with it</label>
-  <label class="follow-part" title="Finds the person by itself">Or follow a person <select data-follow-part><option value="">Choose…</option>${Object.entries(followParts).map(([id, name]) => `<option value="${id}">${name[0].toUpperCase()}${name.slice(1)}</option>`).join('')}</select></label>`;
+const trackingGlyphs = { none: '<circle cx="12" cy="12" r="9"/><path d="m5.700 5.700 12.600 12.600"/>', spot: '<path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5"/><circle cx="12" cy="12" r="3.500"/>',
+  head: '<circle cx="12" cy="8.500" r="4.500"/><path d="M4 21c0-4 3.500-6 8-6s8 2 8 6"/>', left_hand: '<path d="M8 21c-2-2-4-5-4-7 0-1.500 2-1.500 2.500 0L8 16V6a1.500 1.500 0 0 1 3 0v5-7a1.500 1.500 0 0 1 3 0v7-5a1.500 1.500 0 0 1 3 0v8-4a1.500 1.500 0 0 1 3 0v5c0 3-2 5-3 6"/>',
+  body: '<circle cx="12" cy="4.500" r="2.500"/><path d="M12 7v7M5 10h14M12 14l-4 7M12 14l4 7"/>' };
+const trackingKinds = { none: 'None', spot: 'Motion tracking', ...followParts };
+$('tracking-cards').append(...Object.entries(trackingKinds).map(([id, name]) => {
+  const card = document.createElement('button');
+  card.type = 'button';
+  card.dataset.track = id;
+  card.innerHTML = `<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${id === 'right_hand' ? ' style="scale:-1 1"' : ''}>${trackingGlyphs[id === 'right_hand' ? 'left_hand' : id]}</svg></span><small>${name}</small>`;
+  return card;
+}));
 const followEntry = () => { const entry = currentEntry(); return entry && ['title', 'video'].includes(entry.track.kind) && entry.track.id !== mainTrackId && !entry.track.locked ? entry : undefined; };
 function renderFollow({ clip, track }) {
-  for (const row of followRows) {
-    row.hidden = track.id === mainTrackId;
-    const [start, stop, resize, part] = row.children;
-    part.lastElementChild.disabled = Boolean(clipWork);
-    start.textContent = clip.follow ? 'Follow something else' : 'Follow something in the video';
-    start.disabled = Boolean(clipWork);
-    stop.hidden = resize.hidden = !clip.follow;
-    resize.firstElementChild.checked = Boolean(clip.follow?.resize);
-  }
+  $('tracking-settings').hidden = !['title', 'video'].includes(track.kind) || track.id === mainTrackId;
+  $('tracking-settings').disabled = track.locked || Boolean(clipWork);
+  const now = clip.follow ? clip.follow.part ?? 'spot' : 'none';
+  for (const card of $('tracking-cards').children) card.setAttribute('aria-pressed', String(card.dataset.track === now));
+  $('tracking-resize-row').hidden = !clip.follow;
+  $('tracking-resize').checked = Boolean(clip.follow?.resize);
+  $('tracking-hint').textContent = now === 'none' ? 'Motion tracking: click on something in the video, and this moves with it. Head, hands and body are found without a click.'
+    : now === 'spot' ? 'It moves with what you clicked. Press Motion tracking again to choose something else.' : `It moves with the ${followParts[now].toLowerCase()}. Press the card again to look for it from the playhead.`;
 }
 let picking;
 function stopPicking() {
@@ -1733,31 +1749,24 @@ $('follow-pick').addEventListener('pointerdown', async (event) => {
   replaceClip(now.clip, withFollow(now, found.follow, moment));
   flash(`It follows that now.${lostNote(found.lost)}`);
 });
-for (const row of followRows) {
-  row.addEventListener('click', (event) => {
-    const action = event.target.closest('button')?.dataset.follow;
-    const entry = followEntry();
-    if (action === 'start') startPicking();
-    if (action === 'stop' && entry) replaceClip(entry.clip, withFollow(entry, undefined, time));
-  });
-  row.addEventListener('change', async (event) => {
-    event.stopPropagation();
-    const entry = followEntry();
-    if (event.target.dataset.followPart !== undefined) {
-      const part = event.target.value;
-      event.target.value = '';
-      if (!entry || !part) return;
-      const moment = clamp(time, entry.start, entry.end - 0.01);
-      const found = await longWork(entry.clip.id, 'Following', () => followPart(entry, part, moment));
-      const now = found && findEntry(entry.clip.id);
-      if (!now || now.track.locked) return;
-      replaceClip(now.clip, withFollow(now, found.follow, moment));
-      flash(`It follows ${followParts[part]} now.${lostNote(found.lost)}`);
-      return;
-    }
-    if (entry?.clip.follow) replaceClip(entry.clip, { follow: { ...entry.clip.follow, resize: event.target.checked } });
-  });
-}
+$('tracking-cards').addEventListener('click', async (event) => {
+  const kind = event.target.closest('[data-track]')?.dataset.track;
+  const entry = followEntry();
+  if (!entry || !kind) return;
+  stopPicking();
+  if (kind === 'spot') return startPicking();
+  if (kind === 'none') { if (entry.clip.follow) replaceClip(entry.clip, withFollow(entry, undefined, time)); return; }
+  const moment = clamp(time, entry.start, entry.end - 0.01);
+  const found = await longWork(entry.clip.id, 'Tracking', () => followPart(entry, kind, moment));
+  const now = found && findEntry(entry.clip.id);
+  if (!now || now.track.locked) return;
+  replaceClip(now.clip, withFollow(now, found.follow, moment));
+  flash(`It follows the ${followParts[kind].toLowerCase()} now.${lostNote(found.lost)}`);
+});
+$('tracking-resize').addEventListener('change', ({ target }) => {
+  const entry = followEntry();
+  if (entry?.clip.follow) replaceClip(entry.clip, { follow: { ...entry.clip.follow, resize: target.checked } });
+});
 window.addEventListener('keydown', (event) => { if (picking && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); stopPicking(); } }, true);
 
 const reverseSelected = () => reworkClip((work) => ({ ...work, reverse: !work.reverse }), 'Playing backwards');
@@ -2591,9 +2600,23 @@ function updatePreview(entry, sourceTime) {
   audioPreview.update(time, playing && pace > 0, audio.muted || playing && pace < 0, !playing);
 }
 
+// Plays an animation that was just chosen once, and stops where the item can be seen.
+let rehearsal;
+function rehearse(part) {
+  const entry = currentEntry();
+  if (!entry) return;
+  const { clip, start, end } = entry;
+  const takes = { in: clip.motionIn?.duration ?? 0.8, out: clip.motionOut?.duration ?? 0.8, loop: 1.4 }[part] + 0.3;
+  const length = Math.min(takes, end - start);
+  const from = part === 'out' ? end - length : start;
+  seek(from);
+  play(1);
+  rehearsal = { until: Math.min(from + length, total - 0.001), rest: part === 'out' ? from : Math.max(from, Math.min(from + length, end - 0.05)) };
+}
 function syncMotion(now) {
   if (!playing) return;
   time = clamp(clock.position + (now - clock.at) / 1000 * pace, 0, total);
+  if (rehearsal && time >= rehearsal.until) { seek(rehearsal.rest); return; }
   const done = pace > 0 ? time >= total : time <= 0;
   if (done) pause();
   // Backwards there are only single pictures. The next one is asked for when the last one is on screen.
@@ -2611,6 +2634,7 @@ function setPlaying(value) {
 }
 
 function pause() {
+  rehearsal = undefined;
   if (playing) {
     setPlaying(false);
     if (time < total) time = Math.min(total, Math.floor(time * rate() + 0.0001) / rate());

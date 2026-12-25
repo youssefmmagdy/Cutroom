@@ -55,7 +55,7 @@ export function valueAt(points, source) {
 }
 
 const isText = (clip) => typeof clip.text === 'string';
-export const textKeys = Object.freeze({ x: [-100, 200], y: [-100, 200], scale: [5, 600], angle: [-720, 720], opacity: [0, 1] });
+export const textKeys = Object.freeze({ x: [-100, 200], y: [-100, 200], scale: [5, 1200], angle: [-720, 720], opacity: [0, 1] });
 const prefixed = (name, limits) => Object.fromEntries(Object.entries(limits).map(([key, range]) => [`${name}.${key}`, range]));
 let pictureKeys;
 

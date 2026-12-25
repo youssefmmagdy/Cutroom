@@ -196,6 +196,8 @@
               <span class="picture-corner top-right" data-picture="scale"></span>
               <span class="picture-corner bottom-left" data-picture="scale"></span>
               <span class="picture-corner bottom-right" data-picture="scale"></span>
+              <span class="picture-turn" data-picture="angle" title="Drag to turn it. It stops at every eighth of a turn, Ctrl turns freely"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8a8 8 0 0 0-14.500 2M5 16a8 8 0 0 0 14.500-2M19.500 3.500V8H15M4.500 20.500V16H9"/></svg></span>
+              <button type="button" class="picture-remove" tabindex="-1" title="Remove it (Delete)" aria-label="Remove it">×</button>
             </div>
           </div>
           <svg class="motion-path" id="motion-path" aria-hidden="true" preserveAspectRatio="none" hidden></svg>
@@ -203,6 +205,16 @@
           <div class="text-stage" id="text-stage">
             <div class="caption-overlay title-overlay" id="title-overlay"></div>
             <div class="caption-overlay" id="caption-overlay"></div>
+          </div>
+          <div class="picture-controls" id="title-controls" aria-hidden="true" hidden>
+            <div class="picture-box" id="title-frame">
+              <span class="picture-corner top-left" data-grip="scale"></span>
+              <span class="picture-corner top-right" data-grip="scale"></span>
+              <span class="picture-corner bottom-left" data-grip="scale"></span>
+              <span class="picture-corner bottom-right" data-grip="scale"></span>
+              <span class="picture-turn" data-grip="angle" title="Drag to turn it. It stops at every eighth of a turn, Ctrl turns freely"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8a8 8 0 0 0-14.500 2M5 16a8 8 0 0 0 14.500-2M19.500 3.500V8H15M4.500 20.500V16H9"/></svg></span>
+              <button type="button" class="picture-remove" tabindex="-1" title="Remove it (Delete)" aria-label="Remove it">×</button>
+            </div>
           </div>
           <div class="guides" id="guides" aria-hidden="true"></div>
           <div class="preview-notice" id="preview-notice" hidden></div>
@@ -274,38 +286,38 @@
           <p>Source file is missing.</p><button class="button secondary" id="relink"><i data-icon="folder"></i>Locate file</button>
         </div>
         <fieldset class="clip-settings title-settings" id="title-settings" hidden>
-          <legend>Text</legend>
-          <label>Text <textarea id="title-text" maxlength="1000" dir="auto"></textarea></label>
+          <legend id="title-legend">Text</legend>
+          <label class="title-words">Text <textarea id="title-text" maxlength="1000" dir="auto"></textarea></label>
           <div class="text-styles" id="title-styles" role="group" aria-label="Text styles"></div>
           <div class="clip-fields">
-            <label>Font <select id="title-font" data-look="font"></select></label>
-            <label>Size (%) <input id="title-size" type="number" min="30" max="400" step="1"></label>
+            <label data-words>Font <select id="title-font" data-look="font"></select></label>
+            <label>Size (%) <input id="title-size" type="number" min="10" max="1200" step="1"></label>
             <label>Color <input id="title-color" type="color" data-look="color"></label>
-            <label>Second line <input id="title-accent" type="color" data-look="accent"></label>
+            <label data-words>Second line <input id="title-accent" type="color" data-look="accent"></label>
             <label>Background <input id="title-box" type="color" data-look="box"></label>
             <label title="On a glowing style this is the color of the glow">Outline color <input id="title-outline" type="color" data-look="outline"></label>
             <label>Outline (%) <input id="title-stroke" type="number" min="0" max="30" step=".5" data-look="stroke" data-percent></label>
-            <label>Letter spacing (%) <input id="title-spacing" type="number" min="-10" max="100" step="1" data-look="spacing" data-percent></label>
+            <label data-words>Letter spacing (%) <input id="title-spacing" type="number" min="-10" max="100" step="1" data-look="spacing" data-percent></label>
             <label>Position X (%) <input id="title-x" type="number" min="-100" max="200" step=".1"></label>
             <label>Position Y (%) <input id="title-y" type="number" min="-100" max="200" step=".1"></label>
             <label>Rotation (°) <input id="title-angle" type="number" min="-720" max="720" step="1"></label>
             <label>Opacity (%) <input id="title-opacity" type="number" min="0" max="100" step="1"></label>
           </div>
-          <div class="caption-type-options">
+          <div class="caption-type-options" data-words>
             <label class="check-setting"><input id="title-bold" type="checkbox" data-look="bold"> Bold</label>
             <label class="check-setting"><input id="title-italic" type="checkbox" data-look="italic"> Italic</label>
           </div>
-          <button type="button" class="button secondary" id="title-speak" title="Adds a voice that says this text, at the start of the text. Choose the voice in the Audio library, under Text to speech.">Read it aloud</button>
+          <button type="button" class="button secondary" id="title-speak" data-words title="Adds a voice that says this text, at the start of the text. Choose the voice in the Audio library, under Text to speech.">Read it aloud</button>
         </fieldset>
         <fieldset class="clip-settings" id="title-moves" hidden>
-          <legend>Text animation</legend>
+          <legend>Animation</legend>
+          <div id="title-motion-cards"></div>
           <div class="clip-fields">
-            <label>In <select id="title-animation" data-look="animation"></select></label>
-            <label>Out <select id="title-exit" data-look="exit"></select></label>
-            <label>Repeat <select id="title-loop"></select></label>
+            <label hidden>In <select id="title-animation" data-look="animation"></select></label>
+            <label hidden>Out <select id="title-exit" data-look="exit"></select></label>
+            <label hidden>Loop <select id="title-loop"></select></label>
             <label>One round (s) <input id="title-loop-time" type="number" min=".2" max="10" step=".1"></label>
           </div>
-          <div class="follow-row" data-follow-row></div>
         </fieldset>
         <fieldset class="clip-settings layer-settings" id="layer-settings" hidden>
           <legend id="layer-settings-legend">Filter</legend>
@@ -488,18 +500,23 @@
           <p class="layer-hint">Works on every face in the clip and stays on them while they move. Look through the whole clip before you share it if a face must stay hidden.</p>
         </fieldset>
         <fieldset class="clip-settings" id="motion-settings" hidden>
-          <legend>Clip animation</legend>
+          <legend>Animation</legend>
+          <div id="clip-motion-cards"></div>
           <div class="clip-fields">
-            <label>In <select data-motion="motionIn"></select></label>
+            <label hidden>In <select data-motion="motionIn"></select></label>
             <label>In takes (s) <input type="number" data-motion-time="motionIn" min="0.1" max="5" step=".05"></label>
-            <label>Out <select data-motion="motionOut"></select></label>
+            <label hidden>Out <select data-motion="motionOut"></select></label>
             <label>Out takes (s) <input type="number" data-motion-time="motionOut" min="0.1" max="5" step=".05"></label>
-            <label>Repeat <select id="motion-loop"></select></label>
+            <label hidden>Loop <select id="motion-loop"></select></label>
             <label>One round (s) <input type="number" id="motion-loop-time" min="0.2" max="10" step=".1"></label>
           </div>
-          <p class="layer-hint">A repeating movement goes on for as long as the clip lasts.</p>
-          <div class="follow-row" data-follow-row></div>
           <label class="slider-row" title="Softens the clip while it moves: its animations, keyframes and repeats">Motion blur <input type="range" id="motion-blur" min="0" max="100" step="1"><output></output></label>
+        </fieldset>
+        <fieldset class="clip-settings" id="tracking-settings" hidden>
+          <legend>Tracking</legend>
+          <div class="motion-cards" id="tracking-cards"></div>
+          <label class="check-setting" id="tracking-resize-row"><input type="checkbox" id="tracking-resize"> Grow and shrink with it</label>
+          <p class="layer-hint" id="tracking-hint"></p>
         </fieldset>
         <fieldset class="clip-settings" id="color-settings" hidden>
           <legend>Color</legend>

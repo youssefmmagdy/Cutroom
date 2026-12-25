@@ -1,9 +1,11 @@
-import { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, normalizeCaptionLayout } from './caption-styles.js';
+import { captionAnimations, captionExits, captionLoops, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textSizeLimits } from './caption-styles.js';
+import { keepButtons, turned } from './guides.js';
+import { createMotionCards, titlePose } from './motion-cards.js';
 import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 
-export function createTitleEditor({ selection, update, edit, now, select, pause, invalid, shiftOf, guides }) {
+export function createTitleEditor({ selection, update, edit, now, select, pause, invalid, shiftOf, remove, rehearse, guides }) {
   const settings = $('title-settings');
   const overlay = $('title-overlay');
   const text = $('title-text');
@@ -43,16 +45,24 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   const movable = { 'title-x': 'x', 'title-y': 'y', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity' };
   loop.add(new Option('None', ''));
   for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
+  const cards = createMotionCards($('title-motion-cards'), [{ id: 'in', name: 'In', select: animation }, { id: 'out', name: 'Out', select: exit },
+    { id: 'loop', name: 'Loop', select: loop, time: loopTime.closest('label') }], titlePose, rehearse);
+  const controls = $('title-controls');
+  const frame = $('title-frame');
   const blocks = new Map();
   let timeline = [];
   let drag;
   let shownAt = 0;
-  // A text that is being dragged is drawn where the pointer holds it.
+  let framed;
+  // A text that is being dragged, sized or turned is drawn the way the pointer holds it.
   function held(cue) {
     if (drag?.title !== cue.id || !drag.next) return cue;
-    const { x, y } = drag.next;
-    if (drag.free) return { ...cue, keys: { ...cue.keys, x: [{ time: 0, value: x }], y: [{ time: 0, value: y }] } };
-    return { ...cue, appearance: { ...cue.appearance, layout: { ...cue.appearance.layout, x, y } } };
+    const [keys, layout] = [{ ...cue.keys }, { ...cue.appearance.layout }];
+    for (const [name, value] of Object.entries(drag.next)) {
+      if (cue.keys?.[name] || drag.free && ['x', 'y'].includes(name)) keys[name] = [{ time: 0, value }];
+      else layout[name] = value;
+    }
+    return { ...cue, ...(cue.keys && { keys }), appearance: { ...cue.appearance, layout } };
   }
 
   function render(entry) {
@@ -85,6 +95,10 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     loopTime.value = appearance.loop?.duration ?? 1;
     box.disabled = !boxed;
     box.value = appearance.box ?? boxed?.color ?? '#000000';
+    const sticker = isSticker(clip.text);
+    $('title-legend').textContent = sticker ? 'Sticker' : 'Text';
+    settings.classList.toggle('is-sticker', sticker);
+    cards.render(sticker);
   }
 
   function showTime(position) {
@@ -106,6 +120,33 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     for (const [id, block] of blocks) {
       if (!active.has(id)) { block.element.remove(); blocks.delete(id); }
     }
+    placeFrame();
+  }
+
+  // The box around the selected text, with corners for its size. It stays around the place of the text while an animation moves it.
+  function placeFrame() {
+    const block = framed && blocks.get(framed.clip.id);
+    controls.hidden = !block?.element.isConnected;
+    if (controls.hidden) return;
+    const { element, motion, ink } = block;
+    const [rotate, transform] = [element.style.rotate, motion.style.transform];
+    element.style.rotate = '0deg';
+    motion.style.transform = 'none';
+    const [all, whole, text] = [overlay, element, ink].map((item) => item.getBoundingClientRect());
+    const origin = getComputedStyle(element).transformOrigin.split(' ').map(parseFloat);
+    const [wide, high] = [element.offsetWidth, element.offsetHeight];
+    element.style.rotate = rotate;
+    motion.style.transform = transform;
+    if (!all.width || !wide || !high) { controls.hidden = true; return; }
+    const angle = drag?.next?.angle ?? now(framed).layout.angle ?? 0;
+    // The text turns around its own fixed point, which is not always its middle.
+    const pivot = { x: whole.left + origin[0] * whole.width / wide, y: whole.top + origin[1] * whole.height / high };
+    const from = { x: text.left + text.width / 2 - pivot.x, y: text.top + text.height / 2 - pivot.y };
+    const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
+    framed.middle = { x: (pivot.x + from.x * cos - from.y * sin - all.left) / all.width, y: (pivot.y + from.x * sin + from.y * cos - all.top) / all.height };
+    Object.assign(frame.style, { left: `${framed.middle.x * 100}%`, top: `${framed.middle.y * 100}%`, width: `${text.width / all.width * 100}%`,
+      height: `${text.height / all.height * 100}%`, transform: `translate(-50%, -50%) rotate(${angle}deg)` });
+    if (!drag) keepButtons(frame);
   }
 
   const valueOf = (field) => field.type === 'checkbox' ? field.checked : field.dataset.percent === undefined ? field.value
@@ -151,14 +192,38 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     select(block.dataset.title);
     const entry = selection();
     if (!entry || entry.track.locked) return;
-    const { width, height } = overlay.getBoundingClientRect();
+    begin(event, entry, 'move', guides.boxOf(block, overlay));
+    if (drag) overlay.setPointerCapture(event.pointerId);
+  });
+  function begin(event, entry, kind, box) {
+    const { left, top, width, height } = overlay.getBoundingClientRect();
     if (!width || !height) return;
     const { clip } = entry;
-    drag = { box: guides.boxOf(block, overlay), id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
-    overlay.setPointerCapture(event.pointerId);
+    const middle = kind !== 'move' && { x: left + framed.middle.x * width, y: top + framed.middle.y * height };
+    drag = { kind, box, middle, id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), animated: Boolean(clip.keys?.angle),
+      layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
+  }
+  controls.addEventListener('pointerdown', (event) => {
+    const kind = event.target.closest('[data-grip]')?.dataset.grip;
+    if (!kind || event.button !== 0 || drag || !framed?.middle) return;
+    event.preventDefault();
+    pause();
+    begin(event, framed, kind);
+    if (drag) controls.setPointerCapture(event.pointerId);
   });
+  controls.addEventListener('pointermove', (event) => {
+    if (drag?.id !== event.pointerId || drag.kind === 'move') return;
+    const { kind, layout, middle, animated } = drag;
+    const [before, after] = [drag, { x: event.clientX, y: event.clientY }].map(({ x, y }) => ({ x: x - middle.x, y: y - middle.y }));
+    if (kind === 'scale') {
+      const grown = layout.scale * Math.hypot(after.x, after.y) / Math.max(1, Math.hypot(before.x, before.y));
+      drag.next = { scale: Math.round(Math.max(textSizeLimits[0], Math.min(textSizeLimits[1], grown))) };
+    } else drag.next = { angle: Math.max(-720, Math.min(720, turned(layout.angle ?? 0, before, after, { free: event.ctrlKey, animated }))) };
+    showTime(shownAt);
+  });
+  frame.querySelector('.picture-remove').addEventListener('click', () => { if (framed) remove(); });
   overlay.addEventListener('pointermove', (event) => {
-    if (drag?.id !== event.pointerId) return;
+    if (drag?.id !== event.pointerId || drag.kind !== 'move') return;
     const { layout, x, y, width, height, free, box } = drag;
     const [right, down1] = [(event.clientX - x) / width, (event.clientY - y) / height];
     const by = guides.snap({ left: box.left + right, right: box.right + right, top: box.top + down1, bottom: box.bottom + down1 }, { width, height }, event.ctrlKey);
@@ -176,10 +241,16 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     showTime(shownAt);
     if (event.type === 'pointerup' && next) edit(next);
   }
-  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) overlay.addEventListener(type, endDrag);
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) for (const layer of [overlay, controls]) layer.addEventListener(type, endDrag);
+  controls.addEventListener('dblclick', (event) => event.stopPropagation());
+  // A font that arrives late changes the size of the text.
+  document.fonts.addEventListener('loadingdone', placeFrame);
   overlay.addEventListener('dblclick', (event) => {
     if (event.target.closest('[data-title]')) event.stopPropagation();
   });
 
-  return { render, showTime, refreshFonts: () => fillFonts(font), setTimeline(titles) { timeline = titles; } };
+  return { render, showTime,
+    // Shows the box around this entry, or none.
+    frame(entry) { if (drag) return; framed = entry && { ...entry }; placeFrame(); },
+    refreshFonts: () => fillFonts(font), setTimeline(titles) { timeline = titles; } };
 }

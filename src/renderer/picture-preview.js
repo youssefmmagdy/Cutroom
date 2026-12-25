@@ -1,5 +1,6 @@
+import { keepButtons, turned } from './guides.js';
 import { createPainter } from './picture-painter.js';
-import { sourceAfter, speedAt, continues, defaultTransform, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
+import { sourceAfter, speedAt, animatedProperties, continues, defaultTransform, mainTrackId, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
 
 // Where a spot of the canvas falls inside a picture, from 0 to 1 on each side, or undefined when it is outside.
 export function spotInPicture(g, x, y) {
@@ -18,7 +19,7 @@ export function pictureToGrab(under, selected) {
 }
 
 // Moves and scales the selected picture on the preview, or its mask while the mask settings are open.
-export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel, guides }) {
+export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel, remove, guides }) {
   const overlay = document.getElementById('picture-controls');
   const box = document.getElementById('picture-box');
   const grip = document.getElementById('picture-move');
@@ -37,6 +38,7 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     }
     active.shown = { picture, x: g.x / width, y: g.y / height };
     box.classList.toggle('is-mask', Boolean(mask));
+    box.classList.toggle('is-main', active.entry.track.id === mainTrackId);
     box.classList.toggle('is-line', mask?.shape === 'split');
     grip.title = mask ? 'Drag to move the mask' : 'Drag to move clip';
     box.style.left = `${g.x * 100 / width}%`;
@@ -44,6 +46,7 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     box.style.width = `${g.w * 100 / width}%`;
     box.style.height = `${g.h * 100 / height}%`;
     box.style.transform = `translate(-50%, -50%) rotate(${g.angle}rad)`;
+    if (!dragging) keepButtons(box);
   }
 
   function start(event, kind, slack = 0) {
@@ -60,9 +63,10 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
       radius: Math.max(1, Math.hypot(event.clientX - centerX, event.clientY - centerY)) };
     overlay.setPointerCapture(event.pointerId);
   }
+  box.querySelector('.picture-remove').addEventListener('click', () => { if (active) remove(); });
   overlay.addEventListener('pointerdown', (event) => {
     const element = event.target.closest('[data-picture]');
-    if (element) start(event, element.dataset.picture, element === box ? 3 : 0);
+    if (element && !event.target.closest('.picture-remove')) start(event, element.dataset.picture, element === box ? 3 : 0);
   });
   overlay.addEventListener('pointermove', (event) => {
     if (dragging?.id !== event.pointerId) return;
@@ -86,6 +90,8 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     dragging.next = kind === 'move' ? { ...transform,
       x: bound(transform.x + (event.clientX - x) / rect.width, -2, 2),
       y: bound(transform.y + (event.clientY - y) / rect.height, -2, 2) }
+      : kind === 'angle' ? { ...transform, angle: bound(turned(transform.angle, { x: x - centerX, y: y - centerY }, { x: event.clientX - centerX, y: event.clientY - centerY },
+        { free: event.ctrlKey, animated: Boolean(entry.clip.keys?.angle) }), ...animatedProperties.angle) }
       : { ...transform, scale: bound(transform.scale * Math.hypot(event.clientX - centerX, event.clientY - centerY) / radius, 0.05, 4) };
     if (kind === 'move') {
       // The outline of the picture holds on to the edges, the center and the guides. Ctrl moves freely.
