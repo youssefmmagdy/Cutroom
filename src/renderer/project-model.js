@@ -1,5 +1,5 @@
 import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds } from './preset-library.js';
-import { carryKeys, clipAt, cropKeys, highestValue } from './keyframes.js';
+import { carryKeys, clipAt, cropKeys, highestValue, valueNow } from './keyframes.js';
 
 export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds };
 export const mainTrackId = 'main';
@@ -635,9 +635,19 @@ export function workClip(clip, work, copy, range = workRange(clip)) {
   return { ...moved, ...(follow && { mask }), assetId: copy.id, out: Math.min(copy.duration, moved.out), source: { assetId, in: from, out: to }, work };
 }
 
+export const trackVolume = (track) => track?.volume ?? 1;
+const soundGoesOn = (before, after) => {
+  const [a, b] = [before.clip, after.clip];
+  return continues(before, after) && !a.muted && !b.muted && !before.track.muted && !after.track.muted && trackVolume(before.track) === trackVolume(after.track) && !a.fadeOut && !b.fadeIn &&
+    ['voice', 'voiceEffect', 'tone'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
+};
+
 export function audioStems(entries, assets) {
   return entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && highestValue(clip, 'volume') > 0 &&
-    assets.get(clip.assetId)?.hasAudio).map(({ clip, start }) => ({ ...clip, start }));
+    trackVolume(track) > 0 && assets.get(clip.assetId)?.hasAudio).map((entry) => ({ ...entry.clip, start: entry.start, ...(trackVolume(entry.track) !== 1 && { loud: trackVolume(entry.track) }),
+      trackId: entry.track.id,
+      // Where a sound goes straight on in the next clip, nothing needs to be smoothed.
+      smooth: { in: !entries.some((other) => soundGoesOn(other, entry)), out: !entries.some((other) => soundGoesOn(entry, other)) } }));
 }
 
 export function canvasSize(project, assets) {

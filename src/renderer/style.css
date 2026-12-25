@@ -500,7 +500,8 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .timeline-clip.selected .trim-handle { background: var(--lime); }
 .timeline-clip:not(.selected):not(:hover) .trim-handle::after { display: none; }
 .timeline-clip:not(.selected):hover .trim-handle { background: #a9bf85; }
-.clip-wave { display: block; width: 100%; height: 20px; flex: 0 0 20px; background: #293823; border-top: 1px solid #506647; }
+.clip-wave canvas { position: absolute; top: 0; height: 100%; }
+.clip-wave { position: relative; display: block; width: 100%; height: 20px; flex: 0 0 20px; background: #293823; border-top: 1px solid #506647; }
 .clip-wave.muted { opacity: .48; }
 .audio-fade-fields { margin-top: 8px; }
 .keyframe-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -548,6 +549,37 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .audio-clip.selected .timeline-label { background: #2f5d67; color: #e7f7f7; }
 .audio-clip .clip-wave { flex: 1 1 0; min-height: 0; background: #192d33; border-top: 0; }
 .audio-clip .trim-handle { top: 18px; }
+/* The volume of a selected clip, drawn over it. */
+.volume-line { position: absolute; z-index: 2; left: 0; bottom: 0; width: 100%; overflow: visible; pointer-events: none; }
+.volume-line path { fill: none; }
+.volume-line .shown { stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px #000); }
+.volume-line .grip { stroke: transparent; stroke-width: 9; pointer-events: stroke; cursor: ns-resize; }
+.volume-line circle { fill: #fff; stroke: #182818; stroke-width: 1.5; pointer-events: auto; cursor: move; }
+.volume-line circle:hover { fill: var(--lime); }
+.volume-line circle.chosen { fill: #ffb84d; }
+.drag-tip { position: fixed; z-index: 60; padding: 4px 8px; border-radius: 5px; background: #0f120eee; color: var(--text); font: 11px var(--mono); pointer-events: none; white-space: nowrap; }
+.drag-tip[hidden] { display: none; }
+.mixer-picker { position: relative; }
+.mixer-button { display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 7px; border-radius: 5px; color: #c9d1c2; }
+.mixer-button i { width: 15px; height: 15px; }
+.mixer-button:hover, .mixer-button[aria-expanded=true] { background: #31372c; color: var(--lime); }
+.level-meter { position: relative; display: block; width: 46px; height: 5px; overflow: hidden; border-radius: 3px; background: linear-gradient(90deg, #7fbf4d 0 62%, #e3c843 80%, #e8703a 96%); }
+.level-meter::before { content: ''; position: absolute; inset: 0; background: #10130dcc; }
+.level-meter b { position: absolute; inset: 0; scale: 0 1; transform-origin: 0 0; background: linear-gradient(90deg, #a8e36a, #ddff9c); }
+.level-meter.is-over b { background: #ff6d4a; }
+.popup.mixer { inset: auto 0 calc(100% + 9px) auto; z-index: 6; width: 330px; max-height: 60vh; overflow: auto; padding: 11px 12px; }
+.popup.mixer[hidden] { display: none; }
+.mixer-row { display: grid; grid-template-columns: 78px 24px minmax(50px, 1fr) 36px 46px; align-items: center; gap: 7px; margin-top: 8px; font-size: 11px; }
+.mixer-row > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popup.mixer .icon-button { width: 24px; min-height: 24px; padding: 4px; justify-content: center; }
+.mixer-row output { font: 10px var(--mono); text-align: right; }
+.mixer .check-setting { margin-top: 12px; }
+.mixer .setting-note { margin-top: 6px; line-height: 1.45; }
+.tone-settings { margin: 13px 0 0; padding: 0; border: 0; min-width: 0; }
+.tone-settings legend { padding: 0; font-size: 11px; font-weight: 650; }
+.tone-settings[hidden], .lower-row[hidden] { display: none; }
+.lower-row { display: grid; gap: 7px; margin: 14px 0; font-size: 11px; }
+#tone-reset { width: 100%; margin-top: 10px; }
 .audio-lane-empty { display: flex; align-items: center; position: absolute; inset: 5px 12px; padding-left: 10px; border: 1px dashed #344843; border-radius: 5px; color: #899e96; pointer-events: none; font-size: 11px; }
 .drag-over .audio-lane-empty { border-color: var(--lime); }
 .playhead, .drop-marker { position: absolute; z-index: 2; top: 0; bottom: 0; width: 1px; background: var(--lime); pointer-events: none; }

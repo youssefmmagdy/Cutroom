@@ -1,3 +1,5 @@
+import { isToneCode, toneCode } from './sound-mix.js';
+
 // What can be done to the sound of a clip: a name for the list and the FFmpeg filters that do it.
 // The preview and the export play the same finished file.
 export const voiceEffects = Object.freeze({
@@ -23,4 +25,12 @@ export const voiceEffects = Object.freeze({
 });
 
 // Which finished sound a clip plays. Empty for the sound as it is in the file.
-export const soundVariant = (clip) => [clip.voice && 'clean', Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && clip.voiceEffect].filter(Boolean).join('-');
+export const soundVariant = (clip) => [clip.voice && 'clean', Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && clip.voiceEffect,
+  toneCode(clip.tone)].filter(Boolean).join('-');
+// These names become names of files, so only real ones pass.
+export function isSoundVariant(variant) {
+  if (typeof variant !== 'string' || !variant) return false;
+  const parts = variant.split('-');
+  for (const fits of [(part) => part === 'clean', (part) => Object.hasOwn(voiceEffects, part), isToneCode]) if (parts.length && fits(parts[0])) parts.shift();
+  return !parts.length;
+}

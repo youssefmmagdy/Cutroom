@@ -200,9 +200,9 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
         if (isFrozen(clip) || clip.muted || track.muted || !asset.hasAudio) continue;
         loudness[asset.name] = found.loudness;
         speech.push(...found.speech.filter((part) => part.end > clip.in && part.start < clip.out).map((part) =>
-          [place(Math.max(clip.in, part.start)), place(Math.min(clip.out, part.end)), part.level]));
+          [place(Math.max(clip.in, part.start)), place(Math.min(clip.out, part.end)), part.level, clip.id]));
       }
-      return { times: 'seconds on the finished timeline', loudness_lufs_of_sources: loudness, speech_columns: ['start', 'end', 'level_db'],
+      return { times: 'seconds on the finished timeline', loudness_lufs_of_sources: loudness, speech_columns: ['start', 'end', 'level_db', 'item'],
         speech: speech.filter(([start, end]) => inside(start, end)).sort((a, b) => a[0] - b[0]),
         cuts: [...new Set(cuts)].filter((time) => time > 0 && inside(time)).sort((a, b) => a - b) };
     },

@@ -168,9 +168,9 @@ export function keyTimes(clip, names) {
 
 export const keysAt = (clip, source) => Object.keys(clip.keys ?? {}).filter((name) => clip.keys[name].some(({ time }) => sameMoment(time, source)));
 
-export function moveKeys(clip, from, to) {
+export function moveKeys(clip, from, to, names) {
   return withKeys(clip, Object.fromEntries(Object.entries(clip.keys ?? {}).map(([name, points]) => {
-    if (!points.some(({ time }) => sameMoment(time, from))) return [name, points];
+    if (names && !names.includes(name) || !points.some(({ time }) => sameMoment(time, from))) return [name, points];
     return [name, points.filter(({ time }) => sameMoment(time, from) || !sameMoment(time, to)).map((point) => sameMoment(point.time, from) ? { ...point, time: roundTime(to) } : point).sort((a, b) => a.time - b.time)];
   })));
 }

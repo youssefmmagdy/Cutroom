@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('cutroom', {
   shape: (key) => ipcRenderer.invoke('media:shape', key),
   fonts: () => ipcRenderer.invoke('fonts:list'),
   artwork: (id) => ipcRenderer.invoke('media:artwork', id),
+  speech: (id) => ipcRenderer.invoke('media:speech', id),
+  measureSound: (project) => ipcRenderer.invoke('sound:measure', project),
   voice: (id, variant) => ipcRenderer.invoke('media:voice', id, variant),
   work: (id, from, to, work) => ipcRenderer.invoke('media:work', id, from, to, work),
   voices: () => ipcRenderer.invoke('speech:voices'),

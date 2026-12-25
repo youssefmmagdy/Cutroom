@@ -6,6 +6,7 @@ const path = require('node:path');
 const { retimeAudio } = require('./retime-audio.cjs');
 const { valueAt } = require('../renderer/keyframes.js');
 const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = require('../renderer/project-model.js');
+const { isToneCode, toneFilters } = require('../renderer/sound-mix.js');
 const { soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
 const mediaDirectory = process.resourcesPath && __dirname.includes('app.asar')
@@ -196,20 +197,32 @@ async function noiseLevel(asset) {
 const voiceFile = (asset, variant) => variant === 'clean' ? asset.voice : asset.voice.replace(/\.m4a$/, `-${variant}.m4a`);
 const voiceWork = new Map();
 
+// Every try with the equalizer leaves a file. Only the newest forty of a source stay; the others are made again when needed.
+async function forgetTones(asset) {
+  const [folder, start] = [path.dirname(asset.voice), path.basename(asset.voice, '.m4a')];
+  const files = (await fs.readdir(folder)).filter((name) => name.startsWith(start) && /-t\d{14}\.m4a$/.test(name));
+  if (files.length <= 40) return;
+  const dated = await Promise.all(files.map(async (name) => ({ file: path.join(folder, name), time: (await fs.stat(path.join(folder, name))).mtimeMs })));
+  await Promise.allSettled(dated.sort((a, b) => b.time - a.time).slice(40).map(({ file }) => fs.rm(file, { force: true })));
+}
+
 async function finishedVoice(asset, variant) {
   const file = voiceFile(asset, variant);
   if (await cached(file)) return file;
   if (!voiceWork.has(file)) voiceWork.set(file, (async () => {
-    const [first, second] = variant.split('-');
-    const effect = first === 'clean' ? second : first;
-    if (effect && !Object.hasOwn(voiceEffects, effect)) throw new Error('This voice effect does not exist.');
-    const cleaned = first === 'clean' && effect ? await finishedVoice(asset, 'clean') : null;
+    // Each step works on the file of the steps before it: cleaned, then an effect, then the tone.
+    const parts = variant.split('-');
+    const step = parts.pop();
+    if (step !== 'clean' && !isToneCode(step) && !Object.hasOwn(voiceEffects, step)) throw new Error('This voice effect does not exist.');
+    const cleaned = parts.length ? await finishedVoice(asset, parts.join('-')) : null;
     const temp = `${file}.${randomUUID()}.m4a`;
-    const filters = effect ? `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,${voiceEffects[effect][1]}` : voiceFilters(await noiseLevel(asset));
+    const filters = step === 'clean' ? voiceFilters(await noiseLevel(asset))
+      : `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,${isToneCode(step) ? toneFilters(step) : voiceEffects[step][1]}`;
     try {
       await run(ffmpeg, [...base, ...workload, ...inputs, '-i', cleaned ?? asset.file, '-map', `0:${cleaned ? 0 : asset.audioIndex}`, '-vn', '-ac', '2',
         '-af', filters, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', temp], { quiet: true });
       await fs.rename(temp, file);
+      if (isToneCode(step)) await forgetTones(asset);
     } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
   })().finally(() => voiceWork.delete(file)));
   await voiceWork.get(file);
@@ -306,28 +319,31 @@ async function filmstrip(asset, cache) {
   } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
 }
 
+// The loudest moment of every hundredth of a second, from 0 to 255.
+const peakRate = 100;
+const peakSamples = 80;
 async function waveform(asset, cache) {
-  if (!asset.hasAudio) return [];
-  const file = path.join(cache, `${asset.fingerprint}-wave.json`);
-  if (await cached(file)) return JSON.parse(await fs.readFile(file, 'utf8'));
-  const peaks = new Float32Array(600);
+  if (!asset.hasAudio) return new Uint8Array();
+  const file = path.join(cache, `${asset.fingerprint}-peaks.bin`);
+  if (await cached(file)) return new Uint8Array(await fs.readFile(file));
+  const peaks = new Uint8Array(Math.max(1, Math.ceil(asset.duration * peakRate)));
   let position = 0;
   let remainder = Buffer.alloc(0);
   await run(ffmpeg, [...base, ...workload, ...inputs, '-i', asset.file, '-map', `0:${asset.audioIndex}`,
-    '-vn', '-ac', '1', '-ar', '2000', '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'], {
+    '-vn', '-ac', '1', '-ar', String(peakRate * peakSamples), '-c:a', 'pcm_s16le', '-f', 's16le', 'pipe:1'], {
     onOutput(data) {
       const buffer = remainder.length ? Buffer.concat([remainder, data]) : data;
       const length = buffer.length - buffer.length % 2;
       for (let offset = 0; offset < length; offset += 2) {
-        const bucket = Math.min(peaks.length - 1, Math.floor(position++ / (asset.duration * 2000) * peaks.length));
-        peaks[bucket] = Math.max(peaks[bucket], Math.abs(buffer.readInt16LE(offset) / 32768));
+        const bucket = Math.min(peaks.length - 1, Math.floor(position++ / peakSamples));
+        const value = Math.min(255, Math.abs(buffer.readInt16LE(offset)) >> 7);
+        if (value > peaks[bucket]) peaks[bucket] = value;
       }
       remainder = buffer.subarray(length);
     }
   });
-  const values = Array.from(peaks, (value) => Number(value.toFixed(3)));
-  await fs.writeFile(file, JSON.stringify(values));
-  return values;
+  await fs.writeFile(file, peaks);
+  return peaks;
 }
 
 function progressReader(advance) {
@@ -393,6 +409,8 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
     await fs.rm(raw, { force: true });
     curved.set(clip, file);
   }
+  // Sound that starts or stops in the middle of a wave clicks. A few thousandths of a second of fade take that away.
+  const edge = 0.004;
   // Volume that changes is a sound of its own, which the clip is multiplied with.
   const levels = new Map();
   for (const clip of stems.filter((stem) => stem.keys?.volume)) {
@@ -411,10 +429,11 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
       const samples = Math.round(clipLength(clip) * 48000);
       const delay = Math.round(clip.start * 48000);
       const fades = clipFades(clip);
-      const fadeIn = Math.round(fades.fadeIn * 48000);
-      const fadeOut = Math.min(samples - fadeIn, Math.round(fades.fadeOut * 48000));
+      const least = (side) => clip.smooth?.[side] ? Math.min(edge, clipLength(clip) / 4) : 0;
+      const fadeIn = Math.round(Math.max(least('in'), fades.fadeIn) * 48000);
+      const fadeOut = Math.min(samples - fadeIn, Math.round(Math.max(least('out'), fades.fadeOut) * 48000));
       const filters = ['asetpts=PTS-STARTPTS', 'aresample=48000', stereo, ...(curved.has(clip) ? [] : tempoFilters(clip)),
-        `volume=${levels.has(clip) ? 1 : clip.volume}`, 'apad', `atrim=end_sample=${samples}`,
+        `volume=${(levels.has(clip) ? 1 : clip.volume) * (clip.loud ?? 1)}`, 'apad', `atrim=end_sample=${samples}`,
         ...(fadeIn > 0 ? [`afade=t=in:ns=${fadeIn}`] : []),
         ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), `adelay=${delay}S:all=1`];
       const ready = curved.get(clip);

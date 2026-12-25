@@ -226,7 +226,7 @@ async function loudness(file, filters, signal) {
 async function loudnessFilters(file, target, signal) {
   const peaks = 'alimiter=limit=0.82:attack=3:release=80:level=0:latency=1';
   const measured = await loudness(file, [], signal);
-  if (!Number.isFinite(measured) || measured < -50) return [limiter];
+  if (!Number.isFinite(measured) || measured < -50) return { filters: [limiter], measured: Number.isFinite(measured) ? measured : null, gain: 0 };
   let gain = Math.min(30, target - measured);
   // The limiter takes a little loudness away, so measure with it and make up for that.
   for (let pass = 0; pass < 2; pass++) {
@@ -234,7 +234,7 @@ async function loudnessFilters(file, target, signal) {
     if (!Number.isFinite(missing) || Math.abs(missing) < 0.2) break;
     gain = Math.min(30, gain + Math.min(6, missing));
   }
-  return [`volume=${gain.toFixed(2)}dB`, peaks];
+  return { filters: [`volume=${gain.toFixed(2)}dB`, peaks], measured, gain };
 }
 
 // The range is a part of the timeline, in seconds. The frames of a partial export are the same ones as in the whole video.
@@ -254,7 +254,17 @@ async function soundOf({ project, assets, staging, duration, from, length, loudn
     await run(ffmpeg, [...base, '-ss', from.toFixed(6), '-t', length.toFixed(6), '-i', mixed, '-c:a', 'pcm_f32le', '-rf64', 'auto', part], { signal });
     mixed = part;
   }
-  return { mixed, filters: loudnessTarget ? await loudnessFilters(mixed, loudnessTarget, signal) : [limiter] };
+  return { mixed, ...(loudnessTarget ? await loudnessFilters(mixed, loudnessTarget, signal) : { filters: [limiter] }) };
+}
+
+// How loud the timeline is, and how much louder or quieter the export makes it. The preview uses the same gain.
+async function measureSound({ assets, loudnessTarget, signal, ...project }) {
+  const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
+  const { duration } = evaluate(project);
+  try {
+    const { mixed, measured = null, gain = 0 } = await soundOf({ project, assets, staging, duration, from: 0, length: duration, loudnessTarget, signal });
+    return { sound: Boolean(mixed), measured, gain };
+  } finally { await fs.rm(staging, { recursive: true, force: true }).catch(() => {}); }
 }
 
 const soundFormats = { wav: ['-c:a', 'pcm_s24le', '-rf64', 'auto'], mp3: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'] };
@@ -339,4 +349,4 @@ async function renderStill({ assets, time, size = 'source', fps = 30, quality = 
 // Draws an SVG as a transparent PNG. As an image it can run no scripts and load no files.
 const renderGraphic = async (request) => (await drawText(request, 'drawGraphic')).png;
 
-module.exports = { closePages, renderGraphic, renderMovie, renderStill, serveRender };
+module.exports = { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender };

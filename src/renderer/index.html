@@ -216,6 +216,15 @@
                 <span id="canvas-color-row"><input id="canvas-color" type="color" aria-label="Background color"></span></label>
             </div>
           </div>
+          <div class="mixer-picker">
+            <button type="button" class="mixer-button" id="mixer-open" aria-expanded="false" aria-controls="mixer" aria-label="Mixer" title="Mixer: track volumes, levels and loudness"><i data-icon="sliders"></i><span class="level-meter" id="master-meter"><b></b></span></button>
+            <div class="popup mixer" id="mixer" role="group" aria-label="Mixer" hidden>
+              <strong>Mixer</strong>
+              <div id="mixer-tracks"></div>
+              <label class="check-setting"><input id="mixer-like-export" type="checkbox"> Play as loud as the export</label>
+              <p class="setting-note" id="mixer-loudness" role="status"></p>
+            </div>
+          </div>
           <button class="icon-button" id="preview-audio" aria-label="Mute preview" title="Mute preview"><i data-icon="volume"></i></button>
           <button class="icon-button" id="save-cover" aria-label="Save this frame as an image" title="Save this frame as a cover image"><i data-icon="image"></i></button>
           <button class="icon-button" id="fullscreen" aria-label="Full screen preview" title="Full screen preview"><i data-icon="expand"></i></button>
@@ -313,6 +322,20 @@
           </div>
           <label class="check-setting" id="voice-control" title="Less hum and hiss, and an even level. For speech, not for music"><input id="clean-voice" type="checkbox"> Clean up voice</label>
           <label class="voice-effect-row" id="voice-effect-row">Sound effect <select id="voice-effect"></select></label>
+          <fieldset class="tone-settings" id="tone-settings">
+            <legend>Tone</legend>
+            <div id="tone-sliders"></div>
+            <button type="button" class="button secondary" id="tone-reset">Reset the tone</button>
+          </fieldset>
+          <div class="lower-row" id="lower-row">
+            <strong>Lower under speech</strong>
+            <p class="setting-note">For music: it gets quieter while somebody speaks in another clip.</p>
+            <div class="clip-fields">
+              <label>Down to (%) <input id="lower-to" type="number" min="0" max="100" step="5" value="25"></label>
+              <label>Fade (s) <input id="lower-fade" type="number" min=".05" max="3" step=".05" value="0.3"></label>
+            </div>
+            <button type="button" class="button secondary" id="lower-music">Lower it under speech</button>
+          </div>
           <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
           <button type="button" class="button secondary" id="mark-beats" title="Put a small marker on every beat of this music. Clips snap to markers">Mark the beats</button>
         </section>
@@ -907,5 +930,6 @@
       </div>
     </form>
   </dialog>
+  <div class="drag-tip" id="drag-tip" hidden></div>
 </body>
 </html>

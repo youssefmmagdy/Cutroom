@@ -8,6 +8,7 @@ const { cleanGrade } = require('../renderer/color-grade.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { sounds } = require('../renderer/sound-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
+const { cleanTone } = require('../renderer/sound-mix.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
 const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
@@ -96,6 +97,7 @@ function validatedProject(project, registry) {
     if (clip.preservePitch === false) result.preservePitch = false;
     if (clip.voice === true && asset.hasAudio) result.voice = true;
     if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
+    if (asset.hasAudio && cleanTone(clip.tone)) result.tone = cleanTone(clip.tone);
     // Version 1.12 kept only reversed clips.
     const origin = clip.source ?? clip.reversed;
     const work = cleanWork(clip.reversed ? { reverse: true } : clip.work);
@@ -141,7 +143,8 @@ function validatedProject(project, registry) {
     if (!main && clips.some((clip) => !roomFor(clips, clip))) throw new Error('Clips on the same track overlap.');
     return { id: track.id, kind: track.kind, name: String(track.name || (main ? 'Main video' : track.kind)).slice(0, 60),
       locked: Boolean(track.locked), hidden: track.kind !== 'audio' && Boolean(track.hidden),
-      muted: !isLayerKind(track.kind) && Boolean(track.muted), clips };
+      muted: !isLayerKind(track.kind) && Boolean(track.muted),
+      ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), clips };
   });
   const config = project.canvas ?? defaultCanvas;
   const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';

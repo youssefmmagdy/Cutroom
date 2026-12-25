@@ -53,16 +53,21 @@ function cutFrames(changes) {
   });
 }
 
+async function findSpeech(asset, signal) {
+  const levels = [];
+  await read([...inputs, '-i', asset.file, '-vn', '-af', `highpass=f=250,lowpass=f=4000,aresample=${rate}`, '-ac', '1', '-f', 's16le'], rate * step * 2, (block) => {
+    let sum = 0;
+    for (let at = 0; at < block.length; at += 2) sum += block.readInt16LE(at) ** 2;
+    levels.push(10 * Math.log10(sum / (block.length / 2) / 32768 ** 2 + 1e-12));
+  }, signal);
+  return speechRuns(levels);
+}
+
 async function analyzeFile(asset, signal) {
   const result = { speech: [], cuts: [], loudness: null };
   const work = [];
   if (asset.hasAudio) {
-    const levels = [];
-    work.push(read([...inputs, '-i', asset.file, '-vn', '-af', `highpass=f=250,lowpass=f=4000,aresample=${rate}`, '-ac', '1', '-f', 's16le'], rate * step * 2, (block) => {
-      let sum = 0;
-      for (let at = 0; at < block.length; at += 2) sum += block.readInt16LE(at) ** 2;
-      levels.push(10 * Math.log10(sum / (block.length / 2) / 32768 ** 2 + 1e-12));
-    }, signal).then(() => { result.speech = speechRuns(levels); }));
+    work.push(findSpeech(asset, signal).then((runs) => { result.speech = runs; }));
     let report = '';
     work.push(run(ffmpeg, ['-hide_banner', '-nostdin', ...inputs, '-i', asset.file, '-vn', '-af', 'ebur128=framelog=quiet', '-f', 'null', '-'],
       { signal, onDiagnostic: (data) => { report = (report + data).slice(-4000); } }).then(() => {
@@ -90,4 +95,4 @@ async function analyzeFile(asset, signal) {
   return result;
 }
 
-module.exports = { analyzeFile };
+module.exports = { analyzeFile, findSpeech };

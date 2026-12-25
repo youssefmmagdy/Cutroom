@@ -123,6 +123,16 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - The dotted line in the preview is the path of a movement. Its small points are equal steps of time, so it goes slowly where they are close together. Click a diamond on the path to go to that moment.
 - Projects made with an older version keep their movements. Cutroom keeps a copy of the old project file, because older versions cannot open the new one.
 
+## Sound
+
+- **Volume line:** select a clip with sound and drag the white line on it up or down. Double-click the line for a point, then drag the points: the volume moves from one to the next. Double-click a point or press **Delete** to remove it. The line gives quiet volumes more room, because music under speech lives there.
+- **Lower under speech:** select the music and press **Lower it under speech** under **Clip audio**. Cutroom listens to the other clips and makes the music quieter while somebody speaks. The result is ordinary points that you can move or remove. It cannot tell speech from other loud sounds in your videos, such as wind, so listen to the result.
+- **Mixer:** the button beside the level meter, under the preview, has a volume for every track, a meter for each, and the loudness of the whole project. **Play as loud as the export** raises or lowers the preview by the same amount as the export, so the two sound alike.
+- **Tone** has five bands from bass to air. **More even** brings quiet parts up and loud parts down. **Softer S** takes the sharpness out of S and T sounds. Double-click a slider to put it back.
+- **Clean up voice** lowers hum and hiss and evens the level. Use it for speech, not for music.
+- The waves on the timeline show a hundred moments of every second. Zoom in to cut between two words.
+- In the export, a sound that starts or stops at a cut gets a fade of four thousandths of a second, so it does not click.
+
 ## Text, transitions, and adjustments
 
 - Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**.
@@ -137,7 +147,6 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - The **Zoom** effect moves in on a point you drag in the preview. At its end it zooms back out the same way. Set how strong it is and how long each way takes. **Zoom back** at 0 keeps the zoom until the end.
 - **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part.
 - **Sound effect**, under **Clip audio**, changes a voice: deep, high, robot, telephone, echo, and more. **Even volume** and **Clearer speech** help quiet recordings.
-- **Clean up voice**, under **Clip audio**, lowers hum and hiss and evens the level. Use it for speech, not for music.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
 - **Audio** has 74 built-in sound effects and 20 music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.

@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
-import { highestValue, keyTimes, sameMoment, valueNow } from './keyframes.js';
+import { easeAt, highestValue, keyTimes, sameMoment, valueNow } from './keyframes.js';
+import { heightOf, volumeAt } from './sound-mix.js';
 import { captionRows, clipFades, clipLength, clipSpeed, clipStep, elapsedAt, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, roomFor, sourceAfter, sourceLimit, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
@@ -43,24 +44,51 @@ function node(tag, classes) {
   return element;
 }
 
-function drawWave(canvas, peaks, clip, asset, width, selected, independent) {
-  if (!peaks.length || width < 2) return;
-  const pixels = Math.min(3200, Math.round(width * devicePixelRatio));
-  if (pixels < 1) return;
+// The loudest moment of a source, once for each list of peaks.
+const loudest = new WeakMap();
+// Draws the part of a wave between `from` and `to`, in pixels of the clip. There are a hundred values for each second.
+function drawWave({ canvas, peaks, clip, asset, width, selected, independent }, from, to) {
+  const pixels = Math.round((to - from) * devicePixelRatio);
+  canvas.style.left = `${from}px`;
+  canvas.style.width = `${to - from}px`;
+  if (!peaks.length || width < 2 || pixels < 1) return;
+  if (!loudest.has(peaks)) loudest.set(peaks, peaks.reduce((max, value) => Math.max(max, value), 8));
   canvas.width = pixels;
-  canvas.height = (independent ? 22 : 19) * devicePixelRatio;
+  canvas.height = Math.round((independent ? 28 : 19) * devicePixelRatio);
   const ctx = canvas.getContext('2d');
-  const height = canvas.height;
-  const step = Math.max(1, Math.round(2.5 * devicePixelRatio));
+  const { height } = canvas;
+  const step = Math.max(1, Math.round(2 * devicePixelRatio));
   const length = clipLength(clip);
-  const peak = peaks.reduce((max, value) => Math.max(max, value), 0.03);
+  const perSecond = peaks.length / asset.duration;
+  const place = (x) => sourceAfter(clip, Math.min(length, (from + x / devicePixelRatio) / width * length));
   ctx.fillStyle = independent ? '#7bc5d1' : selected ? '#a9c784' : '#819e71';
-  for (let x = 0; x < pixels; x += step) {
-    const time = sourceAfter(clip, x / pixels * length);
-    const value = peaks[Math.min(peaks.length - 1, Math.floor(time / asset.duration * peaks.length))];
-    const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.8, value / peak * height * 0.78 * valueNow(clip, 'volume', time)));
-    ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - 1), amplitude);
+  // Bars start at steps of the clip, so they stay where they are while the timeline scrolls.
+  for (let x = -(Math.round(from * devicePixelRatio) % step), time = place(x); x < pixels; x += step) {
+    const next = place(x + step);
+    let value = 0;
+    const last = Math.min(peaks.length - 1, Math.max(Math.floor(time * perSecond), Math.ceil(next * perSecond) - 1));
+    for (let index = Math.max(0, Math.floor(time * perSecond)); index <= last; index++) value = Math.max(value, peaks[index]);
+    const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.96, value / loudest.get(peaks) * height * 0.8 * Math.sqrt(valueNow(clip, 'volume', time))));
+    ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - Math.max(1, Math.round(devicePixelRatio / 2))), amplitude);
+    time = next;
   }
+}
+
+// The line for the volume over a clip, with a point for each keyframe. `points` are [seconds of the clip, volume, ease].
+const linePad = 5;
+function volumeLine(clip, points, width, height) {
+  const length = clipLength(clip);
+  const across = (time) => time / length * width;
+  const up = (volume) => height - linePad - heightOf(volume) * (height - 2 * linePad);
+  let path = `M0 ${up(points[0][1]).toFixed(1)}`;
+  for (const [index, [time, volume, ease]] of points.entries()) {
+    path += `L${across(time).toFixed(1)} ${up(volume).toFixed(1)}`;
+    const next = points[index + 1];
+    if (!next || ease === undefined) continue;
+    for (let step = 1; step < 16; step++) path += `L${across(time + (next[0] - time) * step / 16).toFixed(1)} ${up(volume + (next[1] - volume) * easeAt(ease, step / 16)).toFixed(1)}`;
+    if (ease === 'hold') path += `L${across(next[0]).toFixed(1)} ${up(volume).toFixed(1)}`;
+  }
+  return { path: `${path}L${width.toFixed(1)} ${up(points.at(-1)[1]).toFixed(1)}`, across, up };
 }
 
 // Fills a clip with small frames from the part of the source it shows.
@@ -114,6 +142,8 @@ export function createTimeline(callbacks) {
   let wheelFrame;
   let wheelZoom = 0;
   let selectionFrame = 0;
+  let waves = [];
+  let lastPress;
 
   const xAt = (time) => origin + time * pixels;
   const timeAt = (clientX) => (clientX - content.getBoundingClientRect().left - origin) / pixels;
@@ -137,6 +167,18 @@ export function createTimeline(callbacks) {
       const left = xAt(time);
       if (left > scroller.scrollLeft + viewportWidth() - 22) setScrollLeft(left - 65);
       else if (left < scroller.scrollLeft) setScrollLeft(left - 45);
+    }
+  }
+
+  // Waves are drawn for the part on screen and a little around it. Scrolling further draws the next part.
+  function paintWaves() {
+    const [from, to] = [scroller.scrollLeft, scroller.scrollLeft + viewportWidth()];
+    const room = Math.max(300, (to - from) / 2);
+    for (const wave of waves) {
+      const [left, right] = [Math.max(0, from - wave.left), Math.min(wave.width, to - wave.left)];
+      if (right <= left || wave.drawn && wave.drawn[0] <= left && wave.drawn[1] >= right) continue;
+      wave.drawn = [Math.max(0, Math.floor(left - room)), Math.min(wave.width, Math.ceil(right + room))];
+      drawWave(wave, ...wave.drawn);
     }
   }
 
@@ -225,10 +267,13 @@ export function createTimeline(callbacks) {
       block.append(filmstrip);
     }
     if (asset?.hasAudio && !isFrozen(clip)) {
-      const canvas = node('canvas', `clip-wave${clip.muted || track.muted ? ' muted' : ''}`);
-      canvas.title = clip.muted || track.muted ? 'Clip audio muted' : 'Clip audio waveform';
-      drawWave(canvas, artwork?.peaks || [], clip, asset, width, selected, independent);
-      block.append(canvas);
+      const holder = node('span', `clip-wave${clip.muted || track.muted ? ' muted' : ''}`);
+      holder.title = clip.muted || track.muted ? 'Clip audio muted' : 'Clip audio waveform';
+      const canvas = document.createElement('canvas');
+      holder.append(canvas);
+      waves.push({ canvas, peaks: artwork?.peaks || [], clip, asset, left: xAt(start), width, selected, independent });
+      block.append(holder);
+      if (selected && !clip.muted && !track.muted && !track.locked && !asset.missing) block.append(makeVolumeLine(clip, width, independent));
       if (!asset.missing && !track.locked) {
         for (const [edge, duration] of Object.entries(clipFades(clip))) {
           const handle = node('span', 'fade-handle');
@@ -241,7 +286,9 @@ export function createTimeline(callbacks) {
     }
     // A diamond for every moment with keyframes. Where they are too close together, zooming in shows them all.
     let last = -Infinity;
-    for (const time of clip.keys ? keyTimes(clip) : []) {
+    // Points of the volume are on their own line while the clip is selected.
+    const lined = block.querySelector('.volume-line');
+    for (const time of clip.keys ? keyTimes(clip, lined ? Object.keys(clip.keys).filter((name) => name !== 'volume') : undefined) : []) {
       if (time < clip.in - 0.002 || time > clip.out + 0.002) continue;
       const left = elapsedAt(clip, time) * pixels;
       if (left - last < 6) continue;
@@ -262,6 +309,25 @@ export function createTimeline(callbacks) {
       }
     }
     return block;
+  }
+
+  // The volume of a selected clip as a line: drag it up or down, double-click it for a point, drag the points.
+  const volumePoints = (clip) => clip.keys?.volume?.map(({ time, value, ease }) => [elapsedAt(clip, time), value, ease]) ?? [[0, clip.volume]];
+  function makeVolumeLine(clip, width, independent) {
+    const height = independent ? 28 : 62;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.classList.add('volume-line');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.style.height = `${height}px`;
+    paintVolumeLine(svg, clip, volumePoints(clip), width, height);
+    return svg;
+  }
+  function paintVolumeLine(svg, clip, points, width, height) {
+    const { path, across, up } = volumeLine(clip, points, width, height);
+    const percent = (value) => `${Math.round(value * 100)}%`;
+    svg.innerHTML = `<path class="shown" d="${path}"/><path class="grip" data-volume="line" d="${path}"><title>Volume${clip.keys?.volume ? '' : ` ${percent(clip.volume)}`}. Drag it up or down. Double-click for a point</title></path>${
+      clip.keys?.volume ? points.map(([time, value], index) => time < -0.002 || time > clipLength(clip) + 0.002 ? '' :
+        `<circle data-volume="${index}" class="${state.chosenKey?.id === clip.id && sameMoment(state.chosenKey.time, clip.keys.volume[index]?.time) ? 'chosen' : ''}" cx="${across(time).toFixed(1)}" cy="${up(value).toFixed(1)}" r="4.5"><title>${percent(value)}. Drag it. Double-click removes it</title></circle>`).join('') : ''}`;
   }
 
   function makeTrack(track, index) {
@@ -336,6 +402,7 @@ export function createTimeline(callbacks) {
     content.style.width = `${sheetWidth}px`;
     renderRuler();
     renderMarks();
+    waves = [];
     lanes.replaceChildren(...evaluated.map(({ track, items }) => {
       const lane = node('div', `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`);
       lane.dataset.lane = track.id;
@@ -363,6 +430,7 @@ export function createTimeline(callbacks) {
       }
       return lane;
     }));
+    paintWaves();
     renderCaptions(nextState);
     $('playhead').hidden = !duration;
     drawPlayhead(clamp(state.time, 0, duration));
@@ -689,6 +757,25 @@ export function createTimeline(callbacks) {
         block.style.top = `${clamp(top, 1, Math.max(1, captionLane.offsetHeight - block.offsetHeight - 2))}px`;
       }
     }
+    if (dragging.kind === 'volume' && (dragging.moved || Math.hypot(delta, event.clientY - dragging.clientY) > 2)) {
+      const { clip, start, svg, points, grabbed, box } = dragging;
+      if (!dragging.moved) callbacks.pause();
+      dragging.moved = true;
+      const height = box.height - 2 * linePad;
+      const rise = (dragging.clientY - event.clientY) / height;
+      const moved = (value) => { const next = volumeAt(heightOf(value) + rise); return Math.abs(next - 1) < 0.03 ? 1 : Math.round(next * 100) / 100; };
+      // A point moves alone. The line between two points takes both along, and without points the whole line moves.
+      const next = points.map(([time, value, ease], index) => [time, grabbed.includes(index) ? moved(value) : value, ease]);
+      if (dragging.point !== undefined) {
+        const index = dragging.point;
+        const free = start + points[index][0] + delta / pixels;
+        const step = clipStep(state.assets.get(clip.assetId)) / clipSpeed(clip);
+        next[index][0] = clamp(snapTime(free, clip.id) - start, index ? points[index - 1][0] + step : 0, index < points.length - 1 ? points[index + 1][0] - step : clipLength(clip));
+      }
+      dragging.next = next;
+      paintVolumeLine(svg, clip, next, box.width, box.height);
+      callbacks.tip(`Volume ${Math.round(next[grabbed[0]][1] * 100)}%`, event);
+    }
     if (dragging.kind === 'key' && (dragging.moved || Math.abs(delta) > 2)) {
       const { clip, start, from, times } = dragging;
       if (!dragging.moved) callbacks.pause();
@@ -721,6 +808,7 @@ export function createTimeline(callbacks) {
     if (!dragging || event.pointerId !== dragging.pointerId) return;
     const gesture = dragging;
     dragging = null;
+    callbacks.tip('');
     clearDrop();
     letGo();
     if (gesture.kind === 'rectangle') { finishRectangle(gesture, event); return; }
@@ -730,6 +818,7 @@ export function createTimeline(callbacks) {
       if (gesture.kind === 'trim') callbacks.trim(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'caption-move') callbacks.moveCaption(gesture.cue.id, gesture.value);
       if (gesture.kind === 'caption') callbacks.trimCaption(gesture.cue.id, gesture.edge, gesture.value);
+      if (gesture.kind === 'volume' && gesture.next) callbacks.changeVolume(gesture.clip.id, gesture.next, gesture.point);
       if (gesture.kind === 'key' && gesture.value !== undefined) callbacks.moveKey(gesture.clip.id, gesture.from, gesture.value);
       if (gesture.kind === 'fade') callbacks.changeFade(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'move' && gesture.position) callbacks.moveClip(gesture.clip.id, gesture.position);
@@ -769,6 +858,32 @@ export function createTimeline(callbacks) {
     dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft, scrollTop: scroller.scrollTop, kind: 'scrub' };
     content.setPointerCapture(event.pointerId);
     const key = event.target.dataset.time;
+    const line = event.target.dataset.volume;
+    if (entry && line !== undefined) {
+      const svg = event.target.closest('svg');
+      const { width, height } = svg.getBoundingClientRect();
+      const points = volumePoints(entry.clip);
+      const at = timeAt(event.clientX) - entry.start;
+      // The blocks are made anew after a press, so a double-click is counted here.
+      const again = lastPress && lastPress.id === entry.clip.id && event.timeStamp - lastPress.time < 420 && Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) < 5;
+      lastPress = again ? undefined : { id: entry.clip.id, time: event.timeStamp, x: event.clientX, y: event.clientY };
+      if (again) {
+        dragging = null;
+        callbacks.toggleVolumePoint(entry.clip.id, clamp(at, 0, clipLength(entry.clip)), line === 'line' ? undefined : Number(line));
+        event.preventDefault();
+        return;
+      }
+      if (line === 'line') {
+        const after = points.findIndex(([time]) => time > at);
+        Object.assign(dragging, { grabbed: points.length === 1 || after === 0 ? [0] : after < 0 ? [points.length - 1] : [after - 1, after] });
+      } else {
+        Object.assign(dragging, { point: Number(line), grabbed: [Number(line)] });
+        callbacks.chooseKey(entry.clip.id, entry.clip.keys.volume[Number(line)].time, ['volume']);
+      }
+      Object.assign(dragging, { kind: 'volume', ...entry, svg: lanes.querySelector(`[data-clip="${entry.clip.id}"] .volume-line`), points, box: { width, height } });
+      event.preventDefault();
+      return;
+    }
     if (entry && key !== undefined && event.target.classList.contains('clip-key')) {
       const from = Number(key);
       callbacks.chooseKey(entry.clip.id, from);
@@ -893,6 +1008,7 @@ export function createTimeline(callbacks) {
   scroller.addEventListener('scroll', () => {
     if (scroller.scrollLeft !== programmaticScroll) browsing = true;
     renderRuler();
+    paintWaves();
     if (dragging?.kind === 'rectangle' && dragging.moved) paintRectangle(dragging);
   }, { passive: true });
   timeline.addEventListener('wheel', (event) => {

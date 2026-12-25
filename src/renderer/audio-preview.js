@@ -12,22 +12,49 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   let moving = false;
   let masterMuted = false;
   let mixer;
+  let master;
+  // What each track goes through: its volume, and a listener for the level meter.
+  const lanes = new Map();
+  const laneVolumes = new Map();
+  let loudness = 1;
 
-  // An audio element stops at 100%, so anything louder goes through a gain.
-  function setLevel(player, level) {
-    if (level > 1 && !player.gain) {
-      mixer ??= new AudioContext();
-      player.gain = mixer.createGain();
-      mixer.createMediaElementSource(player.element).connect(player.gain).connect(mixer.destination);
+  const listener = () => Object.assign(mixer.createAnalyser(), { fftSize: 2048 });
+  // Everything runs through one mixer: clip, track, then the gain of the export with a limiter, as the export does it.
+  function openMixer() {
+    if (mixer) return;
+    mixer = new AudioContext({ latencyHint: 'interactive' });
+    const input = mixer.createGain();
+    const limiter = new DynamicsCompressorNode(mixer, { threshold: -2, knee: 0, ratio: 20, attack: 0.003, release: 0.08 });
+    // The browser's limiter adds loudness of its own: 0.6 of what it takes from a full signal. This takes it back.
+    const level = (-2 + 2 / 20) * 0.6;
+    const back = new GainNode(mixer, { gain: 10 ** (level / 20) });
+    const meter = listener();
+    input.gain.value = loudness;
+    input.connect(limiter).connect(back).connect(meter).connect(mixer.destination);
+    master = { input, meter };
+  }
+  function lane(id) {
+    if (!lanes.has(id)) {
+      const gain = mixer.createGain();
+      const meter = listener();
+      gain.gain.value = laneVolumes.get(id) ?? 1;
+      gain.connect(meter).connect(master.input);
+      lanes.set(id, { gain, meter });
     }
-    if (player.gain) player.gain.gain.value = Math.max(1, level);
-    if (level > 1 && mixer.state === 'suspended' && moving) mixer.resume();
-    player.element.volume = Math.min(1, level);
+    return lanes.get(id);
+  }
+  // A value that jumps would click, so it takes a few thousandths of a second.
+  const turn = (param, value) => moving && mixer.state === 'running' ? param.setTargetAtTime(value, mixer.currentTime, 0.004) : (param.cancelScheduledValues(0), param.value = value);
+  function setLevel(player, level) {
+    if (player.level === level) return;
+    player.level = level;
+    turn(player.gain.gain, level);
   }
 
   function release(player) {
     player.element.pause();
-    player.gain?.disconnect();
+    player.source.disconnect();
+    player.gain.disconnect();
     player.element.remove();
     player.element.removeAttribute('src');
     player.element.load();
@@ -41,8 +68,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     const early = position < entry.start ? rollIn(entry) : 0;
     const running = moving && position >= entry.start - early && position < entry.end;
     if (!running) element.pause();
-    element.muted = masterMuted || entry.clip.muted || !inside;
-    setLevel(player, (player.volume ?? valueNow(entry.clip, 'volume', sourceAt(entry, position))) * audioGain(entry.clip, position - entry.start));
+    setLevel(player, masterMuted || entry.clip.muted || !inside ? 0 : (player.volume ?? valueNow(entry.clip, 'volume', sourceAt(entry, position))) * audioGain(entry.clip, position - entry.start));
     if (element.readyState < HTMLMediaElement.HAVE_METADATA) return;
     const target = early ? sourceAfter(entry.clip, -Math.min(early, entry.start - position)) : Math.max(entry.clip.in, sourceAt(entry, position));
     const speed = speedAt(entry.clip, target);
@@ -89,7 +115,7 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
   }
 
   // The other half of a split goes on with the player that is already running, without a gap.
-  const alike = (a, b) => continues(a, b) && soundVariant(a.clip) === soundVariant(b.clip) && (a.clip.preservePitch !== false) === (b.clip.preservePitch !== false);
+  const alike = (a, b) => continues(a, b) && a.clip.trackId === b.clip.trackId && soundVariant(a.clip) === soundVariant(b.clip) && (a.clip.preservePitch !== false) === (b.clip.preservePitch !== false);
   function takeOver(entry) {
     const donor = entries.find((other) => players.has(other.clip.id) && (position >= other.end || position < other.start) && (alike(other, entry) || alike(entry, other)));
     if (!donor) return;
@@ -103,11 +129,12 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
 
   function prepare(entry, asset) {
     const element = document.createElement('audio');
-    const player = { element, entry, usingProxy: false };
+    openMixer();
+    const player = { element, entry, usingProxy: false, source: mixer.createMediaElementSource(element), gain: new GainNode(mixer, { gain: 0 }), level: 0 };
+    player.source.connect(player.gain).connect(lane(entry.clip.trackId).gain);
     players.set(entry.clip.id, player);
     element.preload = 'auto';
     element.crossOrigin = 'anonymous';
-    element.volume = Math.min(1, entry.clip.volume);
     element.playbackRate = clipSpeed(entry.clip);
     element.preservesPitch = entry.clip.preservePitch !== false;
     element.addEventListener('loadedmetadata', () => {
@@ -136,11 +163,15 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
       for (const player of players.values()) release(player);
       entries = nextEntries;
       assets = nextAssets;
+      laneVolumes.clear();
+      for (const { clip } of entries) laneVolumes.set(clip.trackId, clip.loud ?? 1);
+      for (const [id, { gain }] of lanes) gain.gain.value = laneVolumes.get(id) ?? 1;
     },
     update(time, playing, muted, seek = false) {
       position = time;
       moving = playing;
       masterMuted = muted;
+      if (playing && mixer?.state === 'suspended') mixer.resume();
       const needed = new Set();
       for (const entry of entries) {
         if (time >= entry.end || time + readyAhead < entry.start) continue;
@@ -159,12 +190,28 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
       const player = players.get(id);
       if (player) {
         player.volume = value;
-        setLevel(player, value * audioGain(player.entry.clip, position - player.entry.start));
+        if (!masterMuted) setLevel(player, value * audioGain(player.entry.clip, position - player.entry.start));
       }
+    },
+    setTrackVolume(id, value) {
+      laneVolumes.set(id, value);
+      if (lanes.has(id)) lanes.get(id).gain.gain.value = value;
+    },
+    // How much louder the export makes everything, in decibels.
+    setLoudness(decibels) {
+      loudness = 10 ** (decibels / 20);
+      if (master) master.input.gain.value = loudness;
+    },
+    // The loudest sample of the last moment, for the meters.
+    levels() {
+      const samples = new Float32Array(2048);
+      const peak = ({ meter }) => { meter.getFloatTimeDomainData(samples); return samples.reduce((most, value) => Math.max(most, Math.abs(value)), 0); };
+      const awake = master && moving;
+      return { playing: moving, master: awake ? peak(master) : 0, tracks: new Map(awake ? [...lanes].map(([id, item]) => [id, peak(item)]) : []) };
     },
     setMuted(muted) {
       masterMuted = muted;
-      for (const { element, entry } of players.values()) element.muted = muted || entry.clip.muted || position < entry.start || position >= entry.end;
+      for (const player of players.values()) sync(player);
     },
     pause() {
       moving = false;

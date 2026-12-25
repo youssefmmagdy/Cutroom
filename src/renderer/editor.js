@@ -16,6 +16,8 @@ import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys
 import { createKeyframePanel } from './keyframe-panel.js';
 import { createTitleEditor } from './title-editor.js';
 import { soundVariant, voiceEffects } from './voice-effects.js';
+import { bandLimit, cleanTone, lowerUnder, speechOnTimeline, toneBands, toneTools } from './sound-mix.js';
+import { createMixer } from './mixer.js';
 import { createVoiceRecorder } from './voice-recorder.js';
 import { createSpeedCurve } from './speed-curve.js';
 import { matchGrid } from './color-grade.js';
@@ -158,7 +160,7 @@ let dragItem = null;
 document.addEventListener('dragend', () => { dragItem = null; });
 
 const timeline = createTimeline({
-  state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey,
+  state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey, changeVolume, toggleVolumePoint, tip: showTip,
   openCaption: openTimelineCaption, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem, simulate,
   restorePreview: () => { seek(time); renderInspector(); },
   removeMarker: (at) => setMarkers((project.markers ?? []).filter((mark) => mark.time !== at))
@@ -709,6 +711,10 @@ function renderInspector() {
   $('voice-effect-row').hidden = $('mark-beats').hidden = !asset?.hasAudio;
   $('voice-effect').value = clip.voiceEffect ?? '';
   $('voice-effect').disabled = $('clean-voice').disabled;
+  $('tone-settings').hidden = $('lower-row').hidden = !asset?.hasAudio;
+  $('tone-settings').disabled = $('clean-voice').disabled;
+  if (!$('tone-sliders').querySelector(':active')) paintTone(clip.tone ?? {});
+  $('lower-music').disabled = $('clean-voice').disabled;
   $('mark-beats').disabled = asset?.missing || cleaning;
   $('detach-audio').hidden = independent || !asset?.hasAudio;
   $('detach-audio').disabled = asset?.missing || track.locked || clip.muted;
@@ -806,6 +812,8 @@ function bothWays(clip, values) {
   return { ...clip, keys: { ...clip.keys, [other]: clip.keys[one].map(({ time: at }) => ({ time: at, value: valueNow(clip, other, at) })) } };
 }
 
+const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash,
+  setTrack: (id, change) => commit({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, ...change } : track) }) });
 const keyframePanel = createKeyframePanel({ getEntry: () => captionPanel.opened ? undefined : currentEntry(), getTime: () => time, sourceOf: keyframeTime, seek,
   flash, change: (clip, next) => replaceClip(clip, { keys: undefined, ...next }), show: showValue });
 // Shows the value of a property in its field, without changing anything.
@@ -962,6 +970,7 @@ function refresh() {
   $('text-stage').style.height = `${height}px`;
   fitText();
   audioPreview.setTimeline(audioStems(allEntries, assets).map(timedEntry), assets);
+  mixer.projectChanged();
   visuals = evaluated.visuals;
   picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, transitionWindows(project, assets), background, evaluated.titles);
   titleEditor.setTimeline(evaluated.titles);
@@ -2142,7 +2151,7 @@ function copyClips() {
 
 // The look of a clip without its place, its length and its source.
 let copiedLook;
-const lookKeys = { title: ['appearance'], layer: ['intensity', 'zoom', 'color', 'grade'], sound: ['volume', 'fadeIn', 'fadeOut', 'voice', 'voiceEffect'], picture: ['color', 'grade', 'transform', 'mask', 'blend', 'key', 'motionIn', 'motionOut', 'motionLoop', 'motionBlur'] };
+const lookKeys = { title: ['appearance'], layer: ['intensity', 'zoom', 'color', 'grade'], sound: ['volume', 'fadeIn', 'fadeOut', 'voice', 'voiceEffect', 'tone'], picture: ['color', 'grade', 'transform', 'mask', 'blend', 'key', 'motionIn', 'motionOut', 'motionLoop', 'motionBlur'] };
 const lookKind = (kind) => isLayerKind(kind) ? 'layer' : kind;
 const looksOf = (kind) => kind === 'video' ? [...lookKeys.picture, ...lookKeys.sound] : kind === 'audio' ? lookKeys.sound : lookKeys[lookKind(kind)];
 
@@ -2496,6 +2505,7 @@ function syncMotion(now) {
 
 function setPlaying(value) {
   playing = value;
+  if (value) mixer.playing();
   setIcon($('play'), value ? 'pause' : 'play');
   title($('play'), value ? 'Pause' : 'Play', value ? 'Pause (Space)' : 'Play (Space)');
 }
@@ -3404,12 +3414,40 @@ $('picture-settings').addEventListener('change', (event) => {
   if (value !== undefined) editPictureTransform(entry, { [key]: value });
   renderInspector();
 });
+// A short note beside the pointer while something is dragged.
+function showTip(text, event) {
+  const tip = $('drag-tip');
+  tip.hidden = !text;
+  tip.textContent = text;
+  if (event) Object.assign(tip.style, { left: `${Math.min(event.clientX + 12, innerWidth - 90)}px`, top: `${event.clientY - 30}px` });
+}
+// The volume line of a clip after a drag. The points are [seconds of the clip, volume].
+function changeVolume(id, points, moved) {
+  const entry = findEntry(id);
+  if (!entry || entry.track.locked) return;
+  const { clip } = entry;
+  if (!clip.keys?.volume) return replaceClip(clip, { volume: points[0][1] });
+  const volume = clip.keys.volume.map((point, index) => ({ ...point, value: points[index][1], ...(index === moved && { time: cleanTime(clamp(sourceAfter(clip, points[index][0]), clip.in, clip.out)) }) }));
+  if (moved !== undefined) chosenKey = { id, time: volume[moved].time, names: ['volume'] };
+  // The playhead goes along with the point, so Delete and Ctrl+C mean this point.
+  replaceClip(clip, { keys: { ...clip.keys, volume } }, moved === undefined ? time : clamp(entry.start + elapsedAt(clip, volume[moved].time), 0, total));
+}
+function toggleVolumePoint(id, elapsed, index) {
+  const entry = findEntry(id);
+  if (!entry || entry.track.locked) return;
+  const { clip } = entry;
+  const source = index === undefined ? cleanTime(clamp(sourceAfter(clip, elapsed), clip.in, clip.out)) : clip.keys.volume[index].time;
+  const next = index === undefined ? putKeys(clip, source, { volume: valueNow(clip, 'volume', source) }) : dropKeys(clip, source, ['volume']);
+  chosenKey = index === undefined ? { id, time: source, names: ['volume'] } : null;
+  replaceClip(clip, { keys: undefined, ...next }, index === undefined ? clamp(entry.start + elapsedAt(clip, source), 0, total) : time);
+}
+
 // The keyframes of one moment on the timeline.
-function chooseKey(id, source) {
+function chooseKey(id, source, names) {
   const entry = findEntry(id);
   if (!entry) return;
   if (selected !== id || selectedClips.size > 1) select(id);
-  chosenKey = { id, time: source };
+  chosenKey = { id, time: source, names };
   seek(entry.start + elapsedAt(entry.clip, source));
   timeline.render(state());
 }
@@ -3419,16 +3457,18 @@ function moveKey(id, from, to) {
   chosenKey = { id, time: to };
   replaceClip(entry.clip, { keys: undefined, ...moveKeys(entry.clip, from, to) }, clamp(entry.start + elapsedAt(entry.clip, to), 0, total));
 }
-const keyEntry = () => { const entry = chosenKey && findEntry(chosenKey.id); return entry && selected === chosenKey.id && sameMoment(keyframeTime(entry), chosenKey.time) && keysAt(entry.clip, chosenKey.time).length ? entry : undefined; };
+const chosenNames = (clip) => keysAt(clip, chosenKey.time).filter((name) => !chosenKey.names || chosenKey.names.includes(name));
+const keyEntry = () => { const entry = chosenKey && findEntry(chosenKey.id); return entry && selected === chosenKey.id && sameMoment(keyframeTime(entry), chosenKey.time) && chosenNames(entry.clip).length ? entry : undefined; };
 function removeKey(entry) {
   if (entry.track.locked) return blockedEdit();
   const { time: at } = chosenKey;
+  const next = dropKeys(entry.clip, at, chosenNames(entry.clip));
   chosenKey = null;
-  replaceClip(entry.clip, { keys: undefined, ...dropKeys(entry.clip, at) });
+  replaceClip(entry.clip, { keys: undefined, ...next });
 }
 function copyKey(entry) {
   const { clip } = entry;
-  copiedKeys = Object.fromEntries(keysAt(clip, chosenKey.time).map((name) => [name, clip.keys[name].find((point) => sameMoment(point.time, chosenKey.time))]));
+  copiedKeys = Object.fromEntries(chosenNames(clip).map((name) => [name, clip.keys[name].find((point) => sameMoment(point.time, chosenKey.time))]));
   flash('Copied the keyframe. Move the playhead and press Ctrl+V.');
 }
 function pasteKey() {
@@ -3532,6 +3572,62 @@ $('clip-audio').addEventListener('click', () => {
   if (entry) replaceClip(entry.clip, { muted: !entry.clip.muted });
 });
 $('voice-effect').append(new Option('None', ''), ...Object.entries(voiceEffects).map(([id, [label]]) => new Option(label, id)));
+// The equalizer and its two tools. The new sound is made when a slider is let go.
+for (const [key, [label]] of [...Object.entries(toneBands), ...Object.entries(toneTools).map(([key, label]) => [key, [label]])]) {
+  const band = key in toneBands;
+  const row = Object.assign(document.createElement('label'), { className: 'slider-row', textContent: label, title: { even: 'Quiet parts come up, loud parts go down', soften: 'Takes the sharpness out of S and T sounds' }[key] ?? `${label}: ${toneBands[key][1]} Hz` });
+  const slider = Object.assign(document.createElement('input'), { type: 'range', min: band ? -bandLimit : 0, max: band ? bandLimit : 100, step: band ? 1 : 10 });
+  slider.dataset.tone = key;
+  row.append(slider, document.createElement('output'));
+  $('tone-sliders').append(row);
+}
+const toneFrom = () => cleanTone(Object.fromEntries([...$('tone-sliders').querySelectorAll('[data-tone]')].map(({ dataset, valueAsNumber }) => [dataset.tone, dataset.tone in toneBands ? valueAsNumber : valueAsNumber / 100])));
+function paintTone(tone) {
+  for (const slider of $('tone-sliders').querySelectorAll('[data-tone]')) {
+    const band = slider.dataset.tone in toneBands;
+    if (tone !== undefined) slider.value = (tone[slider.dataset.tone] ?? 0) * (band ? 1 : 100);
+    slider.style.setProperty('--fill', `${band ? (slider.valueAsNumber + bandLimit) / (2 * bandLimit) * 100 : slider.value}%`);
+    slider.nextElementSibling.textContent = band ? `${slider.valueAsNumber > 0 ? '+' : ''}${slider.value} dB` : `${slider.value}%`;
+  }
+  $('tone-reset').disabled = !toneFrom();
+}
+$('tone-sliders').addEventListener('input', () => paintTone());
+$('tone-sliders').addEventListener('change', () => finishVoice({ tone: toneFrom() }));
+$('tone-sliders').addEventListener('dblclick', ({ target }) => { if (target.dataset.tone) { target.value = 0; paintTone(); finishVoice({ tone: toneFrom() }); } });
+$('tone-reset').addEventListener('click', () => finishVoice({ tone: undefined }));
+
+// Music steps back while somebody speaks. The result is ordinary volume points that can be changed or removed.
+$('lower-music').addEventListener('click', async () => {
+  const chosen = allEntries.filter(({ clip, track }) => selectedClips.has(clip.id) && !track.locked && !clip.muted && assets.get(clip.assetId)?.hasAudio && !isFrozen(clip));
+  if (!chosen.length || cleaning) return;
+  const ids = new Set(chosen.map(({ clip }) => clip.id));
+  // Speech can be in every other clip with sound. Built-in effects and music are left out.
+  const others = audioStems(allEntries, assets).map(timedEntry).filter(({ clip }) => !ids.has(clip.id) && !clip.assetId.startsWith('sound-') && chosen.some(({ start, end }) => clip.start < end && clip.start + clipLength(clip) > start));
+  if (!others.length) return flash('There is no other clip with speech at the same time.', true);
+  const [to, fade] = [clamp($('lower-to').valueAsNumber || 0, 0, 100) / 100, clamp($('lower-fade').valueAsNumber || 0.3, 0.05, 3)];
+  cleaning = $('lower-music').disabled = true;
+  status('Listening for speech…', true);
+  try {
+    const sources = [...new Set(others.map(({ clip }) => clip.assetId))];
+    const runs = new Map(await Promise.all(sources.map(async (id) => [id, await bridge.speech(id)])));
+    // A sound file without any pause is music, not speech.
+    for (const id of sources) { const spoken = runs.get(id).reduce((sum, run) => sum + run.end - run.start, 0); if (assets.get(id).kind === 'audio' && spoken > assets.get(id).duration * 0.95) runs.delete(id); }
+    const speech = speechOnTimeline(others, runs);
+    let count = 0;
+    let next = project;
+    for (const { clip, start } of allEntries.filter((entry) => ids.has(entry.clip.id))) {
+      const volume = lowerUnder(clip, start, speech, { to, fade });
+      if (!volume) continue;
+      count++;
+      next = { ...next, tracks: next.tracks.map((track) => ({ ...track, clips: track.clips.map((item) => item.id === clip.id ? { ...item, keys: { ...item.keys, volume } } : item) })) };
+    }
+    status('Ready');
+    if (count) { commit(next); flash('The music is lower while somebody speaks. Drag the points on its volume line to change it.'); }
+    else flash('No speech was found at the same time as this clip.', true);
+  } catch (error) { status('Ready'); flash(message(error), true); }
+  cleaning = false;
+  refresh();
+});
 $('clean-voice').addEventListener('change', (event) => finishVoice({ voice: event.target.checked || undefined }));
 $('voice-effect').addEventListener('change', (event) => finishVoice({ voiceEffect: event.target.value || undefined }));
 

@@ -7,7 +7,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
-const { closePages, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
+const { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createExports } = require('./exports.cjs');
 const { createLog } = require('./log.cjs');
 const { findFiles, packProject } = require('./pack.cjs');
@@ -27,6 +27,8 @@ const { audioStems, exportSizes, legacyTracks, evaluate, mainTrackId, sourceLimi
 const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
+const { findSpeech } = require('./analyze.cjs');
+const { isSoundVariant } = require('../renderer/voice-effects.js');
 const { trackMotion } = require('./track-motion.cjs');
 const { closePeople, faceFolder, findFaces, followPerson, useModels } = require('./people.cjs');
 const { soundFile, sounds, voiceCredit } = require('../renderer/sound-library.js');
@@ -41,7 +43,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -153,8 +155,8 @@ async function serve(request) {
           return await streamFile(asset.file, request, type || 'application/octet-stream');
         }
         if (kind === 'proxy') return await streamFile(asset.proxy, request, `${asset.kind}/mp4`);
-        const [, variant] = /^voice-((?:clean-)?[a-z]+)$/.exec(kind) ?? [];
-        if (variant) return await streamFile(media.voiceFile(asset, variant), request, 'audio/mp4');
+        const variant = kind?.startsWith('voice-') && kind.slice(6);
+        if (variant && isSoundVariant(variant)) return await streamFile(media.voiceFile(asset, variant), request, 'audio/mp4');
         if (kind === 'cover' && asset.kind !== 'audio') {
           const cover = await media.thumbnail(asset, cache, sampleDir);
           return await streamFile(cover, request, 'image/jpeg');
@@ -1047,8 +1049,27 @@ function connect() {
   handle('media:voice', async (id, variant) => {
     const asset = assets.get(id);
     if (!asset || asset.missing || !asset.hasAudio) throw new Error('This clip has no sound to clean.');
-    if (typeof variant !== 'string' || !/^(clean|(clean-)?[a-z]+)$/.test(variant)) throw new Error('This voice effect does not exist.');
+    if (!isSoundVariant(variant)) throw new Error('This voice effect does not exist.');
     return media.voicePreview(asset, variant);
+  });
+  const speechOf = new Map();
+  handle('media:speech', async (id) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing || !asset.hasAudio) return [];
+    const key = asset.fingerprint;
+    if (!speechOf.has(key)) speechOf.set(key, findSpeech(asset).catch((error) => { speechOf.delete(key); throw error; }));
+    return speechOf.get(key);
+  });
+  // Only the newest wish counts. An older one stops.
+  let measuring;
+  handle('sound:measure', async (projectData) => {
+    measuring?.abort();
+    const controller = measuring = new AbortController();
+    const project = validatedProject(projectData, assets);
+    const stems = audioStems(evaluate(project).entries, assets);
+    if (stems.some((clip) => assets.get(clip.assetId).missing)) return null;
+    try { return await measureSound({ ...project, assets, loudnessTarget: -14, signal: controller.signal }); }
+    catch (error) { if (controller.signal.aborted) return null; throw error; }
   });
   projectAction('project:save', saveProject);
   handle('captions:run', async (projectData, language) => {

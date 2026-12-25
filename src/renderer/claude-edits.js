@@ -12,6 +12,7 @@ import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-gra
 import { shapeInks, shapeNames } from './shape-library.js';
 import { sounds, startingVolume, templateSong } from './sound-library.js';
 import { voiceEffects } from './voice-effects.js';
+import { bandLimit, cleanTone, lowerUnder, toneBands, toneTools } from './sound-mix.js';
 import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
 
 const round = (value) => Number(value.toFixed(3));
@@ -113,7 +114,7 @@ function describeClip({ clip, track, start, end }, assets) {
   const changed = Object.fromEntries(Object.entries(transform).filter(([key, value]) => value !== defaultTransform[key]));
   return shorten({ ...item, asset: clip.assetId, name: asset?.name, ...(isFrozen(clip) ? { frozen_frame_of_source_at: round(clip.freeze) } : { source_in: round(clip.in), source_out: round(clip.out) }),
     speed: clip.curve || clipSpeed(clip) === 1 ? undefined : clipSpeed(clip),
-    speed_curve: clip.curve?.map(({ time, speed }) => ({ at: round((time - clip.in) / (clip.out - clip.in)), speed })), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, clean_voice: clip.voice, voice_effect: clip.voiceEffect, reversed: clip.work?.reverse, stabilize: clip.work?.steady, reduce_noise: clip.work?.noise, reduce_flicker: clip.work?.flicker, smooth_slow_motion: clip.work?.smooth ? true : undefined, muted: clip.muted || undefined,
+    speed_curve: clip.curve?.map(({ time, speed }) => ({ at: round((time - clip.in) / (clip.out - clip.in)), speed })), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, clean_voice: clip.voice, tone: clip.tone, voice_effect: clip.voiceEffect, reversed: clip.work?.reverse, stabilize: clip.work?.steady, reduce_noise: clip.work?.noise, reduce_flicker: clip.work?.flicker, smooth_slow_motion: clip.work?.smooth ? true : undefined, muted: clip.muted || undefined,
     fade_in: clip.fadeIn || undefined, fade_out: clip.fadeOut || undefined,
     transform: Object.keys(changed).length ? changed : undefined,
     color: Object.entries(neutralColor).some(([key, value]) => color[key] !== value) ? color : undefined, grade: clip.grade,
@@ -131,7 +132,7 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
   return {
     name: project.name, duration: round(duration), canvas: { width, height, background: project.canvas.background },
     tracks: tracks.map(({ track, entries }) => ({ track: track.id, name: track.name, kind: track.kind,
-      ...(track.locked && { locked: true }), ...(track.hidden && { hidden: true }), ...(track.muted && { muted: true }),
+      ...(track.volume !== undefined && { volume: track.volume }), ...(track.locked && { locked: true }), ...(track.hidden && { hidden: true }), ...(track.muted && { muted: true }),
       items: entries.filter(inside).map((entry) => describeClip(entry, assets)) })),
     captions: { default_look: writeLook(projectCaptionAppearance(project)), items: project.captions.filter(inside).map(describeCaption) },
     transitions: project.transitions.map(({ from: left, to: right, kind, duration: length }) => ({ after: left, before: right, kind, duration: length })),
@@ -161,7 +162,7 @@ export function changesBetween(before, after) {
   return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
 }
 
-const clipFields = ['volume', 'muted', 'speed', 'speed_curve', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur'];
+const clipFields = ['volume', 'tone', 'muted', 'speed', 'speed_curve', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur'];
 const editFields = {
   add_captions: ['captions'],
   add_text: ['text', 'start', 'end', 'line2_at', 'preset', 'look', 'animate', 'track'],
@@ -169,18 +170,19 @@ const editFields = {
   add_video_template: ['template', 'assets'],
   add_filter: ['preset', 'start', 'end', 'intensity', 'color', 'grade', 'animate', 'track'],
   add_effect: ['preset', 'start', 'end', 'intensity', 'zoom', 'animate', 'track'],
-  add_sound: ['sound', 'start', 'end', 'source_in', 'volume', 'fade_in', 'fade_out', 'animate', 'track'],
+  add_sound: ['sound', 'start', 'end', 'source_in', 'volume', 'tone', 'fade_in', 'fade_out', 'animate', 'track'],
   add_clip: ['asset', 'start', 'end', 'source_in', 'track', 'before', 'move_others', ...clipFields],
   change: ['id', 'text', 'start', 'end', 'line2_at', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
   freeze: ['at', 'length', 'id'],
   work: ['id', 'copy', 'work', 'face'],
+  lower_under_speech: ['id', 'speech', 'to', 'fade'],
   set_markers: ['times', 'beats'],
   set_canvas: ['width', 'height', 'background'],
   set_transition: ['after', 'kind', 'duration'],
   set_caption_look: ['look', 'clear_own_looks'],
-  set_track: ['track', 'name', 'hidden', 'muted', 'below', 'above']
+  set_track: ['track', 'name', 'hidden', 'muted', 'volume', 'below', 'above']
 };
 export const editNames = Object.keys(editFields);
 
@@ -293,6 +295,12 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
     const next = { ...stillKeys(clip, gone) };
     if (edit.volume !== undefined) next.volume = number(edit.volume, 'volume', 0, volumeLimit);
     if (edit.muted !== undefined) next.muted = Boolean(edit.muted);
+    if (edit.tone !== undefined) {
+      if (edit.tone && !asset?.hasAudio) fail('tone needs a clip with sound.');
+      known([...Object.keys(toneBands), ...Object.keys(toneTools)], edit.tone ?? {}, 'tone');
+      for (const [name, value] of Object.entries(edit.tone ?? {})) number(value, `tone.${name}`, name in toneBands ? -bandLimit : 0, name in toneBands ? bandLimit : 1);
+      next.tone = edit.tone === null ? undefined : cleanTone({ ...next.tone, ...edit.tone });
+    }
     if (edit.speed !== undefined) { next.speed = number(edit.speed, 'speed', ...speedLimits); delete next.curve; }
     if (edit.clean_voice !== undefined) {
       if (edit.clean_voice && !asset?.hasAudio) fail('clean_voice needs a clip with sound.');
@@ -623,6 +631,18 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
       project = withClips(project, track.id, track.clips.map((item) => item.id === clip.id ? turned : item));
       return [];
     },
+    // Music steps back for speech: ordinary volume points, down before each stretch and up after it.
+    lower_under_speech({ id: wanted, speech, to, fade }) {
+      const { clip, track, start } = find(wanted);
+      open(track);
+      if (!assets.get(clip.assetId)?.hasAudio) fail('This item has no sound.');
+      if (!Array.isArray(speech) || !speech.length) fail('speech must be a list of [start, end] on the timeline, as analyze gives them.');
+      const spoken = speech.map((run) => { if (!Array.isArray(run) || !(run[1] > run[0])) fail('Each stretch of speech needs [start, end].'); return { start: number(run[0], 'speech'), end: number(run[1], 'speech') }; }).sort((a, b) => a.start - b.start);
+      const volume = lowerUnder(clip, start, spoken, { to: number(to ?? 0.25, 'to', 0, 1), fade: number(fade ?? 0.3, 'fade', 0.05, 3) });
+      if (!volume) fail('There is no speech while this item plays.');
+      project = withClips(project, track.id, track.clips.map((item) => item.id === clip.id ? { ...clip, keys: { ...clip.keys, volume } } : item));
+      return [];
+    },
     set_markers({ times, beats }) {
       const list = (values, name) => { if (!Array.isArray(values)) fail(`${name} must be a list of seconds.`); return values.map((time) => number(time, name)); };
       const old = project.markers ?? [];
@@ -669,10 +689,14 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
         ...(clear && { captions: project.captions.map(({ appearance: own, ...cue }) => cue) }) };
       return [];
     },
-    set_track({ track: reference, name, hidden, muted, below, above }) {
+    set_track({ track: reference, name, hidden, muted, volume, below, above }) {
       const track = open(trackOf(reference) ?? fail(`There is no track "${reference}".`));
       const next = { ...track, ...(name !== undefined && { name: String(name).trim().slice(0, 60) || track.name }),
         ...(hidden !== undefined && { hidden: Boolean(hidden) }), ...(muted !== undefined && { muted: Boolean(muted) }) };
+      if (volume !== undefined) {
+        if (!['video', 'audio'].includes(track.kind)) fail('Only tracks with clips or sounds have a volume.');
+        next.volume = number(volume, 'volume', 0, volumeLimit);
+      }
       let tracks = project.tracks.map((lane) => lane === track ? next : lane);
       if (below !== undefined || above !== undefined) {
         const other = trackOf(below ?? above) ?? fail(`There is no track "${below ?? above}".`);
