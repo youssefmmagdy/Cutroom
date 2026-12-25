@@ -703,6 +703,7 @@
 
   <aside class="chat" id="claude-chat" aria-labelledby="chat-title" hidden>
     <div class="panel-heading"><i data-icon="sparkles"></i><h2 id="chat-title">AI chat</h2>
+      <button class="icon-button" type="button" data-ai-watch aria-label="Watch AI edits step by step"><i data-icon="eye"></i></button>
       <button class="icon-button" id="chat-new" type="button" title="New chat" aria-label="New chat"><i data-icon="plus"></i></button>
       <button class="icon-button" id="chat-settings" type="button" title="Chat settings" aria-label="Chat settings"><i data-icon="sliders"></i></button>
       <button class="icon-button" id="chat-close" type="button" title="Close" aria-label="Close"><i data-icon="x"></i></button></div>
@@ -788,7 +789,10 @@
 
   <footer class="status-bar">
     <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text">Opening editor…</span><button type="button" class="text-button" id="work-cancel" hidden>Cancel</button></span>
-    <div class="status-right"><span id="edit-summary" aria-live="polite">0 clips</span><span class="action-divider"></span>
+    <div class="ai-replay" id="ai-replay" hidden><i class="dynamic-icon"></i><span id="ai-replay-text"></span>
+      <button type="button" class="text-button" id="ai-replay-skip" title="Show the finished edit now">Skip</button>
+      <button type="button" class="text-button" id="ai-replay-off" title="AI edits land without a replay from now on">Don't show AI edits</button></div>
+    <div class="status-right"><button type="button" class="text-button" data-ai-watch><i data-icon="eye"></i><span></span></button><span class="action-divider"></span><span id="edit-summary" aria-live="polite">0 clips</span><span class="action-divider"></span>
       <button id="shortcuts" data-command="shortcuts" class="text-button" title="Keyboard shortcuts (?)"><i data-icon="keyboard"></i>Shortcuts</button>
     </div>
   </footer>

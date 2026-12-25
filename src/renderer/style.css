@@ -716,6 +716,17 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 .claude-button.is-linked::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
 .by-claude::after { content: ""; position: absolute; z-index: 2; bottom: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: #f0a27e; pointer-events: none; }
 .caption-block.by-claude::after { bottom: 3px; right: 3px; }
+/* The replay of an AI edit: its pointer on the timeline, and its line in the status bar. */
+:root { --ai: #f0a27e; --ai-row: #f0a27e1f; }
+@keyframes ai-land { from { opacity: 0; scale: .92 1.12; } }
+.ai-pointer { position: fixed; z-index: 40; left: 0; top: 0; pointer-events: none; transition: translate 280ms cubic-bezier(.3, .8, .3, 1); }
+.ai-pointer svg { display: block; width: 21px; height: 21px; fill: var(--ai); stroke: #2a160d; stroke-width: 1.5; stroke-linejoin: round; filter: drop-shadow(0 2px 4px #000a); }
+.ai-pointer span { position: absolute; left: 17px; top: 17px; padding: 4px 9px; border-radius: 3px 9px 9px; background: var(--ai); color: #2a160d; font-size: 11px; font-weight: 650; white-space: nowrap; box-shadow: 0 3px 12px #0008; }
+.ai-pointer.to-left span { left: auto; right: 4px; border-radius: 9px 3px 9px 9px; }
+.ai-replay { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--ai); white-space: nowrap; }
+.ai-replay > i { width: 14px; height: 14px; }
+[data-ai-watch]:not(.is-on) { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .ai-pointer { transition: none; } @keyframes ai-land { from { opacity: 1; } } }
 #downloads-dialog { width: min(500px, 92vw); }
 #downloads-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 #downloads-list li { display: flex; gap: 9px; align-items: center; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: #181d16; }

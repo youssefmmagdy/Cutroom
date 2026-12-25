@@ -38,6 +38,7 @@ import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
 import { stickers } from './sticker-library.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
+import { createAiReplay, editSteps } from './ai-replay.js';
 import { createClaudeChat } from './claude-chat.js';
 import { createClaudePanel } from './claude-panel.js';
 
@@ -90,6 +91,14 @@ let audioLibrary = false;
 // Counts every change to the project, whoever makes it, so Claude never edits a version it has not seen.
 let revision = Math.floor(Math.random() * 1e5) * 1000;
 let seenByClaude;
+const aiReplay = createAiReplay({ getTime: () => time, seek, follow: () => timeline.updateTime(time, true),
+  exists: (id) => Boolean(findEntry(id)) || project.captions.some((cue) => cue.id === id) });
+// Every edit of the AI can be watched later too, so its steps stay with its undo step.
+function showAiEdit(before, created) {
+  const steps = editSteps(before, project, assets, created);
+  if (undo.at(-1)?.claude) undo.at(-1).steps = steps;
+  aiReplay.show(steps);
+}
 
 fillIcons();
 
@@ -1054,7 +1063,7 @@ function dirty() {
 }
 
 function snapshot() {
-  return { project, selected, selectedClips, selectedCaptions, time };
+  return { project, selected, selectedClips, selectedCaptions, time: aiReplay.home ?? time };
 }
 
 function commit(nextProject, selection = selected, nextTime = time,
@@ -2730,6 +2739,7 @@ async function relink(id) {
 }
 
 function setProject(result) {
+  aiReplay.drop();
   pause();
   clearTimeout(saveTimer);
   saveError = null;
@@ -3003,7 +3013,8 @@ const downloads = createDownloads({ bridge, message, flash,
 const claudePanel = createClaudePanel({ bridge, message, status });
 const lastClaudeEdit = () => undo.at(-1)?.claude && undo.at(-1).after === project ? undo.at(-1) : undefined;
 const claudeChat = createClaudeChat({ bridge, message, flash, seek, lastEdit: lastClaudeEdit,
-  undoEdit(edit) { if (!edit || lastClaudeEdit() !== edit) return false; history(undo, redo); return true; } });
+  undoEdit(edit) { if (!edit || lastClaudeEdit() !== edit) return false; aiReplay.stop(); history(undo, redo); return true; },
+  watch: ({ steps }) => aiReplay.show(steps, true) });
 
 // Claude waits while the user is dragging or typing, so an edit never lands under their hands.
 const hands = { down: false, key: 0 };
@@ -3087,6 +3098,7 @@ async function changeForClaude(expected, id, summary, work) {
   seenByClaude = { token: projectToken, project };
   claudePanel.log(summary);
   flash(`AI edit: ${summary}. Press Ctrl+Z to undo it.`);
+  showAiEdit(before, made.created);
   return { revision, ...(made.created && { created: made.created }), ...(made.lost?.length && { lost_at_source_seconds: made.lost.map(cleanTime), note: 'It went out of sight there, and what follows it waits at that place.' }) };
 }
 
@@ -3156,7 +3168,7 @@ const claudeRequests = {
     claudeCanWork();
     const changes = seenByClaude?.token === projectToken && seenByClaude.project !== project ? changesBetween(seenByClaude.project, project) : [];
     seenByClaude = { token: projectToken, project };
-    return { revision, playhead: cleanTime(time), selected_by_user: [...selectedClips, ...selectedCaptions],
+    return { revision, playhead: cleanTime(aiReplay.home ?? time), selected_by_user: [...selectedClips, ...selectedCaptions],
       ...(changes.length && { user_changes_since_your_last_read: changes }), project: describeProject(project, assets, { from, to }) };
   },
   async edit({ revision: expected, summary, edits, assets: extra }) {
@@ -3177,6 +3189,7 @@ const claudeRequests = {
     const warnings = [...await wrappedLines(new Set([...created.flat(), ...edits.map(({ id }) => id)])),
       ...(lost > 0 ? [`${lost} transition${lost > 1 ? 's' : ''} did not fit and went away.`] : [])];
     claudePanel.log(summary);
+    showAiEdit(before, created.flat());
     flash(`AI edit: ${summary.replace(/[.\s]+$/, '')}. Press Ctrl+Z to undo it.`);
     return { revision, created, duration: cleanTime(total), ...(warnings.length && { warnings }) };
   },
@@ -3185,6 +3198,7 @@ const claudeRequests = {
     claudeCanWork(true);
     const last = undo.at(-1);
     if (!last?.claude || last.after !== project) throw new Error('Your last edit cannot be undone alone: something was changed after it, or there is none. Use edit_project to correct it.');
+    aiReplay.stop();
     history(undo, redo);
     seenByClaude = { token: projectToken, project };
     claudePanel.log(`Undid: ${last.claude}`);

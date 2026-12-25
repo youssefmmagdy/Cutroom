@@ -74,7 +74,7 @@ async function picture({ label, data }, seek) {
 }
 
 // The chat beside the timeline. The key and the conversation live in the main process.
-export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoEdit }) {
+export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoEdit, watch }) {
   const panel = $('claude-chat');
   const log = $('chat-log');
   const box = $('chat-text');
@@ -220,7 +220,13 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
         if (!undoEdit(edit)) { flash('Something was changed after this edit. Undo the later steps first.', true); return; }
         tool.element.classList.add('is-undone');
         button.remove();
+        again.remove();
       });
+      const again = make('button', 'chat-undo', 'Watch');
+      again.type = 'button';
+      again.title = 'Show this edit step by step on the timeline';
+      again.addEventListener('click', () => { if (!watch(edit)) flash('Nothing from this edit is on the timeline any more.', true); });
+      if (edit?.steps?.length) tool.element.append(again);
       if (edit) tool.element.append(button);
     }
     if (images.length) {

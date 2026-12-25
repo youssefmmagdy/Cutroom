@@ -125,6 +125,8 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 ### What to expect
 
 - Each edit arrives as one undo step. If you changed something since the AI last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
+- **Watch AI edits**, at the bottom right and at the top of the AI chat, chooses whether you see the work. While it is on, each edit is played back on the timeline: a pointer goes through one row at a time, says what it does there, and the preview shows that moment. The edit itself is already done, so the AI does not wait for the replay. Press **Skip** to see the result at once. Click, scroll or press a key in the editor to take over. While you are working yourself, the view stays where you are.
+- While it is off, edits land without a replay. In the AI chat, **Watch** next to an edit still plays that one.
 - The AI never replaces a file on disk. Exports and covers always go to new files.
 - The connection stays between Cutroom and the Claude and Codex apps of your Windows account, with no network port. What they read from the project, including the frames they look at, goes to Anthropic or OpenAI like anything else you share in a chat.
 - **Disconnect** in the same window removes the entry. **Set it up by hand** shows the command and the settings for other setups.
