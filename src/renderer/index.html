@@ -81,21 +81,27 @@
 
   <main class="workspace">
     <section class="media-panel" aria-labelledby="media-title">
-      <div class="library-tabs" role="tablist" aria-label="Editing library">
-        <button id="library-media" type="button" role="tab" aria-selected="true" aria-controls="library-panel" data-library="media"><i data-icon="library"></i>Media</button>
-        <button id="library-audio" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="audio"><i data-icon="wave"></i>Audio</button>
-        <button id="library-text" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="text"><i data-icon="text"></i>Text</button>
-        <button id="library-stickers" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="stickers"><i data-icon="sticker"></i>Stickers</button>
-        <button id="library-transitions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="transitions"><i data-icon="transition"></i>Transitions</button>
-        <button id="library-captions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="captions"><i data-icon="captions"></i>Captions</button>
-        <button id="library-effects" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="effects"><i data-icon="sparkles"></i>Effects</button>
-        <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
-        <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
-        <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
+      <div class="library-strip">
+        <button type="button" class="strip-end" id="tabs-back" aria-label="Show earlier tabs" title="Show earlier tabs" tabindex="-1" hidden><i data-icon="chevron-down"></i></button>
+        <div class="library-tabs" role="tablist" aria-label="Editing library">
+          <button id="library-media" type="button" role="tab" aria-selected="true" aria-controls="library-panel" data-library="media"><i data-icon="library"></i>Media</button>
+          <button id="library-audio" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="audio"><i data-icon="wave"></i>Audio</button>
+          <button id="library-text" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="text"><i data-icon="text"></i>Text</button>
+          <button id="library-stickers" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="stickers"><i data-icon="sticker"></i>Stickers</button>
+          <button id="library-effects" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="effects"><i data-icon="sparkles"></i>Effects</button>
+          <button id="library-transitions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="transitions"><i data-icon="transition"></i>Transitions</button>
+          <button id="library-captions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="captions"><i data-icon="captions"></i>Captions</button>
+          <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
+          <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
+          <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
+        </div>
+        <button type="button" class="strip-end" id="tabs-more" aria-label="Show more tabs" title="Show more tabs" tabindex="-1" hidden><i data-icon="chevron-down"></i></button>
       </div>
       <div class="panel-heading library-heading">
         <h1 id="media-title">Media library</h1><span class="heading-badge" id="media-count">0</span>
       </div>
+      <div class="library-body">
+      <nav class="audio-nav" id="audio-nav" aria-label="Parts of the audio library" hidden></nav>
       <div class="media-body" role="tabpanel" id="library-panel" aria-labelledby="library-media" tabindex="0">
         <div id="library-sources">
         <div class="missing-files" id="missing-files" hidden><span id="missing-files-text"></span><button type="button" class="button secondary" id="find-missing">Find them…</button></div>
@@ -147,6 +153,13 @@
         <p class="media-tip" id="media-tip" hidden><i data-icon="info"></i><span>Click + to add at the playhead, or drag a card onto a track. Ctrl-click to select multiple sources.</span></p>
         </div>
         <div id="library-tools" hidden></div>
+      </div>
+      </div>
+      <div class="sound-player" id="sound-player" role="group" aria-label="Sound you are listening to" hidden>
+        <button type="button" id="player-toggle"></button>
+        <div><strong id="player-name"></strong><span id="player-time"></span></div>
+        <input type="range" id="player-seek" min="0" max="1" step="0.01" value="0" aria-label="Position in the sound">
+        <button type="button" id="player-close" aria-label="Close the player" title="Close"><i data-icon="x"></i></button>
       </div>
     </section>
 

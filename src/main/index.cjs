@@ -42,7 +42,7 @@ const sampleDir = app.isPackaged ? path.join(process.resourcesPath, 'sample') : 
 const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : path.join(__dirname, '../../assets/sounds');
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
-  'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
+  'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'audio-library.js', 'preview-zoom.js',
   'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;

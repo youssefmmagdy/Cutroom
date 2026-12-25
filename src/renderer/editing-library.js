@@ -1,6 +1,6 @@
+import { createAudioLibrary } from './audio-library.js';
 import { icon } from './icons.js';
 import { createLookCards } from './look-cards.js';
-import { soundGroups, sounds, soundUrl } from './sound-library.js';
 import { shapeInks, shapes } from './shape-library.js';
 import { stickerGroups } from './sticker-library.js';
 import { normalizeCaptionAppearance } from './caption-styles.js';
@@ -10,10 +10,7 @@ const readable = (name) => name[0].toUpperCase() + name.slice(1);
 const card = (id, name, detail, glyph) => ({ id, name, detail, glyph });
 const library = {
   media: { title: 'Media library' },
-  audio: { title: 'Audio library', sounds: Object.entries(soundGroups).map(([group, name]) => ({ group, name,
-    cards: Object.entries(sounds).filter(([, sound]) => sound.group === group)
-      .map(([id, sound]) => ({ ...card(id, sound.name, sound.detail, sound.music ? 'wave' : 'volume'), listen: soundUrl(id) })) })),
-    heading: 'Clip audio', hint: 'Select a clip with sound to change its mix.',
+  audio: { title: 'Audio library', heading: 'Clip audio', hint: 'Select a clip with sound to change its mix.',
     cards: [
       card('fade', 'Soft edges', 'Fade in and out', 'wave'),
       card('unfade', 'Clear fades', 'Remove both fades', 'x'),
@@ -22,7 +19,7 @@ const library = {
     ] },
   text: { title: 'Text', looks: 'texts', hint: 'Click to add text at the playhead, or drag it to the timeline. Choose its style at the top right.',
     cards: [card('text', 'Add text', 'At the playhead', 'text')] },
-  templates: { title: 'Templates', looks: 'templates', hint: 'Choose one and your videos and photos become a finished video, with music, text and transitions. Every part stays yours to change. Mark some media first to use only those.' },
+  templates: { title: 'Templates', looks: 'templates', hint: 'Choose one and your videos and photos become a finished video, with text and transitions. Every part stays yours to change, and you can add your own music. Mark some media first to use only those.' },
   stickers: { title: 'Stickers', groups: stickerGroups },
   transitions: { title: 'Transitions', looks: true, hint: 'Click one for the cut nearest to the playhead, or drag it onto a cut.' },
   captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
@@ -46,7 +43,7 @@ const library = {
     ] }
 };
 
-export function createEditingLibrary({ change, apply, drag, sample, own, plain }) {
+export function createEditingLibrary({ change, apply, drag, sample, own }) {
   const lookCards = createLookCards({ apply, drag, sample });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
@@ -54,19 +51,9 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
   const content = get('library-panel');
   const tools = get('library-tools');
   let active = tabs[0];
+  const audio = createAudioLibrary({ apply, drag, own, mix: () => showSection('audio', library.audio) });
 
-  let listening;
-
-  function listen(url) {
-    const again = listening?.src === url && !listening.paused;
-    listening?.pause();
-    if (again) return;
-    listening = new Audio(url);
-    listening.volume = 0.7;
-    listening.play().catch(() => {});
-  }
-
-  function makeCard(type, { id, name, detail, glyph, listen: url, remove }) {
+  function makeCard(type, { id, name, detail, glyph }) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'library-card';
@@ -83,34 +70,12 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
       summary.textContent = detail;
       button.append(summary);
     }
-    if (url || type === 'text') {
+    if (type === 'text') {
       button.draggable = true;
-      button.addEventListener('dragstart', (event) => { listening?.pause(); drag(url ? 'sounds' : type, id, event.dataTransfer); });
+      button.addEventListener('dragstart', (event) => { drag(type, id, event.dataTransfer); });
     }
-    button.addEventListener('click', () => url ? listen(url) : apply(type, id));
-    if (!url) return button;
-    button.title = `Listen to ${name}`;
-    const holder = document.createElement('div');
-    holder.className = 'sound-card';
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'media-add';
-    add.title = `Add ${name} at the playhead`;
-    add.setAttribute('aria-label', add.title);
-    add.innerHTML = `<i class="dynamic-icon">${icon('plus')}</i>`;
-    add.addEventListener('click', () => { listening?.pause(); apply('sounds', id); });
-    holder.append(button, add);
-    if (remove) {
-      const away = document.createElement('button');
-      away.type = 'button';
-      away.className = 'sound-remove';
-      away.title = `Remove ${name} from your sounds. Projects that use it keep it.`;
-      away.setAttribute('aria-label', away.title);
-      away.innerHTML = `<i class="dynamic-icon">${icon('x')}</i>`;
-      away.addEventListener('click', () => { listening?.pause(); remove(); });
-      holder.append(away);
-    }
-    return holder;
+    button.addEventListener('click', () => apply(type, id));
+    return button;
   }
 
   function showSection(type, { heading, hint, cards }) {
@@ -131,123 +96,6 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
     const description = document.createElement('p');
     description.textContent = text;
     return description;
-  }
-
-  // Sound effects and music in groups, with the sounds a person keeps for all projects on top.
-  let soundGroup = 'all';
-  let showOwn = () => {};
-  function showSounds(groups, section) {
-    const search = document.createElement('input');
-    search.type = 'search';
-    search.className = 'sticker-search';
-    search.placeholder = 'Search sounds';
-    search.setAttribute('aria-label', 'Search sounds');
-    const chips = document.createElement('div');
-    chips.className = 'look-groups';
-    const nothing = note('No sound has this name.');
-    const part = (group, name, ...content) => {
-      const element = document.createElement('section');
-      element.className = 'sound-group';
-      element.dataset.group = group;
-      const heading = document.createElement('h2');
-      heading.textContent = name;
-      element.append(heading, ...content);
-      return element;
-    };
-    const fill = (grid, cards) => grid.replaceChildren(...cards.map((entry) => {
-      const made = makeCard('sounds', entry);
-      if (sounds[entry.id]?.instruments) made.dataset.instruments = '';
-      made.dataset.search = `${entry.name} ${entry.detail}`.toLowerCase();
-      return made;
-    }));
-    const gridOf = (cards) => {
-      const grid = document.createElement('div');
-      grid.className = 'library-grid';
-      fill(grid, cards);
-      return grid;
-    };
-
-    const mine = gridOf([]);
-    const about = note('');
-    const row = (...content) => {
-      const element = document.createElement('div');
-      element.className = 'own-sounds';
-      element.append(...content);
-      return element;
-    };
-    const button = (label, work) => {
-      const element = document.createElement('button');
-      element.type = 'button';
-      element.className = 'button secondary';
-      element.textContent = label;
-      element.addEventListener('click', async () => {
-        const list = await work();
-        if (list) showMine(list);
-      });
-      return element;
-    };
-    const buttons = row(button('Add sounds', () => own.add(false)), button('Keep selected', own.keep));
-    buttons.lastChild.title = 'Keep the audio files you selected above for all projects';
-    const halal = gridOf([]);
-    const halalButtons = row(button('Add halal tracks', () => own.add(true)));
-    const cardsOf = (list, glyph) => list.map(({ key, name, duration }) => ({ ...card(`mine-${key}`, name, duration < 1 ? 'Under a second' : `${Math.floor(duration / 60)}:${String(Math.floor(duration % 60)).padStart(2, '0')}`, glyph),
-        listen: soundUrl(`mine-${key}`), remove: async () => { const left = await own.remove(key); if (left) showMine(left); } }));
-    const showMine = (list) => {
-      const others = list.filter((sound) => !sound.halal);
-      about.textContent = others.length ? 'Ready in every project.' : 'Sound files you add here are ready in every project.';
-      fill(mine, cardsOf(others, 'volume'));
-      fill(halal, cardsOf(list.filter((sound) => sound.halal), 'wave'));
-      paint();
-    };
-
-    const only = document.createElement('label');
-    only.className = 'check-setting no-instruments';
-    only.title = 'Hides sounds with musical instruments. Templates then come without music, and the AI chat uses only your halal tracks.';
-    const box = document.createElement('input');
-    box.type = 'checkbox';
-    box.checked = plain.get();
-    box.addEventListener('change', () => {
-      plain.set(box.checked);
-      if (box.checked && soundGroup === 'music') soundGroup = 'halal';
-      listening?.pause();
-      paint();
-    });
-    only.append(box, ' No instruments, also in templates and AI chat');
-    const parts = [part('mine', 'Your sounds', about, buttons, mine), ...groups.map(({ group, name, cards }) => part(group, name,
-      ...group === 'halal' ? [note('Your own nasheeds and vocal backgrounds, ready in every project. Check that you may use them in your videos.'), halalButtons, halal] : [gridOf(cards)])),
-      part('mix', section.heading, ...showSection('audio', { ...section, heading: '' }))];
-    const paint = () => {
-      const wanted = search.value.trim().toLowerCase();
-      let any = false;
-      for (const element of parts) {
-        const { group } = element.dataset;
-        const cards = [...element.querySelectorAll('.sound-card')];
-        for (const entry of cards) entry.hidden = !entry.dataset.search.includes(wanted) || box.checked && 'instruments' in entry.dataset;
-        const none = !cards.some((entry) => !entry.hidden);
-        element.hidden = wanted ? none : soundGroup !== 'all' && soundGroup !== group || group !== 'mine' && cards.length > 0 && none;
-        any ||= !element.hidden;
-      }
-      about.hidden = buttons.hidden = halalButtons.hidden = Boolean(wanted);
-      chips.hidden = Boolean(wanted);
-      nothing.hidden = any;
-      for (const chip of chips.children) {
-        chip.setAttribute('aria-pressed', String(chip.dataset.group === soundGroup));
-        chip.hidden = box.checked && chip.dataset.group === 'music';
-      }
-    };
-    for (const [group, name] of [['all', 'All'], ['mine', 'Yours'], ...groups.map((entry) => [entry.group, entry.name])]) {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.textContent = name;
-      chip.dataset.group = group;
-      chip.addEventListener('click', () => { soundGroup = group; paint(); });
-      chips.append(chip);
-    }
-    search.addEventListener('input', paint);
-    showOwn = showMine;
-    showMine([]);
-    own.list().then(showMine, () => {});
-    return [note('Click to listen. Press + to add at the playhead, or drag it to the timeline.'), search, only, chips, nothing, ...parts];
   }
 
   // Many small buttons in groups, with a search over all of them.
@@ -347,8 +195,8 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
     active.setAttribute('aria-selected', 'true');
     active.tabIndex = 0;
     const type = tab.dataset.library;
-    const { title, sounds: soundParts, groups, looks, ...section } = library[type];
-    listening?.pause();
+    const { title, groups, looks, ...section } = library[type];
+    audio.close();
     lookCards.stop();
     content.setAttribute('aria-labelledby', tab.id);
     content.scrollTop = 0;
@@ -356,12 +204,30 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
     get('library-sources').hidden = get('media-count').hidden = type !== 'media' && type !== 'audio';
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
     tools.hidden = !section.cards && !groups && !looks;
-    tools.replaceChildren(...soundParts ? showSounds(soundParts, section) : groups ? showStickers(groups) : looks ? [...section.cards ? showSection(type, section) : [note(section.hint)], ...lookCards.show(looks === true ? type : looks)] : section.cards ? showSection(type, section) : []);
+    tools.replaceChildren(...groups ? showStickers(groups) : looks ? [...section.cards ? showSection(type, section) : [note(section.hint)], ...lookCards.show(looks === true ? type : looks)] : section.cards ? showSection(type, section) : []);
     change(type);
+    if (type === 'audio') audio.open();
+    tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     content.scrollTop = 0;
   }
 
   for (const tab of tabs) tab.addEventListener('click', () => select(tab));
+
+  // The tabs and the groups stay in one row that scrolls sideways, also with the wheel of a mouse.
+  const [back, more] = [get('tabs-back'), get('tabs-more')];
+  const paintEnds = () => {
+    back.hidden = tablist.scrollLeft < 2;
+    more.hidden = tablist.scrollLeft + tablist.clientWidth > tablist.scrollWidth - 2;
+  };
+  for (const [button, way] of [[back, -1], [more, 1]]) button.addEventListener('click', () => tablist.scrollBy({ left: way * tablist.clientWidth * 0.7, behavior: 'smooth' }));
+  tablist.addEventListener('scroll', paintEnds);
+  new ResizeObserver(paintEnds).observe(tablist);
+  tablist.closest('.media-panel').addEventListener('wheel', (event) => {
+    const row = event.target.closest('.library-tabs, .look-groups');
+    if (!row || !event.deltaY || row.scrollWidth <= row.clientWidth) return;
+    event.preventDefault();
+    row.scrollLeft += event.deltaY;
+  }, { passive: false });
   tablist.addEventListener('keydown', (event) => {
     const index = tabs.indexOf(active);
     const next = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
@@ -371,5 +237,5 @@ export function createEditingLibrary({ change, apply, drag, sample, own, plain }
     select(tabs[next]);
     tabs[next].focus();
   });
-  return { stop: () => listening?.pause(), showOwnSounds: (list) => showOwn(list), select: (type) => select(get('library-' + type)) };
+  return { stop: audio.stop, showOwnSounds: audio.setOwn, showAudio: audio.show, select: (type) => select(get('library-' + type)) };
 }

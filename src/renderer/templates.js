@@ -1,5 +1,5 @@
 // Ready-made arrangements. A text template is a few texts and drawings that belong together. A video template
-// lays the user's own videos and photos on the timeline with moves, transitions, a look, text and music.
+// lays the user's own videos and photos on the timeline with moves, transitions, a look and text.
 // Everything they add is made of normal clips, so every part can be changed afterwards.
 import { normalizeCaptionAppearance } from './caption-styles.js';
 import { addTrack, canvasSize, clipLength, mainTrackId, placePicture, roomFor, roundTime, sequence, transitionLimit, withClips } from './project-model.js';
@@ -85,25 +85,25 @@ export const textTemplates = Object.freeze({
     text('@yourname', 60, 135, { style: 'glass', animation: 'slide', exit: 'fade' }, { at: 0.5 })] }
 });
 
-// `beats` counts beats of the music for each clip, over and over. `moves` are slow zooms: in, out or still.
+// `beats` counts beats for each clip, over and over. `moves` are slow zooms: in, out or still.
 // `cuts` are the transitions between clips; `least` is how many clips it takes to look right.
 export const videoTemplates = Object.freeze({
-  quick: { name: 'Quick cuts', group: 'Fast', detail: 'A new clip on every second beat', music: 'upbeat', beats: [2], moves: ['in', 'out'], cuts: [], least: 8, filter: ['vivid', 0.7], open: 'bigTitle' },
-  punchy: { name: 'Punch in', group: 'Fast', detail: 'Zooms from clip to clip, right on the beat', music: 'upbeat', beats: [4, 2, 2], moves: ['in'], cuts: ['pullIn'], cut: 0.35, least: 6, filter: ['punch', 0.6], open: 'stack' },
-  whips: { name: 'Whip round', group: 'Fast', detail: 'The camera swings into every next clip', music: 'upbeat', beats: [4], moves: ['still'], cuts: ['whip', 'whipUp'], cut: 0.35, least: 5, filter: ['bright', 0.8], open: 'comicTitle' },
-  glitchy: { name: 'Glitch', group: 'Fast', detail: 'Broken colors between clips', music: 'upbeat', beats: [2, 2, 4], moves: ['in', 'still'], cuts: ['glitchOver', 'splitOver'], cut: 0.3, least: 6, filter: ['neon', 0.6], open: 'neonSign' },
-  flashes: { name: 'Flashes', group: 'Fast', detail: 'White flashes on the beat', music: 'upbeat', beats: [4, 4, 2, 2], moves: ['out'], cuts: ['white'], cut: 0.3, least: 6, filter: ['fresh', 0.8] },
-  memories: { name: 'Memories', group: 'Calm', detail: 'Photos that melt into each other', music: 'calm', beats: [5], moves: ['in', 'out'], cuts: ['dissolve'], cut: 0.9, least: 4, filter: ['honey', 0.6], close: 'thanks' },
-  travel: { name: 'Travel', group: 'Calm', detail: 'Places, sliding by, with a film title', music: 'calm', beats: [4], moves: ['in', 'still'], cuts: ['slide', 'slideUp'], cut: 0.5, least: 5, filter: ['sky', 0.7], open: 'cinema' },
-  story: { name: 'Film', group: 'Calm', detail: 'Slow pictures, film colors and black in between', music: 'reflective', beats: [5], moves: ['in'], cuts: ['black', 'dissolve'], cut: 0.8, least: 4, filter: ['cinema', 0.8], effect: ['bars', 1], open: 'cinema', close: 'thanks' },
-  album: { name: 'Album', group: 'Calm', detail: 'Pages that turn from photo to photo', music: 'calm', beats: [4], moves: ['still', 'in'], cuts: ['heart', 'circle'], cut: 0.7, least: 4, filter: ['pastel', 0.6], open: 'bigTitle' },
-  oldTape: { name: 'Old tape', group: 'Calm', detail: 'Like a video from the eighties', music: 'reflective', beats: [4], moves: ['still'], cuts: ['white', 'glitchOver'], cut: 0.4, least: 4, filter: ['eighties', 0.8], effect: ['camcorder', 1] },
-  product: { name: 'Product', group: 'Selling', detail: 'Your product, its price and a follow', music: 'upbeat', beats: [4], moves: ['in', 'out'], cuts: ['pullOut', 'blurOver'], cut: 0.4, least: 4, filter: ['clean', 0.8], open: 'sale', close: 'follow' },
-  tips: { name: 'Tips', group: 'Selling', detail: 'Three points over your clips', music: 'calm', beats: [5], moves: ['in'], cuts: ['blurOver'], cut: 0.4, least: 3, filter: ['bright', 0.6], open: 'three', close: 'next' }
+  quick: { name: 'Quick cuts', group: 'Fast', detail: 'A new clip every second', pace: 'upbeat', beats: [2], moves: ['in', 'out'], cuts: [], least: 8, filter: ['vivid', 0.7], open: 'bigTitle' },
+  punchy: { name: 'Punch in', group: 'Fast', detail: 'Zooms from clip to clip', pace: 'upbeat', beats: [4, 2, 2], moves: ['in'], cuts: ['pullIn'], cut: 0.35, least: 6, filter: ['punch', 0.6], open: 'stack' },
+  whips: { name: 'Whip round', group: 'Fast', detail: 'The camera swings into every next clip', pace: 'upbeat', beats: [4], moves: ['still'], cuts: ['whip', 'whipUp'], cut: 0.35, least: 5, filter: ['bright', 0.8], open: 'comicTitle' },
+  glitchy: { name: 'Glitch', group: 'Fast', detail: 'Broken colors between clips', pace: 'upbeat', beats: [2, 2, 4], moves: ['in', 'still'], cuts: ['glitchOver', 'splitOver'], cut: 0.3, least: 6, filter: ['neon', 0.6], open: 'neonSign' },
+  flashes: { name: 'Flashes', group: 'Fast', detail: 'White flashes between clips', pace: 'upbeat', beats: [4, 4, 2, 2], moves: ['out'], cuts: ['white'], cut: 0.3, least: 6, filter: ['fresh', 0.8] },
+  memories: { name: 'Memories', group: 'Calm', detail: 'Photos that melt into each other', pace: 'calm', beats: [5], moves: ['in', 'out'], cuts: ['dissolve'], cut: 0.9, least: 4, filter: ['honey', 0.6], close: 'thanks' },
+  travel: { name: 'Travel', group: 'Calm', detail: 'Places, sliding by, with a film title', pace: 'calm', beats: [4], moves: ['in', 'still'], cuts: ['slide', 'slideUp'], cut: 0.5, least: 5, filter: ['sky', 0.7], open: 'cinema' },
+  story: { name: 'Film', group: 'Calm', detail: 'Slow pictures, film colors and black in between', pace: 'reflective', beats: [5], moves: ['in'], cuts: ['black', 'dissolve'], cut: 0.8, least: 4, filter: ['cinema', 0.8], effect: ['bars', 1], open: 'cinema', close: 'thanks' },
+  album: { name: 'Album', group: 'Calm', detail: 'Pages that turn from photo to photo', pace: 'calm', beats: [4], moves: ['still', 'in'], cuts: ['heart', 'circle'], cut: 0.7, least: 4, filter: ['pastel', 0.6], open: 'bigTitle' },
+  oldTape: { name: 'Old tape', group: 'Calm', detail: 'Like a video from the eighties', pace: 'reflective', beats: [4], moves: ['still'], cuts: ['white', 'glitchOver'], cut: 0.4, least: 4, filter: ['eighties', 0.8], effect: ['camcorder', 1] },
+  product: { name: 'Product', group: 'Selling', detail: 'Your product, its price and a follow', pace: 'upbeat', beats: [4], moves: ['in', 'out'], cuts: ['pullOut', 'blurOver'], cut: 0.4, least: 4, filter: ['clean', 0.8], open: 'sale', close: 'follow' },
+  tips: { name: 'Tips', group: 'Selling', detail: 'Three points over your clips', pace: 'calm', beats: [5], moves: ['in'], cuts: ['blurOver'], cut: 0.4, least: 3, filter: ['bright', 0.6], open: 'three', close: 'next' }
 });
 
-// The beats of the music that comes with Cutroom.
-export const beatLength = Object.freeze({ upbeat: 60 / 117, calm: 60 / 84, reflective: 60 / 72 });
+// Seconds between two beats.
+const beatLength = Object.freeze({ upbeat: 60 / 117, calm: 60 / 84, reflective: 60 / 72 });
 const newId = () => globalThis.crypto.randomUUID();
 
 // Puts one more clip on a track of this kind where it has room, or on a new one.
@@ -149,9 +149,9 @@ export function addTextTemplate(project, id, start, shapeAsset, assets, length =
 }
 
 // Builds a whole video out of `media`, after whatever is on the main track already.
-export function addVideoTemplate(project, id, { media, assets, shapeAsset, music }) {
+export function addVideoTemplate(project, id, { media, assets, shapeAsset }) {
   const template = videoTemplates[id];
-  const beat = beatLength[template.music];
+  const beat = beatLength[template.pace];
   const count = Math.min(60, Math.max(media.length, template.least));
   const main = project.tracks.find((track) => track.id === mainTrackId);
   const before = sequence(main.clips).at(-1)?.end ?? 0;
@@ -194,18 +194,5 @@ export function addVideoTemplate(project, id, { media, assets, shapeAsset, music
   const room = end - before;
   if (template.open) part(template.open, before, Math.min(textTemplates[template.open].length, template.close ? room / 2 : room));
   if (template.close) { const length = Math.min(textTemplates[template.close].length, room / 2); part(template.close, end - length, length); }
-  if (music) {
-    // The music starts over when the video is longer.
-    let at = before;
-    let track;
-    next.items = [...new Set([...next.items, music.id])];
-    while (end - at > 0.05) {
-      const out = Math.min(music.duration, end - at);
-      const last = at + out >= end - 0.05;
-      const clip = { id: newId(), assetId: music.id, start: roundTime(at), in: 0, out: roundTime(out), volume: 0.6, muted: false, ...(last && { fadeOut: roundTime(Math.min(1.5, out / 2)) }) };
-      ({ next, track } = put(next, 'audio', clip));
-      at += out;
-    }
-  }
   return { project: next, start: before, end, ids: clips.map((clip) => clip.id), length: clipLength(clips[0]) };
 }

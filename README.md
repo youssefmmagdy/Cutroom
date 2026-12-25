@@ -38,7 +38,7 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 
 ## Start from a template
 
-- **Templates** in the library turns your videos and photos into a finished video: cuts on the beat of the music, slow zooms, transitions, a look and text. Mark some media first to use only those, or it takes everything in the library. Choose another template right after to swap it. Everything it adds is a normal clip.
+- **Templates** in the library turns your videos and photos into a finished video: cuts in a steady rhythm, slow zooms, transitions, a look and text. Mark some media first to use only those, or it takes everything in the library. Choose another template right after to swap it. Everything it adds is a normal clip.
 - **Text** has text templates: titles, names, prices, lists, chats and endings. Click one to add it at the playhead, or drag it to the timeline, then change the words.
 
 ## Rows
@@ -166,9 +166,9 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - **Sound effect**, under **Clip audio**, changes a voice: deep, high, robot, telephone, echo, and more. **Even volume** and **Clearer speech** help quiet recordings.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
-- **Audio** has 74 built-in sound effects and 3 music tracks, in groups with a search. Click one to listen, then press + or drag it to the timeline.
-- **Halal music** is the place for your own nasheeds and vocal backgrounds. **Add halal tracks** chooses files and keeps them ready for every project. Cutroom comes with none, so check that you may use a track in your videos. Tick **No instruments** to hide every built-in sound with instruments. Templates then come without music, and the AI chat uses only your halal tracks.
-- **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected** takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
+- **Audio** has its parts on the left: your files, your sounds, halal music, and 67 built-in sound effects in groups. Click a sound to listen, and use the player at the bottom to pause or move through it. Press + or drag it to the timeline. The star keeps it in **Favorites**, and the search looks through all sounds.
+- **Halal music** is the place for your own nasheeds and vocal backgrounds. **Add halal tracks** chooses files and keeps them ready for every project. Cutroom comes with no music of its own, so check that you may use a track in your videos. As music, the AI chat uses only your halal tracks.
+- **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected for all projects**, under **Import**, takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
 - **Make a sound with AI** is optional and paid. Add your own ElevenLabs API key, describe a sound and choose its length. Cutroom shows the cost before you press the button, sends only the description, the length and whether it should repeat, and keeps the result in **Your sounds**. The AI chat cannot use it, so only you can spend money there.
 - The picture button under the preview saves the current frame as a cover image.
 - **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type and intensity in the inspector, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.

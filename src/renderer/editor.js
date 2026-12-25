@@ -15,7 +15,7 @@ import { createGuides } from './guides.js';
 import { createPanelSizes } from './panel-sizes.js';
 import { createScopes } from './scopes.js';
 import { createShortcuts } from './shortcuts.js';
-import { sounds, startingVolume, templateSong } from './sound-library.js';
+import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
 import { createKeyframePanel } from './keyframe-panel.js';
@@ -199,7 +199,6 @@ const titleEditor = createTitleEditor({ guides, selection: currentEntry, update:
     const [width, height] = canvasSize(project, assets);
     return followShift(cue.follow, position, { width, height, assets }, onScreen(position));
   } });
-const noInstruments = () => localStorage.getItem('no-instruments') === 'yes';
 // Which file of the project a library sound became.
 const soundAssets = new Map();
 const editingLibrary = createEditingLibrary({
@@ -210,7 +209,6 @@ const editingLibrary = createEditingLibrary({
   },
   apply: applyLibraryItem,
   // The sounds kept for all projects. Each answers with the new list, or nothing when it did not change.
-  plain: { get: noInstruments, set: (on) => localStorage.setItem('no-instruments', on ? 'yes' : 'no') },
   own: {
     list: () => bridge.mySounds(),
     async add(halal) {
@@ -222,7 +220,7 @@ const editingLibrary = createEditingLibrary({
     },
     async keep() {
       const ids = selectedMediaIds().filter((id) => assets.get(id)?.kind === 'audio' && !assets.get(id).missing && !id.startsWith('sound-'));
-      if (!ids.length) { flash('Select audio files of this project first, at the top of this tab.', true); return; }
+      if (!ids.length) { flash('Select one or more audio files above first.', true); return; }
       try {
         const { sounds: list, errors } = await bridge.keepSounds(ids);
         flash(errors[0] ?? (ids.length === 1 ? 'Kept for all projects.' : `Kept ${ids.length} sounds for all projects.`), Boolean(errors.length));
@@ -1228,25 +1226,17 @@ async function applyVideoTemplate(id) {
   if (!media.length) { flash('Import your videos or photos first, then choose a template.', true); return; }
   if (mainTrack().locked) { flash('The main track is locked.', true); return; }
   const currentGeneration = generation;
-  const { open, close, music, name } = videoTemplates[id];
-  const song = templateSong(music, noInstruments());
-  let sound;
-  try {
-    [sound] = await Promise.all([song && bridge.sound(song), loadShapes([...shapesIn(open), ...shapesIn(close)])]);
-  } catch (error) { flash(message(error), true); return; }
+  const { open, close, name } = videoTemplates[id];
+  try { await loadShapes([...shapesIn(open), ...shapesIn(close)]); } catch (error) { flash(message(error), true); return; }
   if (generation !== currentGeneration) return;
-  if (sound) {
-    if (!assets.has(sound.id) || assets.get(sound.id).missing) assets.set(sound.id, sound);
-    loadArt(assets.get(sound.id));
-  }
   // A second template takes the place of the first one, as long as nothing was changed in between.
   const swap = lastTemplate?.after === project;
   if (swap) history(undo, redo);
-  const { project: next, start, ids } = addVideoTemplate(project, id, { media, assets, shapeAsset, music: assets.get(sound?.id) });
+  const { project: next, start, ids } = addVideoTemplate(project, id, { media, assets, shapeAsset });
   captionPanel.close();
   commit(next, ids[0], start);
   lastTemplate = { after: project };
-  flash(`${name} is on the timeline${song ? '' : ', without music'}. Press Space to watch it, or choose another template to swap it.`);
+  flash(`${name} is on the timeline. Press Space to watch it, or choose another template to swap it.`);
 }
 
 async function addShape(key, position) {
@@ -2688,6 +2678,7 @@ async function performImport(work) {
       items.add(asset.id);
     }
     commit({ ...project, items: [...items] });
+    if (imported.length) editingLibrary.showAudio('import');
     for (const asset of imported) loadArt(assets.get(asset.id));
     if (errors.length) flash(errors.join('\n'), true);
     else if (imported.length) flash(`Imported ${imported.length} ${imported.length === 1 ? 'file' : 'files'}.`);
@@ -3156,7 +3147,7 @@ const claudeRequests = {
     claudeCanWork();
     const changes = seenByClaude?.token === projectToken && seenByClaude.project !== project ? changesBetween(seenByClaude.project, project) : [];
     seenByClaude = { token: projectToken, project };
-    return { revision, playhead: cleanTime(time), selected_by_user: [...selectedClips, ...selectedCaptions], ...(noInstruments() && { no_instruments: true }),
+    return { revision, playhead: cleanTime(time), selected_by_user: [...selectedClips, ...selectedCaptions],
       ...(changes.length && { user_changes_since_your_last_read: changes }), project: describeProject(project, assets, { from, to }) };
   },
   async edit({ revision: expected, summary, edits, assets: extra }) {
@@ -3165,7 +3156,7 @@ const claudeRequests = {
     sameRevision(expected);
     addAssets(extra);
     const before = project;
-    const { project: next, created } = applyEdits(project, assets, edits, { noInstruments: noInstruments() });
+    const { project: next, created } = applyEdits(project, assets, edits);
     const checked = await bridge.claude('check', next);
     if (project !== before || navigating) throw new Error('Nothing was changed: the user edited the project at the same moment. Call get_project and try again.');
     commit(checked, selected, time, selectedClips, selectedCaptions);

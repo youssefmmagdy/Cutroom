@@ -131,7 +131,7 @@ test('templates use only what exists and build complete projects', () => {
     assert.ok(filterPresets[template.filter[0]] && (!template.effect || effectPresets[template.effect[0]]), id);
     for (const name of [template.open, template.close]) if (name) assert.ok(textTemplates[name] && shapesIn(name), id);
     for (const pick of [[video, short, photo], [photo], Array(20).fill(video)]) {
-      const { project, end } = addVideoTemplate(empty(), id, { media: pick, assets: new Map(), shapeAsset, music: { id: 'm', kind: 'audio', duration: 9 } });
+      const { project, end } = addVideoTemplate(empty(), id, { media: pick, assets: new Map(), shapeAsset });
       const { duration, entries } = evaluate(project);
       near(duration, end, 0.01, id);
       const known = new Map(pick.map((asset) => [asset.id, asset]));
@@ -142,8 +142,7 @@ test('templates use only what exists and build complete projects', () => {
         const g = pictureGeometry(transformAt(clip, clip.in), asset.width, asset.height, ...size);
         assert.ok(g.w >= size[0] - 2 && g.h >= size[1] - 2, `${id} fills the canvas`);
       }
-      const music = entries.filter(({ clip }) => clip.assetId === 'm');
-      near(music.reduce((sum, entry) => sum + entry.end - entry.start, 0), end, 0.1, `${id} has music to its end`);
+      assert.ok(entries.every(({ track }) => track.kind !== 'audio'), `${id} brings no music`);
     }
   }
 });
@@ -244,12 +243,16 @@ test('a photo is read by its kind, also a .jpg', async (t) => {
 });
 
 test('every library sound is there, can be heard and ends softly', async () => {
-  const { soundFile, soundGroups, sounds } = require('../src/renderer/sound-library.js');
+  const { librarySounds, soundFile, soundGroups, sounds } = require('../src/renderer/sound-library.js');
   const folder = path.join(__dirname, '../assets/sounds');
   assert.deepEqual((await fs.readdir(folder)).sort(), Object.keys(sounds).map(soundFile).sort());
   const names = Object.values(sounds).map(({ name }) => name);
   assert.equal(new Set(names).size, names.length, 'no two sounds share a name');
-  for (const { group, level } of Object.values(sounds)) assert.ok(Object.hasOwn(soundGroups, group) && level > 0 && level <= 1);
+  for (const [id, { group, level, length }] of librarySounds) {
+    assert.ok(Object.hasOwn(soundGroups, group) && level > 0 && level <= 1, id);
+    const { duration } = await media.inspect(path.join(folder, soundFile(id)), null, os.tmpdir());
+    assert.ok(Math.abs(duration - length) < 0.11, `${id} says how long it is`);
+  }
   for (const name of require('../scripts/generate-sounds.cjs').effects) {
     const { stdout } = spawnSync(media.ffmpeg, ['-v', 'error', '-i', path.join(folder, soundFile(name)), '-f', 's16le', '-ac', '1', 'pipe:1'], { windowsHide: true, maxBuffer: 1e8 });
     let peak = 0;
@@ -336,18 +339,16 @@ test('sounds from ElevenLabs: one request, one file, and problems in plain words
   assert.deepEqual(['con', '...', '../../a', 'ضحك جمهور'].map(nameOf), ['Sound con', 'Sound', '.. .. a', 'ضحك جمهور']);
 });
 
-test('without instruments, templates come without music and the AI gets no instrument sounds', () => {
-  const { sounds, templateSong } = require('../src/renderer/sound-library.js');
-  assert.ok(Object.values(sounds).every(({ group, instruments }) => group === 'music' ? instruments : group !== 'halal'));
-  for (const song of ['upbeat', 'calm', 'reflective']) assert.deepEqual([templateSong(song, true), sounds[templateSong(song, false)].group], [null, 'music']);
+test('music with instruments is not offered, and older projects keep it', () => {
+  const { librarySounds, soundFile, sounds } = require('../src/renderer/sound-library.js');
+  const offered = new Set(librarySounds.map(([id]) => id));
+  for (const id of ['music-upbeat', 'music-calm', 'music-reflective', 'fanfare']) assert.ok(!offered.has(id) && soundFile(id), id);
   const video = { id: 'a'.repeat(32), name: 'a', kind: 'video', duration: 60, width: 1920, height: 1080, fps: 30, hasAudio: true };
-  const audio = (id) => ({ id: `sound-${id}`, name: id, kind: 'audio', duration: id === 'music-upbeat' ? 30 : 2, hasAudio: true });
-  const assets = new Map([video, ...['music-upbeat', 'fanfare', 'boom'].map(audio), ...Object.keys(shapes).map((key) => ({ id: `shape-${key}`, kind: 'image', width: 512, height: 512 }))].map((asset) => [asset.id, asset]));
+  const audio = (id) => ({ id: `sound-${id}`, name: id, kind: 'audio', duration: 2, hasAudio: true });
+  const assets = new Map([video, ...['music-upbeat', 'boom'].map(audio)].map((asset) => [asset.id, asset]));
   const project = { name: 'p', items: [video.id], captions: [], transitions: [], canvas: { mode: 'landscape', background: '#000000' }, tracks: [{ id: mainTrackId, kind: 'video', name: 'Main', clips: [] }] };
-  const used = (edit, options) => { const { project: made } = applyEdits(project, assets, [edit], options); return made.tracks.filter(({ kind }) => kind === 'audio').flatMap(({ clips }) => clips.map(({ assetId }) => assetId)); };
-  const template = { do: 'add_video_template', template: 'quick', assets: [video.id] };
-  assert.deepEqual([...new Set(used(template))], ['sound-music-upbeat']);
-  assert.deepEqual([...new Set(used(template, { noInstruments: true }))], []);
-  assert.deepEqual(used({ do: 'add_sound', sound: 'boom', start: 0 }, { noInstruments: true }), ['sound-boom']);
-  assert.throws(() => used({ do: 'add_sound', sound: 'fanfare', start: 0 }, { noInstruments: true }), /No instruments/);
+  const add = (sound) => applyEdits(project, assets, [{ do: 'add_sound', sound, start: 0 }]).project.tracks.filter(({ kind }) => kind === 'audio').flatMap(({ clips }) => clips.map(({ assetId }) => assetId));
+  assert.deepEqual(add('boom'), ['sound-boom']);
+  assert.throws(() => add('music-upbeat'), /music with instruments/);
+  assert.equal(sounds['music-upbeat'].level, 0.15);
 });

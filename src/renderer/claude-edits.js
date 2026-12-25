@@ -10,7 +10,7 @@ import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { shapeInks, shapeNames } from './shape-library.js';
-import { sounds, startingVolume, templateSong } from './sound-library.js';
+import { librarySounds, sounds, startingVolume } from './sound-library.js';
 import { groupItems, splitTogether, ungroupItems } from './arrange.js';
 import { voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, lowerUnder, toneBands, toneTools } from './sound-mix.js';
@@ -33,8 +33,7 @@ export const catalog = () => ({
   text_templates: Object.fromEntries(Object.entries(textTemplates).map(([id, { name, detail, parts }]) => [id, `${name}: ${detail}. Texts: ${parts.filter((part) => part.text).map((part) => `"${part.text.replaceAll('\n', ' / ')}"`).join(', ')}`])),
   video_templates: Object.fromEntries(Object.entries(videoTemplates).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   mask_effects: Object.keys(maskEffects),
-  sounds: Object.fromEntries(Object.entries(sounds).map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`])),
-  sounds_with_instruments: Object.keys(sounds).filter((key) => sounds[key].instruments)
+  sounds: Object.fromEntries(librarySounds.map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
 });
 
 function fail(message) { throw new Error(message); }
@@ -190,7 +189,7 @@ const editFields = {
 export const editNames = Object.keys(editFields);
 
 // Applies a list of edits in order. Nothing is kept unless all of them work.
-export function applyEdits(original, assets, edits, { noInstruments = false } = {}) {
+export function applyEdits(original, assets, edits) {
   let project = original;
   const created = [];
   const id = () => crypto.randomUUID();
@@ -471,7 +470,7 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
       if (media.some(({ kind, missing }) => kind === 'audio' || missing)) fail('A video template takes only videos and images that are on this computer.');
       open(trackOf(mainTrackId));
       const before = new Set(project.tracks.flatMap(({ clips }) => clips.map((clip) => clip.id)));
-      const made = addVideoTemplate(project, template, { media, assets, shapeAsset: (key) => assets.get(`shape-${key}`), music: noInstruments ? undefined : assets.get(`sound-${templateSong(videoTemplates[template].music)}`) });
+      const made = addVideoTemplate(project, template, { media, assets, shapeAsset: (key) => assets.get(`shape-${key}`) });
       const fresh = [];
       project = { ...made.project, tracks: made.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => {
         if (before.has(clip.id)) return clip;
@@ -483,8 +482,8 @@ export function applyEdits(original, assets, edits, { noInstruments = false } = 
     add_filter(edit) { return addLayer('filter', edit); },
     add_effect(edit) { return addLayer('effect', edit); },
     add_sound(edit) {
-      if (noInstruments && Object.hasOwn(sounds, edit.sound ?? '') && sounds[edit.sound].instruments) fail(`The user turned on "No instruments", so "${edit.sound}" is not allowed. Use another effect, or one of your_sounds marked no_instruments.`);
-      const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". Use a library sound (${Object.keys(sounds).join(', ')}) or an asset id with sound.`);
+      if (Object.hasOwn(sounds, edit.sound ?? '') && sounds[edit.sound].old) fail(`"${edit.sound}" is music with instruments, which Cutroom does not offer any more. Use another effect, or one of your_sounds marked halal.`);
+      const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". Use a library sound (${librarySounds.map(([id]) => id).join(', ')}) or an asset id with sound.`);
       if (!asset.hasAudio) fail(`${asset.name} has no sound.`);
       const from = number(edit.source_in ?? 0, 'source_in', 0, asset.duration);
       const { start, length } = span(edit, asset.duration - from);

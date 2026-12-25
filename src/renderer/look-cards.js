@@ -282,7 +282,7 @@ export function createLookCards({ apply, drag, sample }) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = name;
-      button.addEventListener('click', () => { search.value = ''; chosen = name; filter(); });
+      button.addEventListener('click', () => { search.value = ''; chosen = name; filter(); button.scrollIntoView({ block: 'nearest', inline: 'center' }); });
       return button;
     }));
     search.addEventListener('input', filter);
