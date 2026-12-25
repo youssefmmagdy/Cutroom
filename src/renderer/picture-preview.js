@@ -1,5 +1,5 @@
 import { createPainter } from './picture-painter.js';
-import { clipSpeed, continues, defaultTransform, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
+import { sourceAfter, speedAt, continues, defaultTransform, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
 
 // Moves and scales the selected picture on the preview, or its mask while the mask settings are open.
 export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel }) {
@@ -155,6 +155,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   function prepare(clip, asset) {
     const image = asset.kind === 'image';
     const element = document.createElement(image ? 'img' : 'video');
+    // Otherwise the graphics chip may not read what the canvas shows.
+    element.crossOrigin = 'anonymous';
     const player = { id: clip.id, element, asset, failed: false, proxy: proxies.has(asset.preview) };
     players.set(clip.id, player);
     const valid = () => players.get(player.id) === player;
@@ -302,13 +304,14 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       const running = playing && !frozen && !held && (extend || time >= entry.start - early && time < entry.end);
       if (!running) element.pause();
       const exact = override?.entry.clip.id === clip.id ? override.sourceTime
-        : early ? clip.in - Math.min(early, entry.start - time) * clipSpeed(clip) : sourceAt(entry, time);
+        : early ? sourceAfter(clip, -Math.min(early, entry.start - time)) : sourceAt(entry, time);
       const target = frozen ? Math.min(clip.freeze, element.duration - 0.0001)
         : Math.max(extend || early ? 0 : clip.in, Math.min(exact, extend ? Infinity : clip.out - 0.0001, element.duration - 0.0001));
       // A player that started a little late catches up while it is still unseen.
-      const rate = clipSpeed(clip) * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1);
+      const speed = frozen ? 1 : speedAt(clip, target);
+      const rate = Math.min(16, speed * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1));
       if (element.playbackRate !== rate) element.playbackRate = rate;
-      if (mustJump(element, target, running && (early || !element.paused) ? 0.12 : 0.002, playing)) element.currentTime = target;
+      if (mustJump(element, target, running && (early || !element.paused) ? 0.12 * Math.max(1, speed) : 0.002, playing)) element.currentTime = target;
       if (running && element.paused) element.play().catch(() => {});
     }
     for (const id of players.keys()) if (!needed.has(id)) release(id);
@@ -332,6 +335,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       lighten();
     },
     update,
+    redraw: () => { if (!moving) draw(); },
     pause() {
       moving = false;
       for (const { element } of players.values()) if (element instanceof HTMLVideoElement) element.pause();

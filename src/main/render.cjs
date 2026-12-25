@@ -7,7 +7,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { base, ffmpeg, inputs, limiter, mixAudio, progressReader, run, silentAudio } = require('./media.cjs');
-const { audioStems, canvasSize, defaultCanvas, evaluate } = require('../renderer/project-model.js');
+const { audioStems, canvasSize, cleanCurve, defaultCanvas, evaluate, speedPieces } = require('../renderer/project-model.js');
 
 const origin = 'cutroom://editor/';
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
@@ -83,8 +83,24 @@ async function* decode(job, asset, settings) {
   }
 }
 
-async function* decodeFrom(job, asset, { w, h, count, fps, speed, time, format }) {
-  const timing = [`setpts=(PTS-STARTPTS)/${speed}`, `fps=${fps}:start_time=0`,
+// The moment of each source frame on a speed curve, as an expression for FFmpeg.
+function curveTimes(curve, from, to) {
+  const pieces = speedPieces({ curve }, from, Math.max(to, from + 0.001));
+  let before = 0;
+  const parts = pieces.map((piece) => {
+    const local = `(ld(0)-${piece.from.toFixed(6)})`;
+    const time = Math.abs(piece.change) < 0.000001 ? `${local}/${piece.speed.toFixed(9)}`
+      : `log(max(1e-6,1+${local}*${(piece.change / piece.speed).toFixed(9)}))/${piece.change.toFixed(9)}`;
+    const text = `${before.toFixed(9)}+${time}`;
+    before += piece.length;
+    return text;
+  });
+  const chosen = parts.slice(0, -1).reduceRight((rest, part, index) => `if(lt(ld(0),${pieces[index].to.toFixed(6)}),${part},${rest})`, parts.at(-1));
+  return `st(0,${from.toFixed(6)}+(PTS-STARTPTS)*TB);(${chosen})/TB`;
+}
+
+async function* decodeFrom(job, asset, { w, h, count, fps, speed, curve, time, format }) {
+  const timing = [curve ? `setpts='${curveTimes(curve, time, asset.duration)}'` : `setpts=(PTS-STARTPTS)/${speed}`, `fps=${fps}:start_time=0`,
     'tpad=stop_mode=clone:stop_duration=3600'];
   const matrix = asset.matrix ? `in_color_matrix=${asset.matrix}:` : '';
   const pixels = format === 'RGBA' ? 'format=rgba' : 'format=nv12';
@@ -144,7 +160,7 @@ async function serveRender(request) {
         return value;
       };
       const frames = decode(job, asset, { w: number('w', 2, 8192), h: number('h', 2, 8192), count: number('count', 1, 1e8), fps: number('fps', 1, 120),
-        speed: number('speed', 0.01, 100), time: number('time', 0, 1e7), format: searchParams.get('format') === 'RGBA' ? 'RGBA' : 'NV12' });
+        speed: number('speed', 0.01, 100), curve: searchParams.has('curve') ? cleanCurve(JSON.parse(searchParams.get('curve'))) : undefined, time: number('time', 0, 1e7), format: searchParams.get('format') === 'RGBA' ? 'RGBA' : 'NV12' });
       // The page drops a clip as soon as it leaves the screen, sometimes while its next piece is on the way.
       let dropped = false;
       return new Response(new ReadableStream({

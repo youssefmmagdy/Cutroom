@@ -1,9 +1,14 @@
 // The library of transitions, effects and filters: cards with a picture of each look, which moves under the mouse.
 import { createPainter } from './picture-painter.js';
 import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
+import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, transitionWindows, withClips } from './project-model.js';
+import { shapes } from './shape-library.js';
+import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
+import { createTextBlock } from './text-layer.js';
 
 const [width, height] = [224, 140];
-const tables = { transitions: transitionKinds, effects: effectPresets, filters: filterPresets };
+const tables = { transitions: transitionKinds, effects: effectPresets, filters: filterPresets, texts: textTemplates, templates: videoTemplates };
+const searchNames = { texts: 'text templates' };
 const favoritesKey = 'favorite-looks';
 const track = (kind) => ({ id: kind, kind });
 
@@ -70,6 +75,56 @@ export function createLookCards({ apply, drag, sample }) {
   let pictures;
   let moving = 0;
 
+  // A template is shown as a small project of its own, made of the same clips it adds to the timeline.
+  const samples = new Map();
+  const shapeAsset = (key) => ({ id: `shape-${key}`, kind: 'image', width: shapes[key].width, height: shapes[key].height });
+  function sampleOf(type, id) {
+    if (samples.has(id)) return samples.get(id);
+    const media = [...assets.values()];
+    const empty = { items: [], tracks: legacyTracks(), canvas: { ...defaultCanvas, mode: 'custom', width, height }, captions: [], transitions: [] };
+    const project = type === 'templates' ? addVideoTemplate(empty, id, { media, assets, shapeAsset }).project
+      : addTextTemplate(withClips(empty, mainTrackId, [{ id: '0', assetId: '0', in: 0, out: textTemplates[id].length, transform: { fit: 'fill' } }]), id, 0, shapeAsset, assets).project;
+    const sample = { ...evaluate(project), transitions: transitionWindows(project, assets), blocks: new Map() };
+    samples.set(id, sample);
+    return sample;
+  }
+
+  function drawSample(target, type, id, time) {
+    const { visuals, titles, transitions, blocks } = sampleOf(type, id);
+    const transition = transitions.find(({ start, end }) => time >= start && time < end);
+    const crossing = transition && transitionKinds[transition.kind].overlap ? transition : undefined;
+    const now = visuals.filter(({ start, end }) => time >= start && time < end);
+    const drawn = ({ clip }) => clip.assetId?.startsWith('shape-');
+    paint({ assets, width, height, position: time, transition, sourceTime: ({ clip, start }) => clip.in + time - start, pictureOf: ({ clip }) => pictures.get(clip.assetId),
+      visible: [...now.filter((entry) => !drawn(entry) && (isLayerKind(entry.track.kind) || entry.track.id !== crossing?.left.track.id)), ...(crossing ? [crossing.left, crossing.right] : [])] });
+    const stage = target.nextElementSibling;
+    const shown = new Set();
+    for (const entry of now.filter(drawn)) {
+      const { clip, start } = entry;
+      const shape = shapes[clip.assetId.slice(6)];
+      if (!blocks.has(clip.id)) {
+        const element = document.createElement('div');
+        element.className = 'card-shape';
+        element.innerHTML = shape.svg;
+        const { x, y, w, h } = pictureGeometry(clip.transform, shape.width, shape.height, width, height);
+        Object.assign(element.style, { left: `${x / width * 100}%`, top: `${y / height * 100}%`, width: `${w / width * 100}%`, height: `${h / height * 100}%` });
+        blocks.set(clip.id, { element });
+      }
+      const { element } = blocks.get(clip.id);
+      element.style.scale = Math.min(1, 0.2 + (time - start) / 0.3);
+      shown.add(element);
+    }
+    for (const title of titles.filter(({ start, end }) => time >= start && time < end)) {
+      if (!blocks.has(title.id)) blocks.set(title.id, createTextBlock());
+      const block = blocks.get(title.id);
+      block.paint(title, title.appearance, time - title.start);
+      shown.add(block.element);
+    }
+    if (stage.children.length !== shown.size || [...stage.children].some((element) => !shown.has(element))) stage.replaceChildren(...shown);
+  }
+
+  const lengthOf = (type, id) => type === 'templates' ? sampleOf(type, id).duration : type === 'transitions' ? 2 : tables[type][id].length ?? 3;
+
   // The first picture is the project's own, cut to the shape of a card.
   function prepare() {
     scenes ??= [scene(false), scene(true)];
@@ -83,6 +138,7 @@ export function createLookCards({ apply, drag, sample }) {
       context.drawImage(source, (picture.width - w * factor) / 2, (picture.height - h * factor) * 0.4, w * factor, h * factor);
       return picture;
     });
+    samples.clear();
     pictures = new Map(fitted.map((image, index) => [String(index), { image, width: image.width, height: image.height }]));
   }
 
@@ -90,6 +146,12 @@ export function createLookCards({ apply, drag, sample }) {
   const picture = (id, start, end) => ({ track: track('video'), clip: { id, assetId: id, in: 0, out: end - start }, start, end });
 
   function draw(target, type, id, time) {
+    if (type === 'texts' || type === 'templates') drawSample(target, type, id, time);
+    else drawLook(type, id, time);
+    target.getContext('2d').drawImage(shared, 0, 0);
+  }
+
+  function drawLook(type, id, time) {
     const scene = { assets, width, height, pictureOf: ({ clip }) => pictures.get(clip.id), sourceTime: () => 0 };
     if (type === 'transitions') {
       const [left, right] = [picture('0', 0, 1), picture('1', 1, 2)];
@@ -99,16 +161,15 @@ export function createLookCards({ apply, drag, sample }) {
       const look = { track: track(type === 'filters' ? 'filter' : 'effect'), clip: { id: 'look', preset: id, intensity: 1, in: 0, out: length }, start: 0, end: length };
       paint({ ...scene, position: time, visible: [look, picture('0', 0, length)] });
     }
-    target.getContext('2d').drawImage(shared, 0, 0);
   }
 
   // The moment that shows a look best while nothing moves.
-  const still = (type, id) => type === 'transitions' ? 0.92 : type === 'filters' ? 0 : (tables.effects[id].length ?? 3) * 0.42;
+  const still = (type, id) => type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : (tables.effects[id].length ?? 3) * 0.42;
 
   function play(target, type, id) {
     const turn = ++moving;
     const from = performance.now();
-    const length = type === 'transitions' ? 2 : tables[type][id].length ?? 3;
+    const length = lengthOf(type, id);
     const step = (now) => {
       if (turn !== moving || !target.isConnected) return;
       draw(target, type, id, Math.max(0, now - from) / 1000 % length);
@@ -153,7 +214,7 @@ export function createLookCards({ apply, drag, sample }) {
     const search = document.createElement('input');
     search.type = 'search';
     search.className = 'sticker-search';
-    search.placeholder = `Search ${type}`;
+    search.placeholder = `Search ${searchNames[type] ?? type}`;
     search.setAttribute('aria-label', search.placeholder);
     const jumps = document.createElement('div');
     jumps.className = 'look-groups';
@@ -186,9 +247,15 @@ export function createLookCards({ apply, drag, sample }) {
       watcher.observe(art);
       const label = document.createElement('strong');
       label.textContent = name;
-      button.append(art, label);
+      const holdsText = type === 'texts' || type === 'templates';
+      const stage = document.createElement('div');
+      stage.className = 'text-stage card-stage';
+      const frame = document.createElement('div');
+      frame.className = 'card-frame';
+      frame.append(art, stage);
+      button.append(holdsText ? frame : art, label);
       button.addEventListener('click', () => apply(type, id));
-      button.draggable = true;
+      button.draggable = type !== 'templates';
       button.addEventListener('dragstart', (event) => drag(type, id, event.dataTransfer));
       if (type !== 'filters') {
         for (const start of ['pointerenter', 'focus']) button.addEventListener(start, () => play(art, type, id));
@@ -208,7 +275,7 @@ export function createLookCards({ apply, drag, sample }) {
       }
       for (const button of jumps.children) button.setAttribute('aria-pressed', String(!wanted && button.textContent === chosen));
       nothing.hidden = found > 0;
-      nothing.textContent = wanted ? `No ${type} match this search.` : 'Press the star on a card to keep it here.';
+      nothing.textContent = wanted ? `No ${searchNames[type] ?? type} match this search.` : 'Press the star on a card to keep it here.';
     }
 
     jumps.append(...['All', 'Favorites', ...groups].map((name) => {

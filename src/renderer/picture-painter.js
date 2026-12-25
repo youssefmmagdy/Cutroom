@@ -1,8 +1,9 @@
 // Draws one moment of the timeline. The editor preview and the export both use this, so they always agree.
 import { colorFilterCss, svgFilter } from './canvas-filters.js';
 import { effectPainters, jumpStrips, movingEffects, speckle, splitChannels } from './picture-effects.js';
+import { gradePicture, loadLut } from './picture-chip.js';
 import { transitionPainters } from './picture-transitions.js';
-import { blurSigma, chance, clipMotion, colorStages, isLayerKind, layerLook, pictureGeometry, transformAt, transitionKinds } from './project-model.js';
+import { blurSigma, chance, clipMotion, colorStages, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
 // The green or blue light that the screen throws on the subject goes too.
@@ -51,6 +52,50 @@ function maskPath(context, { shape, width, height, round }, w, h) {
   }
 }
 
+// Darkens the edges of a w by h picture around 0, 0.
+function darkEdges(context, w, h, strength) {
+  context.scale(w / 2, h / 2);
+  const edge = context.createRadialGradient(0, 0, 0.45, 0, 0, 1.42);
+  edge.addColorStop(0, 'rgba(0,0,0,0)');
+  edge.addColorStop(1, `rgba(0,0,0,${strength})`);
+  context.fillStyle = edge;
+  context.fillRect(-1, -1, 2, 2);
+}
+
+// Gives everything on a canvas its curves, wheels and LUT.
+function regrade(context, grade, amount = 1) {
+  const { canvas } = context;
+  const { image } = gradePicture({ image: canvas, width: canvas.width, height: canvas.height }, grade, amount);
+  if (image === canvas) return;
+  context.save();
+  context.resetTransform();
+  context.filter = 'none';
+  context.globalAlpha = 1;
+  context.globalCompositeOperation = 'copy';
+  context.drawImage(image, 0, 0);
+  context.restore();
+}
+
+// What the color of a clip makes of a few pixels: from bytes of red, green and blue to numbers from 0 to 1.
+export async function recolorPixels(bytes, { color, grade }) {
+  const size = Math.sqrt(bytes.length / 3);
+  if (grade?.lut) await loadLut(grade.lut.key);
+  const plain = document.createElement('canvas').getContext('2d');
+  Object.assign(plain.canvas, { width: size, height: size });
+  const picture = plain.createImageData(size, size);
+  for (let index = 0; index < size * size; index++) picture.data.set([bytes[index * 3], bytes[index * 3 + 1], bytes[index * 3 + 2], 255], index * 4);
+  plain.putImageData(picture, 0, 0);
+  const colored = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  Object.assign(colored.canvas, { width: size, height: size });
+  // Sharpening, dark edges and grain say nothing about the color.
+  const [stage] = colorStages({ color: { ...color, sharpen: 0, vignette: 0, grain: 0 } });
+  if (stage) colored.filter = colorFilterCss(stage);
+  colored.drawImage(plain.canvas, 0, 0);
+  if (grade) regrade(colored, grade);
+  const { data } = colored.getImageData(0, 0, size, size);
+  return Float32Array.from({ length: size * size * 3 }, (_, index) => data[Math.floor(index / 3) * 4 + index % 3] / 255);
+}
+
 // Finds the picture for an entry with `pictureOf(entry)`, which returns { image, width, height } or nothing yet.
 // A `clear` painter leaves everything around its pictures transparent, for pictures that lie above text.
 export function createPainter(canvas, { smoothing = 'low', clear = false } = {}) {
@@ -60,6 +105,8 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
   let leaving;
 
   let cutting;
+  let mixing;
+  let squares;
   let shape;
 
   function keepSheet() {
@@ -94,7 +141,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       const look = looks.get(entry);
       if (look?.zoom && !visible.slice(index + 1).some((below) => {
         const effect = looks.get(below);
-        return effect && (effect.film || !effect.color && !effect.zoom);
+        return effect && (effect.film || effect.color?.vignette || effect.color?.grain || !effect.color && !effect.zoom && !effect.grade);
       })) {
         const { zoom } = look;
         view = { zoom: view.zoom * zoom, x: view.x + view.zoom * width * look.x * (1 - zoom), y: view.y + view.zoom * height * look.y * (1 - zoom) };
@@ -125,16 +172,64 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       context.filter = 'none';
     }
 
+    // Where a clip is `later` seconds from now.
+    function placeOf(entry, later = 0) {
+      const { clip } = entry;
+      const { width: w, height: h } = assets.get(clip.assetId);
+      const source = sourceTime(entry);
+      const then = clip.freeze ?? source + later * speedAt(clip, source);
+      const g = pictureGeometry(transformAt(clip, source + later * speedAt(clip, source)), w, h, width, height);
+      if (clip.follow) {
+        const shift = followShift(clip.follow, position + later, { width, height, assets }, backdrop, backdrop.find((other) => other.clip.id === clip.id));
+        Object.assign(g, { x: g.x + shift.x * width, y: g.y + shift.y * height, w: g.w * shift.scale, h: g.h * shift.scale });
+      }
+      return { g, mask: maskAt(clip, then), motion: clipMotion(clip, position + later - entry.start, entry.end - position - later) };
+    }
+
     function layer(entry, target) {
+      if (!pictureOf(entry)) return;
+      const { clip } = entry;
+      const moments = clip.motionBlur ? momentsOf(entry) : [];
+      if (moments.length < 2) return stamp(entry, target, placeOf(entry));
+      // Each moment adds its share. The sum needs finer steps than the picture itself has.
+      mixing ??= document.createElement('canvas').getContext('2d', { colorType: 'float16' });
+      if (mixing.canvas.width !== canvas.width || mixing.canvas.height !== canvas.height) Object.assign(mixing.canvas, { width: canvas.width, height: canvas.height });
+      mixing.resetTransform();
+      mixing.clearRect(0, 0, canvas.width, canvas.height);
+      mixing.setTransform(target.getTransform());
+      for (const later of moments) stamp(entry, mixing, placeOf(entry, later), 1 / moments.length);
+      target.save();
+      target.resetTransform();
+      target.globalCompositeOperation = clip.blend ?? 'source-over';
+      target.drawImage(mixing.canvas, 0, 0);
+      target.restore();
+    }
+
+    // The moments a moving clip is drawn at: more of them the farther it goes, none while it stands still.
+    function momentsOf(entry) {
+      const open = shutter * entry.clip.motionBlur;
+      const [first, last] = [Math.max(-open / 2, entry.start - position), Math.min(open / 2, entry.end - 0.0001 - position)];
+      const corners = [first, (first + last) / 2, last].map((later) => {
+        const { g, motion } = placeOf(entry, later);
+        const angle = g.angle + motion.angle;
+        return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([right, down]) => {
+          const [x, y] = [right * g.w / 2 * motion.scale * motion.wide, down * g.h / 2 * motion.scale * motion.tall];
+          return [g.x + motion.x * width + x * Math.cos(angle) - y * Math.sin(angle), g.y + motion.y * height + x * Math.sin(angle) + y * Math.cos(angle)];
+        });
+      });
+      const way = Math.max(...corners[0].map((_, corner) => [0, 1].reduce((sum, part) =>
+        sum + Math.hypot(corners[part + 1][corner][0] - corners[part][corner][0], corners[part + 1][corner][1] - corners[part][corner][1]), 0)));
+      const count = Math.min(32, Math.ceil(way / Math.min(width, height) / 0.006));
+      return Array.from({ length: count }, (_, index) => first + (last - first) * (index + 0.5) / count);
+    }
+
+    function stamp(entry, target, { g, mask, motion }, share = 1) {
       const picture = pictureOf(entry);
-      if (!picture) return;
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
-      const g = pictureGeometry(transformAt(clip, sourceTime(entry)), asset.width, asset.height, width, height);
       const stages = colorStages(clip);
       const { zoom, x, y } = views.get(entry) ?? view;
       const scale = { x: picture.width / asset.width, y: picture.height / asset.height };
-      const motion = clipMotion(clip, position - entry.start, entry.end - position);
       if (Math.min(Math.abs(motion.scale), Math.abs(motion.wide), Math.abs(motion.tall)) < 0.001) return;
       target.save();
       target.transform(zoom, 0, 0, zoom, x, y);
@@ -149,11 +244,10 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         if (filters.length) onto.filter = filters.join(' ');
         onto.drawImage(picture.image, g.sx * scale.x, g.sy * scale.y, g.cw * scale.x, g.ch * scale.y, -g.w / 2, -g.h / 2, g.w, g.h);
       }
-      target.globalAlpha = g.opacity * motion.opacity;
-      target.globalCompositeOperation = clip.blend ?? 'source-over';
-      const { mask } = clip;
+      target.globalAlpha = g.opacity * motion.opacity * share;
+      target.globalCompositeOperation = share < 1 ? 'lighter' : clip.blend ?? 'source-over';
       const { vignette = 0, grain = 0 } = stages[0] ?? {};
-      if (mask || vignette || grain) {
+      if (mask || vignette || grain || clip.grade) {
         // The picture is finished on a canvas of its own first: darker edges and grain stay on it, and a mask cuts only it.
         cutting ??= document.createElement('canvas').getContext('2d');
         const sheet = cutting.canvas;
@@ -164,8 +258,10 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         cutting.save();
         draw(cutting);
         cutting.restore();
+        if (clip.grade) regrade(cutting, clip.grade);
         if (vignette || grain) finish(vignette, grain);
-        if (mask) cutOut();
+        if (mask?.effect) disguise();
+        else if (mask) cutOut();
         target.resetTransform();
         target.drawImage(sheet, 0, 0);
       } else draw(target);
@@ -176,12 +272,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         cutting.globalCompositeOperation = 'source-atop';
         if (vignette) {
           cutting.save();
-          cutting.scale(g.w / 2, g.h / 2);
-          const edge = cutting.createRadialGradient(0, 0, 0.45, 0, 0, 1.42);
-          edge.addColorStop(0, 'rgba(0,0,0,0)');
-          edge.addColorStop(1, `rgba(0,0,0,${vignette})`);
-          cutting.fillStyle = edge;
-          cutting.fillRect(-1, -1, 2, 2);
+          darkEdges(cutting, g.w, g.h, vignette);
           cutting.restore();
         }
         if (grain) {
@@ -192,6 +283,35 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
           cutting.globalCompositeOperation = 'destination-in';
           cutting.drawImage(shape.canvas, 0, 0);
         }
+        cutting.restore();
+      }
+
+      // The part under the mask becomes blurred or made of large squares, the rest stays as it is.
+      function disguise() {
+        keepSheet();
+        const { width: w, height: h } = canvas;
+        cutting.save();
+        cutting.resetTransform();
+        cutting.clearRect(0, 0, w, h);
+        if (mask.effect === 'blur') {
+          cutting.filter = `blur(${((0.006 + 0.05 * mask.strength) * Math.min(w, h)).toFixed(2)}px)`;
+          cutting.drawImage(shape.canvas, 0, 0);
+        } else {
+          squares ??= document.createElement('canvas').getContext('2d');
+          const cell = Math.min(w, h) * (0.01 + 0.08 * mask.strength);
+          const [across, down] = [Math.ceil(w / cell), Math.ceil(h / cell)];
+          Object.assign(squares.canvas, { width: across, height: down });
+          squares.imageSmoothingQuality = 'high';
+          squares.drawImage(shape.canvas, 0, 0, w, h, 0, 0, w / cell, h / cell);
+          cutting.imageSmoothingEnabled = false;
+          cutting.drawImage(squares.canvas, 0, 0, across * cell, down * cell);
+        }
+        cutting.restore();
+        cutOut();
+        cutting.save();
+        cutting.resetTransform();
+        cutting.globalCompositeOperation = 'destination-over';
+        cutting.drawImage(shape.canvas, 0, 0);
         cutting.restore();
       }
 
@@ -212,7 +332,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     function adjust(entry) {
       const look = looks.get(entry);
       if (!look) return;
-      const overlaid = look.wash || look.camcorder || look.vignette || look.glitch || look.film || look.paint && !movingEffects.has(look.paint);
+      const overlaid = look.color?.vignette || look.color?.grain || look.wash || look.camcorder || look.vignette || look.glitch || look.film || look.paint && !movingEffects.has(look.paint);
       if (clear && overlaid) keepCopy();
       change(look);
       if (!clear || !overlaid) return;
@@ -277,7 +397,20 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       }
       if (clear) context.globalCompositeOperation = 'copy';
       context.drawImage(alternate, 0, 0);
+      if (look.grade) regrade(context, look.grade, look.amount);
       if (look.film) film(look, w, h);
+      if (look.color?.vignette || look.color?.grain) {
+        context.resetTransform();
+        context.filter = 'none';
+        context.globalCompositeOperation = 'source-over';
+        if (look.color.vignette) {
+          context.save();
+          context.translate(w / 2, h / 2);
+          darkEdges(context, w, h, look.color.vignette);
+          context.restore();
+        }
+        if (look.color.grain) speckle(context, w, h, Math.floor(position * 18 + 0.0001), 0.4 * look.color.grain);
+      }
       context.restore();
     }
 

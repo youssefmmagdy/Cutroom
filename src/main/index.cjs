@@ -7,7 +7,7 @@ const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
 const { closePages, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
-const { findBeats, reversedCopy, saveRecording } = require('./clip-tools.cjs');
+const { findBeats, saveRecording, workedCopy } = require('./clip-tools.cjs');
 const { installedFonts } = require('./fonts.cjs');
 const { createActions } = require('./claude-actions.cjs');
 const { companies, createChat } = require('./claude-chat.cjs');
@@ -16,8 +16,12 @@ const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { titlePresets, captionWords, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
-const { animatedProperties, audioStems, cleanMarkers, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, defaultCanvas, defaultZoom, evaluate,
+const { animatedProperties, audioStems, cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom, evaluate,
   keyframeLimit, mainTrackId, neutralColor, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+const { cleanGrade, validLutKey } = require('../renderer/color-grade.js');
+const lutFiles = require('./lut-files.cjs');
+const { speak, voices } = require('./speech.cjs');
+const { trackMotion } = require('./track-motion.cjs');
 const { soundFile, sounds } = require('../renderer/sound-library.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
@@ -28,7 +32,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'editing-library.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'templates.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'claude-edits.js', 'claude-panel.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 10;
 const maxProjectBytes = 32_000_000;
@@ -90,6 +94,11 @@ async function streamFile(file, request, type) {
 async function serve(request) {
   const { hostname, pathname } = new URL(request.url);
   if (hostname === 'editor' && pathname.startsWith('/render/')) return serveRender(request);
+  // The page that draws an export reads its LUT files here.
+  if (hostname === 'editor' && pathname.startsWith('/lut/')) {
+    const key = pathname.slice(5);
+    return validLutKey(key) ? streamFile(luts().fileOf(key), request, 'text/plain').catch(() => new Response(null, { status: 404 })) : new Response(null, { status: 404 });
+  }
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
   try {
     if (hostname === 'editor' && appFiles.has(pathname.slice(1))) {
@@ -130,6 +139,9 @@ function handle(channel, action) {
   });
 }
 
+let lutStore;
+const luts = () => { lutStore ??= lutFiles(path.join(app.getPath('userData'), 'graphics', 'luts')); return lutStore; };
+
 function validatedProject(project, registry) {
   const captions = project?.captions ?? [];
   if (!project || typeof project.name !== 'string' || !Array.isArray(project.items) ||
@@ -155,6 +167,13 @@ function validatedProject(project, registry) {
     if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
     return value;
   }
+  // The color of a clip, or of a layer that adjusts everything beneath it.
+  function coloring(clip) {
+    const color = clip.color && Object.fromEntries(Object.entries(colorProperties)
+      .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, neutralColor[key])]));
+    const grade = cleanGrade(clip.grade);
+    return { ...(color && Object.entries(color).some(([key, value]) => value !== neutralColor[key]) && { color }), ...(grade && { grade }) };
+  }
   function reveal(item, length) {
     return item.reveal > 0 && item.reveal < length ? { reveal: item.reveal } : {};
   }
@@ -166,7 +185,7 @@ function validatedProject(project, registry) {
         throw new Error(`This project has an invalid ${kind}.`);
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset,
-        intensity: bounded(clip.intensity, 0, 1, 1), ...maker(clip),
+        intensity: bounded(clip.intensity, 0, 1, 1), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
           .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
     }
@@ -179,7 +198,7 @@ function validatedProject(project, registry) {
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text,
         preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
-        ...reveal(clip, clip.out - clip.in), ...maker(clip),
+        ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }),
         appearance: normalizeCaptionAppearance(clip.appearance) };
     }
     const asset = registry.get(clip?.assetId);
@@ -192,7 +211,9 @@ function validatedProject(project, registry) {
     clipIds.add(clip.id);
     const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted), ...maker(clip) };
     if (isFrozen(clip)) result.freeze = clip.freeze;
-    if (clip.speed !== undefined) result.speed = bounded(clip.speed, 0.25, 4, 1);
+    if (clip.speed !== undefined) result.speed = bounded(clip.speed, ...speedLimits, 1);
+    const curve = !isFrozen(clip) && asset.kind !== 'image' && cleanCurve(clip.curve);
+    if (curve) { result.curve = curve; delete result.speed; }
     if (clip.fadeIn !== undefined || clip.fadeOut !== undefined) {
       const fades = clipFades({ ...result, fadeIn: bounded(clip.fadeIn, 0, 1e6, 0), fadeOut: bounded(clip.fadeOut, 0, 1e6, 0) });
       if (fades.fadeIn || fades.fadeOut) Object.assign(result, fades);
@@ -200,9 +221,11 @@ function validatedProject(project, registry) {
     if (clip.preservePitch === false) result.preservePitch = false;
     if (clip.voice === true && asset.hasAudio) result.voice = true;
     if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
-    const origin = clip.reversed;
-    if (origin && used.has(origin.assetId) && Number.isFinite(origin.in) && Number.isFinite(origin.out) && origin.in >= 0 && origin.out > origin.in)
-      result.reversed = { assetId: origin.assetId, in: origin.in, out: origin.out };
+    // Version 1.12 kept only reversed clips.
+    const origin = clip.source ?? clip.reversed;
+    const work = cleanWork(clip.reversed ? { reverse: true } : clip.work);
+    if (work && origin && used.has(origin.assetId) && Number.isFinite(origin.in) && Number.isFinite(origin.out) && origin.in >= 0 && origin.out > origin.in)
+      Object.assign(result, { source: { assetId: origin.assetId, in: origin.in, out: origin.out }, work });
     if (clip.transform && kind === 'video') {
       const t = clip.transform;
       result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
@@ -227,11 +250,7 @@ function validatedProject(project, registry) {
       });
       if (points.length) result.keyframes = points;
     }
-    if (kind === 'video' && clip.color) {
-      const color = Object.fromEntries(Object.entries(colorProperties)
-        .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, neutralColor[key])]));
-      if (Object.entries(color).some(([key, value]) => value !== neutralColor[key])) result.color = color;
-    }
+    if (kind === 'video') Object.assign(result, coloring(clip));
     if (timed) {
       if (!Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + clip.out) * 1e6))) {
         throw new Error('A clip has an invalid timeline position.');
@@ -330,10 +349,38 @@ async function soundAsset(key) {
   return media.publicAsset(assets.get(id));
 }
 
-async function reverseMedia(id, from, to) {
+let clipJob;
+async function workMedia(id, from, to, work, controller = new AbortController(), advance = () => {}) {
   const asset = assets.get(id);
-  if (!asset || asset.missing || asset.kind === 'image') throw new Error('This clip cannot be reversed.');
-  return importPaths([await reversedCopy(asset, from, to, path.join(app.getPath('userData'), 'graphics', 'reversed'))]);
+  if (!asset || asset.missing || asset.kind === 'image') throw new Error('This clip cannot be changed this way.');
+  if (clipJob) throw new Error('Another clip is being worked on. Wait for it to finish.');
+  clipJob = controller;
+  try {
+    let shown = 0;
+    const file = await workedCopy(asset, from, to, work, path.join(app.getPath('userData'), 'graphics', 'clips'), { signal: controller.signal,
+      advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); tell('media:work', part); } } });
+    return await importPaths([file]);
+  } finally { clipJob = null; }
+}
+
+// Turns a text into a sound file of the project.
+async function speakText(wish) {
+  return importPaths([await speak(wish ?? {}, path.join(app.getPath('userData'), 'recordings'))]);
+}
+
+// Finds the way of one spot of a video through its file.
+async function trackSpot(id, options, controller = new AbortController(), advance = () => {}) {
+  const asset = assets.get(id);
+  const { from, to, at, x, y, size } = options ?? {};
+  if (!asset || asset.missing || asset.kind !== 'video') throw new Error('Only something in a video can be followed.');
+  if (![from, to, at, x, y, size].every(Number.isFinite) || from < 0 || to <= from || at < from || at > to || x < 0 || x > 1 || y < 0 || y > 1 || size <= 0 || size > 1) throw new Error('Invalid request.');
+  if (clipJob) throw new Error('Another clip is being worked on. Wait for it to finish.');
+  clipJob = controller;
+  try {
+    let shown = 0;
+    return await trackMotion(asset, { from, to: Math.min(to, asset.duration), at, x, y, size }, { signal: controller.signal,
+      advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); tell('media:work', part); } } });
+  } finally { clipJob = null; }
 }
 
 // Drawn stickers are kept as pictures. A missing one is simply drawn again.
@@ -713,7 +760,7 @@ function connectClaude() {
     const project = validatedProject((await ask('project', {})).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ ask, project: current, media: () => assets, importPaths, soundAsset, shapeAsset, reverseMedia, findBeats, recentProjects: listRecent,
+  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, shapeAsset, workMedia, findBeats, recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
     transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
@@ -836,7 +883,26 @@ function connect() {
     if (!asset || asset.missing || asset.kind === 'audio' || !Number.isFinite(time) || time < 0) throw new Error('This clip has no picture to look at.');
     return media.measure(asset, time);
   });
-  handle('media:reverse', reverseMedia);
+  handle('media:pixels', async (id, time) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing || asset.kind === 'audio' || !Number.isFinite(time) || time < 0) throw new Error('This clip has no picture to look at.');
+    return media.smallPicture(asset, time);
+  });
+  handle('lut:choose', async () => {
+    const result = await dialog.showOpenDialog(window, { title: 'Add LUT files', filters: [{ name: 'LUT files', extensions: ['cube'] }], properties: ['openFile', 'multiSelections'] });
+    const added = [];
+    for (const file of result.canceled ? [] : result.filePaths) added.push(await luts().add(file));
+    return added;
+  });
+  handle('lut:list', () => luts().list());
+  handle('lut:read', (key) => luts().read(key));
+  handle('lut:save', (lut) => {
+    if (!Number.isInteger(lut?.size) || lut.size < 2 || lut.size > 65 || !(lut.data instanceof Float32Array) || lut.data.length !== lut.size ** 3 * 3 || !lut.data.every(Number.isFinite)) throw new Error('Invalid request.');
+    return luts().save(lut);
+  });
+  handle('media:work', (id, from, to, work) => workMedia(id, from, to, work));
+  handle('media:track', (id, options) => trackSpot(id, options));
+  handle('media:work-cancel', () => clipJob?.abort());
   handle('media:beats', async (id) => {
     const asset = assets.get(id);
     if (!asset || asset.missing || !asset.hasAudio) throw new Error('This clip has no sound to listen to.');
@@ -846,6 +912,8 @@ function connect() {
     if (!(data instanceof Uint8Array) || !data.length || data.length > 300e6 || !Number.isFinite(skip) || skip < 0 || skip > 1) throw new Error('The recording is empty.');
     return importPaths([await saveRecording(data, skip, path.join(app.getPath('userData'), 'recordings'))]);
   });
+  handle('speech:voices', () => voices(true));
+  handle('speech:speak', (wish) => speakText(wish));
   handle('media:voice', async (id, variant) => {
     const asset = assets.get(id);
     if (!asset || asset.missing || !asset.hasAudio) throw new Error('This clip has no sound to clean.');

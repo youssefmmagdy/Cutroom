@@ -3,6 +3,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const { retimeAudio } = require('./retime-audio.cjs');
 const { audioStems, clipFades, clipLength, clipSpeed, evaluate } = require('../renderer/project-model.js');
 const { soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
@@ -107,7 +108,7 @@ const url = (asset, kind) => `cutroom://media/${asset.id}/${kind}?v=${asset.fing
 
 function publicAsset(asset) {
   const { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing } = asset;
-  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing,
+  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }),
     preview: missing ? null : url(asset, 'original') };
 }
 
@@ -202,15 +203,21 @@ async function voicePreview(asset, variant) {
   return url(asset, `voice-${variant}`);
 }
 
-// What a frame looks like in a few numbers: how light its middle is, how far dark and light lie apart, how colorful it is,
-// and whether it leans to red (above 0) or blue.
-async function measure(asset, time) {
+// One frame as 96 by 96 points of red, green and blue.
+async function smallPicture(asset, time) {
   const chunks = [];
   const at = asset.kind === 'image' ? [] : ['-ss', Math.max(0, Math.min(time, asset.duration - 0.1)).toFixed(3)];
   await run(ffmpeg, [...base, ...workload, ...inputs, ...at, '-i', asset.file, '-map', `0:${asset.videoIndex ?? 'v:0'}`, '-frames:v', '1',
     '-vf', 'scale=96:96:flags=area,format=rgb24', '-f', 'rawvideo', 'pipe:1'], { quiet: true, onOutput: (chunk) => chunks.push(chunk) });
   const data = Buffer.concat(chunks);
   if (data.length < 3) throw new Error('This frame could not be read.');
+  return data;
+}
+
+// What a frame looks like in a few numbers: how light its middle is, how far dark and light lie apart, how colorful it is,
+// and whether it leans to red (above 0) or blue.
+async function measure(asset, time) {
+  const data = await smallPicture(asset, time);
   const levels = [];
   let [red, blue, colorful] = [0, 0, 0];
   for (let index = 0; index + 2 < data.length; index += 3) {
@@ -343,6 +350,18 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
     const key = `${clip.assetId} ${variant}`;
     if (variant && !voices.has(key)) voices.set(key, await finishedVoice(assets.get(clip.assetId), variant));
   }
+  // A clip with a speed curve gets its sound ready first.
+  const curved = new Map();
+  for (const clip of stems.filter((stem) => stem.curve)) {
+    const asset = assets.get(clip.assetId);
+    const voice = voices.get(`${clip.assetId} ${soundVariant(clip)}`);
+    const [raw, file] = ['raw', 'out'].map((name) => path.join(staging, `curve-${curved.size}.${name}`));
+    await run(ffmpeg, [...base, ...inputs, '-ss', clip.in.toFixed(6), '-t', (clip.out - clip.in).toFixed(6), '-i', voice || asset.file, '-map', `0:${voice ? 0 : asset.audioIndex}`,
+      '-af', `asetpts=PTS-STARTPTS,aresample=48000,${stereo}`, '-f', 'f32le', '-c:a', 'pcm_f32le', raw], { signal });
+    await retimeAudio(clip, raw, file, clip.preservePitch !== false, signal);
+    await fs.rm(raw, { force: true });
+    curved.set(clip, file);
+  }
   let previous;
   for (let batch = 0; batch < batches; batch++) {
     const clips = stems.slice(batch * batchSize, (batch + 1) * batchSize);
@@ -355,11 +374,13 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
       const fades = clipFades(clip);
       const fadeIn = Math.round(fades.fadeIn * 48000);
       const fadeOut = Math.min(samples - fadeIn, Math.round(fades.fadeOut * 48000));
-      const filters = ['asetpts=PTS-STARTPTS', 'aresample=48000', stereo, ...tempoFilters(clip),
+      const filters = ['asetpts=PTS-STARTPTS', 'aresample=48000', stereo, ...(curved.has(clip) ? [] : tempoFilters(clip)),
         `volume=${clip.volume}`, 'apad', `atrim=end_sample=${samples}`,
         ...(fadeIn > 0 ? [`afade=t=in:ns=${fadeIn}`] : []),
         ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), `adelay=${delay}S:all=1`];
-      graph.push(`[${index + 1}:${voice ? 0 : asset.audioIndex}]${filters.join(',')}[stem${index}]`);
+      const ready = curved.get(clip);
+      graph.push(`[${index + 1}:${voice || ready ? 0 : asset.audioIndex}]${filters.join(',')}[stem${index}]`);
+      if (ready) return ['-f', 'f32le', '-ar', '48000', '-ac', '2', '-i', ready];
       return [...inputs, '-ss', clip.in.toFixed(6), '-t', (clip.out - clip.in).toFixed(6), '-i', voice || asset.file];
     });
     const pads = clips.map((_, index) => `[stem${index}]`).join('');
@@ -387,5 +408,5 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
   return duration;
 }
 
-module.exports = { extensions, audioExtensions, inspect, measure, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
+module.exports = { extensions, audioExtensions, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
   base, ffmpeg, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio };

@@ -704,3 +704,59 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 #mask-fields .check-setting { margin-top: 9px; }
 .picture-box.is-mask { border-style: dashed; }
 .picture-box.is-line .picture-corner { display: none; }
+
+#speed-curve { display: grid; gap: 8px; margin-top: 12px; font-size: 11px; }
+#speed-curve[hidden], #speed-curve-edit[hidden] { display: none; }
+.speed-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.speed-presets button { display: grid; gap: 3px; padding: 5px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--muted); font-size: 10px; line-height: 1.2; text-align: center; }
+.speed-presets button:hover, .speed-presets button:focus-visible { border-color: var(--lime); color: var(--text); }
+.speed-presets svg { width: 100%; height: 30px; }
+.speed-presets path, .speed-graph path { fill: none; stroke: var(--lime); stroke-width: 2; vector-effect: non-scaling-stroke; }
+#speed-curve-edit { display: grid; gap: 8px; }
+.speed-graph { width: 100%; border: 1px solid var(--line); border-radius: 6px; touch-action: none; user-select: none; }
+.speed-graph line { stroke: var(--line); }
+.speed-graph .normal { stroke: var(--muted); stroke-dasharray: 3 4; }
+.speed-graph #speed-now { stroke: var(--text); }
+.speed-graph text { fill: var(--muted); font-size: 9px; text-anchor: end; }
+.speed-graph circle { fill: var(--lime); stroke: #14160f; stroke-width: 2; cursor: grab; }
+.speed-graph .chosen { fill: var(--text); }
+.setting-note { margin: 0; color: var(--muted); font-size: 11px; }
+#speed-curve .clip-fields { align-items: end; }
+
+/* Curves, wheels, single colors and LUTs. */
+.grade-group { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; font-size: 11px; }
+.grade-group summary { cursor: pointer; font-weight: 600; }
+.grade-group.in-use summary::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--lime); vertical-align: 1px; }
+.grade-group .clip-fields { align-items: end; margin-top: 9px; }
+.curve-channels { display: flex; gap: 4px; margin: 9px 0 7px; }
+.curve-channels button { flex: 1; padding: 4px 2px; border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font-size: 10px; }
+.curve-channels button[aria-pressed=true] { border-color: var(--ink); background: #31372c; }
+.curve-graph { display: block; width: 100%; max-width: 260px; margin-inline: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); touch-action: none; user-select: none; cursor: crosshair; }
+.curve-graph path { fill: none; stroke-width: 2; }
+.curve-graph .grid { stroke: var(--line); stroke-width: 1; }
+.curve-graph .other { opacity: .35; stroke-width: 1.4; }
+.curve-graph circle { stroke: #14160f; stroke-width: 2; cursor: grab; }
+.curve-graph .chosen { stroke: #fff; }
+.color-wheels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-top: 9px; }
+.color-wheel { display: grid; justify-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: 10px; }
+.color-wheel input { width: 100%; min-width: 0; }
+.wheel-disc { position: relative; width: 100%; max-width: 86px; aspect-ratio: 1; border-radius: 50%; touch-action: none; cursor: crosshair;
+  background: radial-gradient(circle, #6d6d6d 0, #6d6d6d00 72%), conic-gradient(from 90deg, #ff4d4d, #ff4dff, #4d4dff, #4dffff, #4dff4d, #ffff4d, #ff4d4d); }
+.wheel-disc i { position: absolute; width: 11px; height: 11px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000; transform: translate(-50%, -50%); pointer-events: none; }
+.single-colors { display: flex; justify-content: space-between; margin-top: 10px; }
+.single-colors button { position: relative; width: 20px; height: 20px; border-radius: 50%; }
+.single-colors button[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 2px; }
+.single-colors .changed::after { content: ''; position: absolute; left: 7px; bottom: -8px; width: 5px; height: 5px; border-radius: 50%; background: var(--lime); }
+.follow-row { display: grid; gap: 7px; margin-top: 11px; }
+.follow-row[hidden], #mask-strength[hidden] { display: none; }
+.follow-pick { position: absolute; z-index: 9; inset: 0; cursor: crosshair; box-shadow: inset 0 0 0 2px var(--lime); }
+.speech, .caption-translate { margin: 10px 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
+.speech[hidden], .caption-translate[hidden] { display: none; }
+.speech summary, .caption-translate summary { cursor: pointer; font-weight: 600; }
+.speech textarea { width: 100%; margin: 9px 0; resize: vertical; font: inherit; color: var(--text); background: #131612; border: 1px solid #3a4135; border-radius: 5px; padding: 5px; }
+.speech .button, .caption-translate .button, #title-speak { width: 100%; margin-top: 9px; }
+.card-frame { position: relative; width: 100%; }
+.card-stage { position: absolute; inset: 0; border-radius: 4px; pointer-events: none; }
+.card-stage .caption-positioned { font-size: calc(var(--caption-scale) * min(1cqh, 1cqw)); }
+.card-shape { position: absolute; translate: -50% -50%; }
+.card-shape svg { display: block; width: 100%; height: 100%; }

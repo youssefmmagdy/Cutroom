@@ -4,7 +4,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.12.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.13.0-x64.exe**, then open Cutroom from the Start menu.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media and caption engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -19,6 +19,11 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 6. Click **Export video**, choose the resolution, frame rate, and quality, then save an H.264 MP4. Export composites the visible picture tracks in order and mixes the enabled audio.
 
 Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP stills, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
+
+## Start from a template
+
+- **Templates** in the library turns your videos and photos into a finished video: cuts on the beat of the music, slow zooms, transitions, a look and text. Mark some media first to use only those, or it takes everything in the library. Choose another template right after to swap it. Everything it adds is a normal clip.
+- **Text** has text templates: titles, names, prices, lists, chats and endings. Click one to add it at the playhead, or drag it to the timeline, then change the words.
 
 ## Rows
 
@@ -35,11 +40,18 @@ Rows work like layers: the row above covers the row below, in the preview and in
 
 Click an item on the timeline and its settings open at the top right, sorted into tabs. A video has Basic, Mask, Cutout, Audio, Speed, Animation, and Adjust. A sound has Basic and Speed. A text has Text and Animation.
 
-- **Mask** shows one part of the picture: split, strip, circle, rectangle, heart, or star. Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead.
+- **Mask** shows one part of the picture: split, strip, circle, rectangle, heart, or star. Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead. **Inside the mask** can also blur or pixelate that part, for a face or a number plate, and **Follow what is inside** keeps the mask on it while it moves.
 - **Cutout** removes a green or blue screen. It cannot cut a person out of an ordinary background.
 - **Blend** (in Basic) sets how a picture mixes with the rows below it.
 - **Animation** sets how a clip or a text comes in and goes out. **Repeat** adds a small movement that goes on: pulse, sway, float, turn, and more.
-- **Adjust** has sliders for light, contrast, highlights, shadows, color, tint, fade, sharpness, vignette and grain. **Auto adjust** measures the picture and sets them. Double-click a slider to reset it.
+- **Adjust** has sliders for light, contrast, highlights, shadows, color, tint, fade, sharpness, vignette and grain. **Auto adjust** measures the picture and sets them. Double-click a slider to reset it. Below them are color curves, wheels for dark, middle and bright tones, sliders for single colors, and LUTs. You can open your own .cube files, or **match** the colors of another clip.
+- **Speed** can change inside a clip. Choose a ready curve or draw your own. **Smooth slow motion** makes new frames for slow clips. It takes about ten seconds for each second of Full HD video.
+- **Improve picture** (in Basic) steadies a shaking camera and calms grain and flicker. Cutroom works on a copy, and your file stays as it is.
+- **Reframe** (in Basic) keeps something in the middle, for example to turn a wide video into a tall one. Click on a person or a thing, and the picture moves with it.
+- **Follow something in the video** (in Animation) ties a text, a sticker or a clip on an upper row to a moving thing. Click on the thing in the preview. It works best on something with edges or a pattern.
+- **Motion blur** (in Animation) softens a clip while its animations and keyframes move it.
+
+The **Adjustment** filter is a layer without a look of its own. It has the same color tools as a clip and changes everything below it.
 
 ## Selecting and navigating
 
@@ -115,6 +127,11 @@ Open **Appearance** to change the selected caption's alignment, scale, font, col
 Enable **Highlight spoken words** in **Appearance** and save the look as a named preset to reuse it in other projects. Use **Find** and **Replace all** in **Text & timing** to correct repeated text. Regenerate captions when you want fresh word timings.
 
 Use **Regenerate** after changing cuts that affect speech timing. **Burn captions into the video** preserves each caption's appearance in the exported MP4. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
+
+## Reading aloud and translating
+
+- **Text to speech** in the Audio library reads a text with a voice of Windows and adds it at the playhead. **Read it aloud** on a text, and **Read aloud** in the captions panel, use the same voice. To add voices and languages, open the Windows settings, **Time & language**, **Speech**. The text stays on your computer.
+- **Translate** in the captions panel asks the AI chat to translate all captions, as a second line of text or in place of the first. It needs your own API key.
 
 ## Bundled sample
 

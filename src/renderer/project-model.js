@@ -1,11 +1,79 @@
-import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, transitionKinds } from './preset-library.js';
+import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds } from './preset-library.js';
 
-export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, transitionKinds };
+export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, speedCurves, transitionKinds };
 export const mainTrackId = 'main';
 export const roundTime = (value) => Number(value.toFixed(6));
 export const clipSpeed = (clip) => clip.speed ?? 1;
-export const clipLength = (clip) => (clip.out - clip.in) / clipSpeed(clip);
-export const sourceAt = (entry, time) => entry.clip.in + (time - entry.start) * clipSpeed(entry.clip);
+export const speedLimits = Object.freeze([0.1, 10]);
+
+// A speed curve is a list of points { time, speed } in seconds of the source file. The speed moves evenly from one point
+// to the next and stays the same outside them, so cutting or trimming a clip never changes the rest of its curve.
+export function speedAt(clip, source) {
+  const { curve } = clip;
+  if (!curve) return clipSpeed(clip);
+  if (source <= curve[0].time) return curve[0].speed;
+  const next = curve.findIndex((point) => point.time >= source);
+  if (next < 0) return curve.at(-1).speed;
+  const [a, b] = [curve[next - 1], curve[next]];
+  return a.speed + (b.speed - a.speed) * (source - a.time) / (b.time - a.time);
+}
+
+// The stretches of a curve between two moments of the source, each with an even change of speed.
+export function speedPieces(clip, from, to) {
+  const inside = (clip.curve ?? []).map(({ time }) => time).filter((time) => time > from + 0.000001 && time < to - 0.000001);
+  const moments = [from, ...inside, to];
+  return moments.slice(1).map((end, index) => {
+    const start = moments[index];
+    const [low, high] = [speedAt(clip, start), speedAt(clip, end)];
+    const change = (high - low) / (end - start || 1);
+    return { from: start, to: end, speed: low, change,
+      length: Math.abs(high - low) < 0.000001 ? (end - start) / low : Math.log(high / low) / change };
+  });
+}
+
+// Seconds on the timeline from the start of a clip to a moment of its source, and the other way around.
+export function elapsedAt(clip, source) {
+  if (!clip.curve) return (source - clip.in) / clipSpeed(clip);
+  if (source < clip.in) return -speedPieces(clip, source, clip.in).reduce((sum, piece) => sum + piece.length, 0);
+  return speedPieces(clip, clip.in, source).reduce((sum, piece) => sum + piece.length, 0);
+}
+
+export function sourceAfter(clip, elapsed) {
+  if (!clip.curve) return clip.in + elapsed * clipSpeed(clip);
+  const within = (piece, time) => piece.from + (Math.abs(piece.change) < 0.000001 ? time * piece.speed
+    : piece.speed * Math.expm1(piece.change * time) / piece.change);
+  const [first, last] = [clip.curve[0].time, clip.curve.at(-1).time];
+  if (elapsed < 0) {
+    let left = -elapsed;
+    if (clip.in > first) for (const piece of speedPieces(clip, first, clip.in).reverse()) {
+      if (left <= piece.length) return within(piece, piece.length - left);
+      left -= piece.length;
+    }
+    return Math.min(clip.in, first) - left * clip.curve[0].speed;
+  }
+  let left = elapsed;
+  if (last > clip.in) for (const piece of speedPieces(clip, clip.in, last)) {
+    if (left <= piece.length) return within(piece, left);
+    left -= piece.length;
+  }
+  return Math.max(clip.in, last) + left * clip.curve.at(-1).speed;
+}
+
+// Keeps what is valid of a curve; a flat one is no curve.
+export function cleanCurve(curve) {
+  if (!Array.isArray(curve)) return undefined;
+  const points = [];
+  for (const point of curve.slice(0, 40)) {
+    if (!Number.isFinite(point?.time) || !Number.isFinite(point.speed) || point.time < 0 || points.length && point.time < points.at(-1).time + 0.001) continue;
+    points.push({ time: roundTime(point.time), speed: Number(Math.max(speedLimits[0], Math.min(speedLimits[1], point.speed)).toFixed(3)) });
+  }
+  return points.length > 1 ? points : undefined;
+}
+
+export const presetCurve = (clip, points) => cleanCurve(points.map(([part, speed]) => ({ time: clip.in + part * (clip.out - clip.in), speed })));
+
+export const clipLength = (clip) => clip.curve ? elapsedAt(clip, clip.out) : (clip.out - clip.in) / clipSpeed(clip);
+export const sourceAt = (entry, time) => sourceAfter(entry.clip, time - entry.start);
 export const isFrozen = (clip) => clip?.freeze !== undefined;
 // Stills and frozen frames have no source length of their own.
 export const stillLength = 3600;
@@ -35,6 +103,111 @@ export const blendModes = Object.freeze({ 'source-over': 'Normal', lighten: 'Lig
   darken: 'Darken', multiply: 'Multiply', 'color-burn': 'Color burn', overlay: 'Overlay', 'soft-light': 'Soft light', 'hard-light': 'Hard light' });
 export const motionLimits = Object.freeze([0.1, 5]);
 
+// What a mask does to its part of the picture. Without an effect only that part is shown.
+export const maskEffects = Object.freeze({ blur: 'Blur it', mosaic: 'Pixelate it' });
+
+// A path is where something in a video is: points of [source time, x, y, size], as parts of the whole source picture.
+export const pathLimit = 6000;
+function cleanPath(path) {
+  if (!Array.isArray(path)) return [];
+  const points = [];
+  for (const point of path.slice(0, pathLimit)) {
+    if (!Array.isArray(point) || point.length !== 4 || !point.every(Number.isFinite) || points.length && point[0] <= points.at(-1)[0]) continue;
+    const [time, x, y, size] = point;
+    points.push([Math.max(0, time), Math.max(-1, Math.min(2, x)), Math.max(-1, Math.min(2, y)), Math.max(0.05, Math.min(20, size))]);
+  }
+  return points;
+}
+
+function pathAt(path, time) {
+  let [low, high] = [0, path.length - 1];
+  if (time <= path[0][0]) return path[0].slice(1);
+  if (time >= path[high][0]) return path[high].slice(1);
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (path[middle][0] <= time) low = middle;
+    else high = middle;
+  }
+  const part = (time - path[low][0]) / (path[high][0] - path[low][0]);
+  return [1, 2, 3].map((key) => path[low][key] + part * (path[high][key] - path[low][key]));
+}
+
+// A clip or a text can follow something in the video beneath it. It keeps the way of that thing through its file, so it
+// stays with it when the clip is cut, moved, zoomed or played at another speed. `base` is where the thing was on the
+// canvas when the following began: that is where the item has its own place.
+export function cleanFollow(follow) {
+  const path = cleanPath(follow?.path);
+  const base = ['x', 'y', 'size'].map((key) => follow?.base?.[key]);
+  if (!path.length || !base.every(Number.isFinite) || base[2] <= 0 || typeof follow.assetId !== 'string' || !/^[\w-]{1,80}$/.test(follow.assetId)) return undefined;
+  return { assetId: follow.assetId, base: { x: base[0], y: base[1], size: base[2] }, resize: Boolean(follow.resize), path };
+}
+
+// The zooms and mirrors that lie above one entry and below another. `entries` are on screen now, the top one first.
+const zoomsBetween = (entries, from, to, time) => entries.slice(from, to).reverse().filter(({ track }) => isLayerKind(track.kind))
+  .map((entry) => layerLook(entry, time)).filter((look) => look?.zoom || look?.mirror);
+
+// Where a point of a source picture lies on the canvas, with its size there. `scene` is { width, height, assets }.
+function onCanvas(entry, [x, y, size], time, { width, height, assets }, zooms) {
+  const { clip, start, end } = entry;
+  const asset = assets.get(clip.assetId);
+  const g = pictureGeometry(transformAt(clip, sourceAt(entry, time)), asset.width, asset.height, width, height);
+  const motion = clipMotion(clip, time - start, end - time);
+  const [across, down] = [((x * asset.width - g.sx) / g.cw - 0.5) * g.w * (g.flipX ? -1 : 1) * motion.scale * motion.wide,
+    ((y * asset.height - g.sy) / g.ch - 0.5) * g.h * (g.flipY ? -1 : 1) * motion.scale * motion.tall];
+  const angle = g.angle + motion.angle;
+  let place = { x: g.x / width + motion.x + (across * Math.cos(angle) - down * Math.sin(angle)) / width,
+    y: g.y / height + motion.y + (across * Math.sin(angle) + down * Math.cos(angle)) / height, size: size * g.w / g.cw * motion.scale };
+  for (const { zoom = 1, x: cx = 0.5, y: cy = 0.5, mirror } of zooms)
+    place = { x: cx + (place.x - cx) * (mirror ? -zoom : zoom), y: cy + (place.y - cy) * zoom, size: place.size * zoom };
+  return place;
+}
+
+// The way back: which point of an entry's source picture is seen at a place of the canvas.
+export function sourceSpot(entry, { x, y }, time, scene, entries, self) {
+  const { width, height, assets } = scene;
+  const zooms = zoomsBetween(entries, self ? entries.indexOf(self) + 1 : 0, entries.indexOf(entry), time);
+  for (const { zoom = 1, x: cx = 0.5, y: cy = 0.5, mirror } of zooms.toReversed()) [x, y] = [cx + (x - cx) / (mirror ? -zoom : zoom), cy + (y - cy) / zoom];
+  const { clip, start, end } = entry;
+  const asset = assets.get(clip.assetId);
+  const g = pictureGeometry(transformAt(clip, sourceAt(entry, time)), asset.width, asset.height, width, height);
+  const motion = clipMotion(clip, time - start, end - time);
+  const angle = -(g.angle + motion.angle);
+  const [dx, dy] = [(x - motion.x) * width - g.x, (y - motion.y) * height - g.y];
+  const across = (dx * Math.cos(angle) - dy * Math.sin(angle)) / (motion.scale * motion.wide) * (g.flipX ? -1 : 1);
+  const down = (dx * Math.sin(angle) + dy * Math.cos(angle)) / (motion.scale * motion.tall) * (g.flipY ? -1 : 1);
+  const spot = { x: (g.sx + (across / g.w + 0.5) * g.cw) / asset.width, y: (g.sy + (down / g.h + 0.5) * g.ch) / asset.height };
+  return { ...spot, inside: Math.abs(across) <= g.w / 2 && Math.abs(down) <= g.h / 2 };
+}
+
+// Where the thing that an item follows is on the canvas, or null while its video is not on screen.
+export function followedSpot({ assetId, path }, time, scene, entries, self) {
+  const within = ({ clip, track, start, end }) => {
+    const source = clip.freeze ?? sourceAfter(clip, time - start);
+    return track.kind === 'video' && clip.assetId === assetId && !clip.follow && time >= start && time < end && source > path[0][0] - 1 && source < path.at(-1)[0] + 1;
+  };
+  const target = entries.findLast(within);
+  if (!target || !scene.assets.get(assetId)) return null;
+  const spot = pathAt(path, target.clip.freeze ?? sourceAt(target, time));
+  return onCanvas(target, spot, time, scene, zoomsBetween(entries, self ? entries.indexOf(self) + 1 : 0, entries.indexOf(target), time));
+}
+
+// How far an item is from its own place because of what it follows.
+export function followShift(follow, time, scene, entries, self) {
+  const spot = follow && followedSpot(follow, time, scene, entries, self);
+  return spot ? { x: spot.x - follow.base.x, y: spot.y - follow.base.y, scale: follow.resize ? spot.size / follow.base.size : 1 } : { x: 0, y: 0, scale: 1 };
+}
+
+// A mask can follow something in its own picture.
+export function maskAt({ mask, transform }, source) {
+  if (!mask?.follow) return mask;
+  const { base, path, resize } = mask.follow;
+  const [x, y, size] = pathAt(path, source);
+  const { left, right, top, bottom, flipX, flipY } = { ...defaultTransform, ...transform };
+  const grown = resize ? size / base.size : 1;
+  return { ...mask, x: mask.x + (x - base.x) / (1 - left - right) * (flipX ? -1 : 1), y: mask.y + (y - base.y) / (1 - top - bottom) * (flipY ? -1 : 1),
+    width: mask.width * grown, height: mask.height * grown };
+}
+
 // A new mask covers the middle of the picture; round shapes start out round.
 export function newMask(shape, asset, previous) {
   const { width = 1, height = 1 } = asset ?? {};
@@ -48,14 +221,18 @@ export const cleanLoop = (loop) => loop && Object.hasOwn(clipLoops, loop.kind) ?
   duration: Number.isFinite(loop.duration) ? Math.max(loopLimits[0], Math.min(loopLimits[1], loop.duration)) : clipLoops[loop.kind][1] } : undefined;
 
 // Keeps only what is valid of the mask, the blend mode, the cutout and the animations of a picture.
-export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop }) {
+export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow }) {
   const number = (value, [low, high], fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
   const motion = (value) => value && Object.hasOwn(clipMotions, value.kind) && { kind: value.kind, duration: number(value.duration, motionLimits, 0.5) };
   const looks = {};
   if (mask && Object.hasOwn(maskShapes, mask.shape)) {
     const fallback = { width: 0.7, height: 0.7 };
     looks.mask = { shape: mask.shape, ...Object.fromEntries(Object.entries(maskProperties).map(([name, limits]) => [name, number(mask[name], limits, fallback[name] ?? 0)])),
-      invert: Boolean(mask.invert) };
+      invert: Boolean(mask.invert), ...(Object.hasOwn(maskEffects, mask.effect ?? '') && { effect: mask.effect, strength: number(mask.strength, [0, 1], 0.5) }) };
+    const { path, base, resize } = mask.follow ?? {};
+    const way = cleanPath(path);
+    if (way.length && ['x', 'y', 'size'].every((name) => Number.isFinite(base?.[name])) && base.size > 0)
+      looks.mask.follow = { base: { x: base.x, y: base.y, size: base.size }, resize: Boolean(resize), path: way };
   }
   if (blend !== 'source-over' && Object.hasOwn(blendModes, blend ?? '')) looks.blend = blend;
   if (key && ['green', 'blue'].includes(key.color)) looks.key = { color: key.color, strength: number(key.strength, [0, 1], 0.4) };
@@ -63,8 +240,14 @@ export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop
   if (motion(motionOut)) looks.motionOut = motion(motionOut);
   const loop = cleanLoop(motionLoop);
   if (loop) looks.motionLoop = loop;
+  const followed = cleanFollow(follow);
+  if (followed) looks.follow = followed;
+  if (motionBlur > 0) looks.motionBlur = number(motionBlur, [0, 1], 0);
   return looks;
 }
+
+// Motion blur mixes everything a clip passes in this many seconds, at full strength.
+export const shutter = 0.06;
 
 // How far a clip is from its resting place, `since` seconds after it starts and `left` seconds before it ends.
 export function clipMotion({ motionIn, motionOut, motionLoop }, since, left) {
@@ -193,8 +376,11 @@ export function layerLook(entry, time) {
   const { clip, track, start, end } = entry;
   const intensity = clip.intensity ?? 1;
   if (track.kind === 'filter') {
-    const color = scaledColor(filterPresets[clip.preset]?.color ?? {}, intensity);
-    return isNeutral(color) ? null : { color };
+    // An adjustment layer brings its own color, the others a ready-made one.
+    const own = clip.preset === 'adjust';
+    const color = scaledColor((own ? clip.color : filterPresets[clip.preset]?.color) ?? {}, intensity);
+    const look = { ...(!isNeutral(color) && { color }), ...(own && clip.grade && intensity && { grade: clip.grade, amount: intensity }) };
+    return look.color || look.grade ? look : null;
   }
   const zoom = layerZoom(clip);
   if (zoom) {
@@ -314,21 +500,21 @@ export function trimRoom(track, clip, edge, value) {
   const end = clip.start + clipLength(clip);
   if (edge === 'in') {
     const before = Math.max(0, ...track.clips.filter((item) => item.id !== clip.id && item.start < clip.start).map((item) => item.start + clipLength(item)));
-    return Math.max(value, roundTime(clip.in - (clip.start - before) * clipSpeed(clip)));
+    return Math.max(value, roundTime(sourceAfter(clip, before - clip.start)));
   }
   const after = Math.min(...track.clips.filter((item) => item.id !== clip.id && item.start >= end - 0.000002).map((item) => item.start));
-  return Math.min(value, roundTime(clip.out + (after - end) * clipSpeed(clip)));
+  return Number.isFinite(after) ? Math.min(value, roundTime(sourceAfter(clip, after - clip.start))) : value;
 }
 
 // Whether one clip goes on exactly where another stops, as both halves of a split do. One player can then play both.
 export function continues(before, after) {
   const [a, b] = [before.clip, after.clip];
   return a.assetId !== undefined && a.assetId === b.assetId && a.freeze === undefined && b.freeze === undefined &&
-    Math.abs(before.end - after.start) < 0.002 && Math.abs(a.out - b.in) < 0.002 && clipSpeed(a) === clipSpeed(b);
+    Math.abs(before.end - after.start) < 0.002 && Math.abs(a.out - b.in) < 0.002 && clipSpeed(a) === clipSpeed(b) && JSON.stringify(a.curve) === JSON.stringify(b.curve);
 }
 
 // How long before its start a clip can already run unseen, so that it is moving when its turn comes.
-export const rollIn = ({ clip }) => clip.freeze === undefined ? Math.min(0.4, clip.in / clipSpeed(clip)) : 0;
+export const rollIn = ({ clip }) => clip.freeze === undefined ? Math.min(0.4, clip.in / speedAt(clip, clip.in)) : 0;
 
 // How long before its turn a clip is loaded and moved to its first picture.
 export const readyAhead = 1.5;
@@ -366,7 +552,7 @@ export function evaluate(project) {
   const visuals = entries.filter(({ track }) => (track.kind === 'video' || isLayerKind(track.kind)) && !track.hidden);
   const titles = entries.filter(({ track }) => track.kind === 'title' && !track.hidden).reverse()
     .map(({ clip, start, end, row }) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, row, layer: (tracks.length - row) * 2,
-      ...(clip.reveal && { reveal: clip.reveal }) }));
+      ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }) }));
   const duration = entries.reduce((end, entry) => Math.max(end, entry.end), 0);
   return { tracks, entries, pictures, visuals, titles, duration };
 }
@@ -393,13 +579,40 @@ export function cleanMarkers(markers) {
   return [...times.values()].sort((a, b) => a.time - b.time);
 }
 
-// A clip played backwards uses a reversed copy of its part of the file. `reversed` says which part that was.
-export function reverseClip(clip, copy) {
-  const { reversed, keyframes, ...rest } = clip;
-  const turned = (at) => (point) => ({ ...point, time: roundTime(Math.max(0, at - point.time)) });
-  const keys = (at) => keyframes?.length ? { keyframes: keyframes.map(turned(at)).reverse() } : {};
-  if (!copy) return { ...rest, ...keys(reversed.out), assetId: reversed.assetId, in: roundTime(Math.max(0, reversed.out - clip.out)), out: roundTime(reversed.out - clip.in) };
-  return { ...rest, ...keys(clip.out), assetId: copy.id, in: 0, out: roundTime(Math.min(copy.duration, clip.out - clip.in)), reversed: { assetId: clip.assetId, in: clip.in, out: clip.out } };
+// Some changes need a new file: playing backwards, a steadier picture, less noise, more frames. The clip then uses a copy
+// of its part of the file. `work` says what was done, and `source` says which part of which file it was.
+export function cleanWork(work) {
+  const level = (value, most) => Number.isFinite(value) ? Math.max(0, Math.min(most, Math.round(value))) : 0;
+  const clean = { ...(level(work?.steady, 3) && { steady: level(work.steady, 3) }), ...(level(work?.noise, 3) && { noise: level(work.noise, 3) }),
+    ...(work?.flicker === true && { flicker: true }), ...([2, 4].includes(work?.smooth) && { smooth: work.smooth }), ...(work?.reverse === true && { reverse: true }) };
+  return Object.keys(clean).length ? clean : undefined;
+}
+
+export function originalClip(clip) {
+  const { source, work, ...rest } = clip;
+  return source ? { ...moveSource(rest, work?.reverse ? (time) => source.out - time : (time) => source.in + time), assetId: source.assetId } : rest;
+}
+
+// Moves everything of a clip that is tied to a moment of its file. A move that turns time around also turns the order.
+function moveSource({ keyframes, curve, ...clip }, move) {
+  const place = (time) => roundTime(Math.max(0, move(time)));
+  const points = (list) => list.map((point) => ({ ...point, time: place(point.time) })).sort((a, b) => a.time - b.time);
+  const [from, to] = [place(clip.in), place(clip.out)].sort((a, b) => a - b);
+  return { ...clip, in: from, out: to, ...(keyframes?.length && { keyframes: points(keyframes) }), ...(curve && { curve: points(curve) }) };
+}
+
+// The part of the original file that a copy is made of. A clip that was trimmed keeps all of its part.
+export const workRange = (clip) => clip.source ?? { assetId: clip.assetId, in: clip.in, out: clip.out };
+
+// `copy` is the finished file for `range`; without `work` the clip is its old self again.
+export function workClip(clip, work, copy, range = workRange(clip)) {
+  const original = originalClip(clip);
+  if (!work) return original;
+  const { in: from, out: to, assetId } = range;
+  const moved = moveSource(original, work.reverse ? (time) => to - time : (time) => time - from);
+  // Times in the new file are different ones.
+  const { follow, ...mask } = moved.mask ?? {};
+  return { ...moved, ...(follow && { mask }), assetId: copy.id, out: Math.min(copy.duration, moved.out), source: { assetId, in: from, out: to }, work };
 }
 
 export function audioStems(entries, assets) {
@@ -512,6 +725,59 @@ export function placePicture(place, asset, width, height, focus = { x: 0.5, y: 0
     right: roundTime(1 - keepX - left), bottom: roundTime(1 - keepY - top) };
 }
 
+// Moves a clip so that a spot of its source stays in the middle, as far as the picture reaches. `path` holds [source time, x, y].
+// The picture always covers the canvas, and it moves calmly: small and quick movements of the spot are ignored.
+export function keepInFrame(clip, asset, path, width, height, calm = 0.6) {
+  const still = { ...defaultTransform, ...clip.transform, fit: 'fill' };
+  still.scale = Math.max(1, clip.transform?.fit === 'fill' ? still.scale : 1);
+  const sizeOf = () => { const { w, h } = pictureGeometry(still, asset.width, asset.height, width, height); return [w / width, h / height]; };
+  // A picture with the shape of the canvas has no room to move, so it comes a little closer.
+  if (Math.max(...sizeOf()) < 1.06) still.scale = 1.3;
+  const [w, h] = sizeOf();
+  const within = (value, room) => { const most = Math.max(0, (room - 1) / 2); return Math.max(-most, Math.min(most, value)); };
+  const wanted = path.map(([time, x, y]) => {
+    const [u, v] = [(x - still.left) / (1 - still.left - still.right) - 0.5, (y - still.top) / (1 - still.top - still.bottom) - 0.5];
+    return [time, within(-u * w * (still.flipX ? -1 : 1), w), within(-v * h * (still.flipY ? -1 : 1), h)];
+  });
+  const at = (time) => {
+    const index = wanted.findIndex((point) => point[0] >= time);
+    if (index < 1) return wanted.at(index < 0 ? -1 : 0);
+    const [a, b] = [wanted[index - 1], wanted[index]];
+    const part = (time - a[0]) / (b[0] - a[0] || 1);
+    return [time, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part];
+  };
+  const step = Math.max(0.1, (clip.out - clip.in) / 1500);
+  const count = Math.max(1, Math.ceil((clip.out - clip.in) / step));
+  const raw = Array.from({ length: count + 1 }, (_, index) => at(clip.in + (clip.out - clip.in) * index / count));
+  const reach = Math.ceil(2.5 * calm / step);
+  const smooth = raw.map((_, index) => {
+    let [sum, x, y] = [0, 0, 0];
+    for (let near = Math.max(0, index - reach); near <= Math.min(count, index + reach); near++) {
+      const weight = Math.exp(-(((near - index) * step / calm) ** 2) / 2);
+      sum += weight; x += raw[near][1] * weight; y += raw[near][2] * weight;
+    }
+    return [clip.in + (clip.out - clip.in) * index / count, x / sum, y / sum];
+  });
+  let points;
+  for (let slack = 0.002; ; slack *= 1.5) {
+    points = [0];
+    const split = (from, to) => {
+      let [worst, far] = [0, slack];
+      for (let index = from + 1; index < to; index++) {
+        const part = (index - from) / (to - from);
+        const off = Math.max(...[1, 2].map((axis) => Math.abs(smooth[index][axis] - smooth[from][axis] - (smooth[to][axis] - smooth[from][axis]) * part)));
+        if (off > far) [worst, far] = [index, off];
+      }
+      if (worst) { split(from, worst); split(worst, to); } else points.push(to);
+    };
+    split(0, count);
+    if (points.length <= keyframeLimit - 20) break;
+  }
+  const { angle, opacity, scale } = still;
+  const keyframes = points.map((index) => ({ time: roundTime(smooth[index][0]), x: roundTime(smooth[index][1]), y: roundTime(smooth[index][2]), scale, angle, opacity }));
+  return { transform: { ...still, x: keyframes[0].x, y: keyframes[0].y }, keyframes };
+}
+
 export function clipStep(asset) {
   return asset?.kind === 'audio' || asset?.kind === 'image' ? 0.01 : 1 / (asset?.fps || 30);
 }
@@ -562,7 +828,7 @@ export function splitClip(project, entry, asset, time) {
   const { clip, start, track } = entry;
   const minimum = clipStep(asset);
   const source = roundTime(between(Math.round(sourceAt(entry, time) / minimum) * minimum, clip.in + minimum, clip.out - minimum));
-  const cutTime = start + (source - clip.in) / clipSpeed(clip);
+  const cutTime = start + elapsedAt(clip, source);
   const right = { ...clip, id: crypto.randomUUID(), in: source, ...(clip.fadeIn && { fadeIn: 0 }) };
   delete right.motionIn;
   if (right.start !== undefined) right.start = roundTime(cutTime);
@@ -579,8 +845,8 @@ export function freezeClip(project, entry, asset, time, length) {
   const { clip, track, start } = entry;
   const step = clipStep(asset);
   const source = roundTime(between(Math.round(sourceAt(entry, time) / step) * step, clip.in, clip.out));
-  const cutTime = roundTime(start + (source - clip.in) / clipSpeed(clip));
-  const { speed, preservePitch, fadeIn, fadeOut, keyframes, start: placed, motionIn, motionOut, ...look } = clip;
+  const cutTime = roundTime(start + elapsedAt(clip, source));
+  const { speed, curve, preservePitch, fadeIn, fadeOut, keyframes, start: placed, motionIn, motionOut, ...look } = clip;
   const still = { ...look, id: crypto.randomUUID(), in: 0, out: length, muted: true,
     freeze: roundTime(Math.min(source, asset.duration - step)), ...(keyframes && { transform: transformAt(clip, source) }) };
   const left = source - clip.in >= step - 0.000001 ? { ...clip, out: source, ...(fadeOut && { fadeOut: 0 }) } : null;

@@ -2,14 +2,16 @@
 // All times here are seconds on the finished timeline.
 import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, normalizeCaptionAppearance,
   projectCaptionAppearance, titlePresets } from './caption-styles.js';
-import { addTrack, adjustRipple, animatedProperties, blendModes, canvasSize, cleanLoop, cleanMarkers, clipLength, clipLoops, clipMotions, clipSpeed, clipStep,
+import { addTrack, adjustRipple, animatedProperties, blendModes, canvasSize, cleanLoop, cleanMarkers, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
   colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, freezeClip, isFrozen, isLayerKind,
-  layerPresets, layerZoom, loopLimits, mainTrackId, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
-  picturePlaces, placePicture, reverseClip, roomFor, roundTime, sequence, sourceLimit, splitClip, trackEntries, transitionKinds,
+  layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
+  picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, splitClip, trackEntries, transitionKinds,
   transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { shapeInks, shapeNames } from './shape-library.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { voiceEffects } from './voice-effects.js';
+import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
 
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
@@ -20,11 +22,14 @@ export const catalog = () => ({
   text_styles: Object.fromEntries(Object.entries(captionStyles).map(([id, { label }]) => [id, label])),
   text_animations: Object.keys(captionAnimations), text_exits: Object.keys(captionExits), text_repeats: Object.keys(captionLoops), voice_effects: Object.fromEntries(Object.entries(voiceEffects).map(([id, [name]]) => [id, name])),
   drawn_stickers: { asset: 'shape-<name>-<color>', names: shapeNames, colors: Object.keys(shapeInks) },
-  mask_shapes: Object.keys(maskShapes), blend_modes: ['normal', ...Object.keys(blendModes).slice(1)], clip_animations: Object.keys(clipMotions), clip_repeats: Object.keys(clipLoops), fonts: captionFonts, anchors: Object.keys(anchors), title_presets: Object.keys(titlePresets),
+  mask_shapes: Object.keys(maskShapes), blend_modes: ['normal', ...Object.keys(blendModes).slice(1)], clip_animations: Object.keys(clipMotions), clip_repeats: Object.keys(clipLoops), speed_curves: Object.keys(speedCurves).filter((key) => key !== 'custom'), fonts: captionFonts, anchors: Object.keys(anchors), title_presets: Object.keys(titlePresets),
   filters: Object.fromEntries(Object.entries(layerPresets.filter).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   effects: Object.fromEntries(Object.entries(layerPresets.effect).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   transitions: Object.fromEntries(Object.entries(transitionKinds).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   places: Object.keys(picturePlaces),
+  text_templates: Object.fromEntries(Object.entries(textTemplates).map(([id, { name, detail, parts }]) => [id, `${name}: ${detail}. Texts: ${parts.filter((part) => part.text).map((part) => `"${part.text.replaceAll('\n', ' / ')}"`).join(', ')}`])),
+  video_templates: Object.fromEntries(Object.entries(videoTemplates).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
+  mask_effects: Object.keys(maskEffects),
   sounds: Object.fromEntries(Object.entries(sounds).map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
 });
 
@@ -80,20 +85,24 @@ const shorten = (object) => Object.fromEntries(Object.entries(object).filter(([,
 
 function describeClip({ clip, track, start, end }, assets) {
   const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip) };
-  if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.reveal && { line2_at: round(start + clip.reveal) }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
+  if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.reveal && { line2_at: round(start + clip.reveal) }), ...(clip.follow && { follows_something: true }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
   if (isLayerKind(track.kind)) return { ...item, preset: clip.preset, ...((clip.intensity ?? 1) !== 1 && { intensity: clip.intensity }),
-    ...(clip.preset === 'zoom' && { zoom: layerZoom(clip) }) };
+    ...(clip.preset === 'zoom' && { zoom: layerZoom(clip) }), ...(clip.color && { color: clip.color }), ...(clip.grade && { grade: clip.grade }) };
   const asset = assets.get(clip.assetId);
   const color = colorAdjustments(clip);
   const transform = { ...defaultTransform, ...clip.transform };
+  // A path has hundreds of points, and nobody reads them.
+  const { follow, ...mask } = clip.mask ?? {};
+  const many = clip.keyframes?.length > 40;
   const changed = Object.fromEntries(Object.entries(transform).filter(([key, value]) => value !== defaultTransform[key]));
   return shorten({ ...item, asset: clip.assetId, name: asset?.name, ...(isFrozen(clip) ? { frozen_frame_of_source_at: round(clip.freeze) } : { source_in: round(clip.in), source_out: round(clip.out) }),
-    speed: clipSpeed(clip) === 1 ? undefined : clipSpeed(clip), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, clean_voice: clip.voice, voice_effect: clip.voiceEffect, reversed: clip.reversed ? true : undefined, muted: clip.muted || undefined,
+    speed: clip.curve || clipSpeed(clip) === 1 ? undefined : clipSpeed(clip),
+    speed_curve: clip.curve?.map(({ time, speed }) => ({ at: round((time - clip.in) / (clip.out - clip.in)), speed })), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, clean_voice: clip.voice, voice_effect: clip.voiceEffect, reversed: clip.work?.reverse, stabilize: clip.work?.steady, reduce_noise: clip.work?.noise, reduce_flicker: clip.work?.flicker, smooth_slow_motion: clip.work?.smooth ? true : undefined, muted: clip.muted || undefined,
     fade_in: clip.fadeIn || undefined, fade_out: clip.fadeOut || undefined,
     transform: Object.keys(changed).length ? changed : undefined,
-    animate: clip.keyframes?.map(({ time, ...values }) => ({ at: round(start + (time - clip.in) / clipSpeed(clip)), ...values })),
-    color: Object.entries(neutralColor).some(([key, value]) => color[key] !== value) ? color : undefined,
-    mask: clip.mask, blend: clip.blend, cutout: clip.key, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop });
+    animate: many ? `${clip.keyframes.length} points, made by reframing` : clip.keyframes?.map(({ time, ...values }) => ({ at: round(start + elapsedAt(clip, time)), ...values })),
+    color: Object.entries(neutralColor).some(([key, value]) => color[key] !== value) ? color : undefined, grade: clip.grade,
+    mask: clip.mask && { ...mask, ...(follow && { follows_something: true }) }, follows_something: clip.follow && true, blend: clip.blend, cutout: clip.key, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop, motion_blur: clip.motionBlur });
 }
 
 const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), text: cue.text,
@@ -137,11 +146,13 @@ export function changesBetween(before, after) {
   return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
 }
 
-const clipFields = ['volume', 'muted', 'speed', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'mask', 'blend', 'cutout', 'enter', 'leave', 'repeat'];
+const clipFields = ['volume', 'muted', 'speed', 'speed_curve', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'enter', 'leave', 'repeat', 'motion_blur'];
 const editFields = {
   add_captions: ['captions'],
   add_text: ['text', 'start', 'end', 'line2_at', 'preset', 'look', 'track'],
-  add_filter: ['preset', 'start', 'end', 'intensity', 'track'],
+  add_text_template: ['template', 'start', 'end', 'texts'],
+  add_video_template: ['template', 'assets'],
+  add_filter: ['preset', 'start', 'end', 'intensity', 'color', 'grade', 'track'],
   add_effect: ['preset', 'start', 'end', 'intensity', 'zoom', 'track'],
   add_sound: ['sound', 'start', 'end', 'source_in', 'volume', 'fade_in', 'fade_out', 'track'],
   add_clip: ['asset', 'start', 'end', 'source_in', 'track', 'before', 'move_others', ...clipFields],
@@ -149,7 +160,7 @@ const editFields = {
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
   freeze: ['at', 'length', 'id'],
-  reverse: ['id', 'copy'],
+  work: ['id', 'copy', 'work'],
   set_markers: ['times', 'beats'],
   set_canvas: ['width', 'height', 'background'],
   set_transition: ['after', 'kind', 'duration'],
@@ -236,12 +247,34 @@ export function applyEdits(original, assets, edits) {
     return Object.fromEntries(Object.entries(zoomProperties).map(([key, [low, high]]) => [key, value[key] === undefined ? base[key] : number(value[key], `zoom.${key}`, low, high)]));
   }
 
+  // Color sliders and the finer color tools, for a picture or an adjustment layer. Parts of a grade that are left out stay.
+  function paintOver(next, edit) {
+    if (edit.color !== undefined) {
+      known(Object.keys(colorProperties), edit.color ?? {}, 'color');
+      next.color = edit.color === null ? undefined : { ...colorAdjustments(next), ...edit.color };
+    }
+    if (edit.grade === undefined) return;
+    const { curves, wheels, colors, lut } = edit.grade ?? {};
+    known(['curves', 'wheels', 'colors', 'lut'], edit.grade ?? {}, 'grade');
+    known(Object.keys(curveChannels), curves ?? {}, 'grade.curves');
+    known(Object.keys(wheelTones), wheels ?? {}, 'grade.wheels');
+    known(Object.keys(singleColors), colors ?? {}, 'grade.colors');
+    for (const [name, wheel] of Object.entries(wheels ?? {})) known(['x', 'y', 'level'], wheel ?? {}, `grade.wheels.${name}`);
+    for (const [name, color] of Object.entries(colors ?? {})) known(['hue', 'saturation', 'light'], color ?? {}, `grade.colors.${name}`);
+    for (const [name, points] of Object.entries(curves ?? {})) if (points !== null && !(Array.isArray(points) && points.length > 1 && points.every((point) => Array.isArray(point) && point.length === 2 && point.every((value) => value >= 0 && value <= 1))))
+      fail(`grade.curves.${name} must be a list of [in, out] points from 0 to 1, or null.`);
+    if (lut) known(['key', 'name', 'strength'], lut, 'grade.lut');
+    const old = next.grade ?? {};
+    const mixed = (part) => edit.grade[part] === null ? undefined : { ...old[part], ...edit.grade[part] };
+    next.grade = edit.grade === null ? undefined : cleanGrade({ curves: mixed('curves'), wheels: mixed('wheels'), colors: mixed('colors'), lut: lut === undefined ? old.lut : lut });
+  }
+
   // Settings that video, image and sound clips share.
   function dress(clip, edit, asset, kind) {
     const next = { ...clip };
     if (edit.volume !== undefined) next.volume = number(edit.volume, 'volume', 0, volumeLimit);
     if (edit.muted !== undefined) next.muted = Boolean(edit.muted);
-    if (edit.speed !== undefined) next.speed = number(edit.speed, 'speed', 0.25, 4);
+    if (edit.speed !== undefined) { next.speed = number(edit.speed, 'speed', ...speedLimits); delete next.curve; }
     if (edit.clean_voice !== undefined) {
       if (edit.clean_voice && !asset?.hasAudio) fail('clean_voice needs a clip with sound.');
       next.voice = edit.clean_voice ? true : undefined;
@@ -255,7 +288,7 @@ export function applyEdits(original, assets, edits) {
     if (edit.fade_in !== undefined) next.fadeIn = number(edit.fade_in, 'fade_in');
     if (edit.fade_out !== undefined) next.fadeOut = number(edit.fade_out, 'fade_out');
     if (kind !== 'video') {
-      for (const key of ['place', 'transform', 'animate', 'color', 'mask', 'blend', 'cutout', 'enter', 'leave', 'repeat']) if (edit[key] !== undefined) fail(`${key} is only for video and images.`);
+      for (const key of ['place', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'enter', 'leave', 'repeat', 'motion_blur']) if (edit[key] !== undefined) fail(`${key} is only for video and images.`);
       return next;
     }
     if (edit.place !== undefined) {
@@ -269,16 +302,18 @@ export function applyEdits(original, assets, edits) {
       known(Object.keys(defaultTransform), edit.transform, 'transform');
       next.transform = { ...defaultTransform, ...next.transform, ...edit.transform };
     }
-    if (edit.color !== undefined) {
-      known(Object.keys(colorProperties), edit.color ?? {}, 'color');
-      next.color = edit.color === null ? undefined : { ...colorAdjustments(next), ...edit.color };
-    }
+    paintOver(next, edit);
+    if (edit.motion_blur !== undefined) next.motionBlur = number(edit.motion_blur ?? 0, 'motion_blur', 0, 1) || undefined;
     if (edit.mask !== undefined) {
-      known(['shape', 'invert', ...Object.keys(maskProperties)], edit.mask ?? {}, 'mask');
+      known(['shape', 'invert', 'effect', 'strength', ...Object.keys(maskProperties)], edit.mask ?? {}, 'mask');
+      if (edit.mask?.effect && !Object.hasOwn(maskEffects, edit.mask.effect)) fail(`mask.effect must be ${Object.keys(maskEffects).join(' or ')}, or null to show only what is inside.`);
+      if (edit.mask?.strength !== undefined) number(edit.mask.strength, 'mask.strength', 0, 1);
       const shape = edit.mask?.shape ?? next.mask?.shape;
       if (edit.mask && !Object.hasOwn(maskShapes, shape ?? '')) fail(`mask.shape must be one of ${Object.keys(maskShapes).join(', ')}.`);
       for (const [name, limits] of Object.entries(maskProperties)) if (edit.mask?.[name] !== undefined) number(edit.mask[name], `mask.${name}`, ...limits);
       next.mask = edit.mask === null ? undefined : { ...(shape === next.mask?.shape ? next.mask : newMask(shape, asset, next.mask)), ...edit.mask };
+      // A mask that is moved by hand no longer follows.
+      if (next.mask?.follow && ['x', 'y', 'width', 'height', 'angle'].some((key) => edit.mask[key] !== undefined)) delete next.mask.follow;
     }
     if (edit.blend !== undefined) {
       if (edit.blend !== null && edit.blend !== 'normal' && !Object.hasOwn(blendModes, edit.blend)) fail(`Unknown blend "${edit.blend}". Use normal, ${Object.keys(blendModes).slice(1).join(', ')}.`);
@@ -305,6 +340,21 @@ export function applyEdits(original, assets, edits) {
   }
 
   // Animation points arrive as timeline times and are kept as source times, so they follow the clip.
+  // A speed curve runs over the whole clip: a ready one by name, or points from 0 (its start) to 1 (its end).
+  function bend(clip, curve, asset) {
+    if (curve === undefined) return clip;
+    const { curve: old, speed, ...rest } = clip;
+    if (curve === null) return rest;
+    if (asset.kind === 'image' || isFrozen(clip)) fail('A still picture has no speed.');
+    if (typeof curve === 'string') {
+      if (!Object.hasOwn(speedCurves, curve)) fail(`Unknown speed_curve "${curve}". Use ${Object.keys(speedCurves).filter((key) => key !== 'custom').join(', ')}, a list of points, or null.`);
+      return { ...rest, curve: presetCurve(clip, speedCurves[curve].points) };
+    }
+    if (!Array.isArray(curve) || curve.length < 2) fail('speed_curve needs at least two points.');
+    const points = curve.map((point) => { known(['at', 'speed'], point, 'speed_curve'); return [number(point.at, 'speed_curve.at', 0, 1), number(point.speed, 'speed_curve.speed', ...speedLimits)]; });
+    return { ...rest, curve: presetCurve(clip, points) ?? fail('The points of speed_curve must go forward in time.') };
+  }
+
   function animate(clip, points, start) {
     if (points === undefined) return clip;
     const { keyframes, ...still } = clip;
@@ -313,7 +363,7 @@ export function applyEdits(original, assets, edits) {
     let last = Object.fromEntries(Object.keys(animatedProperties).map((key) => [key, transform[key]]));
     return { ...clip, keyframes: points.map((point) => {
       known(['at', ...Object.keys(animatedProperties)], point, 'animate');
-      const time = roundTime(clip.in + (number(point.at, 'animate.at') - start) * clipSpeed(clip));
+      const time = roundTime(sourceAfter(clip, number(point.at, 'animate.at') - start));
       if (time < clip.in - 0.001 || time > clip.out + 0.001) fail(`animate.at ${point.at} falls outside the clip.`);
       const { at, ...values } = point;
       last = { ...last, ...values };
@@ -346,6 +396,34 @@ export function applyEdits(original, assets, edits) {
       placeOnTrack('title', clip, edit.track);
       return [clip.id];
     },
+    add_text_template({ template, texts, ...edit }) {
+      if (!Object.hasOwn(textTemplates, template ?? '')) fail(`Unknown template "${template}". Use ${Object.keys(textTemplates).join(', ')}.`);
+      if (texts !== undefined && !Array.isArray(texts)) fail('texts must be a list, one text for each text of the template.');
+      const { start, length } = span(edit, textTemplates[template].length);
+      const made = addTextTemplate(project, template, start, (key) => assets.get(`shape-${key}`), assets, length);
+      const words = [...texts ?? []];
+      const added = new Set(made.ids);
+      const order = new Map(made.project.tracks.flatMap(({ clips }) => clips).filter((clip) => added.has(clip.id) && clip.text).map((clip) => [clip.id, clip]));
+      const said = new Map(made.ids.filter((item) => order.has(item)).map((item, index) => [item, words[index] === undefined ? order.get(item).text : text(words[index])]));
+      project = { ...made.project, tracks: made.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => added.has(clip.id) ? { ...clip, by: 'claude', ...(said.has(clip.id) && { text: said.get(clip.id) }) } : clip) })) };
+      return made.ids;
+    },
+    add_video_template({ template, assets: ids }) {
+      if (!Object.hasOwn(videoTemplates, template ?? '')) fail(`Unknown template "${template}". Use ${Object.keys(videoTemplates).join(', ')}.`);
+      if (!Array.isArray(ids) || !ids.length) fail('assets must be a list of videos and images from the library.');
+      const media = ids.map((item) => assets.get(item) ?? fail(`There is no media with id "${item}".`));
+      if (media.some(({ kind, missing }) => kind === 'audio' || missing)) fail('A video template takes only videos and images that are on this computer.');
+      open(trackOf(mainTrackId));
+      const before = new Set(project.tracks.flatMap(({ clips }) => clips.map((clip) => clip.id)));
+      const made = addVideoTemplate(project, template, { media, assets, shapeAsset: (key) => assets.get(`shape-${key}`), music: assets.get(`sound-music-${videoTemplates[template].music}`) });
+      const fresh = [];
+      project = { ...made.project, tracks: made.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => {
+        if (before.has(clip.id)) return clip;
+        fresh.push(clip.id);
+        return { ...clip, by: 'claude' };
+      }) })) };
+      return fresh;
+    },
     add_filter(edit) { return addLayer('filter', edit); },
     add_effect(edit) { return addLayer('effect', edit); },
     add_sound(edit) {
@@ -372,6 +450,8 @@ export function applyEdits(original, assets, edits) {
       const out = roundTime(from + length * speed);
       if (out > sourceLimit({}, asset) + 0.002 && asset.kind !== 'image') fail(`${asset.name} has only ${round(whole)} seconds from there.`);
       let clip = dress({ id: id(), assetId: asset.id, in: from, out: asset.kind === 'image' ? out : Math.min(out, asset.duration), volume: 1, muted: false, by: 'claude' }, edit, asset, 'video');
+      if (edit.speed_curve && edit.end !== undefined) fail('Leave end out with speed_curve. The curve decides how long the clip lasts.');
+      clip = bend(clip, edit.speed_curve, asset);
       if (!project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };
       if (!main) {
         const { start: placed, ...rest } = animate({ ...clip, start }, edit.animate, start);
@@ -395,7 +475,8 @@ export function applyEdits(original, assets, edits) {
       let next = { ...clip };
       const refuse = (keys, why) => { for (const key of keys) if (edit[key] !== undefined) fail(`${key} ${why}`); };
       if (track.kind === 'title' || isLayerKind(track.kind)) {
-        refuse([...clipFields, 'source_in', 'source_out'], 'is only for clips.');
+        const adjusts = track.kind === 'filter' && (edit.preset ?? clip.preset) === 'adjust';
+        refuse([...clipFields.filter((key) => !adjusts || !['color', 'grade'].includes(key)), 'source_in', 'source_out'], adjusts ? 'is only for clips.' : 'is only for clips. The "adjust" filter takes color and grade.');
         if (edit.start !== undefined || edit.end !== undefined) {
           const moved = span({ start: edit.start ?? start, end: edit.end ?? (edit.start === undefined ? end : edit.start + end - start) });
           Object.assign(next, { start: moved.start, in: 0, out: moved.length });
@@ -411,6 +492,7 @@ export function applyEdits(original, assets, edits) {
           refuse(['text', 'line2_at', 'look'], 'is only for text.');
           if (edit.preset !== undefined) next.preset = preset(track.kind, edit.preset);
           if (edit.intensity !== undefined) next.intensity = number(edit.intensity, 'intensity', 0, 1);
+          if (adjusts) paintOver(next, edit);
           if (edit.zoom !== undefined) next.zoom = zoom(edit.zoom, layerZoom({ ...next, preset: 'zoom' }));
         }
       } else {
@@ -420,14 +502,16 @@ export function applyEdits(original, assets, edits) {
         const limit = sourceLimit(clip, asset);
         if (edit.source_in !== undefined) next.in = number(edit.source_in, 'source_in', 0, limit);
         if (edit.source_out !== undefined) next.out = Math.min(limit, number(edit.source_out, 'source_out', 0, limit + 0.002));
+        if (edit.speed_curve !== undefined && edit.end !== undefined) fail('Set end and speed_curve in two edits. A curve changes how long the clip lasts.');
         if (track.id === mainTrackId) {
           refuse(['start'], 'does not apply to the main track, where clips follow each other.');
-          if (edit.end !== undefined) next.out = roundTime(next.in + (number(edit.end, 'end') - start) * clipSpeed(next));
+          if (edit.end !== undefined) next.out = roundTime(sourceAfter(next, number(edit.end, 'end') - start));
         } else {
           if (edit.start !== undefined) next.start = roundTime(number(edit.start, 'start'));
-          if (edit.end !== undefined) next.out = roundTime(next.in + (number(edit.end, 'end') - next.start) * clipSpeed(next));
+          if (edit.end !== undefined) next.out = roundTime(sourceAfter(next, number(edit.end, 'end') - next.start));
         }
         if (next.out - next.in < clipStep(asset) - 0.000001 || next.out > limit + 0.002) fail(`The clip must use between one frame and ${round(limit)} seconds of its source.`);
+        next = bend(next, edit.speed_curve, asset);
         next = animate(next, edit.animate, next.start ?? start);
       }
       if (track.id === mainTrackId) {
@@ -458,7 +542,7 @@ export function applyEdits(original, assets, edits) {
       const entry = find(wanted);
       open(entry.track);
       const asset = assets.get(entry.clip.assetId);
-      const step = clipStep(asset) / clipSpeed(entry.clip);
+      const step = clipStep(asset) / speedAt(entry.clip, sourceAt(entry, at));
       if (number(at, 'at') - entry.start < step || entry.end - at < step) fail(`at must fall inside the item, between ${round(entry.start)} and ${round(entry.end)}.`);
       const { next, right } = splitClip(project, entry, asset, at);
       project = next;
@@ -477,12 +561,14 @@ export function applyEdits(original, assets, edits) {
       project = main ? ripple({ ...next, rippleOthers: project.rippleOthers }, cutTime, length) : { ...next, rippleOthers: project.rippleOthers };
       return [still.id];
     },
-    reverse({ id: wanted, copy }) {
+    work({ id: wanted, copy, work }) {
       const { clip, track } = find(wanted);
       open(track);
-      const asset = assets.get(copy) ?? (clip.reversed && copy === undefined ? null : fail('Use the reverse_clip tool. It makes the reversed copy first.'));
+      const wish = cleanWork(work);
+      const asset = wish ? assets.get(copy) ?? fail('Use the reverse_clip or improve_clip tool. They make the new file first.') : null;
+      if (!wish && !clip.source) return [];
       if (asset && !project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };
-      const turned = reverseClip(clip, asset);
+      const turned = workClip(clip, wish, asset);
       project = withClips(project, track.id, track.clips.map((item) => item.id === clip.id ? turned : item));
       return [];
     },
@@ -556,6 +642,8 @@ export function applyEdits(original, assets, edits) {
       clip.zoom = zoom(edit.zoom ?? {}, { ...base, release: edit.zoom?.ramp ?? base.release });
     }
     else if (edit.zoom) fail('zoom settings are only for the "zoom" effect.');
+    if (clip.preset === 'adjust') paintOver(clip, edit);
+    else if (edit.color !== undefined || edit.grade !== undefined) fail('color and grade are only for the "adjust" filter.');
     placeOnTrack(kind, clip, edit.track);
     return [clip.id];
   }

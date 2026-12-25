@@ -2,14 +2,19 @@
 const editHelp = `All times are seconds on the finished timeline. Fields in [brackets] are optional.
 - add_captions: captions: [{start, end, text, [line2_at], [look]}]. Two lines are split by a line break; line2_at is when the second line appears. Captions can share time when each has its own place (look.y).
 - add_text: text, start, end, [line2_at], [preset], [look], [track]. Hooks, name tags, cards, chat bubbles, a second language.
-- add_filter: preset, start, end, [intensity 0-1], [track]. A color look over every video track below it.
+- add_text_template: template, start, [end], [texts: [...] in the order of the template]. Several texts and drawings that belong together, animated (see text_templates). Always give your own texts.
+- add_video_template: template, assets: [...]. Makes a finished video out of videos and photos at the end of the main track: cuts to music, moves, transitions, a filter and text (see video_templates). It chooses parts of the footage itself, so only use it when the user asks for a template or an automatic video.
+- add_filter: preset, start, end, [intensity 0-1], [track]. A color look over every video track below it. The preset "adjust" is an adjustment layer: it takes [color] and [grade] of its own, as a clip does.
 - add_effect: preset, start, end, [intensity], [zoom], [track]. For "zoom": zoom: {from, to (1 = full frame), x, y (0-1, the point to zoom on), ramp (seconds to get there; 0 = slow drift over the whole item), release (seconds to zoom back out before the item ends; the same as ramp when left out; 0 = stay zoomed, for example up to a cut)}.
 - add_sound: sound (a library sound or an asset id), start, [end], [source_in], [volume 0-3], [fade_in], [fade_out], [track].
-- add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [clean_voice: true (less hum and hiss, even level; speech only)], [voice_effect: deep, echo, phone and more; null removes it], [muted], [speed], [fade_in], [fade_out], [color], [mask], [blend], [cutout], [enter], [leave], [repeat], [track], [move_others].
-  mask: {shape, x, y (the middle, as parts of the picture away from its own middle), width, height (parts of the picture), angle, feather 0-1, round 0-1, invert}. Shows one part of the picture. null removes it.
+- add_clip: asset, [start, end] (its own track above the main video) or [before] (into the main track; at its end without it), [source_in], [place], [focus {x, y}], [transform {x, y, scale, angle, opacity, fit, left, top, right, bottom, flipX, flipY}], [animate], [volume], [clean_voice: true (less hum and hiss, even level; speech only)], [voice_effect: deep, echo, phone and more; null removes it], [muted], [speed], [speed_curve], [fade_in], [fade_out], [color], [grade], [mask], [blend], [cutout], [enter], [leave], [repeat], [motion_blur 0-1], [track], [move_others].
+  mask: {shape, x, y (the middle, as parts of the picture away from its own middle), width, height (parts of the picture), angle, feather 0-1, round 0-1, invert, [effect: "blur" or "mosaic"], [strength 0-1]}. Shows one part of the picture, or with effect keeps the whole picture and hides that part, for example a face. null removes it. The follow tool keeps it on something that moves.
   blend: how the picture mixes with the ones below, for example screen for light on black. cutout: {color: "green" or "blue", strength 0-1} removes a green or blue screen.
   enter, leave: {kind, duration}. How a clip comes in and goes out. repeat: {kind, [duration of one round]} is a small movement that goes on while the clip lasts.
   color: {brightness, contrast, saturation 0-2 (1 = unchanged), light 0.5-2 (middle tones, 1 = unchanged), warmth, tint, highlights, shadows -1 to 1, fade, sharpen, vignette, grain 0-1}. null resets it.
+  grade: finer color, on top of color: {[curves: {all, red, green, blue: [[in, out], ...] from 0 to 1}], [wheels: {shadows, mids, highs: {x, y (toward a color: right is red, up left is green, down left is blue; the middle changes nothing), level -1 to 1 (darker or lighter)}}], [colors: {red, orange, yellow, green, aqua, blue, purple, pink: {hue, saturation, light -1 to 1}}], [lut: {key, name, strength 0-1}]}. Parts you leave out stay, null removes a part or all of it.
+  speed_curve: speed that changes inside the clip: a ready one by name (see speed_curves), or [{at 0-1 through the clip, speed 0.1-10}, ...]. null removes it. It replaces speed.
+  motion_blur softens a clip while its animations, repeats or animate points move it. 0.5 looks natural.
   animate: [{at, [x], [y], [scale], [opacity]}] moves between points; x and y are parts of the canvas away from its middle.
 - change: id plus any of the fields above. source_in and source_out trim a clip.
 - remove: ids: [...], [move_others].
@@ -54,6 +59,7 @@ You and the user work on the same timeline. Their cut and their changes come fir
 - The "reel" style is made for phones and for Arabic: heavy letters, thin dark outline, soft shadow. Numbers and English words inside Arabic are fine.
 - White captions vanish on a white card. Give them a box, or end them before the card.
 - Keep faces, hands and products clear. On a phone video, sit captions on the chest, around y 60 to 68.
+- The buttons in Cutroom may ask you to translate captions: keep every time, and change only what they name.
 - Second language: add_text on its own track, for example track "English", smaller and under the first one. Translate the meaning, one line each, and leave it up longer. Export two files with hide_tracks. Keep the original version.
 
 ## Stickers
@@ -70,6 +76,14 @@ You and the user work on the same timeline. Their cut and their changes come fir
 
 ## Color
 - One look for the whole video. "fresh" is bright and saturated with natural greens and skin. Compare a frame before and after, in every shot.
+
+- To calm or lift one color only, use grade.colors, for example less green in grass or a richer blue sky, and check skin afterwards. An "adjust" layer corrects several clips at once.
+
+- Two shots that should look alike: match_color makes one look like the other. Check skin and white things afterwards.
+
+## Repairing and following
+- improve_clip steadies a shaking camera, calms grain and flicker, and makes slow motion smooth. Use it when you see the problem or the user names it, not by default. It keeps the cut as it is.
+- follow ties a name, an arrow or a blur to a person or thing that moves, or keeps someone in the middle of a tall frame. Choose a spot with edges or a pattern, such as a face or a logo, at a moment when it is clearly visible.
 
 ## Sound
 - A sound effect only where something happens on screen: a zoom, a number, a message, a card. Start it on that exact frame. A few good ones beat many.

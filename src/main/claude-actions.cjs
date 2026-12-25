@@ -6,8 +6,9 @@ const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
 const { base, ffmpeg, inputs, run } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
-const { evaluate, isFrozen, clipSpeed } = require('../renderer/project-model.js');
+const { cleanWork, elapsedAt, evaluate, isFrozen, workRange } = require('../renderer/project-model.js');
 const { sounds } = require('../renderer/sound-library.js');
+const { shapesIn, videoTemplates } = require('../renderer/templates.js');
 
 const round = (value) => Number(value.toFixed(3));
 const exists = (file) => fs.access(file).then(() => true, () => false);
@@ -27,7 +28,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ ask, project, media, importPaths, soundAsset, shapeAsset, reverseMedia, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, shapeAsset, workMedia, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -80,6 +81,23 @@ function createActions({ ask, project, media, importPaths, soundAsset, shapeAsse
     return { status: 'done', job: current.name, ...current.result };
   }
 
+  // Work that needs a new file for the clip. Everything asked for so far is done again from the original.
+  async function rework(id, revision, change, summary) {
+    const { project: current } = await project();
+    const clip = current.tracks.flatMap((track) => track.clips).find((item) => item.id === id && item.assetId);
+    if (!clip || clip.freeze !== undefined) throw new Error(`There is no video or sound clip with id "${id}".`);
+    const work = cleanWork(change(clip.work ?? {}));
+    if (JSON.stringify(work) === JSON.stringify(clip.work)) return { revision, note: 'The clip is like that already.' };
+    if (!work) return ask('edit', { revision, summary, edits: [{ do: 'work', id }], assets: [] });
+    const { assetId, in: from, out: to } = workRange(clip);
+    if (!media().get(assetId) || media().get(assetId).missing) throw new Error('The original file of this clip is missing.');
+    return begin('clip', async (advance, controller) => {
+      const { imported: [copy], errors } = await workMedia(assetId, from, to, work, controller, advance);
+      if (!copy) throw new Error(errors[0]);
+      return ask('edit', { revision, summary, edits: [{ do: 'work', id, copy: copy.id, work }], assets: [copy] });
+    });
+  }
+
   const actions = {
     async get_project({ from, to }) {
       const answer = await ask('read', { from, to });
@@ -89,19 +107,32 @@ function createActions({ ask, project, media, importPaths, soundAsset, shapeAsse
     async edit_project({ revision, summary, edits }) {
       if (typeof summary !== 'string' || !summary.trim()) throw new Error('Say in summary what you are doing.');
       const keys = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')).map((edit) => edit.sound));
+      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) keys.add(`music-${videoTemplates[edit.template].music}`);
       const drawn = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')).map((edit) => edit.asset.slice(6)));
+      for (const edit of Array.isArray(edits) ? edits : []) {
+        const { open, close } = edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '') ? videoTemplates[edit.template] : {};
+        for (const name of [open, close, ...(edit?.do === 'add_text_template' ? [edit.template] : [])]) for (const key of shapesIn(name)) drawn.add(key);
+      }
       const known = await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)]);
       return ask('edit', { revision, summary: summary.trim().slice(0, 200), edits, assets: known });
     },
-    async reverse_clip({ id, revision }) {
-      const { project: current } = await project();
-      const clip = current.tracks.flatMap((track) => track.clips).find((item) => item.id === id && item.assetId);
-      if (!clip || clip.freeze !== undefined) throw new Error(`There is no video or sound clip with id "${id}".`);
-      const source = clip.reversed && media().get(clip.reversed.assetId);
-      if (source && !source.missing) return ask('edit', { revision, summary: 'Play a clip forwards again', edits: [{ do: 'reverse', id }], assets: [] });
-      const { imported: [copy], errors } = await reverseMedia(clip.assetId, clip.in, clip.out);
-      if (!copy) throw new Error(errors[0]);
-      return ask('edit', { revision, summary: 'Play a clip backwards', edits: [{ do: 'reverse', id, copy: copy.id }], assets: [copy] });
+    reverse_clip: ({ id, revision }) => rework(id, revision, (work) => ({ ...work, reverse: !work.reverse }), 'Play a clip backwards or forwards'),
+    improve_clip: ({ id, revision, stabilize, reduce_noise: noise, reduce_flicker: flicker, smooth_slow_motion: smooth }) => rework(id, revision,
+      (work) => ({ ...work, ...(stabilize !== undefined && { steady: stabilize }), ...(noise !== undefined && { noise }),
+        ...(flicker !== undefined && { flicker }), ...(smooth !== undefined && { smooth: smooth ? 2 : undefined }) }), 'Improve the picture of a clip'),
+    // Following and matching run in the editor window, which knows what is on screen where.
+    follow: ({ revision, ...task }) => begin('follow', () => ask('follow', { revision, task })),
+    match_color: ({ revision, ...task }) => ask('match', { revision, task }),
+    async speak({ text, voice, speed = 1 }) {
+      const list = await voices(true);
+      const names = list.map(({ name, language }) => `${name} (${language})`);
+      const chosen = voice === undefined ? undefined : list.find(({ name }) => name.toLowerCase() === String(voice).toLowerCase());
+      if (voice !== undefined && !chosen) throw new Error(`There is no voice "${voice}". This computer has: ${names.join(', ') || 'none'}.`);
+      await ask('ready', {});
+      const { imported: [file], errors } = await speak({ text, voice: chosen?.id, rate: speed });
+      if (!file) throw new Error(errors[0]);
+      await ask('media', { assets: [file] });
+      return { asset: file.id, duration: round(file.duration), voices: names, next: 'Place it with add_sound: sound is this asset id.' };
     },
     async find_beats({ id }) {
       const { project: current } = await project();
@@ -109,7 +140,7 @@ function createActions({ ask, project, media, importPaths, soundAsset, shapeAsse
       const asset = entry && media().get(entry.clip.assetId);
       if (!asset?.hasAudio) throw new Error(`There is no clip with sound and id "${id}".`);
       const beats = (await findBeats(asset)).filter((beat) => beat >= entry.clip.in && beat <= entry.clip.out)
-        .map((beat) => round(entry.start + (beat - entry.clip.in) / (entry.clip.speed ?? 1)));
+        .map((beat) => round(entry.start + elapsedAt(entry.clip, beat)));
       return { beats, ...(beats.length > 1 && { beats_per_minute: Math.round(60 * (beats.length - 1) / (beats.at(-1) - beats[0])) }), next: 'Times are seconds on the timeline. To show them to the user, pass them to set_markers as beats.' };
     },
     undo_last_edit: () => ask('undo', {}),
@@ -145,7 +176,7 @@ function createActions({ ask, project, media, importPaths, soundAsset, shapeAsse
         const asset = assets.get(clip.assetId);
         if (!asset || asset.kind === 'image' || asset.soundKey || asset.missing || !inside(start, end)) continue;
         const found = await measure(asset);
-        const place = (time) => round(start + (time - clip.in) / clipSpeed(clip));
+        const place = (time) => round(start + elapsedAt(clip, time));
         if (track.kind === 'video' && !track.hidden) {
           cuts.push(round(start));
           if (!isFrozen(clip)) cuts.push(...found.cuts.filter((time) => time > clip.in + 0.02 && time < clip.out - 0.02).map(place));

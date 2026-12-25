@@ -3,7 +3,7 @@ import { chooseFont, createTextBlock, fillFonts, paintStyle, paintTextPosition }
 
 const $ = (id) => document.getElementById(id);
 
-export function createTitleEditor({ selection, update, select, pause, invalid }) {
+export function createTitleEditor({ selection, update, select, pause, invalid, shiftOf }) {
   const settings = $('title-settings');
   const overlay = $('title-overlay');
   const text = $('title-text');
@@ -88,6 +88,10 @@ export function createTitleEditor({ selection, update, select, pause, invalid })
       }
       block.element.style.zIndex = cue.layer;
       block.paint(cue, cue.appearance, position - cue.start);
+      // `translate` and `scale` leave the text's own place and movement alone.
+      const shift = cue.follow && shiftOf(cue, position);
+      block.element.style.translate = shift ? `${shift.x}px ${shift.y}px` : '';
+      block.motion.style.scale = shift && shift.scale !== 1 ? shift.scale : '';
       if (!block.element.isConnected) overlay.append(block.element);
     }
     for (const [id, block] of blocks) {

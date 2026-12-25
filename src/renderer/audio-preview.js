@@ -1,4 +1,4 @@
-import { audioGain, clipSpeed, continues, mustJump, readyAhead, rollIn, sourceAt } from './project-model.js';
+import { audioGain, clipSpeed, sourceAfter, speedAt, continues, mustJump, readyAhead, rollIn, sourceAt } from './project-model.js';
 import { soundVariant } from './voice-effects.js';
 
 export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
@@ -43,10 +43,11 @@ export function createAudioPreview(container, makeProxy, makeVoice, onFailure) {
     element.muted = masterMuted || entry.clip.muted || !inside;
     setLevel(player, (player.volume ?? entry.clip.volume) * audioGain(entry.clip, position - entry.start));
     if (element.readyState < HTMLMediaElement.HAVE_METADATA) return;
-    const target = early ? entry.clip.in - Math.min(early, entry.start - position) * clipSpeed(entry.clip) : Math.max(entry.clip.in, sourceAt(entry, position));
-    const rate = clipSpeed(entry.clip) * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1);
+    const target = early ? sourceAfter(entry.clip, -Math.min(early, entry.start - position)) : Math.max(entry.clip.in, sourceAt(entry, position));
+    const speed = speedAt(entry.clip, target);
+    const rate = Math.min(16, speed * (early && running && !element.seeking && target - element.currentTime > 0.02 ? 1.6 : 1));
     if (element.playbackRate !== rate) element.playbackRate = rate;
-    const tolerance = seek || element.paused && !(early && running) ? 0.005 : 0.12;
+    const tolerance = seek || element.paused && !(early && running) ? 0.005 : 0.12 * Math.max(1, speed);
     if (mustJump(element, target, tolerance, moving && !seek)) element.currentTime = target;
     if (running && element.paused && !element.ended) element.play().catch(() => {});
   }

@@ -306,6 +306,15 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     ($('chat-setup').hidden ? box : $('chat-key')).focus();
   }
 
+  // Sends a request that a button in the editor made. Without a key the form for it opens, and the request waits in the box.
+  async function request(text) {
+    if (busy) { flash('The AI chat is still working. Wait for it, or press Stop there.', true); return; }
+    await toggle(true);
+    box.value = text;
+    paint();
+    if (!$('chat-form').hidden) send();
+  }
+
   $('claude-toggle').addEventListener('click', () => toggle());
   $('chat-close').addEventListener('click', () => toggle(false));
   $('chat-new').addEventListener('click', fresh);
@@ -357,5 +366,5 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
   });
   bridge?.onClaude('chat', (event) => { if (busy && event.round === round) on[event.type]?.(event); });
 
-  return { fresh };
+  return { fresh, request };
 }

@@ -21,8 +21,9 @@ const library = {
       card('bed', 'Background level', 'Set volume to 25%', 'volume'),
       card('full', 'Full level', 'Set volume to 100%', 'volume')
     ] },
-  text: { title: 'Text', hint: 'Click to add text at the playhead, or drag it to the timeline. Choose its style at the top right.',
+  text: { title: 'Text', looks: 'texts', hint: 'Click to add text at the playhead, or drag it to the timeline. Choose its style at the top right.',
     cards: [card('text', 'Add text', 'At the playhead', 'text')] },
+  templates: { title: 'Templates', looks: 'templates', hint: 'Choose one and your videos and photos become a finished video, with music, text and transitions. Every part stays yours to change. Mark some media first to use only those.' },
   stickers: { title: 'Stickers', groups: stickerGroups },
   transitions: { title: 'Transitions', looks: true, hint: 'Click one for the cut nearest to the playhead, or drag it onto a cut.' },
   captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
@@ -228,7 +229,7 @@ export function createEditingLibrary({ change, apply, drag, sample }) {
     get('library-sources').hidden = get('media-count').hidden = type !== 'media' && type !== 'audio';
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
     tools.hidden = !own.cards && !groups && !looks;
-    tools.replaceChildren(...groups ? showStickers(groups) : looks ? [note(own.hint), ...lookCards.show(type)] : own.cards ? [...sections, own].flatMap((section) => showSection(type, section)) : []);
+    tools.replaceChildren(...groups ? showStickers(groups) : looks ? [...own.cards ? showSection(type, own) : [note(own.hint)], ...lookCards.show(looks === true ? type : looks)] : own.cards ? [...sections, own].flatMap((section) => showSection(type, section)) : []);
     change(type);
     content.scrollTop = 0;
   }

@@ -40,6 +40,7 @@ export const transitionKinds = Object.freeze({
   glowOver: { name: 'Glow', group: 'Light', detail: 'Both shots light up and melt together', overlap: true }
 });
 export const filterPresets = Object.freeze({
+  adjust: { name: 'Adjustment', group: 'Yours', detail: 'Your own color on everything beneath it: sliders, curves, wheels and LUTs', swatch: '#bfed73', color: {} },
   // Bright looks: each one lifts the middle tones and keeps black and white in place.
   bright: { name: 'Bright', group: 'Bright', detail: 'More light, natural color', swatch: '#fff2b8', color: { contrast: 1.02, saturation: 1.1, light: 1.3 } },
   clean: { name: 'Clean white', group: 'Bright', detail: 'White walls, clear skin', swatch: '#ffffff', color: { brightness: 1.08, saturation: 1.04, light: 1.22 } },
@@ -183,4 +184,17 @@ export const clipMotions = Object.freeze({ fade: 'Fade', grow: 'Grow', shrink: '
 // Movements that repeat for as long as the clip lasts. The number is how long one round takes at first.
 export const clipLoops = Object.freeze({ pulse: ['Pulse', 1], heartbeat: ['Heartbeat', 1.1], sway: ['Sway', 2], pendulum: ['Pendulum', 1.6], hop: ['Bounce', 0.8], float: ['Float', 2.4],
   tremble: ['Tremble', 0.5], turn: ['Turn', 3], turnBack: ['Turn left', 3], coin: ['Coin', 1.6], breathe: ['Breathe', 3], blink: ['Blink', 1] });
+// Speed curves: where in the clip (0 to 1) and how fast. In between the speed changes evenly.
+export const speedCurves = Object.freeze({
+  hero: { name: 'Fast, slow, fast', points: [[0, 3], [0.3, 3], [0.42, 0.4], [0.58, 0.4], [0.7, 3], [1, 3]] },
+  bullet: { name: 'Sudden slow', points: [[0, 5], [0.4, 5], [0.44, 0.25], [0.56, 0.25], [0.6, 5], [1, 5]] },
+  montage: { name: 'Waves', points: [[0, 1], [0.12, 4], [0.3, 0.6], [0.5, 4], [0.7, 0.6], [0.88, 4], [1, 1]] },
+  jump: { name: 'Jump in the middle', points: [[0, 0.8], [0.4, 0.8], [0.5, 6], [0.6, 0.8], [1, 0.8]] },
+  flashIn: { name: 'Rush in', points: [[0, 6], [0.35, 4], [0.6, 1], [1, 1]] },
+  flashOut: { name: 'Rush out', points: [[0, 1], [0.4, 1], [0.65, 4], [1, 6]] },
+  slowDown: { name: 'Slow down', points: [[0, 2], [1, 0.4]] },
+  speedUp: { name: 'Speed up', points: [[0, 0.5], [1, 3]] },
+  custom: { name: 'Your own', points: [[0, 1], [0.25, 1], [0.5, 1], [0.75, 1], [1, 1]] }
+});
+
 export const loopLimits = Object.freeze([0.2, 10]);

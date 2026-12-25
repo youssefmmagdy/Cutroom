@@ -1,5 +1,5 @@
 import { icon } from './icons.js';
-import { captionRows, clipFades, clipSpeed, clipStep, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, roomFor, sourceLimit, trackEntries, trimRoom } from './project-model.js';
+import { captionRows, clipFades, clipLength, clipSpeed, clipStep, elapsedAt, isFrozen, isLayerKind, layerPresets, mainTrackId, retimeCaption, roomFor, sourceAfter, sourceLimit, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
 
@@ -11,11 +11,11 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export function retimeClip(clip, edge, value, asset) {
   const minimum = Math.min(clipStep(asset), clip.out - clip.in);
-  const first = clip.start === undefined ? 0 : Math.max(asset ? 0 : -Infinity, clip.in - clip.start * clipSpeed(clip));
+  const first = clip.start === undefined ? 0 : Math.max(asset ? 0 : -Infinity, sourceAfter(clip, -clip.start));
   const next = edge === 'in' ? clamp(value, first, clip.out - minimum) : clamp(value, clip.in + minimum, sourceLimit(clip, asset) ?? 1e6);
   const result = { ...clip, [edge]: Number(next.toFixed(6)) };
   if (clip.start !== undefined && edge === 'in') {
-    result.start = Number(Math.max(0, clip.start + (result.in - clip.in) / clipSpeed(clip)).toFixed(6));
+    result.start = Number(Math.max(0, clip.start + elapsedAt(clip, result.in)).toFixed(6));
   }
   return result;
 }
@@ -51,10 +51,11 @@ function drawWave(canvas, peaks, clip, asset, width, selected, independent) {
   const ctx = canvas.getContext('2d');
   const height = canvas.height;
   const step = Math.max(1, Math.round(2.5 * devicePixelRatio));
+  const length = clipLength(clip);
   const peak = peaks.reduce((max, value) => Math.max(max, value), 0.03);
   ctx.fillStyle = independent ? '#7bc5d1' : selected ? '#a9c784' : '#819e71';
   for (let x = 0; x < pixels; x += step) {
-    const time = clip.in + x / pixels * (clip.out - clip.in);
+    const time = sourceAfter(clip, x / pixels * length);
     const value = peaks[Math.min(peaks.length - 1, Math.floor(time / asset.duration * peaks.length))];
     const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.8, value / peak * height * 0.78 * clip.volume));
     ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - 1), amplitude);
@@ -71,9 +72,10 @@ function drawFilmstrip(canvas, { image, count }, clip, asset, width) {
   const context = canvas.getContext('2d');
   const frame = image.naturalWidth / count;
   const across = pixels / width;
+  const length = clipLength(clip);
   const tile = 44 * frame / image.naturalHeight * across;
   for (let x = 0; x < pixels; x += tile) {
-    const time = clip.freeze ?? clip.in + (x + tile / 2) / pixels * (clip.out - clip.in);
+    const time = clip.freeze ?? sourceAfter(clip, (x + tile / 2) / pixels * length);
     const index = Math.min(count - 1, Math.max(0, Math.floor(time / asset.duration * count)));
     context.drawImage(image, index * frame, 0, frame, image.naturalHeight, x, 0, tile, height);
   }
@@ -204,7 +206,7 @@ export function createTimeline(callbacks) {
     const label = node('span', 'timeline-label');
     const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film';
     label.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i><span></span>`;
-    label.lastElementChild.textContent = isFrozen(clip) ? `Freeze · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
+    label.lastElementChild.textContent = isFrozen(clip) ? `Freeze · ${name}` : clip.curve ? `Curve · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
     block.append(label);
     if (layer && (track.kind === 'filter' || layer.adjustable)) {
       const strength = node('span', 'layer-strength');
@@ -640,7 +642,7 @@ export function createTimeline(callbacks) {
       const aligned = $('snap').classList.contains('is-on') && Math.abs(boundary - playhead) * pixels <= 7 ? playhead : boundary;
       const offset = aligned - (edge === 'in' ? start : end);
       const step = clipStep(asset);
-      const value = Math.round((clip[edge] + offset * clipSpeed(clip)) / step) * step;
+      const value = Math.round(sourceAfter(clip, (edge === 'in' ? 0 : clipLength(clip)) + offset) / step) * step;
       const draft = retimeClip(clip, edge, trimRoom(dragging.track, clip, edge, value), asset);
       dragging.value = draft[edge];
       render(callbacks.state(), draft, true);

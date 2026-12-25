@@ -77,6 +77,7 @@
         <button id="library-captions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="captions"><i data-icon="captions"></i>Captions</button>
         <button id="library-effects" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="effects"><i data-icon="sparkles"></i>Effects</button>
         <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
+        <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
         <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
       </div>
       <div class="panel-heading library-heading">
@@ -89,6 +90,16 @@
           <span><strong id="library-import-label">Import media</strong><small>or drop files here</small></span>
           <kbd>Ctrl I</kbd>
         </button>
+        <details class="speech" id="speech" hidden>
+          <summary>Text to speech</summary>
+          <textarea id="speech-text" maxlength="5000" rows="3" dir="auto" aria-label="Text to speak" placeholder="Type what the voice should say"></textarea>
+          <div class="clip-fields">
+            <label>Voice <select id="speech-voice"></select></label>
+            <label>Speed (%) <input type="number" id="speech-rate" min="50" max="300" step="5" value="100"></label>
+          </div>
+          <button type="button" class="button secondary" id="speech-add">Add at the playhead</button>
+          <p class="layer-hint">The voices come from Windows. For more voices and languages: Windows settings, Time &amp; language, Speech, Add voices.</p>
+        </details>
         <div class="media-caption" id="media-caption" hidden>
           <span id="media-caption-label" aria-live="polite">PROJECT MEDIA</span>
           <button class="button secondary" id="add-selected-media" type="button" hidden><i data-icon="plus"></i>Add to timeline</button>
@@ -114,6 +125,7 @@
       <div id="monitor" class="monitor">
         <div class="monitor-frame" id="monitor-frame" hidden>
           <canvas id="video" aria-label="Timeline preview"></canvas>
+          <div class="follow-pick" id="follow-pick" role="button" aria-label="Click on what it should follow" hidden></div>
           <div class="picture-controls" id="picture-controls" aria-hidden="true" hidden>
             <div class="picture-box" id="picture-box">
               <span class="picture-move" id="picture-move" data-picture="move"></span>
@@ -202,6 +214,7 @@
             <label class="check-setting"><input id="title-bold" type="checkbox" data-look="bold"> Bold</label>
             <label class="check-setting"><input id="title-italic" type="checkbox" data-look="italic"> Italic</label>
           </div>
+          <button type="button" class="button secondary" id="title-speak" title="Adds a voice that says this text, at the start of the text. Choose the voice in the Audio library, under Text to speech.">Read it aloud</button>
         </fieldset>
         <fieldset class="clip-settings" id="title-moves" hidden>
           <legend>Text animation</legend>
@@ -211,6 +224,7 @@
             <label>Repeat <select id="title-loop"></select></label>
             <label>One round (s) <input id="title-loop-time" type="number" min=".2" max="10" step=".1"></label>
           </div>
+          <div class="follow-row" data-follow-row></div>
         </fieldset>
         <fieldset class="clip-settings layer-settings" id="layer-settings" hidden>
           <legend id="layer-settings-legend">Filter</legend>
@@ -263,10 +277,28 @@
         <fieldset class="clip-settings" id="speed-settings">
           <legend>Speed</legend>
           <div class="clip-fields">
-            <label>Rate × <input id="speed" type="number" min=".25" max="4" step=".01"></label>
+            <label>Rate × <input id="speed" type="number" min=".1" max="10" step=".01"></label>
             <label>Duration (s) <input id="speed-duration" type="number" min=".001" step="any"></label>
           </div>
           <label class="check-setting" id="pitch-control"><input id="preserve-pitch" type="checkbox"> Preserve pitch</label>
+          <div id="smooth-row">
+            <label class="check-setting"><input id="smooth-slow" type="checkbox"> Smooth slow motion</label>
+            <p class="setting-note">Makes new pictures between the real ones, for clips slower than 1×. It takes a while.</p>
+          </div>
+          <div id="speed-curve">
+            <strong>Speed curve</strong>
+            <div class="speed-presets" id="speed-presets"></div>
+            <div id="speed-curve-edit" hidden>
+              <svg id="speed-graph" class="speed-graph" viewBox="0 0 260 116" role="img" aria-label="Speed through the clip. Drag a point up for faster, down for slower"></svg>
+              <p class="setting-note">Drag the points. Higher is faster. New length: <output id="speed-curve-length"></output></p>
+              <div class="clip-fields">
+                <label>Speed here × <input id="speed-point" type="number" min=".1" max="10" step=".05" disabled></label>
+                <button type="button" class="button secondary" id="speed-point-remove" disabled>Remove point</button>
+                <button type="button" class="button secondary" id="speed-point-add">Point at playhead</button>
+                <button type="button" class="button secondary" id="speed-curve-remove">Remove curve</button>
+              </div>
+            </div>
+          </div>
         </fieldset>
         <fieldset class="clip-settings" id="picture-settings">
           <legend>Transform</legend>
@@ -294,6 +326,19 @@
             </div>
           </details>
         </fieldset>
+        <fieldset class="clip-settings" id="improve-settings">
+          <legend>Improve picture</legend>
+          <div class="clip-fields">
+            <label title="Calms a shaking camera. The edges are cropped a little">Stabilize <select id="steady"><option value="0">Off</option><option value="1">Light</option><option value="2">Normal</option><option value="3">Strong</option></select></label>
+            <label title="Calms the grain of dark pictures">Reduce noise <select id="noise"><option value="0">Off</option><option value="1">Light</option><option value="2">Normal</option><option value="3">Strong</option></select></label>
+          </div>
+          <label class="check-setting" title="Evens out lamps that flicker on video"><input id="flicker" type="checkbox"> Reduce flicker</label>
+        </fieldset>
+        <fieldset class="clip-settings" id="keep-settings" hidden>
+          <legend>Reframe</legend>
+          <button type="button" class="button secondary" id="keep-pick">Keep something in the middle</button>
+          <p class="layer-hint">Good for turning a wide video into a tall one. Click on a person or a thing, and the picture moves with it.</p>
+        </fieldset>
         <fieldset class="clip-settings" id="keyframe-settings" hidden>
           <legend>Transform keyframes</legend>
           <div class="clip-fields">
@@ -313,9 +358,16 @@
               <label data-size>Height (%) <input type="number" data-mask="height" data-percent min="2" max="300" step=".1"></label>
               <label>Rotation (°) <input type="number" data-mask="angle" min="-360" max="360" step=".1"></label>
             </div>
+            <div class="clip-fields"><label>Inside the mask <select id="mask-effect" data-mask="effect"><option value="">Show only this part</option><option value="blur">Blur it</option><option value="mosaic">Pixelate it</option></select></label></div>
+            <label class="slider-row" id="mask-strength">Strength <input type="range" data-mask="strength" data-percent min="0" max="100" step="1"><output></output></label>
             <label class="slider-row">Soft edge <input type="range" data-mask="feather" data-percent min="0" max="100" step="1"><output></output></label>
             <label class="slider-row" data-round>Round corners <input type="range" data-mask="round" data-percent min="0" max="100" step="1"><output></output></label>
-            <label class="check-setting"><input type="checkbox" data-mask="invert"> Hide the inside instead</label>
+            <label class="check-setting"><input type="checkbox" data-mask="invert"> <span id="mask-invert-name">Hide the inside instead</span></label>
+            <div class="follow-row">
+              <button type="button" class="button secondary" id="mask-follow" title="The mask stays on what it covers now, through the whole clip">Follow what is inside</button>
+              <button type="button" class="button secondary" id="mask-unfollow" hidden>Stop following</button>
+              <label class="check-setting" id="mask-resize-row" hidden><input type="checkbox" id="mask-resize"> Grow and shrink with it</label>
+            </div>
             <p class="layer-hint">Drag the mask on the preview to move it, and its corners to change its size.</p>
           </div>
         </fieldset>
@@ -336,6 +388,8 @@
             <label>One round (s) <input type="number" id="motion-loop-time" min="0.2" max="10" step=".1"></label>
           </div>
           <p class="layer-hint">A repeating movement goes on for as long as the clip lasts.</p>
+          <div class="follow-row" data-follow-row></div>
+          <label class="slider-row" title="Softens the clip while it moves: its animations, keyframes and repeats">Motion blur <input type="range" id="motion-blur" min="0" max="100" step="1"><output></output></label>
         </fieldset>
         <fieldset class="clip-settings" id="color-settings" hidden>
           <legend>Color</legend>
@@ -358,6 +412,37 @@
           <label class="slider-row">Sharpen <input type="range" data-color="sharpen" min="0" max="100" step="1"><output></output></label>
           <label class="slider-row">Dark edges <input type="range" data-color="vignette" min="0" max="100" step="1"><output></output></label>
           <label class="slider-row">Grain <input type="range" data-color="grain" min="0" max="100" step="1"><output></output></label>
+          <details class="grade-group" id="curve-group">
+            <summary>Curves</summary>
+            <div class="curve-channels" id="curve-channels" role="group" aria-label="Channel"></div>
+            <svg class="curve-graph" id="curve-graph" viewBox="-8 -8 216 216" role="img" aria-label="Tone curve. Press on it to add a point, drag points to bend it."></svg>
+            <div class="clip-fields"><button type="button" class="button secondary" id="curve-remove">Remove point</button><button type="button" class="button secondary" id="curve-reset">Straight again</button></div>
+          </details>
+          <details class="grade-group" id="wheel-group">
+            <summary>Color wheels</summary>
+            <div class="color-wheels" id="color-wheels"></div>
+          </details>
+          <details class="grade-group" id="single-group">
+            <summary>One color at a time</summary>
+            <div class="single-colors" id="single-colors" role="group" aria-label="Color to change"></div>
+            <div id="single-sliders">
+              <label class="slider-row">Hue <input class="hue-slider" type="range" data-part="hue" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Saturation <input type="range" data-part="saturation" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Light <input type="range" data-part="light" min="-100" max="100" step="1"><output></output></label>
+            </div>
+          </details>
+          <details class="grade-group" id="lut-group">
+            <summary>LUTs and color match</summary>
+            <div class="clip-fields">
+              <label>LUT <select id="lut-choice"></select></label>
+              <button type="button" class="button secondary" id="lut-add" title="Adds .cube files from your computer">Add .cube file</button>
+            </div>
+            <label class="slider-row" id="lut-strength-row" hidden>Strength <input type="range" id="lut-strength" min="0" max="100" step="1"><output></output></label>
+            <div class="clip-fields" id="match-row">
+              <label title="This clip takes over the light and color of the one you choose">Match color to <select id="match-choice"></select></label>
+              <button type="button" class="button secondary" id="match-color">Match</button>
+            </div>
+          </details>
           <button type="button" class="button secondary" id="color-everywhere">Same color on every clip</button>
         </fieldset>
         <section class="inspector-section order-section" id="order-section">
@@ -407,7 +492,17 @@
           </div>
           <div class="caption-actions" id="caption-actions" hidden>
             <button class="button secondary" id="caption-srt"><i data-icon="export"></i>Save SRT</button>
+            <button class="button secondary" id="caption-speak" title="Adds a voice that says every caption at its own time. Choose the voice in the Audio library, under Text to speech.">Read aloud</button>
           </div>
+          <details class="caption-translate" id="caption-translate" hidden>
+            <summary>Translate</summary>
+            <div class="clip-fields">
+              <label>Into <select id="translate-language"></select></label>
+              <label>Result <select id="translate-place"><option value="add">A second line of text below</option><option value="replace">Replace the captions</option></select></label>
+            </div>
+            <button type="button" class="button secondary" id="translate-go">Translate in the AI chat</button>
+            <p class="layer-hint">The AI chat does this with your own API key.</p>
+          </details>
           <div class="caption-controls">
             <label for="caption-language">Spoken language</label>
             <div class="caption-generate-row">
@@ -577,7 +672,7 @@
   </section>
 
   <footer class="status-bar">
-    <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text">Opening editor…</span></span>
+    <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text">Opening editor…</span><button type="button" class="text-button" id="work-cancel" hidden>Cancel</button></span>
     <div class="status-right"><span id="edit-summary" aria-live="polite">0 clips</span><span class="action-divider"></span>
       <button id="shortcuts" class="text-button" title="Keyboard shortcuts (?)"><i data-icon="keyboard"></i>Shortcuts</button>
     </div>

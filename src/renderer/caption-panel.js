@@ -130,7 +130,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     list.hidden = !current.captions.length;
     $('caption-search').hidden = list.hidden;
     find.disabled = $('caption-replace').disabled = busy;
-    $('caption-actions').hidden = list.hidden;
+    $('caption-actions').hidden = $('caption-translate').hidden = list.hidden;
     $('caption-srt').disabled = busy || !current.captions.some((cue) => cue.start < duration());
     if (cues !== current.captions) {
       cues = current.captions;

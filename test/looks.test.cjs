@@ -4,16 +4,17 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { clipLoops, clipMotions, effectPresets, filterPresets, transitionKinds } = require('../src/renderer/preset-library.js');
+const { clipLoops, clipMotions, effectPresets, filterPresets, speedCurves, transitionKinds } = require('../src/renderer/preset-library.js');
 const { effectPainters } = require('../src/renderer/picture-effects.js');
 const { transitionPainters } = require('../src/renderer/picture-transitions.js');
 const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textMotion, textState, validFont } = require('../src/renderer/caption-styles.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
-const { cleanLoop, cleanMarkers, clipMotion, evaluate, layerLook, mainTrackId, reverseClip } = require('../src/renderer/project-model.js');
+const { cleanLoop, cleanMarkers, clipMotion, cleanCurve, cleanWork, clipLength, elapsedAt, evaluate, layerLook, mainTrackId, presetCurve, sourceAfter, splitClip, trackEntries, workClip } = require('../src/renderer/project-model.js');
 const { shapes } = require('../src/renderer/shape-library.js');
 const { soundVariant, voiceEffects } = require('../src/renderer/voice-effects.js');
 const media = require('../src/main/media.cjs');
-const { beatsOf, findBeats, reversedCopy, saveRecording } = require('../src/main/clip-tools.cjs');
+const { retimeAudio } = require('../src/main/retime-audio.cjs');
+const { beatsOf, findBeats, saveRecording, workedCopy } = require('../src/main/clip-tools.cjs');
 
 const numbers = (object) => Object.values(object).flatMap((value) => typeof value === 'object' && value ? numbers(value) : [value]).filter((value) => typeof value === 'number');
 const ff = (...args) => { const { status, stderr } = spawnSync(media.ffmpeg, ['-v', 'error', '-y', ...args], { encoding: 'utf8', timeout: 30000 }); assert.equal(status, 0, stderr); };
@@ -71,13 +72,55 @@ test('markers are kept in order, once each', () => {
   assert.deepEqual(cleanMarkers('no'), []);
 });
 
-test('a reversed clip turns back into the clip it was, also after a trim', () => {
-  const clip = { id: 'c', assetId: 'a', in: 2, out: 6, volume: 1, keyframes: [{ time: 2, x: 0 }, { time: 5, x: 1 }] };
-  const turned = reverseClip(clip, { id: 'b', duration: 4 });
-  assert.deepEqual([turned.assetId, turned.in, turned.out, turned.keyframes], ['b', 0, 4, [{ time: 1, x: 1 }, { time: 4, x: 0 }]]);
-  assert.deepEqual(reverseClip(turned), clip);
-  const { in: from, out } = reverseClip({ ...turned, in: 1, out: 3 });
-  assert.deepEqual([from, out], [3, 5]);
+test('a reworked clip turns back into the clip it was, also after a trim', () => {
+  const clip = { id: 'c', assetId: 'a', in: 2, out: 6, volume: 1, keyframes: [{ time: 2, x: 0 }, { time: 5, x: 1 }], curve: [{ time: 2, speed: 1 }, { time: 4, speed: 3 }] };
+  const turned = workClip(clip, { reverse: true }, { id: 'b', duration: 4 });
+  assert.deepEqual([turned.assetId, turned.in, turned.out, turned.keyframes, turned.curve], ['b', 0, 4, [{ time: 1, x: 1 }, { time: 4, x: 0 }], [{ time: 2, speed: 3 }, { time: 4, speed: 1 }]]);
+  assert.deepEqual(workClip(turned), clip);
+  assert.ok(Math.abs(clipLength(turned) - clipLength(clip)) < 1e-9);
+  const trimmed = { ...turned, in: 1, out: 3 };
+  assert.deepEqual([workClip(trimmed).in, workClip(trimmed).out], [3, 5]);
+  // A second change keeps the whole part, so the trimmed ends can still be pulled out.
+  const both = workClip(trimmed, { reverse: true, steady: 2 }, { id: 'd', duration: 4 });
+  assert.deepEqual([both.assetId, both.in, both.out, both.source], ['d', 1, 3, { assetId: 'a', in: 2, out: 6 }]);
+  const steady = workClip(trimmed, { steady: 2 }, { id: 'e', duration: 4 });
+  assert.deepEqual([steady.in, steady.out], [1, 3]);
+  assert.deepEqual(cleanWork({ steady: 9, noise: 0, smooth: 3, reverse: 'yes', flicker: true }), { steady: 3, flicker: true });
+  assert.equal(cleanWork({ steady: 0 }), undefined);
+});
+
+test('a speed curve is exact in both directions and survives a cut', () => {
+  for (const { points } of Object.values(speedCurves)) {
+    const clip = { id: 'c', assetId: 'a', in: 2, out: 12 };
+    clip.curve = presetCurve(clip, points);
+    const length = clipLength(clip);
+    for (let time = -1; time < length + 1; time += 0.13) assert.ok(Math.abs(elapsedAt(clip, sourceAfter(clip, time)) - time) < 1e-9);
+    const project = { tracks: [{ id: mainTrackId, kind: 'video', clips: [clip] }], transitions: [], captions: [] };
+    const { left, right } = splitClip(project, trackEntries(project.tracks[0])[0], { fps: 30, duration: 20 }, length / 3);
+    assert.ok(Math.abs(clipLength(left) + clipLength(right) - length) < 1e-5);
+  }
+  assert.equal(cleanCurve([{ time: 1, speed: 2 }]), undefined);
+  assert.equal(cleanCurve('x'), undefined);
+  assert.deepEqual(cleanCurve([{ time: 0, speed: 0 }, { time: 0, speed: 4 }, { time: 1, speed: 99 }]), [{ time: 0, speed: 0.1 }, { time: 1, speed: 10 }]);
+});
+
+test('sound on a speed curve has the right length and keeps its pitch', async (t) => {
+  const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-curve-'));
+  t.after(() => fs.rm(folder, { recursive: true, force: true }));
+  const samples = Float32Array.from({ length: 48000 * 2 * 4 }, (_, index) => 0.5 * Math.sin(2 * Math.PI * 440 * Math.floor(index / 2) / 48000));
+  const [source, target] = ['a.raw', 'b.raw'].map((name) => path.join(folder, name));
+  await fs.writeFile(source, Buffer.from(samples.buffer));
+  const clip = { in: 0, out: 4 };
+  clip.curve = presetCurve(clip, speedCurves.slowDown.points);
+  for (const [pitch, check] of [[true, (hz) => Math.abs(hz - 440) < 8], [false, (hz) => hz > 600]]) {
+    await retimeAudio(clip, source, target, pitch);
+    const data = await fs.readFile(target);
+    const result = new Float32Array(data.buffer, data.byteOffset, data.length / 4);
+    assert.equal(result.length / 2, Math.round(clipLength(clip) * 48000));
+    let turns = 0;
+    for (let index = 1; index < 24000; index++) if (result[index * 2 - 2] < 0 && result[index * 2] >= 0) turns++;
+    assert.ok(check(turns * 2), `${turns * 2} Hz`);
+  }
 });
 
 test('the AI can use the new looks, sounds and marks', () => {
@@ -86,13 +129,13 @@ test('the AI can use the new looks, sounds and marks', () => {
   const project = { name: 'p', items: [a], captions: [], transitions: [], canvas: { mode: 'landscape', background: '#000000' },
     tracks: [{ id: mainTrackId, kind: 'video', name: 'Main', clips: [{ id: 'c', assetId: a, in: 2, out: 6, volume: 1, muted: false }] }] };
   const apply = (...edits) => { const result = applyEdits(project, assets, edits); return describeProject(result.project ?? result, assets); };
-  const seen = apply({ do: 'change', id: 'c', voice_effect: 'deep', repeat: { kind: 'pulse' } }, { do: 'set_markers', times: [2, 1], beats: [1.5] }, { do: 'reverse', id: 'c', copy: b },
+  const seen = apply({ do: 'change', id: 'c', voice_effect: 'deep', repeat: { kind: 'pulse' } }, { do: 'set_markers', times: [2, 1], beats: [1.5] }, { do: 'work', id: 'c', copy: b, work: { reverse: true, steady: 1 } },
     { do: 'add_text', text: 'Hi', start: 0, end: 1, look: { style: 'fire', rotation: 12, repeat: { kind: 'sway' } } });
   assert.deepEqual([seen.markers, seen.beats], [[1, 2], [1.5]]);
   const clip = seen.tracks.find(({ track }) => track === mainTrackId).items[0];
-  assert.deepEqual([clip.voice_effect, clip.reversed, clip.asset, clip.repeat.kind], ['deep', true, b, 'pulse']);
+  assert.deepEqual([clip.voice_effect, clip.reversed, clip.stabilize, clip.asset, clip.repeat.kind], ['deep', true, 1, b, 'pulse']);
   assert.equal(seen.tracks.find(({ kind }) => kind === 'title').items[0].look.rotation, 12);
-  for (const edit of [{ do: 'change', id: 'c', voice_effect: 'opera' }, { do: 'reverse', id: 'c' }, { do: 'add_text', text: 'x', start: 0, end: 1, look: { font: 'No Such Font' } },
+  for (const edit of [{ do: 'change', id: 'c', voice_effect: 'opera' }, { do: 'work', id: 'c', work: { reverse: true } }, { do: 'change', id: 'c', speed_curve: 'loop' }, { do: 'change', id: 'c', speed_curve: [{ at: 0, speed: 50 }, { at: 1, speed: 1 }] }, { do: 'add_text', text: 'x', start: 0, end: 1, look: { font: 'No Such Font' } },
     { do: 'add_text', text: 'x', start: 0, end: 1, look: { repeat: { kind: 'fly' } } }, { do: 'set_markers', times: ['a'] }]) assert.throws(() => apply(edit));
 });
 
@@ -127,11 +170,16 @@ test('sound effects, reversed clips, recordings and beats work on real files', a
   assert.equal(soundVariant({ voiceEffect: 'constructor' }), '');
   await assert.rejects(media.voicePreview(asset, 'opera'));
 
-  const reversed = await media.inspect(await reversedCopy(asset, 0.5, 3, folder), null, folder);
+  const reversed = await media.inspect(await workedCopy(asset, 0.5, 3, { reverse: true }, folder), null, folder);
   assert.ok(Math.abs(reversed.duration - 2.5) < 0.05, `${reversed.duration}`);
   const [first, last] = await Promise.all([media.measure(reversed, 0.2), media.measure(reversed, 2.2)]);
   assert.ok(JSON.stringify(first) !== JSON.stringify(last));
   assert.ok(loudness(reversed.file, 0.2) > 5000 && loudness(reversed.file, 1.9) < 500, 'the sound runs backwards too');
+  const parts = [];
+  const smooth = await media.inspect(await workedCopy(asset, 0.5, 1.5, { smooth: 2, steady: 1, noise: 1, flicker: true }, folder, { advance: (part) => parts.push(part) }), null, folder);
+  assert.deepEqual([Math.round(smooth.fps), Math.round(smooth.duration * 10), parts.at(-1), smooth.hasAudio], [Math.round(asset.fps * 2), 10, 1, true]);
+  await assert.rejects(workedCopy(asset, 0, 1, {}, folder));
+  await assert.rejects(workedCopy(asset, 0, 3, { reverse: true }, folder, { signal: AbortSignal.abort() }));
   assert.deepEqual((await fs.readdir(path.dirname(reversed.file))).filter((name) => name.startsWith('work-')), []);
 
   const raw = path.join(folder, 'raw.webm');

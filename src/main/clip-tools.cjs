@@ -1,51 +1,124 @@
-// Makes new media files from what is on the timeline: a clip that runs backwards, and a recorded voice.
+// Makes new media files from what is on the timeline: a clip that runs backwards, is steadier or has more frames, and a recorded voice.
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
-const { base, ffmpeg, inputs, run } = require('./media.cjs');
+const { base, ffmpeg, inputs, progressReader, run } = require('./media.cjs');
+const { cleanWork } = require('../renderer/project-model.js');
 
-const reverseLimit = 600;
 const videoOut = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-bf', '0', '-g', '15', '-pix_fmt', 'yuv420p'];
 const exists = (file) => fs.access(file).then(() => true, () => false);
 const safeName = (name) => name.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 80) || 'Clip';
+const encode = (args, file, options) => run(ffmpeg, [...base, ...args, '-progress', 'pipe:1', file], { quiet: true, ...options });
+
+// Each kind of work reads the picture of `asset` from `from` for `count` frames and writes a new file without sound.
+const picture = (asset, from, seconds) => ['-ss', from.toFixed(6), '-t', seconds.toFixed(6), ...inputs, '-i', asset.file, '-map', `0:${asset.videoIndex}`, '-an'];
+const evenFrames = (fps, frames) => `setpts=PTS-STARTPTS,fps=${fps}:start_time=0,tpad=stop=${frames}:stop_mode=clone,trim=end_frame=${frames}`;
+
+async function steadyPicture(asset, from, count, fps, { steady = 0, noise = 0, flicker = false }, folder, file, { signal, advance }) {
+  const seconds = count / fps;
+  const clean = [...(flicker ? ['deflicker=size=9:mode=am'] : []), ...(noise ? [`hqdn3d=${2 + noise * 2}:${1.5 + noise * 1.5}:${4 + noise * 3}:${3 + noise * 2.5}`] : [])];
+  const reader = (start, share) => progressReader((time) => advance(start + share * Math.min(1, time / seconds)));
+  if (steady) await run(ffmpeg, [...base, ...picture(asset, from, seconds + 2 / fps), '-vf', `${evenFrames(fps, count)},vidstabdetect=shakiness=8:accuracy=15:result=moves.trf`,
+    '-progress', 'pipe:1', '-f', 'null', '-'], { quiet: true, signal, cwd: folder, onOutput: reader(0, 0.4) });
+  const still = steady ? [`vidstabtransform=input=moves.trf:smoothing=${[0, 8, 20, 45][steady]}:optzoom=1:interpol=bicubic`] : [];
+  await encode([...picture(asset, from, seconds + 2 / fps), '-vf', [evenFrames(fps, count), ...still, ...clean, 'setsar=1'].join(','), ...videoOut], file,
+    { signal, cwd: folder, onOutput: reader(steady ? 0.4 : 0, steady ? 0.6 : 1) });
+}
+
+// New pictures are worked out between the ones that are there. That takes long, so several parts are made side by side.
+async function smoothPicture(asset, from, count, fps, times, folder, file, { signal, advance }) {
+  const size = Math.max(6, Math.min(30, Math.ceil(count / 12)));
+  const parts = Array.from({ length: Math.ceil(count / size) }, (_, index) => index);
+  const workers = Math.max(1, Math.min(12, Math.floor(os.availableParallelism() * 0.6), Math.floor(os.freemem() / 1.2e9)));
+  let next = 0;
+  let done = 0;
+  await Promise.all(Array.from({ length: workers }, async () => {
+    while (next < parts.length) {
+      const part = parts[next++];
+      const start = part * size;
+      const frames = Math.min(size, count - start);
+      const lead = Math.min(2, start);
+      const total = lead + frames + Math.min(3, count - start - frames);
+      const filters = [evenFrames(fps, total), 'tpad=stop=3:stop_mode=clone', `minterpolate=fps=${fps * times}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1`,
+        `trim=start_frame=${lead * times}:end_frame=${(lead + frames) * times}`, `setpts=N/(${fps * times}*TB)`, 'setsar=1'];
+      await run(ffmpeg, [...base, ...picture(asset, Math.max(0, from + (start - lead) / fps), (total + 2) / fps), '-vf', filters.join(','), ...videoOut, path.join(folder, `smooth-${part}.mp4`)], { quiet: true, signal });
+      advance(++done / parts.length);
+    }
+  }));
+  await joinParts(parts.map((part) => `smooth-${part}.mp4`), folder, file, signal);
+}
+
+async function joinParts(names, folder, file, signal) {
+  await fs.writeFile(path.join(folder, 'list.txt'), names.map((name) => `file '${name}'`).join('\n'));
+  await run(ffmpeg, [...base, '-f', 'concat', '-safe', '0', '-i', path.join(folder, 'list.txt'), '-map', '0:v:0', '-c:v', 'copy', file], { quiet: true, signal });
+  await Promise.all(names.map((name) => fs.rm(path.join(folder, name), { force: true })));
+}
 
 // Frames can only be turned around in memory, so a clip is taken apart into short pieces, last one first.
-async function reversedCopy(asset, from, to, folder) {
-  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) throw new Error('This clip cannot be reversed.');
-  if (to - from > reverseLimit) throw new Error('Clips up to 10 minutes can be reversed. Split this one first.');
-  if (asset.transparent && asset.kind === 'video') throw new Error('A see-through video cannot be reversed.');
-  const hash = createHash('sha256').update(`reverse ${asset.fingerprint} ${from.toFixed(4)} ${to.toFixed(4)}`).digest('hex').slice(0, 16);
-  const place = path.join(folder, hash);
+async function backwardsPicture(asset, from, count, fps, folder, file, { signal, advance }) {
+  const size = Math.max(4, Math.min(Math.round(fps), Math.floor(260e6 / (asset.width * asset.height * 1.5))));
+  const names = [];
+  const first = Math.floor((count - 1) / size) * size;
+  for (let start = first; start >= 0; start -= size) {
+    const frames = Math.min(size, count - start);
+    names.push(`back-${names.length}.mp4`);
+    await run(ffmpeg, [...base, ...picture(asset, from + start / fps, (frames + 2) / fps), '-vf', `${evenFrames(fps, frames)},reverse,setpts=N/(${fps}*TB),setsar=1`,
+      ...videoOut, path.join(folder, names.at(-1))], { quiet: true, signal });
+    advance(names.length / (first / size + 1));
+  }
+  await joinParts(names, folder, file, signal);
+}
+
+const workLimit = { smooth: 120, any: 600 };
+
+// Makes a copy of one part of a file with everything in `work` done to it. The same request finds the same copy again.
+async function workedCopy(asset, from, to, wanted, folder, { signal, advance = () => {} } = {}) {
+  const work = cleanWork(wanted);
+  if (!work || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) throw new Error('This clip cannot be changed this way.');
   const video = asset.kind === 'video';
-  const file = path.join(place, `${safeName(path.parse(asset.name).name)} reversed.${video ? 'mp4' : 'm4a'}`);
+  if (to - from > workLimit.any) throw new Error('This works for clips of up to 10 minutes. Split this one first.');
+  if (video && work.smooth && to - from > workLimit.smooth) throw new Error('Smooth slow motion works for clips of up to 2 minutes. Split this one first.');
+  if (asset.transparent && video) throw new Error('A see-through video cannot be changed this way.');
+  if (!video && !work.reverse) throw new Error('A sound can only be reversed.');
+  const hash = createHash('sha256').update(`${JSON.stringify(work)} ${asset.fingerprint} ${from.toFixed(4)} ${to.toFixed(4)}`).digest('hex').slice(0, 16);
+  const place = path.join(folder, hash);
+  const file = path.join(place, `${safeName(path.parse(asset.name).name)}.${video ? 'mp4' : 'm4a'}`);
   if (await exists(file)) return file;
   await fs.mkdir(place, { recursive: true });
   const staging = await fs.mkdtemp(path.join(place, 'work-'));
   try {
-    const fps = Math.min(60, asset.fps || 30);
-    const count = Math.max(1, Math.ceil((to - from) * fps - 0.001));
+    let fps = Math.min(60, asset.fps || 30);
+    let count = Math.max(1, Math.ceil((to - from) * fps - 0.001));
     const length = video ? count / fps : to - from;
-    const parts = [];
+    let source = asset;
+    let start = from;
     if (video) {
-      const size = Math.max(4, Math.min(Math.round(fps), Math.floor(260e6 / (asset.width * asset.height * 1.5))));
-      for (let start = Math.floor((count - 1) / size) * size; start >= 0; start -= size) {
-        const frames = Math.min(size, count - start);
-        const part = path.join(staging, `${parts.length}.mp4`);
-        await run(ffmpeg, [...base, '-ss', (from + start / fps).toFixed(6), '-t', ((frames + 2) / fps).toFixed(6), ...inputs, '-i', asset.file, '-map', `0:${asset.videoIndex}`,
-          '-vf', `setpts=PTS-STARTPTS,fps=${fps}:start_time=0,tpad=stop=${frames}:stop_mode=clone,trim=end_frame=${frames},reverse,setpts=N/(${fps}*TB),setsar=1`, '-an', ...videoOut, part], { quiet: true });
-        parts.push(part);
+      const steps = [
+        ...(work.steady || work.noise || work.flicker ? [[1, (target, options) => steadyPicture(source, start, count, fps, work, staging, target, options)]] : []),
+        ...(work.smooth ? [[8, async (target, options) => { await smoothPicture(source, start, count, fps, work.smooth, staging, target, options); fps *= work.smooth; count *= work.smooth; }]] : []),
+        ...(work.reverse ? [[1, (target, options) => backwardsPicture(source, start, count, fps, staging, target, options)]] : [])];
+      const total = steps.reduce((sum, [weight]) => sum + weight, 0);
+      let before = 0;
+      for (const [index, [weight, step]] of steps.entries()) {
+        const target = path.join(staging, `step-${index}.mp4`);
+        await step(target, { signal, advance: (part) => advance((before + weight * part) / total * 0.97) });
+        before += weight;
+        if (index) await fs.rm(source.file, { force: true });
+        source = { ...asset, file: target, videoIndex: 0 };
+        start = 0;
       }
-      await fs.writeFile(path.join(staging, 'list.txt'), parts.map((part) => `file '${path.basename(part)}'`).join('\n'));
     }
     const sound = path.join(staging, 'sound.wav');
     if (asset.hasAudio) {
       await run(ffmpeg, [...base, '-ss', from.toFixed(6), '-t', (to - from).toFixed(6), ...inputs, '-i', asset.file, '-map', `0:${asset.audioIndex}`, '-vn', '-ac', '2', '-ar', '48000',
-        '-af', `asetpts=PTS-STARTPTS,apad,atrim=end=${length.toFixed(6)},areverse`, '-c:a', 'pcm_s16le', sound], { quiet: true });
+        '-af', `asetpts=PTS-STARTPTS,apad,atrim=end=${length.toFixed(6)}${work.reverse ? ',areverse' : ''}`, '-c:a', 'pcm_s16le', sound], { quiet: true, signal });
     }
     const temp = path.join(staging, path.basename(file));
-    await run(ffmpeg, [...base, ...(video ? ['-f', 'concat', '-safe', '0', '-i', path.join(staging, 'list.txt')] : []), ...(asset.hasAudio ? ['-i', sound] : []),
-      ...(video ? ['-map', '0:v:0', '-c:v', 'copy'] : []), ...(asset.hasAudio ? ['-map', `${video ? 1 : 0}:a:0`, '-c:a', 'aac', '-b:a', '192k'] : []), '-movflags', '+faststart', temp], { quiet: true });
+    await run(ffmpeg, [...base, ...(video ? ['-i', source.file] : []), ...(asset.hasAudio ? ['-i', sound] : []),
+      ...(video ? ['-map', '0:v:0', '-c:v', 'copy'] : []), ...(asset.hasAudio ? ['-map', `${video ? 1 : 0}:a:0`, '-c:a', 'aac', '-b:a', '192k'] : []), '-movflags', '+faststart', temp], { quiet: true, signal });
     await fs.rename(temp, file);
+    advance(1);
   } finally { await fs.rm(staging, { recursive: true, force: true }).catch(() => {}); }
   return file;
 }
@@ -133,4 +206,4 @@ function beatsOf(rise) {
   return beats;
 }
 
-module.exports = { beatsOf, findBeats, reversedCopy, saveRecording };
+module.exports = { beatsOf, findBeats, saveRecording, workedCopy };

@@ -1,7 +1,9 @@
 // Draws a project frame by frame in a window nobody sees, and encodes it on the graphics chip.
 import { createPainter } from './picture-painter.js';
+import { readCube } from './color-grade.js';
+import { loadLut, useLuts } from './picture-chip.js';
 import { normalizeCaptionAppearance, projectCaptionAppearance, textMotion, textState } from './caption-styles.js';
-import { clipSpeed, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
+import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
 // Large enough to stay sharp while zoomed in, small enough to move through memory quickly.
@@ -33,6 +35,10 @@ async function frameReader(url, bytes, controller) {
     return frame;
   };
 }
+
+useLuts(async (key) => readCube(await (await check(await fetch(`lut/${key}`))).text()));
+// Every LUT is there before the first frame is drawn.
+const prepare = ({ project }) => Promise.all(project.tracks.flatMap(({ clips }) => clips.flatMap(({ grade }) => grade?.lut ? [loadLut(grade.lut.key)] : [])));
 
 function createScene({ job, project, assetList, fps, width, height }) {
   const assets = new Map(assetList.map((asset) => [asset.id, asset]));
@@ -98,10 +104,10 @@ function createScene({ job, project, assetList, fps, width, height }) {
       const { start, end } = span(entry);
       picture.first = Math.max(frame, Math.ceil(start * fps - 0.00001));
       // A transition may ask for moments before the source begins. Its first frame stands still until then.
-      if (!frozen) picture.first += Math.max(0, Math.ceil(-sourceAt(entry, picture.first / fps) / clipSpeed(clip) * fps - 0.00001));
+      if (!frozen) picture.first += Math.max(0, Math.ceil(-sourceAt(entry, picture.first / fps) / speedAt(clip, 0) * fps - 0.00001));
       const count = frozen ? 1 : Math.max(1, Math.ceil(end * fps - 0.00001) - picture.first);
       const format = asset.transparent ? 'RGBA' : 'NV12';
-      const query = new URLSearchParams({ asset: asset.id, w, h, count, fps, speed: clipSpeed(clip), format,
+      const query = new URLSearchParams({ asset: asset.id, w, h, count, fps, speed: clipSpeed(clip), ...(clip.curve && { curve: JSON.stringify(clip.curve) }), format,
         time: frozen ? clip.freeze : Math.max(0, sourceAt(entry, picture.first / fps)) });
       const next = frameReader(`render/${job}/video?${query}`, format === 'NV12' ? w * h * 1.5 : w * h * 4, controller);
       picture.advance = async () => {
@@ -189,12 +195,15 @@ function createScene({ job, project, assetList, fps, width, height }) {
       const box = await drawing;
       if (!box) continue;
       const motion = textMotion(state);
+      const shift = followShift(texts[index].item.follow, position, { width: canvasWidth, height: canvasHeight, assets }, visible);
       const lean = (texts[index].appearance.layout.angle ?? 0) * Math.PI / 180;
       context.save();
       context.globalAlpha = motion.opacity;
       context.imageSmoothingQuality = 'high';
       if (motion.blur) context.filter = `blur(${motion.blur * box.em}px)`;
-      context.translate(box.centerX + motion.x * box.em, box.centerY + motion.y * box.em);
+      context.translate(box.centerX + shift.x * width, box.centerY + shift.y * height);
+      context.scale(shift.scale, shift.scale);
+      context.translate(motion.x * box.em, motion.y * box.em);
       context.rotate(lean + motion.angle);
       context.scale(motion.scale * motion.wide, motion.scale);
       context.rotate(-lean);
@@ -222,6 +231,7 @@ async function encoderSettings(width, height, fps, bitrate) {
 }
 
 window.renderVideo = async (settings) => {
+  await prepare(settings);
   const { job, fps, width, height, first, last, bitrate } = settings;
   const scene = createScene(settings);
   let failure;
@@ -269,6 +279,7 @@ window.renderVideo = async (settings) => {
 };
 
 window.renderPicture = async (settings) => {
+  await prepare(settings);
   const scene = createScene(settings);
   try {
     const canvas = await scene.draw(settings.first);
