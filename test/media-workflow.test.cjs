@@ -382,7 +382,7 @@ test('looks are checked, and splitting keeps each animation on its own end', () 
 
 test('bright filters make the picture brighter and keep its black and white', async (t) => {
   const kit = await fixtures(t);
-  await kit.create('scene', 'png', ['-f', 'lavfi', '-i', `gradients=s=${width}x${height}:c0=0x000000:c1=0x9a7f63:x0=0:y0=0:x1=${width}:y1=0:n=2`, '-frames:v', '1']);
+  await kit.create('scene', 'png', ['-f', 'lavfi', '-i', `gradients=s=${width}x${height}:c0=0x000000:c1=0x9a7f63:x0=0:y0=0:x1=${width - 1}:y1=0:n=2`, '-frames:v', '1']);
   const names = ['bright', 'clean', 'glow', 'sunny', 'candy', 'crisp', 'garden', 'sky', 'airy', 'pastel', 'rose', 'honey', 'daylight', 'paper'];
   const job = (preset) => ({ still: true, tracks: [...(preset ? [{ id: 'f', kind: 'filter', clips: [{ id: 'f1', preset, start: 0, in: 0, out: 1, intensity: 1 }] }] : []), main([clip('scene', 0, 1)])] });
   const files = await kit.exports([job(), ...names.map(job)]);
