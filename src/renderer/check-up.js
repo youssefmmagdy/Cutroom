@@ -68,6 +68,15 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
     }
   }
 
+  // A logo or a frame that is there from the start belongs to the whole video. It is left behind when the video gets longer.
+  const lags = visuals.filter(({ clip, track, start, end }) => track.id !== mainTrackId && track.kind === 'video' && !track.hidden && assets.get(clip.assetId)?.kind === 'image' && start < 0.1
+    && end > duration * 0.4 && end < duration - 0.3 && end - start > 4);
+  if (lags.length) {
+    const open = lags.filter(({ clip, track, end }) => !track.locked && !track.clips.some((other) => other !== clip && other.start >= end - 0.01));
+    problem('logo', `A picture on top stops ${inSeconds(duration - lags[0].end)} before the end`, 'A logo or a frame usually stays until the end. The video got longer after it was added.', lags.map(({ clip, end }) => ({ time: end, clip: clip.id })),
+      open.length ? { name: 'Let it stay to the end', clips: Object.fromEntries(open.map(({ clip, end }) => [clip.id, { out: roundTime(clip.out + duration - end) }])) } : undefined);
+  }
+
   const splinters = pictures.filter(({ start, end }) => end - start < 3.5 / rate);
   if (splinters.length) problem('short', splinters.length === 1 ? 'One shot is only a flicker' : `${splinters.length} shots are only a flicker`, 'They last three frames or less. That is usually a rest of a cut. Select them and press Delete.', splinters.map(placeOf));
 

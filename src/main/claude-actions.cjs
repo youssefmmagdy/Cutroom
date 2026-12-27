@@ -14,7 +14,12 @@ const { shapesOf, soundsIn } = require('../renderer/moves.js');
 
 const round = (value) => Number(value.toFixed(3));
 const exists = (file) => fs.access(file).then(() => true, () => false);
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Waits for the work, but not longer than this. The timer ends with the work.
+async function within(work, ms, late) {
+  let timer;
+  try { return await Promise.race([work, new Promise((resolve) => { timer = setTimeout(resolve, ms, late); })]); }
+  finally { clearTimeout(timer); }
+}
 
 function finite(value, name, low, high) {
   if (!Number.isFinite(value) || value < low || value > high) throw new Error(`${name} must be a number from ${low} to ${high}.`);
@@ -46,7 +51,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
   }
 
   // Long files take longer than Claude may wait. The work goes on, and the next call picks it up.
-  const soon = (work, name = 'analyze') => Promise.race([work, pause(40000).then(() => ({ status: 'running', next: `This file is long. Call ${name} again with the same values.` }))]);
+  const soon = (work, name = 'analyze') => within(work, 40000, { status: 'running', next: `This file is long. Call ${name} again with the same values.` });
 
   const assetOf = (id) => media().get(id) ?? (() => { throw new Error(`There is no media with id "${id}".`); })();
 
@@ -77,7 +82,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
   async function check(wait = 45000) {
     if (!job) return { status: 'idle' };
     const current = job;
-    await Promise.race([current.done, pause(wait)]);
+    await within(current.done, wait);
     if (current.running) return { status: 'running', job: current.name, progress: round(current.progress), next: 'Call check_job again.' };
     if (current.error) throw new Error(current.error);
     return { status: 'done', job: current.name, ...current.result };

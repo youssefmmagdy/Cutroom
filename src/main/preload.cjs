@@ -20,6 +20,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   keepSounds: (ids) => ipcRenderer.invoke('sounds:keep', ids),
   removeMySound: (key) => ipcRenderer.invoke('sounds:remove', key),
   shape: (key) => ipcRenderer.invoke('media:shape', key),
+  brand: (action, change) => ipcRenderer.invoke(`brand:${['get', 'save', 'logo', 'asset'].includes(action) ? action : 'none'}`, change),
   fonts: () => ipcRenderer.invoke('fonts:list'),
   artwork: (id) => ipcRenderer.invoke('media:artwork', id),
   speech: (id) => ipcRenderer.invoke('media:speech', id),

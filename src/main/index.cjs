@@ -7,6 +7,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
+const { createBrand, logoTypes } = require('./brand.cjs');
 const { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createExports } = require('./exports.cjs');
 const { createLog } = require('./log.cjs');
@@ -46,7 +47,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'counting.js', 'chapters.js', 'talk-panel.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -309,6 +310,31 @@ async function findPeople(id, { from, to, part } = {}, controller = new AbortCon
     if (!key) throw new Error('No face was found in this clip.');
     return { key };
   } finally { clipJob = null; }
+}
+
+// The brand kit: colors, font and logo for every project.
+let brandStore;
+const brand = () => {
+  const folder = app.getPath('userData');
+  brandStore ??= createBrand({ file: path.join(folder, 'brand.json'), folder: path.join(folder, 'graphics', 'brand'), write: writeText, draw: renderGraphic });
+  return brandStore;
+};
+async function readPicture(file) {
+  const { imported: [asset], errors } = await importPaths([file]);
+  if (!asset) throw new Error(errors[0] ?? 'This picture cannot be read.');
+  return asset;
+}
+async function brandLogo() {
+  const file = await brand().logoPath();
+  if (!file) throw new Error('There is no logo in the brand kit.');
+  return readPicture(file);
+}
+async function chooseLogo() {
+  const { canceled, filePaths: [file] } = await dialog.showOpenDialog(window, { title: 'Choose your logo', filters: [{ name: 'Pictures', extensions: logoTypes }], properties: ['openFile'] });
+  if (canceled || !file) return null;
+  const logo = await brand().keep(file);
+  const asset = await readPicture(brand().place(logo));
+  return { brand: await brand().save({ logo }), asset };
 }
 
 // Drawn stickers are kept as pictures. A missing one is simply drawn again.
@@ -1023,6 +1049,10 @@ function connect() {
     return ownSounds().list();
   });
   handle('media:shape', shapeAsset);
+  handle('brand:get', () => brand().read());
+  handle('brand:save', (change) => brand().save(change));
+  handle('brand:logo', chooseLogo);
+  handle('brand:asset', brandLogo);
   handle('fonts:list', installedFonts);
   handle('media:relink', async (id, minimumDuration) => {
     const original = assets.get(id);

@@ -43,6 +43,7 @@ import { createTalkPanel } from './talk-panel.js';
 import { createCheckPanel } from './check-panel.js';
 import { createCutMenu } from './cut-menu.js';
 import { chaptersOf } from './chapters.js';
+import { createBrandPanel } from './brand-panel.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
@@ -228,6 +229,13 @@ const talkPanel = createTalkPanel({ bridge, seek, flash, message, cut: cutOut, m
 
 const cutMenu = createCutMenu({ bridge, flash, message, status, longWork, artOf: (id) => artwork.get(id), importMore: () => performImport(() => bridge.import()),
   now: () => ({ project, assets, allEntries, selectedClips, rate: rate() }), apply: (next, id = selected) => commit(next, id) });
+
+// The colors, the font and the logo that every project can use.
+const brandPanel = createBrandPanel({ bridge, flash, message, now: () => ({ project, assets, total }), apply: (next, id = selected) => commit(next, id),
+  addAsset(asset) {
+    if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
+    loadArt(assets.get(asset.id));
+  } });
 
 // What is broken and what could be better.
 const checkPanel = createCheckPanel({ bridge, now: () => ({ project, allEntries, assets, total, rate: rate() }), peaksOf: (id) => artwork.get(id)?.peaks, area: () => guides.free,
@@ -1277,7 +1285,7 @@ function addText(sticker, position) {
   const { text, appearance } = sticker ? {
     text: sticker.text,
     appearance: { animation: 'none', ...sticker.look, layout: { scale: sticker.scale, x: 50, y: 46, alignment: 5 } }
-  } : { text: 'Your text', appearance: { style: 'classic', layout: { scale: 120, x: 50, y: 50, alignment: 5 } } };
+  } : { text: 'Your text', appearance: { style: 'classic', font: brandPanel.font(), layout: { scale: 120, x: 50, y: 50, alignment: 5 } } };
   const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: 3, text, preset: 'hook',
     appearance: normalizeCaptionAppearance(appearance) };
   const { next, track } = rowFor('title', [clip], position);
@@ -1291,7 +1299,7 @@ function addText(sticker, position) {
 
 function applyLibraryItem(type, id, position) {
   if (navigating) return;
-  if (type === 'text') { addText(undefined, position); return; }
+  if (type === 'text') { if (id === 'brand') brandPanel.open(); else addText(undefined, position); return; }
   if (type === 'texts') { applyTextTemplate(id, position); return; }
   if (type === 'templates') { applyVideoTemplate(id); return; }
   if (type === 'moves') { applyMove(id); return; }
@@ -3130,6 +3138,7 @@ function projectMenu(open, focus = false) {
 async function projectAction(action, id) {
   projectMenu(false);
   if (action === 'downloads') { downloads.open().catch((error) => flash(message(error), true)); return; }
+  if (action === 'brand') { await brandPanel.open(); return; }
   if (action === 'log') { if (!await bridge.showLog()) flash('No errors have been written down.'); return; }
   let damaged;
   if (!ready || projectBusy || importBusy) return;

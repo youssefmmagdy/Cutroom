@@ -78,6 +78,16 @@ test('broken things are found where they are', () => {
   assert.match(only(look(sample), 'placeholder').detail, /“Your headline”/);
 });
 
+test('a logo stays to the end when the video got longer', () => {
+  const withLogo = (length, more) => { const next = good(); next.tracks.splice(1, 0, row('l', 'video', [clip(photo, 0, length, { start: 0, transform: { scale: 0.2, x: 0.3, y: -0.4 } }), ...(more ?? [])])); return next; };
+  assert.ok(!ids(look(withLogo(24))).includes('logo'));
+  const next = fixed(withLogo(18), 'logo');
+  assert.equal(next.tracks[1].clips[0].out, 24);
+  // A short picture at the start is not a logo, and another item in its way keeps the fix back.
+  assert.ok(!ids(look(withLogo(3))).includes('logo'));
+  assert.equal(only(look(withLogo(18, [clip(photo, 0, 2, { start: 20 })])), 'logo').fix, undefined);
+});
+
 test('sound is measured: voices, music and silence', () => {
   const uneven = good();
   uneven.tracks.at(-1).clips[2].volume = 0.2;

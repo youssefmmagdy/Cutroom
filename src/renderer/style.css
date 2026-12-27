@@ -277,6 +277,25 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .media-card:focus-within, .media-card:hover, .media-card.active { border-color: #829b59; }
 .media-card.active { box-shadow: 0 0 0 1px #a9c77d30; }
 #swap-dialog { width: min(560px, calc(100vw - 32px)); }
+#brand-dialog { width: min(480px, calc(100vw - 32px)); }
+.brand-part { padding: 12px 0; border-top: 1px solid var(--line); }
+.brand-part h3 { margin: 0 0 8px; font-size: 12px; font-weight: 650; }
+.brand-part .layer-hint { margin: 7px 0 0; }
+.brand-part > select { width: 100%; }
+.brand-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; min-height: 36px; }
+.brand-colors span { position: relative; }
+.brand-colors input { display: block; width: 36px; height: 36px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: none; cursor: pointer; }
+.brand-colors span button { display: grid; position: absolute; top: -6px; right: -6px; width: 17px; height: 17px; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--muted); opacity: 0; }
+.brand-colors span:hover button, .brand-colors span button:focus-visible { opacity: 1; }
+.brand-colors span button i { width: 9px; height: 9px; }
+.brand-logo { display: flex; align-items: flex-start; gap: 14px; }
+/* A logo can be white, black or transparent, so it stands on a checkered ground. */
+.brand-logo img { flex: 0 0 116px; width: 116px; height: 96px; padding: 8px; border-radius: 8px; object-fit: contain; background: repeating-conic-gradient(#6d7368 0 25%, #8d9388 0 50%) 0 0 / 14px 14px; }
+.brand-logo-side { flex: 1; min-width: 0; }
+.brand-logo-buttons { display: flex; align-items: center; gap: 12px; }
+#brand-logo-fields label { display: grid; grid-template-columns: 58px 1fr 38px; align-items: center; gap: 8px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+#brand-logo-fields select { grid-column: 2 / 4; }
+#brand-logo-fields output { text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
 .swap-files { max-height: min(46vh, 380px); overflow: auto; padding: 1px; }
 .swap-card { padding: 0 0 5px; font: inherit; text-align: left; cursor: pointer; }
 .swap-card .media-card-name { display: block; }

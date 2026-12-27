@@ -35,6 +35,7 @@
         <hr>
         <button role="menuitem" data-project="pack" title="Copies the project and all its files into one folder, to move or to keep"><i data-icon="folder"></i>Pack project…</button>
         <button role="menuitem" data-project="find-missing"><i data-icon="library"></i>Find missing files…</button>
+        <button role="menuitem" data-project="brand"><i data-icon="palette"></i>Brand kit…</button>
         <button role="menuitem" data-project="sample"><i data-icon="play-square"></i>Open sample project</button>
         <button role="menuitem" data-project="downloads"><i data-icon="save"></i>Downloads…</button>
         <button role="menuitem" data-project="log"><i data-icon="info"></i>Show the error log</button>
@@ -1080,6 +1081,37 @@
     <p id="versions-empty" class="dialog-note" hidden>There is no earlier version yet.</p>
   </dialog>
 
+  <datalist id="brand-list"></datalist>
+  <dialog id="brand-dialog">
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="palette"></i></span><h2>Brand kit</h2>
+      <button class="icon-button dialog-close" type="button" data-close="brand-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+    <p class="dialog-note">Your colors, your font and your logo, ready in every project. They stay on this computer.</p>
+    <section class="brand-part">
+      <h3>Colors</h3>
+      <div class="brand-colors" id="brand-colors"><button type="button" class="icon-button" id="brand-add" title="Add a color" aria-label="Add a color"><i data-icon="plus"></i></button></div>
+      <p class="layer-hint">Every color field shows them first. The first one marks what stands out: the spoken word, key words and second lines.</p>
+    </section>
+    <section class="brand-part">
+      <h3><label for="brand-font">Font</label></h3>
+      <select id="brand-font"></select>
+      <p class="layer-hint">New texts start with it.</p>
+    </section>
+    <section class="brand-part">
+      <h3>Logo</h3>
+      <div class="brand-logo">
+        <img id="brand-picture" alt="Your logo" hidden>
+        <div class="brand-logo-side">
+          <div class="brand-logo-buttons"><button type="button" class="button secondary" id="brand-choose">Choose a picture…</button><button type="button" class="text-button" id="brand-forget">Remove</button></div>
+          <div id="brand-logo-fields">
+            <label>Corner <select id="brand-corner"></select></label>
+            <label>Size <input type="range" id="brand-size"><output></output></label>
+            <label>Opacity <input type="range" id="brand-opacity"><output></output></label>
+          </div>
+        </div>
+      </div>
+    </section>
+    <div class="dialog-actions"><button class="button secondary" type="button" id="brand-texts" title="Font and first color for every unlocked text and caption">Use on all texts</button><button class="button primary" type="button" id="brand-place">Put the logo on this video</button></div>
+  </dialog>
   <dialog id="swap-dialog">
     <div class="dialog-heading"><span class="dialog-icon"><i data-icon="film"></i></span><h2>Replace with another file</h2>
       <button class="icon-button dialog-close" type="button" data-close="swap-dialog" aria-label="Close"><i data-icon="x"></i></button></div>

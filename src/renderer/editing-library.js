@@ -19,7 +19,7 @@ const library = {
       card('full', 'Full level', 'Set volume to 100%', 'volume')
     ] },
   text: { title: 'Text', looks: 'texts', hint: 'Click to add text at the playhead, or drag it to the timeline. Choose its style at the top right.',
-    cards: [card('text', 'Add text', 'At the playhead', 'text')] },
+    cards: [card('text', 'Add text', 'At the playhead', 'text'), card('brand', 'Brand kit', 'Your colors, font and logo', 'palette')] },
   templates: { title: 'Templates', looks: 'templates', hint: 'Choose one and your videos and photos become a finished video, with text and transitions. Every part stays yours to change, and you can add your own music. Mark some media first to use only those.' },
   stickers: { title: 'Stickers', groups: stickerGroups },
   transitions: { title: 'Transitions', looks: true, hint: 'Click one for the cut nearest to the playhead, or drag it onto a cut.' },
@@ -74,7 +74,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
       summary.textContent = detail;
       button.append(summary);
     }
-    if (type === 'text') {
+    if (type === 'text' && id === 'text') {
       button.draggable = true;
       button.addEventListener('dragstart', (event) => { drag(type, id, event.dataTransfer); });
     }
