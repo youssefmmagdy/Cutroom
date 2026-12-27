@@ -151,12 +151,15 @@ export function createTextBlock() {
       ink.style.padding = shape ? `${high}em ${wide}em` : '';
       drawn = undefined;
     }
-    const key = `${item.text}\u0000${textKey(state)}`;
+    // A number that counts is part of the state. Digits of one width keep the text from trembling.
+    const words = state.text ?? item.text;
+    ink.classList.toggle('caption-counts', Boolean(item.count));
+    const key = `${words}\u0000${textKey(state)}`;
     if (drawn !== key) {
       drawn = key;
-      ink.replaceChildren(...(bubble ? [bubble] : []), ...textRuns(item.text, state, appearance.keywords).map((run) => {
+      ink.replaceChildren(...(bubble ? [bubble] : []), ...textRuns(words, state, appearance.keywords).map((run) => {
         const span = document.createElement('span');
-        const letters = directed(item.text, run.from, run.to);
+        const letters = directed(words, run.from, run.to);
         // A word that grows is drawn again above its place, so the words beside it stay where they are.
         if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
         else span.textContent = letters;

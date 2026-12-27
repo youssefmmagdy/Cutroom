@@ -9,6 +9,7 @@
 .caption-whole .caption-ink { display: inline-block; text-align: var(--caption-align); border-radius: var(--caption-radius); padding: calc(var(--caption-padding) * .32) var(--caption-padding) calc(var(--caption-padding) * .5); }
 /* The gradient lies behind the letters, so its outline and shadow are drawn around the finished text. */
 .caption-gradient { filter: drop-shadow(.025em 0 0 var(--caption-outline)) drop-shadow(-.025em 0 0 var(--caption-outline)) drop-shadow(0 .03em 0 var(--caption-outline)) drop-shadow(0 .05em .1em #0f1214b8); }
+.caption-counts { font-variant-numeric: tabular-nums; }
 .caption-gradient .caption-ink { -webkit-text-stroke: 0; text-shadow: none; background-image: var(--caption-gradient); background-clip: text; -webkit-text-fill-color: transparent; }
 .caption-hollow .caption-ink { -webkit-text-fill-color: transparent; }
 .caption-accent { color: var(--caption-accent); font-weight: var(--caption-accent-weight); font-size: var(--caption-accent-size); }

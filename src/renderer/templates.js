@@ -2,6 +2,7 @@
 // lays the user's own videos and photos on the timeline with moves, transitions, a look and text.
 // Everything they add is made of normal clips, so every part can be changed afterwards.
 import { normalizeCaptionAppearance } from './caption-styles.js';
+import { cleanCount, usualCount } from './counting.js';
 import { addTrack, canvasSize, clipLength, mainTrackId, placePicture, roomFor, roundTime, sequence, transitionLimit, withClips } from './project-model.js';
 
 export const text = (words, y, size, look = {}, times = {}) => {
@@ -11,6 +12,7 @@ export const text = (words, y, size, look = {}, times = {}) => {
 export const drawing = (shape, x, y, scale, times = {}) => ({ shape, x, y, scale, ...times });
 
 // `at` is when a part comes in, `until` how long before the end it leaves. Without them it is there from start to end.
+// With `count` the number in its text counts to its value.
 export const textTemplates = Object.freeze({
   bigTitle: { name: 'Big title', group: 'Titles', length: 4, detail: 'A headline with a small line below it', parts: [
     text('YOUR TITLE', 44, 230, { style: 'classic', bold: true, animation: 'zoom', exit: 'fade' }),
@@ -61,6 +63,19 @@ export const textTemplates = Object.freeze({
     text('$49', 40, 200, { style: 'classic', x: 32, animation: 'fade', exit: 'fade' }),
     drawing('cross-red', 32, 40, 0.2, { at: 0.6 }),
     text('$29', 46, 300, { style: 'gold', x: 66, animation: 'bounce', exit: 'pop' }, { at: 1 })] },
+  counter: { name: 'Counter', group: 'Numbers', length: 4, detail: 'A number that runs up to its value', parts: [
+    text('10,000', 42, 380, { style: 'gold', animation: 'pop', exit: 'pop' }, { count: true }),
+    text('followers', 62, 170, { style: 'classic', animation: 'slide', exit: 'fade' }, { at: 0.3 })] },
+  percent: { name: 'Percent', group: 'Numbers', length: 4, detail: 'A share that fills up, with what it means', parts: [
+    text('87%', 42, 400, { style: 'classic', bold: true, color: '#ffd83d', animation: 'zoom', exit: 'fade' }, { count: true }),
+    text('did not know this', 63, 160, { style: 'classic', animation: 'fade', exit: 'fade' }, { at: 0.5 })] },
+  priceDrop: { name: 'Price drop', group: 'Numbers', length: 4, detail: 'The price runs down to the new one', parts: [
+    text('Now only', 30, 160, { style: 'classic', animation: 'slide', exit: 'fade' }),
+    text('$29', 52, 400, { style: 'breaking', animation: 'drop', exit: 'pop' }, { at: 0.3, count: { from: 49, time: 1.6 } })] },
+  countdown: { name: 'Countdown', group: 'Numbers', length: 5, detail: 'Five, four, three, two, one', parts: [
+    text('0', 50, 400, { style: 'comic', animation: 'pop', exit: 'pop' }, { count: true })] },
+  timer: { name: 'Timer', group: 'Numbers', length: 10, detail: 'A clock that runs in real seconds', parts: [
+    text('0:10', 13, 190, { style: 'glass', animation: 'fade', exit: 'fade' }, { count: true })] },
   question: { name: 'Question', group: 'Lists', length: 4, detail: 'A question on a card', parts: [
     text('?', 27, 300, { style: 'block', animation: 'swing', exit: 'pop' }),
     text('Did you know this?', 56, 150, { style: 'card', animation: 'pop', exit: 'pop' }, { at: 0.3 })] },
@@ -131,11 +146,12 @@ export function addTextTemplate(project, id, start, shapeAsset, assets, length =
   let next = project;
   const ids = [];
   const items = new Set(project.items);
-  for (const { text: words, shape, look, x, y, scale, at = 0 } of parts) {
+  for (const { text: words, shape, look, x, y, scale, at = 0, count } of parts) {
     const from = roundTime(start + at * Math.min(1, length / usual));
     const times = { id: newId(), start: from, in: 0, out: roundTime(start + length - from) };
     let kind = 'title';
     let clip = { ...times, text: words, preset: 'hook', ...(look && { appearance: normalizeCaptionAppearance({ ...look, layout: { ...look.layout, y: row(look.layout.y), scale: look.layout.scale * size } }) }) };
+    if (count) clip.count = count === true ? usualCount(words, clip.out) : cleanCount(count);
     if (shape) {
       const asset = shapeAsset(shape);
       if (!asset) continue;

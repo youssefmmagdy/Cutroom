@@ -26,7 +26,7 @@ const { cuesOf } = require('../renderer/caption-rhythm.js');
 const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/transcript.js');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
-const { audioStems, exportSizes, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows, projectRate } = require('../renderer/project-model.js');
+const { audioStems, canvasSize, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows, projectRate } = require('../renderer/project-model.js');
 const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
@@ -46,7 +46,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'talk-panel.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'counting.js', 'chapters.js', 'talk-panel.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -796,18 +796,20 @@ async function captionTimeline(project, language, controller, advance) {
   return cuesOf(captions.flatMap(wordsOfCue), 'lines', duration);
 }
 
-const exportFormats = { mp4: ['MP4 video', 'mp4'], hevc: ['MP4 video', 'mp4'], wav: ['WAV sound', 'wav'], mp3: ['MP3 sound', 'mp3'] };
+const exportFormats = { mp4: ['MP4 video', 'mp4'], hevc: ['MP4 video', 'mp4'], gif: ['Animated GIF', 'gif'], wav: ['WAV sound', 'wav'], mp3: ['MP3 sound', 'mp3'] };
 
 async function writeMovie({ project, used, options, file: destination, signal, advance }) {
   const { duration } = evaluate(project);
   const { from, to } = options?.range ?? {};
   if (options?.range && !(from >= 0 && to > from && from < duration)) throw new Error('Choose a part inside the timeline.');
+  const gif = options?.format === 'gif' && gifShape(options.quality, canvasSize(project, used));
+  if (gif && Math.min(to ?? duration, duration) - (from ?? 0) > longestGif + 0.01) throw new Error(`A GIF can be ${longestGif} seconds long at most. Export a part of the video, or an MP4.`);
   await renderMovie({
     ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal,
-    size: exportSizes.includes(options?.size) ? options.size : 'source',
+    size: gif ? gif.size : exportSizes.includes(options?.size) ? options.size : 'source',
     format: Object.hasOwn(exportFormats, options?.format ?? '') ? options.format : 'mp4',
     range: options?.range && { from, to },
-    fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : projectRate(project, used),
+    fps: gif ? gif.fps : [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : projectRate(project, used),
     quality: options?.quality, loudnessTarget: options?.loudness === false ? undefined : -14, advance
   });
   recentOutputs.add(destination);

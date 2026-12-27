@@ -1,5 +1,6 @@
 import { clipLoops } from './preset-library.js';
 import { cleanLoop, clipMotion, landing } from './project-model.js';
+import { countedText } from './counting.js';
 import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
 
 export const defaultCaptionStyle = 'classic';
@@ -279,6 +280,9 @@ function spokenNow(words, elapsed, kind) {
 // Where a caption or title stands `elapsed` seconds after it starts. The preview draws this and the export
 // draws this, so equal states always give the same picture.
 export function textState(item, appearance, elapsed) {
+  // A number that is still counting makes another text at every moment.
+  const now = item.count ? countedText(item, elapsed) : item.text;
+  if (now !== item.text) return { ...textState({ ...item, count: undefined, text: now }, appearance, elapsed), text: now };
   const { text, words = [] } = item;
   const { animation } = appearance;
   const accentFrom = text.indexOf('\n') < 0 ? text.length : text.indexOf('\n') + 1;
@@ -351,7 +355,7 @@ export function textMotion({ animation, entering, turn }) {
 }
 
 // States with the same key are the same picture. Only the movement of the whole text can differ.
-export const textKey = ({ shown, accentFrom, lit, swell }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}`;
+export const textKey = ({ shown, accentFrom, lit, swell, text = '' }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}:${text}`;
 
 // The text cut where its look changes: accent line, highlighted word, key word, or still hidden.
 export function textRuns(text, { shown, accentFrom, lit }, keywords) {

@@ -1,4 +1,5 @@
 import { captionAnimations, captionExits, captionLoops, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textBubbles, textSizeLimits } from './caption-styles.js';
+import { cleanCount, numbersIn, usualCount } from './counting.js';
 import { keepButtons, turned } from './guides.js';
 import { createMotionCards, titlePose } from './motion-cards.js';
 import { fillRange } from './setting-rows.js';
@@ -136,6 +137,38 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     return { ...cue, ...(cue.keys && { keys }), appearance: { ...cue.appearance, layout } };
   }
 
+  // The number in the text is where the counting ends.
+  function paintCount({ text: words, count }) {
+    const numbers = numbersIn(words);
+    const on = Boolean(count && numbers.length);
+    $('title-count').checked = on;
+    $('title-count').disabled = !numbers.length;
+    $('title-count-hint').hidden = numbers.length > 0;
+    $('title-count-fields').hidden = !on;
+    if (!on) return;
+    $('title-count-which').replaceChildren(...numbers.map(({ from, to }, index) => new Option(words.slice(from, to), index + 1)));
+    $('title-count-which').value = Math.min(count.which ?? 1, numbers.length);
+    $('title-count-which-row').hidden = numbers.length < 2;
+    $('title-count-from').value = count.from;
+    $('title-count-time').value = count.time;
+    $('title-count-pace').value = count.even ? 'even' : '';
+  }
+  function changeCount(field, clip) {
+    const { count, text: words } = clip;
+    const length = clip.out - clip.in;
+    const goal = numbersIn(words)[(count?.which ?? 1) - 1];
+    const value = field.valueAsNumber;
+    let next;
+    if (field.id === 'title-count') next = field.checked ? usualCount(words, length) : undefined;
+    else if (field.id === 'title-count-which') next = usualCount(words, length, Number(field.value));
+    else if (field.id === 'title-count-pace') next = { ...count, even: field.value === 'even', ...(field.value === 'even' && goal?.clock && { time: Math.abs(goal.value - count.from) }) };
+    else if (!Number.isFinite(value)) { paintCount(clip); return; }
+    else if (field.id === 'title-count-time') next = { ...count, time: value };
+    // What ran in real seconds still does from another start.
+    else next = { ...count, from: value, ...(count.even && goal && Math.abs(count.time - Math.abs(goal.value - count.from)) < 0.01 && { time: Math.abs(goal.value - value) }) };
+    update(clip, { count: cleanCount(next) });
+  }
+
   function render(entry) {
     for (const panel of [...panels, moves]) { panel.hidden = !entry; panel.disabled = !entry || entry.track.locked; }
     sliding = undefined;
@@ -167,6 +200,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     $('title-bubble-color').value = appearance.bubble?.color ?? '#ffffff';
     $('title-box-row').hidden = !boxed || Boolean(appearance.bubble);
     angle.value = appearance.layout.angle ?? 0;
+    paintCount(clip);
     for (const range of twins) paintTwin($(range.dataset.twin));
     loop.value = appearance.loop?.kind ?? '';
     loopTime.disabled = !appearance.loop;
@@ -235,6 +269,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     if (!entry || entry.track.locked) return;
     const { clip } = entry;
     const appearance = normalizeCaptionAppearance(clip.appearance);
+    if (event.target.id.startsWith('title-count')) { changeCount(event.target, clip); return; }
     if (event.target === text) {
       if (text.value.trim()) update(clip, { text: text.value.trim() });
       else { text.value = clip.text; invalid('Enter some text.'); }

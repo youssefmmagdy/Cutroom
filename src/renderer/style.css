@@ -519,6 +519,12 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .ruler-marks { position: absolute; z-index: 3; top: 0; left: 0; height: var(--ruler-height); }
 .ruler-mark { position: absolute; bottom: 0; width: 11px; height: 15px; margin-left: -5.5px; padding: 0; border: 0; background: #ffb347; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); cursor: pointer; }
 .ruler-mark:hover { background: #ffd08a; }
+.ruler-name { position: absolute; bottom: 1px; padding: 0 4px; border-radius: 3px; background: #1a1e17e6; color: #ffcf8f; font-size: 10px; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.popup.marker-card { position: fixed; inset: auto; z-index: 50; width: 270px; padding: 11px 12px; color: var(--muted); font-size: 12px; }
+.marker-card input { width: 100%; margin-top: 5px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); color: var(--text); font: inherit; font-size: 13px; }
+.marker-card input:focus-visible { border-color: var(--lime); outline: none; }
+.marker-card p { margin: 8px 0; line-height: 1.45; }
+.marker-card hr { margin: 8px 0 4px; }
 .ruler-mark.beat { width: 5px; height: 8px; margin-left: -2.5px; background: #69c7ff; clip-path: none; border-radius: 2px; }
 #record[aria-pressed=true] { background: #e5343d; color: #fff; }
 .ruler { position: relative; height: var(--ruler-height); overflow: hidden; border-bottom: 1px solid #343c30; background-color: #1a1e17; cursor: col-resize; }

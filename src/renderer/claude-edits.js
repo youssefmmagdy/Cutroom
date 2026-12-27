@@ -144,7 +144,7 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
       items: entries.filter(inside).map((entry) => describeClip(entry, assets)) })),
     captions: { default_look: writeLook(projectCaptionAppearance(project)), items: project.captions.filter(inside).map(describeCaption) },
     transitions: project.transitions.map(({ from: left, to: right, kind, duration: length }) => ({ after: left, before: right, kind, duration: length })),
-    ...(project.markers && { markers: project.markers.filter(({ time, beat }) => !beat && time >= from && time <= to).map(({ time }) => time),
+    ...(project.markers && { markers: project.markers.filter(({ time, beat }) => !beat && time >= from && time <= to).map(({ time, name }) => name ? { time, name } : time),
       beats: project.markers.filter(({ time, beat }) => beat && time >= from && time <= to).map(({ time }) => time) }),
     media: project.items.map((id) => assets.get(id)).filter(Boolean).map(({ id, name, kind, duration: length, width: w, height: h, fps, hasAudio, missing, file }) =>
       shorten({ asset: id, name, kind, file, duration: kind === 'image' ? undefined : round(length), size: kind === 'audio' ? undefined : `${w}x${h}`,
@@ -667,8 +667,13 @@ export function applyEdits(original, assets, edits) {
     set_markers({ times, beats }) {
       const list = (values, name) => { if (!Array.isArray(values)) fail(`${name} must be a list of seconds.`); return values.map((time) => number(time, name)); };
       const old = project.markers ?? [];
+      // A mark is a time, or a time with a name. One that stays where it was keeps its name.
+      const marks = (values) => {
+        const places = list(Array.isArray(values) ? values.map((mark) => mark?.time ?? mark) : values, 'times');
+        return places.map((time, index) => ({ time, name: values[index]?.name === undefined ? old.find((mark) => mark.name && Math.abs(mark.time - time) < 0.02)?.name : typeof values[index].name === 'string' ? values[index].name : fail('The name of a marker must be a text.') }));
+      };
       const { markers, ...rest } = project;
-      const next = cleanMarkers([...(times === undefined ? old.filter(({ beat }) => !beat) : list(times, 'times').map((time) => ({ time }))),
+      const next = cleanMarkers([...(times === undefined ? old.filter(({ beat }) => !beat) : marks(times)),
         ...(beats === undefined ? old.filter(({ beat }) => beat) : list(beats, 'beats').map((time) => ({ time, beat: true })))]);
       project = next.length ? { ...rest, markers: next } : rest;
       return [];

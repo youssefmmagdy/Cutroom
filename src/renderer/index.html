@@ -370,6 +370,17 @@
             <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input id="title-x" type="number" min="-100" max="200" step=".1" aria-label="Position X"></span><span class="number" data-unit="%"><b>Y</b><input id="title-y" type="number" min="-100" max="200" step=".1" aria-label="Position Y"></span><span class="key-nav" data-keys="x y" data-name="position"></span></div>
             <div class="setting-row"><span>Rotate</span><span class="number" data-unit="°"><input id="title-angle" type="number" min="-720" max="720" step="1" aria-label="Rotation"></span><span class="key-nav" data-keys="angle" data-name="rotation"></span></div>
           </details>
+          <details class="fold" data-fold="title-count" data-words>
+            <summary><span class="fold-name">Counting number</span></summary>
+            <label class="check-setting"><input id="title-count" type="checkbox"> Count to the number in this text</label>
+            <p class="layer-hint" id="title-count-hint">Write a number into the text first, such as 10,000 or 0:30. A 0 makes a countdown.</p>
+            <div id="title-count-fields">
+              <div class="setting-row" id="title-count-which-row"><label for="title-count-which">Which number</label><select id="title-count-which"></select></div>
+              <div class="setting-row"><label for="title-count-from">Starts at</label><span class="number"><input id="title-count-from" type="number" step="any"></span></div>
+              <div class="setting-row"><label for="title-count-pace">Pace</label><select id="title-count-pace"><option value="">Slower at the end</option><option value="even">Even, like a clock</option></select></div>
+              <div class="setting-row"><label for="title-count-time">Takes</label><span class="number" data-unit="s"><input id="title-count-time" type="number" min="0.1" max="36000" step="0.1" data-step="0.5"></span></div>
+            </div>
+          </details>
         </fieldset>
         <fieldset class="clip-settings title-settings" id="title-bubbles" aria-label="Bubble" hidden>
           <div class="plain-rows">
@@ -945,7 +956,7 @@
       <p class="dialog-note" id="export-name"></p>
       <div class="export-fields">
         <label>Made for <select id="export-preset"><option value="own">My own settings</option><option value="reels">Instagram Reels</option><option value="tiktok">TikTok</option><option value="shorts">YouTube Shorts</option><option value="youtube">YouTube</option></select></label>
-        <label>Format <select id="export-format"><option value="mp4">MP4 (H.264)</option><option value="hevc">MP4, smaller file (HEVC)</option><option value="wav">Sound only, WAV</option><option value="mp3">Sound only, MP3</option></select></label>
+        <label>Format <select id="export-format"><option value="mp4">MP4 (H.264)</option><option value="hevc">MP4, smaller file (HEVC)</option><option value="gif">GIF, without sound</option><option value="wav">Sound only, WAV</option><option value="mp3">Sound only, MP3</option></select></label>
         <label class="export-picture">Resolution <select id="export-size"><option value="source">Canvas</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
         <label class="export-picture">Frame rate <select id="export-fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
         <label class="export-picture">Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
@@ -956,6 +967,7 @@
       <label class="export-caption-toggle" title="One steady change of level, aimed at -14 LUFS"><input id="export-loudness" type="checkbox" checked> Set the loudness for social media</label>
       <p class="export-summary" id="export-summary" role="status"></p>
       <p class="export-note" id="export-note" hidden></p>
+      <p class="export-check" id="export-chapters" hidden><span></span><button type="button" class="text-button">Copy them</button></p>
       <p class="export-check" id="export-check" hidden><span></span><button type="button" class="text-button">Show me</button></p>
       <div class="dialog-actions">
         <button class="button secondary" type="button" id="export-cancel">Cancel</button>
@@ -996,6 +1008,14 @@
     <hr>
     <button type="button" role="menuitem" data-edit="delete" data-command="delete">Delete<kbd>Delete</kbd></button>
   </div>
+
+  <form class="popup marker-card" id="marker-card" hidden>
+    <label>Name of this marker <input id="marker-name" maxlength="100" dir="auto" placeholder="Such as: The first trick" autocomplete="off"></label>
+    <p>Markers with a name are the chapters of your video.</p>
+    <hr>
+    <button type="button" id="marker-chapters">Copy chapters for YouTube</button>
+    <button type="button" id="marker-remove">Remove this marker</button>
+  </form>
 
   <dialog id="shortcuts-dialog">
     <div class="dialog-heading"><span class="dialog-icon"><i data-icon="keyboard"></i></span><h2>Keyboard shortcuts</h2>

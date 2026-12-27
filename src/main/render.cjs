@@ -290,37 +290,48 @@ async function renderSound({ assets, format, fps = 30, range, loudnessTarget, de
 // The page's own encoder makes HEVC in few sizes, so FFmpeg turns a nearly perfect H.264 file into it, on the graphics chip where it can.
 const hevcEncoders = [['hevc_qsv', '-preset', 'medium'], ['hevc_nvenc', '-preset', 'p5'], ['hevc_amf', '-quality', 'quality'], ['libx265', '-preset', 'fast', '-x265-params', 'log-level=error']];
 
+// A GIF has 256 colors. First the ones this film needs most are found, then it is drawn with them.
+async function writeGif({ video, fps, staging, output, packing }) {
+  const palette = path.join(staging, 'palette.png');
+  const film = [...base, '-r', String(fps), '-f', 'h264', '-i', video];
+  const colors = '[0:v]scale=in_color_matrix=bt709:in_range=tv,format=bgra';
+  await run(ffmpeg, [...film, '-filter_complex', `${colors},palettegen`, '-update', '1', '-frames:v', '1', palette], { signal: packing.signal });
+  await run(ffmpeg, [...film, '-i', palette, '-filter_complex', `${colors}[film];[film][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle`,
+    '-loop', '0', '-progress', 'pipe:1', output], packing);
+}
+
 async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, loudnessTarget, destination, signal, advance, ...wanted }) {
   if (Object.hasOwn(soundFormats, format)) return renderSound({ ...wanted, assets, format, fps, range, loudnessTarget, destination, signal, advance });
   const project = await readyFaces(wanted, assets, signal);
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
-  const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.mp4`);
+  const gif = format === 'gif';
+  const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.${gif ? 'gif' : 'mp4'}`);
   const scene = sceneOf(project, assets, size, fps);
   const { width, height, frames } = scene;
   const { first, last } = frameRange(range, frames, fps);
   const length = (last - first) / fps;
   const hevc = format === 'hevc';
-  const bitrate = videoBitrate({ width, height, fps, quality, format });
-  const drawn = hevc ? 0.65 : 0.95;
+  const bitrate = gif ? Math.max(4e6, videoBitrate({ width, height, fps, quality: 'high' }) * 3) : videoBitrate({ width, height, fps, quality, format });
+  const drawn = hevc || gif ? 0.65 : 0.95;
   const video = path.join(staging, 'video.h264');
   const stop = new AbortController();
   const cancel = () => stop.abort();
   signal?.addEventListener('abort', cancel, { once: true });
   if (signal?.aborted) cancel();
   try {
-    const sound = soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length, loudnessTarget, signal: stop.signal });
+    const sound = gif ? Promise.resolve({}) : soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length, loudnessTarget, signal: stop.signal });
     const picture = inPage('renderVideo', { ...scene, output: video, fps, first, last, signal: stop.signal,
       bitrate: hevc ? Math.min(240e6, Math.max(bitrate * 3, width * height * fps * 0.5)) : bitrate,
       advance: (frame) => advance(Math.max(0, Math.min(1, (frame - first) / (last - first))) * drawn) });
     const [{ mixed, filters }] = await Promise.all([sound, picture].map((work) => work.catch((error) => { cancel(); throw error; })));
+    const packing = { signal, onOutput: progressReader((time) => advance(drawn + Math.min(1, time / length) * (0.99 - drawn))) };
+    if (gif) await writeGif({ video, fps, staging, output, packing });
     const pack = (encoding) => run(ffmpeg, [...base, '-fflags', '+genpts', '-r', String(fps), '-f', 'h264', '-i', video,
       ...(mixed ? ['-i', mixed] : silentAudio(length)), '-map', '0:v:0', '-map', '1:a:0', ...(mixed ? ['-af', filters.join(',')] : []),
       ...encoding, '-bsf:v', `${hevc ? 'hevc' : 'h264'}_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0`,
-      '-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', output], {
-      signal, onOutput: progressReader((time) => advance(drawn + Math.min(1, time / length) * (0.99 - drawn)))
-    });
-    if (!hevc) await pack(['-c:v', 'copy']);
-    else for (const [index, encoder] of hevcEncoders.entries()) {
+      '-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', output], packing);
+    if (format === 'mp4') await pack(['-c:v', 'copy']);
+    if (hevc) for (const [index, encoder] of hevcEncoders.entries()) {
       try {
         await pack(['-c:v', ...encoder, '-pix_fmt', encoder[0] === 'libx265' ? 'yuv420p' : 'nv12', '-b:v', String(bitrate), '-maxrate', String(bitrate * 2), '-bufsize', String(bitrate * 2), '-g', String(fps * 2), '-tag:v', 'hvc1']);
         break;

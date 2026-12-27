@@ -211,16 +211,23 @@ export function createTimeline(callbacks) {
   }
 
   function renderMarks() {
-    $('ruler-marks').replaceChildren(...state.markers.map(({ time, beat }) => {
+    $('ruler-marks').replaceChildren(...state.markers.flatMap(({ time, beat, name }, index) => {
       const flag = node('button', beat ? 'ruler-mark beat' : 'ruler-mark');
       flag.type = 'button';
       flag.tabIndex = -1;
       flag.style.left = `${xAt(time)}px`;
-      flag.title = beat ? 'Beat' : 'Marker. Double-click removes it';
+      flag.title = beat ? 'Beat. Double-click removes it' : `${name ? `${name}. ` : ''}Double-click for its name`;
       flag.addEventListener('pointerdown', (event) => event.stopPropagation());
       flag.addEventListener('click', () => callbacks.seek(clamp(time, 0, duration)));
-      flag.addEventListener('dblclick', () => callbacks.removeMarker(time));
-      return flag;
+      flag.addEventListener('dblclick', () => beat ? callbacks.removeMarker(time) : callbacks.openMarker(time, flag.getBoundingClientRect()));
+      if (!name) return [flag];
+      const label = node('span', 'ruler-name');
+      label.textContent = name;
+      label.dir = 'auto';
+      // As wide as there is room before the next name.
+      const next = state.markers.slice(index + 1).find((mark) => mark.name)?.time ?? Infinity;
+      Object.assign(label.style, { left: `${xAt(time) + 7}px`, maxWidth: `${Math.max(0, Math.min(150, (next - time) * pixels - 12))}px` });
+      return [flag, label];
     }));
   }
 

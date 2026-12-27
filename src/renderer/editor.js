@@ -42,6 +42,7 @@ import { clipLimit, cutTimes, rest } from './cuts.js';
 import { createTalkPanel } from './talk-panel.js';
 import { createCheckPanel } from './check-panel.js';
 import { createCutMenu } from './cut-menu.js';
+import { chaptersOf } from './chapters.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
@@ -200,7 +201,8 @@ const timeline = createTimeline({
   pairAt: (id, edge) => neighbours(project, id, edge)?.map(({ clip }) => clip.id),
   // Shows one moment of a clip while it is dragged.
   showFrame(id, value) { const entry = findEntry(id); if (entry?.track.kind === 'video') updatePreview(entry, value); },
-  removeMarker: (at) => setMarkers((project.markers ?? []).filter((mark) => mark.time !== at))
+  removeMarker: (at) => setMarkers((project.markers ?? []).filter((mark) => mark.time !== at)),
+  openMarker
 });
 
 const captionPanel = createCaptionPanel({
@@ -1987,7 +1989,42 @@ function toggleMarker() {
   const marks = project.markers ?? [];
   const near = marks.filter((mark) => Math.abs(mark.time - time) < 0.02);
   setMarkers(near.length ? marks.filter((mark) => !near.includes(mark)) : [...marks, { time }]);
+  if (!near.length && !marks.some(({ beat }) => !beat)) flash('Marker added. Double-click it to give it a name.');
 }
+
+// The small card where a marker gets its name. Leaving it keeps the name, Escape does not.
+let namedMarker;
+function openMarker(at, { left, bottom }) {
+  const mark = (project.markers ?? []).find((item) => item.time === at);
+  if (!mark) return;
+  closeMarker();
+  namedMarker = at;
+  const card = $('marker-card');
+  card.hidden = false;
+  card.style.left = `${clamp(left - 14, 8, innerWidth - card.offsetWidth - 8)}px`;
+  card.style.top = `${Math.min(bottom + 6, innerHeight - card.offsetHeight - 8)}px`;
+  $('marker-name').value = mark.name ?? '';
+  $('marker-name').select();
+}
+function closeMarker(keep = true) {
+  if (namedMarker === undefined) return;
+  const [at, name] = [namedMarker, $('marker-name').value.trim()];
+  namedMarker = undefined;
+  $('marker-card').hidden = true;
+  const marks = project.markers ?? [];
+  if (keep && marks.some((mark) => mark.time === at && (mark.name ?? '') !== name)) setMarkers(marks.map((mark) => mark.time === at ? { ...mark, name } : mark));
+}
+async function copyChapters() {
+  closeMarker();
+  const { list, text, problems } = chaptersOf(project.markers ?? [], total);
+  if (!list.length) return flash('Give your markers names first. Each name starts a chapter.', true);
+  try { await navigator.clipboard.writeText(text); } catch { return flash('The chapters could not be copied.', true); }
+  flash(`${list.length} ${list.length === 1 ? 'chapter' : 'chapters'} copied. Paste them into the description on YouTube.${problems.length ? ` But: ${problems.join(' ')}` : ''}`, problems.length > 0);
+}
+$('marker-card').addEventListener('submit', (event) => { event.preventDefault(); closeMarker(); });
+$('marker-card').addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Escape') closeMarker(false); });
+$('marker-chapters').addEventListener('click', copyChapters);
+$('marker-remove').addEventListener('click', () => { const at = namedMarker; closeMarker(false); setMarkers((project.markers ?? []).filter((mark) => mark.time !== at)); });
 
 // Beats belong to the music under them, so marking them again replaces the ones in the clip's place.
 async function markBeats() {
@@ -3495,6 +3532,7 @@ $('project-menu').addEventListener('keydown', (event) => {
 document.addEventListener('pointerdown', (event) => {
   if (!event.target.closest('.project-control')) projectMenu(false);
   if (!event.target.closest('#edit-menu')) closeEditMenu();
+  if (!event.target.closest('#marker-card')) closeMarker();
 });
 // The timeline does not take focus on click, so leave the text field here or Ctrl+C would still copy from it.
 $('timeline').addEventListener('pointerdown', () => {
