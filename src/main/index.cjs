@@ -47,7 +47,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -531,6 +531,16 @@ async function createProject(data = { name: 'Untitled', items: [], clips: [], au
   return setActiveProject(project, registry, file, projectVersion, content, time);
 }
 
+// A new project beside the open one.
+async function keepProject(data) {
+  const registry = new Map(assets);
+  const project = validatedProject(data, registry);
+  const file = managedPath();
+  await writeProject(project, file, registry, 0);
+  await remember(file, project.name, Date.now(), true);
+  return { project: recent.find((entry) => samePath(entry.file, file)).id, name: project.name };
+}
+
 async function saveProject(projectData, token, saveAs, position) {
   const active = projectSession;
   if (!active || active.token !== token) throw new Error('This project is no longer open.');
@@ -935,7 +945,7 @@ function connectClaude() {
     const project = validatedProject((await ask('project', {})).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, speechOf, wordsOf, wavesOf: (asset) => media.waveform(asset, cache), recentProjects: listRecent,
+  const call = createActions({ speak: speakText, voices, ask, keepProject, brand: { read: () => brand().read(), logo: brandLogo }, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, speechOf, wordsOf, wavesOf: (asset) => media.waveform(asset, cache), recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
     transcribe: (project, language, advance, controller) => captionTimeline(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {

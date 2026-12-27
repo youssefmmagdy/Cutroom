@@ -122,6 +122,12 @@ test('texts are long enough on screen, large enough and beside the buttons of th
   const list = look(project);
   for (const name of ['fast', 'long', 'hurried']) assert.equal(only(list, name).places.length, 1, name);
   assert.ok(fixed(project, 'fast').captions[0].end > 2.5);
+
+  // Captions of two or three words follow the voice: only a voice that is too fast for all of them counts.
+  const words = 'This is a fast voice but every single word can be read along with it'.split(' ');
+  const few = (seconds) => Array.from({ length: 5 }, (_, index) => { const text = words.slice(index * 3, index * 3 + 3).join(' '); return cue(text, index * seconds, index * seconds + seconds, { words: [{ from: 0, to: text.length, start: 0, end: seconds }] }); });
+  assert.ok(!ids(look({ ...good(), captions: few(0.65) })).includes('fast'));
+  assert.ok(ids(look({ ...good(), captions: few(0.4) })).includes('fast'));
   assert.ok(fixed(project, 'long').captions.length > 3);
   const [, stays] = fixed(project, 'hurried').tracks[0].clips;
   assert.ok(stays.out > 1.6);

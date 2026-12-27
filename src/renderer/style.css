@@ -832,6 +832,17 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 #chat-ideas p { margin-bottom: 3px; color: var(--muted); }
 #chat-ideas button { padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; text-align: left; }
 #chat-ideas button:hover { background: var(--hover); }
+#chat-skills { flex: 1; min-height: 0; overflow: auto; padding: 4px 9px 13px; }
+#chat-skills h3 { margin: 11px 4px 3px; color: var(--muted); font-size: 11px; font-weight: 600; }
+#chat-skills p { margin: 3px 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.chat-skill { display: flex; align-items: center; border-radius: 7px; }
+.chat-skill:hover, .chat-skill:focus-within { background: var(--hover); }
+.chat-skill > button:first-child { flex: 1; min-width: 0; padding: 6px 9px; text-align: left; line-height: 1.4; }
+.chat-skill strong { display: block; font-size: 13px; font-weight: 600; }
+.chat-skill span { display: block; color: var(--muted); font-size: 12px; }
+.chat-skill.is-own strong { overflow: hidden; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.chat-skill .icon-button { flex: none; width: 26px; height: 26px; margin-right: 4px; }
+#chat-keep-skill { margin: 7px 4px 0; }
 .chat-you { align-self: flex-end; max-width: 90%; padding: 7px 11px; border-radius: 9px; background: #333b2a; white-space: pre-wrap; }
 .chat-claude, .chat-note { display: grid; gap: 7px; }
 .chat-claude :is(ul, ol), .chat-note :is(ul, ol) { margin: 0; padding-inline-start: 19px; }
@@ -858,6 +869,7 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 #chat-form:focus-within { border-color: #6c7b56; }
 #chat-text { display: block; width: 100%; min-height: 44px; padding: 9px 11px 3px; border: 0; outline: 0; background: none; color: var(--text); font: inherit; line-height: 1.45; resize: none; }
 #chat-form > div { display: flex; align-items: center; gap: 7px; padding: 3px 5px 5px 7px; }
+#chat-skills-toggle { flex: none; align-self: center; padding: 3px 4px; }
 #chat-model { max-width: 125px; height: 25px; border: 0; background: none; color: var(--muted); font-size: 11px; }
 #chat-model option { background: var(--surface); color: var(--text); }
 #chat-cost { flex: 1; min-width: 0; color: var(--muted); font-size: 11px; text-align: right; }

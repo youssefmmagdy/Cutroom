@@ -38,11 +38,13 @@ import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTempla
 import { createEditingLibrary } from './editing-library.js';
 import { MoveProblem, addMove, moves, shapesOf, soundsIn } from './moves.js';
 import { createSoundMaker } from './sound-maker.js';
-import { clipLimit, cutTimes, rest } from './cuts.js';
+import { clipLimit, cutTimes } from './cuts.js';
+import { talkers } from './transcript.js';
 import { createTalkPanel } from './talk-panel.js';
 import { createCheckPanel } from './check-panel.js';
 import { createCutMenu } from './cut-menu.js';
 import { chaptersOf } from './chapters.js';
+import { partOf, shortOf } from './shorts.js';
 import { createBrandPanel } from './brand-panel.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
@@ -266,11 +268,10 @@ function cutOut(pieces, through) {
   return result.locked;
 }
 
-// A part of this video as a project of its own. This project stays as it is.
-function openAsVideo({ start, end }, through, name) {
-  const free = { ...project, tracks: project.tracks.map((track) => ({ ...track, locked: false })) };
-  const { next } = cutTimes(free, assets, rest([{ start, end }], total), { rate: rate(), through });
-  return projectAction('part', { ...next, name: name.slice(0, 100) });
+// A part of this video as a project of its own. This project stays as it is. `transcripts` are only there for a short.
+function openAsVideo(range, through, name, transcripts) {
+  const options = { rate: rate(), through, name };
+  return projectAction('part', transcripts ? shortOf(project, assets, range, { ...options, transcripts }) : partOf(project, assets, range, options));
 }
 
 // Which file of the project a library sound became.
@@ -3404,13 +3405,13 @@ const claudeRequests = {
     return { revision, playhead: cleanTime(aiReplay.home ?? time), selected_by_user: [...selectedClips, ...selectedCaptions],
       ...(changes.length && { user_changes_since_your_last_read: changes }), project: describeProject(project, assets, { from, to }) };
   },
-  async edit({ revision: expected, summary, edits, assets: extra }) {
+  async edit({ revision: expected, summary, edits, assets: extra, heard, words }) {
     await handsFree();
     claudeCanWork(true);
     sameRevision(expected);
     addAssets(extra);
     const before = project;
-    const { project: next, created } = applyEdits(project, assets, edits);
+    const { project: next, created } = applyEdits(project, assets, edits, { transcripts: new Map(heard), words });
     const checked = await bridge.claude('check', next);
     if (project !== before || navigating) throw new Error('Nothing was changed: the user edited the project at the same moment. Call get_project and try again.');
     commit(checked, selected, time, selectedClips, selectedCaptions);
@@ -3447,6 +3448,20 @@ const claudeRequests = {
     for (const { id } of extra) loadArt(assets.get(id));
     return { revision };
   },
+  // Parts of this video as new projects. The main process keeps them, and this one does not change.
+  async shorts({ revision: expected, parts, look, tall, assets: extra, heard }) {
+    claudeCanWork();
+    sameRevision(expected);
+    addAssets(extra);
+    const through = new Set(talkers(allEntries, assets).map(({ clip }) => clip.id));
+    const transcripts = new Map(heard);
+    return { projects: parts.map(({ from, to, name, edits }, index) => {
+      const short = shortOf(project, assets, { start: from, end: to }, { rate: rate(), through, name, look, tall, transcripts });
+      try { return edits?.length ? applyEdits(short, assets, edits, { transcripts }).project : short; }
+      catch (error) { throw new Error(`Part ${index + 1}: ${error.message}`); }
+    }) };
+  },
+  note({ text }) { claudePanel.log(text); flash(text); return {}; },
   ready() { claudeCanWork(true); return {}; },
   project() { claudeCanWork(); return { project }; },
   async open({ id, name }) {

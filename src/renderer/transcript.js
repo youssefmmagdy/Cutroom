@@ -70,6 +70,28 @@ export function rewordCaption(cue, text) {
   return { ...rest, text, ...(timed.length && { words: timed }) };
 }
 
+// A caption that somebody typed gets the times of the words that are heard while it is shown. When it says something else, such
+// as a translation, it stays without.
+export function timedCaption(cue, heard) {
+  const plain = placesOf(cue.text).map(({ from, to }) => plainWord(cue.text.slice(from, to)));
+  for (const room of [0.05, 0.4]) {
+    const near = heard.filter(({ start, end }) => { const middle = (start + end) / 2; return middle > cue.start - room && middle < cue.end + room; });
+    const said = new Set(near.map(({ text }) => plainWord(text)));
+    if (!plain.length || plain.filter((word) => said.has(word)).length < plain.length * 0.6) continue;
+    let text = '';
+    const words = near.map((word) => {
+      if (text) text += ' ';
+      const from = text.length;
+      text += word.text;
+      return { from, to: text.length, start: word.start - cue.start, end: word.end - cue.start };
+    });
+    const length = cue.end - cue.start;
+    const timed = (rewordCaption({ ...cue, text, words }, cue.text).words ?? []).map(({ from, to, start, end }) => ({ from, to, start: roundTime(clamp(start, 0, length)), end: roundTime(clamp(end, 0, length)) })).filter(({ start, end }) => end > start);
+    if (timed.length) return { ...cue, words: timed };
+  }
+  return cue;
+}
+
 // The words of captions that were made from one or more files. `parts` says which stretch of the sound came from which file.
 export function wordsOfParts(captions, parts) {
   const words = new Map(parts.map(({ id }) => [id, []]));
@@ -90,6 +112,16 @@ export function wordsOfParts(captions, parts) {
 // Voice-overs and spoken texts that were made in Cutroom.
 export const spokenFile = /^(voice-over|speech|recording)\b/i;
 export const audible = (entries, assets) => entries.filter(({ clip, track }) => !track.muted && !clip.muted && !isFrozen(clip) && (clip.volume > 0 || clip.keys?.volume) && assets.get(clip.assetId)?.hasAudio && !assets.get(clip.assetId).missing);
+
+// Videos talk, and so does a voice that was recorded here. Other sound files are music, unless there is nothing else.
+const speaker = ({ kind, name }) => kind === 'video' || spokenFile.test(name ?? '');
+export const talks = (asset, list) => speaker(asset) || !list.some(speaker);
+export function talkers(entries, assets) {
+  const assetOf = ({ clip }) => assets.get(clip.assetId);
+  const heard = audible(entries, assets).filter((entry) => !assetOf(entry).soundKey && !entry.clip.assetId.startsWith('sound-'));
+  const list = heard.map(assetOf);
+  return heard.filter((entry) => talks(assetOf(entry), list));
+}
 
 // The words that are heard on the timeline, in order. `clip` and `index` say which word of which item it is.
 export function timelineWords(entries, transcripts) {

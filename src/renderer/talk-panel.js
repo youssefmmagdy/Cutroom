@@ -2,7 +2,7 @@
 // before a person presses Cut.
 import { joined, pausesIn } from './cuts.js';
 import { speechOnTimeline } from './sound-mix.js';
-import { audible, fillersIn, groupsOf, loudnessOf, paragraphs, pieceAround, repeatsIn, spokenFile, textOf, timelineWords, unheard, wordless } from './transcript.js';
+import { audible, fillersIn, groupsOf, loudnessOf, paragraphs, pieceAround, repeatsIn, talks as talksUsually, textOf, timelineWords, unheard, wordless } from './transcript.js';
 
 const $ = (id) => document.getElementById(id);
 const settingsKey = 'talk-settings';
@@ -48,8 +48,7 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     const { allEntries, assets } = now();
     return [...new Set(audible(allEntries, assets).map(({ clip }) => clip.assetId))].map((id) => assets.get(id)).filter(({ id, soundKey }) => !soundKey && !id.startsWith('sound-'));
   };
-  // Videos talk, and so does a voice that was recorded here. Other sound files are music, unless there is nothing else.
-  const talking = (asset, list) => talks.get(asset.id) ?? (asset.kind === 'video' || spokenFile.test(asset.name) || !list.some(({ kind, name }) => kind === 'video' || spokenFile.test(name)));
+  const talking = (asset, list) => talks.get(asset.id) ?? talksUsually(asset, list);
 
   const nameOf = (token) => `${token.clip}:${token.sound ? `s${Math.round(token.at * 100)}` : token.index}`;
 
@@ -179,7 +178,7 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     $('talk-search').hidden = !tokens.length;
     $('talk-none').hidden = Boolean(parts.length || tokens.length || !files.length || !total || !allEntries.length);
     const text = JSON.stringify([tokens.map(({ name, start }) => [name, Math.round(start * 100)]), pauses.map(({ name, quiet }) => [name, quiet])]);
-    if (text !== signature) { signature = text; paintFound(); paintText(); }
+    if (text !== signature) { signature = text; paintFound(); keepSelection(paintText); }
     paintMarks();
     search();
     showTime();
@@ -269,6 +268,16 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     return first === undefined ? undefined : { first, last };
   }
 
+  // Words that somebody selected stay selected when the text is written again.
+  function keepSelection(work) {
+    const chosen = open && selection();
+    const names = chosen && [chosen.first, chosen.last].map((index) => page.querySelector(`[data-at="${index}"]`).dataset.name);
+    work();
+    const [first, last] = names ? names.map((name) => spans.get(name)) : [];
+    if (first && last) getSelection().setBaseAndExtent(first.firstChild, 0, last.firstChild, last.textContent.length);
+    paintSelection();
+  }
+
   function paintSelection() {
     const chosen = open && selection();
     $('talk-chosen').hidden = !chosen;
@@ -301,10 +310,12 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
       const [start, end] = [Math.max(0, tokens[first].start - 0.12), Math.min(duration, tokens[last].end + 0.2)];
       run([{ start: 0, end: start }, { start: end, end: duration }], `Kept ${inSeconds(end - start)}. Ctrl+Z brings the rest back.`);
     },
-    video({ first, last }) {
+    video({ first, last }, words) {
       const said = tokens.slice(first, last + 1).filter(({ sound }) => !sound);
-      makeVideo({ start: Math.max(0, tokens[first].start - 0.12), end: Math.min(now().total, tokens[last].end + 0.3) }, through(), textOf(said, 0, 7).replace(/[\s,;:.،؛]+$/u, '') || 'New video');
+      makeVideo({ start: Math.max(0, tokens[first].start - 0.12), end: Math.min(now().total, tokens[last].end + 0.3) }, through(), textOf(said, 0, 7).replace(/[\s,;:.،؛]+$/u, '') || 'New video', words);
     },
+    // Upright and with captions from the words that were heard.
+    short(range) { chosenActions.video(range, transcripts); },
     copy({ first, last }) {
       navigator.clipboard.writeText(tokens.slice(first, last + 1).filter(({ sound }) => !sound).map(({ text }) => text).join(' ')).then(() => flash('Copied the text.'), () => flash('The text could not be copied.', true));
     }

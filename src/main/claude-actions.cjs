@@ -11,8 +11,14 @@ const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, projectRate, workCl
 const { sounds } = require('../renderer/sound-library.js');
 const { shapesIn, videoTemplates } = require('../renderer/templates.js');
 const { shapesOf, soundsIn } = require('../renderer/moves.js');
+const { captionLooks } = require('../renderer/caption-looks.js');
+const { soundShift } = require('../renderer/cut-tools.js');
+const { talkers, unheard, wordsOfCue } = require('../renderer/transcript.js');
+const { spareTime } = require('./spare-time.cjs');
 
 const round = (value) => Number(value.toFixed(3));
+// With more words than this, their times are only told for a part of the video.
+const timedWords = 900;
 const exists = (file) => fs.access(file).then(() => true, () => false);
 // Waits for the work, but not longer than this. The timer ends with the work.
 async function within(work, ms, late) {
@@ -35,7 +41,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, speechOf, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, speechOf, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, keepProject, brand, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -115,30 +121,104 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     });
   }
 
+  // Two recordings of one moment are compared by their sound. The answer says how much later that moment comes in the first one.
+  async function shiftBetween(ids) {
+    const { project: current, assets } = await project();
+    const clips = current.tracks.flatMap((track) => track.clips);
+    const files = ids.map((id) => assets.get(clips.find((clip) => clip.id === id)?.assetId) ?? (() => { throw new Error(`There is no video or sound with id "${id}" on the timeline.`); })());
+    for (const { name, hasAudio, missing } of files) if (!hasAudio || missing) throw new Error(`${name} has no sound to compare.`);
+    const waves = [];
+    for (const file of files) waves.push(await wavesOf(file));
+    const { shift, sure } = soundShift(...waves);
+    if (sure < 0.5) throw new Error('No common sound was found in these two. They need to be recordings of the same moment.');
+    return shift;
+  }
+
+  // What the window needs before it can make some edits: sounds and drawings of the library, sounds that the user keeps for all
+  // projects, the brand kit, and how far apart two recordings are.
+  async function prepared(edits) {
+    const list = Array.isArray(edits) ? edits : [];
+    const [keys, drawn, extra] = [new Set(), new Set(), new Map()];
+    for (const edit of list) {
+      if (edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')) keys.add(edit.sound);
+      if (edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')) drawn.add(edit.asset.slice(6));
+      if (edit?.do === 'add_text_template') for (const key of shapesIn(edit.template)) drawn.add(key);
+      if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const name of [videoTemplates[edit.template].open, videoTemplates[edit.template].close]) for (const key of shapesIn(name)) drawn.add(key);
+      if (edit?.do === 'add_move') { for (const key of soundsIn(edit.move)) keys.add(key); for (const key of shapesOf(edit.move)) drawn.add(key); }
+    }
+    for (const asset of await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)])) extra.set(asset.id, asset);
+    const ready = [];
+    for (const edit of list) {
+      if (edit?.do === 'add_sound' && String(edit.sound).startsWith('mine-')) {
+        const asset = await soundAsset(edit.sound);
+        extra.set(asset.id, asset);
+        ready.push({ ...edit, sound: asset.id });
+      } else if (edit?.do === 'add_logo') {
+        const { corner, size, opacity, logo } = await brand.read();
+        if (edit.asset === undefined && !logo) throw new Error('There is no logo in the brand kit. The user can add one under Text, Brand kit, or you can give a picture as asset.');
+        const asset = edit.asset === undefined ? await brand.logo() : assetOf(edit.asset);
+        extra.set(asset.id, asset);
+        ready.push({ corner, size, opacity: opacity / 100, ...edit, asset: asset.id });
+      } else if (edit?.do === 'use_brand') {
+        const { font, colors } = await brand.read();
+        ready.push({ font, colors, ...edit });
+      } else if (edit?.do === 'line_up') ready.push({ ...edit, shift: await shiftBetween([edit.to, edit.id]) });
+      else ready.push(edit);
+    }
+    return { edits: Array.isArray(edits) ? ready : edits, assets: [...extra.values()] };
+  }
+
+  // What was heard so far: the words of each file, or those of all sounds together when only the mix was heard.
+  let mix;
+  let spoken = 'auto';
+  const printOf = (entries) => JSON.stringify(entries.map(({ clip: { assetId, in: from, out, volume, muted, speed, curve }, track, start }) => [assetId, from, out, volume, muted, speed, curve, track.muted, start]));
+  async function heardWords() {
+    const { project: current, assets } = await project();
+    const { entries } = evaluate(current);
+    const talking = talkers(entries, assets);
+    const heard = [];
+    for (const id of new Set(talking.map(({ clip }) => clip.assetId))) { const words = await wordsOf(id, spoken) ?? await wordsOf(id, 'auto'); if (words) heard.push([id, words]); }
+    const all = talking.length && !unheard(talking, new Map(heard), assets).length;
+    return { heard, ...(!all && mix?.print === printOf(entries) && { words: mix.words }) };
+  }
+
   const actions = {
     async get_project({ from, to }) {
       const answer = await ask('read', { from, to });
       for (const item of answer.project.media) item.file = media().get(item.asset)?.file;
       const own = await ownSounds();
-      return own.length ? { ...answer, your_sounds: own.slice(0, 200).map(({ key, name, duration, halal }) => ({ sound: `mine-${key}`, name, duration: round(duration), ...(halal && { halal: true }) })) } : answer;
+      const { colors, font, logo } = await brand.read();
+      return { ...answer, ...(own.length && { your_sounds: own.slice(0, 200).map(({ key, name, duration, halal }) => ({ sound: `mine-${key}`, name, duration: round(duration), ...(halal && { halal: true }) })) }),
+        ...((colors.length || font || logo) && { brand_kit: { ...(colors.length && { colors }), ...(font && { font }), logo: Boolean(logo) } }) };
     },
     async edit_project({ revision, summary, edits }) {
       if (typeof summary !== 'string' || !summary.trim()) throw new Error('Say in summary what you are doing.');
-      const keys = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')).map((edit) => edit.sound));
-      const drawn = new Set((Array.isArray(edits) ? edits : []).filter((edit) => edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')).map((edit) => edit.asset.slice(6)));
-      for (const edit of Array.isArray(edits) ? edits : []) {
-        const { open, close } = edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '') ? videoTemplates[edit.template] : {};
-        for (const name of [open, close, ...(edit?.do === 'add_text_template' ? [edit.template] : [])]) for (const key of shapesIn(name)) drawn.add(key);
+      const captions = Array.isArray(edits) && edits.some((edit) => ['add_captions', 'caption_speech'].includes(edit?.do) || edit?.do === 'change' && (edit.end ?? edit.start) !== undefined);
+      return ask('edit', { revision, summary: summary.trim().slice(0, 200), ...await prepared(edits), ...(captions && await heardWords()) });
+    },
+    // Parts of a long video become projects of their own. The open one stays as it is.
+    async make_shorts({ revision, parts, captions, shape = 'upright' }) {
+      if (!Array.isArray(parts) || !parts.length || parts.length > 20) throw new Error('parts must be a list of 1 to 20 parts.');
+      if (captions !== undefined && !['keep', 'none'].includes(captions) && !Object.hasOwn(captionLooks, captions)) throw new Error(`captions must be one of ${[...Object.keys(captionLooks), 'keep', 'none'].join(', ')}.`);
+      const { duration } = evaluate((await project()).project);
+      const wanted = [];
+      const extra = [];
+      for (const [index, { from, to, name, edits }] of parts.entries()) {
+        const where = `Part ${index + 1}`;
+        finite(from, `${where}: from`, 0, duration);
+        finite(to, `${where}: to`, 0, round(duration) + 0.05);
+        if (to - from < 2) throw new Error(`${where} is shorter than two seconds.`);
+        if (typeof name !== 'string' || !name.trim()) throw new Error(`${where} needs a name.`);
+        const made = edits === undefined ? { assets: [] } : await prepared(edits);
+        extra.push(...made.assets);
+        wanted.push({ from, to: Math.min(to, duration), name: name.trim().slice(0, 100), edits: made.edits });
       }
-      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_move') {
-        for (const key of soundsIn(edit.move)) keys.add(key);
-        for (const key of shapesOf(edit.move)) drawn.add(key);
-      }
-      const known = await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)]);
-      // A sound the user keeps for all projects becomes a file of this one first.
-      const own = new Map();
-      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_sound' && String(edit.sound).startsWith('mine-') && !own.has(edit.sound)) own.set(edit.sound, await soundAsset(edit.sound));
-      return ask('edit', { revision, summary: summary.trim().slice(0, 200), edits: own.size ? edits.map((edit) => own.has(edit?.sound) ? { ...edit, sound: own.get(edit.sound).id } : edit) : edits, assets: [...known, ...own.values()] });
+      const { heard } = await heardWords();
+      const { projects } = await ask('shorts', { revision, parts: wanted, look: captions, tall: shape === 'upright', assets: extra, heard });
+      const made = [];
+      for (const short of projects) made.push({ ...await keepProject(short), duration: round(evaluate(short).duration), captions: short.captions.length });
+      await ask('note', { text: `Made ${made.length === 1 ? 'a new video' : `${made.length} new videos`}: ${made.map(({ name }) => name).join(', ')}. ${made.length === 1 ? 'It is' : 'They are'} under Projects.` });
+      return { made, next: `Each one is a project of its own now, under Projects. The long video is still open and did not change.${captions !== 'none' && made.some(({ captions: count }) => !count) ? ' The ones without captions have none because nobody listened to this video yet: call transcribe first.' : ''}` };
     },
     reverse_clip: ({ id, revision }) => rework(id, revision, (work) => ({ ...work, reverse: !work.reverse }), 'Play a clip backwards or forwards'),
     improve_clip: ({ id, revision, stabilize, reduce_noise: noise, reduce_flicker: flicker, smooth_slow_motion: smooth, remove_background: person }) => rework(id, revision,
@@ -234,12 +314,23 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
         speech: speech.filter(([start, end]) => inside(start, end)).sort((a, b) => a[0] - b[0]),
         cuts: [...new Set(cuts)].filter((time) => time > 0 && inside(time)).sort((a, b) => a - b) };
     },
-    transcribe({ language = 'auto' }) {
+    transcribe({ language = 'auto', from = 0, to = 1e6 }) {
       return begin('transcript', async (advance, controller) => {
-        const { project: current } = await project();
+        const { project: current, assets } = await project();
         const lines = await transcribe(current, language, advance, controller);
-        return { note: 'A rough machine transcript. Check the wording with the user before using it.', lines: lines.map(({ start, end, text, words = [] }) =>
-          ({ start: round(start), end: round(end), text, words: words.map((word) => [text.slice(word.from, word.to), round(start + word.start), round(start + word.end)]) })) };
+        const [runs, waves] = [new Map(), new Map()];
+        for (const { clip: { assetId } } of talkers(evaluate(current).entries, assets)) if (!runs.has(assetId)) {
+          runs.set(assetId, await speechOf(assets.get(assetId)));
+          waves.set(assetId, await wavesOf(assets.get(assetId)));
+        }
+        spoken = language;
+        const words = lines.flatMap(wordsOfCue);
+        mix = { print: printOf(evaluate(current).entries), words };
+        const spare = spareTime(current, assets, words, { runs, peaksOf: (id) => waves.get(id) });
+        const shown = lines.filter((line) => line.end > from && line.start < to);
+        const timed = shown.reduce((sum, line) => sum + (line.words?.length ?? 0), 0) <= timedWords;
+        return { note: `A rough machine transcript. Check the wording with the user before using it. For captions use caption_speech, which keeps the time of every word, and correct them with change.${timed ? '' : ' This is a long one, so words have no times here: ask again with from and to for the part you need.'}`, ...(Object.keys(spare).length && { could_be_cut: { ...spare, note: 'Pieces of the timeline for cut_out, only when the user asks for a tighter video. long_silences may be scenes without words, so look at them first. maybe_empty_words often matter.' } }), lines: shown.map(({ start, end, text, words: said = [] }) =>
+          ({ start: round(start), end: round(end), text, ...(timed && { words: said.map((word) => [text.slice(word.from, word.to), round(start + word.start), round(start + word.end)]) }) })) };
       });
     },
     async import_media({ files }) {

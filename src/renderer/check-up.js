@@ -1,6 +1,6 @@
 // Looks over a finished timeline the way an editor does before an export: what is broken, and what usually works better.
 // Nothing here changes a project by itself. A finding can carry a `fix` that is safe to make with one click.
-import { inRhythm } from './caption-rhythm.js';
+import { inRhythm, rhythms } from './caption-rhythm.js';
 import { isSticker, normalizeCaptionAppearance, projectCaptionAppearance, textArea } from './caption-styles.js';
 import { joined, rest } from './cuts.js';
 import { clipAt } from './keyframes.js';
@@ -184,7 +184,21 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
     { name: 'Let it fade out', clips: Object.fromEntries(chopped.map(({ clip }) => [clip.id, clipFades({ ...clip, fadeOut: roundTime(Math.min(1.5, clipLength(clip) / 3)) })])) });
 
   // Text.
-  const rushed = captions.map((cue, index) => ({ cue, next: captions[index + 1]?.start ?? duration, needed: lettersIn(cue.text) / 17 })).filter(({ cue }) => wordsIn(cue.text) >= 3 && lettersIn(cue.text) / (cue.end - cue.start) > fastest);
+  // Captions of a few words follow the voice and are read like one line, so they count together with their neighbours.
+  const few = (cue) => cue && wordsIn(cue.text) <= rhythms.few.words;
+  const speedOf = (cue, index) => {
+    if (!few(cue)) return lettersIn(cue.text) / (cue.end - cue.start);
+    let [first, last] = [index, index];
+    while (captions[last].end - captions[first].start < 2.5) {
+      if (few(captions[last + 1]) && captions[last + 1].start - captions[last].end < 0.3) last++;
+      else if (few(captions[first - 1]) && captions[first].start - captions[first - 1].end < 0.3) first--;
+      else break;
+    }
+    const letters = captions.slice(first, last + 1).reduce((sum, { text }) => sum + lettersIn(text) + 1, -1);
+    // Words that light up while they are said are heard and read at once.
+    return letters / (captions[last].end - captions[first].start) * (last > first && cue.words ? fastest / 24 : 1);
+  };
+  const rushed = captions.map((cue, index) => ({ cue, next: captions[index + 1]?.start ?? duration, needed: lettersIn(cue.text) / 17, speed: speedOf(cue, index) })).filter(({ cue, speed }) => wordsIn(cue.text) >= 3 && speed > fastest);
   const roomy = rushed.filter(({ cue, next, needed }) => Math.min(next, cue.start + needed) - cue.end > 0.1);
   if (rushed.length) problem('fast', rushed.length === 1 ? 'One caption is gone before it can be read' : `${rushed.length} captions are gone before they can be read`, `They have more than ${fastest} letters a second. Shorten the words, or let them stay longer.`, rushed.map(({ cue }) => ({ time: cue.start, caption: cue.id })),
     roomy.length ? { name: `Give ${roomy.length === rushed.length ? 'them' : `${roomy.length} of them`} more time`, captions: Object.fromEntries(roomy.map(({ cue, next, needed }) => [cue.id, { end: roundTime(Math.min(next, cue.start + needed)) }])) } : undefined);

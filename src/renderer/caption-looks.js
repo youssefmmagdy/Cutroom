@@ -31,11 +31,17 @@ const placeOf = ({ low }, aspect) => aspect < 0.9 ? { x: 50, y: low ? 78 : 70, a
 // Tall videos are watched on small screens, so their letters are larger there.
 const sizeOf = ({ look, tall = 1.12 }, aspect) => Math.round(look.layout.scale * (aspect < 0.9 ? tall : 1));
 
+const places = (aspect) => [true, false].map((low) => placeOf({ low }, aspect));
+const stands = (layout) => ({ x, y, alignment }) => layout.x === x && layout.y === y && layout.alignment === alignment;
+
+// Where captions go when a video gets another shape. Those that somebody moved keep their place.
+export const usualPlace = (layout, aspect) => [defaultCaptionLayout, ...places(0.5), ...places(2)].some(stands(layout)) ? { ...layout, ...placeOf({}, aspect) } : layout;
+
 // The look as it is used in a video of this shape. Captions that somebody moved keep their place, and key words stay chosen.
 export function captionLook(id, aspect, now = {}) {
   const wanted = captionLooks[id];
   const { layout = defaultCaptionLayout, keywords } = now;
-  const usual = [defaultCaptionLayout, placeOf(wanted, aspect), ...[true, false].map((low) => placeOf({ low }, aspect))].some(({ x, y, alignment }) => layout.x === x && layout.y === y && layout.alignment === alignment);
+  const usual = [defaultCaptionLayout, ...places(0.5), ...places(2)].some(stands(layout));
   return normalizeCaptionAppearance({ ...wanted.look, keywords, layout: { ...(usual ? placeOf(wanted, aspect) : { x: layout.x, y: layout.y, alignment: layout.alignment }), scale: sizeOf(wanted, aspect) } });
 }
 

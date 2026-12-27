@@ -210,6 +210,7 @@
                 <button type="button" class="button secondary" id="talk-mark" title="Marks these words, to cut all marked pieces at once">Mark</button>
                 <button type="button" class="button secondary" data-talk="keep" title="Cuts everything before and after these words">Keep only this</button>
                 <button type="button" class="button secondary" data-talk="video" title="Opens these words as a project of their own. This one stays as it is">New video</button>
+                <button type="button" class="button secondary" data-talk="short" title="Opens these words as a video for phones: upright, filling the screen, with word captions. This one stays as it is">Short 9:16</button>
                 <button type="button" class="button secondary" data-talk="copy">Copy text</button>
               </div>
               <div class="talk-bar" id="talk-foot" hidden>
@@ -865,11 +866,14 @@
       <div id="chat-ideas"><p>What should we do?</p>
         <button type="button">Look at my video and suggest edits</button>
         <button type="button">Write captions from what is said</button>
-        <button type="button">Add zooms and sounds at the best moments</button></div>
+        <button type="button">Add zooms and sounds at the best moments</button>
+        <button type="button" data-skills>More: ready requests in the style of known editors</button></div>
     </div>
+    <div id="chat-skills" role="group" aria-label="Ready requests" hidden></div>
     <form id="chat-form" hidden>
       <textarea id="chat-text" rows="2" dir="auto" placeholder="Ask for an edit" aria-label="Your message"></textarea>
-      <div><select id="chat-model" aria-label="Model"></select><span id="chat-cost"></span>
+      <div><button class="chat-link" id="chat-skills-toggle" type="button" data-skills aria-expanded="false" aria-controls="chat-skills" title="Ready requests, and the ones you save">Skills</button>
+        <select id="chat-model" aria-label="Model"></select><span id="chat-cost"></span>
         <button class="icon-button" id="chat-send" title="Send (Enter)" aria-label="Send"><i data-icon="arrow-up"></i></button>
         <button class="icon-button" id="chat-stop" type="button" title="Stop" aria-label="Stop" hidden><i data-icon="x"></i></button></div>
     </form>

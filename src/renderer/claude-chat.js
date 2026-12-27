@@ -1,5 +1,6 @@
 import { icon } from './icons.js';
 import { working } from './claude-panel.js';
+import { dropSkill, keepSkill, ownSkills, skillGroups, skills } from './skills.js';
 
 const $ = (id) => document.getElementById(id);
 const modelNames = { 'claude-opus-5-6': 'Opus 5.6, best', 'claude-sonnet-5-6': 'Sonnet 5.6, half the price',
@@ -109,7 +110,9 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     const hasKey = working.length > 0;
     const form = Boolean(state) && (!hasKey || adding);
     $('chat-setup').hidden = !form;
-    log.hidden = $('chat-form').hidden = !hasKey || form;
+    if (!hasKey || form) showSkills(false);
+    log.hidden = !hasKey || form || !$('chat-skills').hidden;
+    $('chat-form').hidden = !hasKey || form;
     if (form) paintSetup(hasKey);
     $('chat-new').disabled = !log.querySelector('.chat-you');
     $('chat-settings').hidden = !hasKey;
@@ -122,6 +125,56 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     $('chat-send').disabled = !box.value.trim();
     box.style.height = 'auto';
     box.style.height = `${Math.min(150, box.scrollHeight + 2)}px`;
+  }
+
+  // The list of ready requests takes the place of the conversation while somebody chooses.
+  function showSkills(open) {
+    const list = $('chat-skills');
+    if (list.hidden === !open) return;
+    list.hidden = !open;
+    $('chat-skills-toggle').setAttribute('aria-expanded', String(open));
+    if (open) { paintSkills(); list.scrollTop = 0; }
+  }
+
+  function skillRow(name, detail, text, own) {
+    const row = make('div', own ? 'chat-skill is-own' : 'chat-skill');
+    const button = make('button');
+    button.type = 'button';
+    button.append(make('strong', '', name), ...(detail ? [make('span', '', detail)] : []));
+    button.dir = 'auto';
+    button.title = text;
+    button.addEventListener('click', () => {
+      box.value = text;
+      showSkills(false);
+      paint();
+      box.focus();
+      box.setSelectionRange(text.length, text.length);
+    });
+    row.append(button);
+    if (own) {
+      const remove = make('button', 'icon-button');
+      remove.type = 'button';
+      remove.title = 'Remove this request';
+      remove.setAttribute('aria-label', `Remove “${name}”`);
+      remove.append(mark('x'));
+      remove.addEventListener('click', () => { dropSkill(localStorage, text); paintSkills(); });
+      row.append(remove);
+    }
+    return row;
+  }
+
+  function paintSkills() {
+    const own = ownSkills(localStorage);
+    const written = box.value.trim();
+    const keep = make('button', 'chat-link', 'Save my message as a request');
+    keep.id = 'chat-keep-skill';
+    keep.type = 'button';
+    keep.addEventListener('click', () => { keepSkill(localStorage, written); paintSkills(); });
+    const saved = !written || own.includes(written) || skills.some(({ text }) => text === written);
+    $('chat-skills').replaceChildren(...Object.entries(skillGroups).flatMap(([group, title]) =>
+      [make('h3', '', title), ...skills.filter((skill) => skill.group === group).map(({ name, detail, text }) => skillRow(name, detail, text))]),
+    make('h3', '', 'My own'), ...own.map((text) => skillRow(text.split('\n')[0], '', text, true)),
+    ...(saved ? [make('p', '', own.length ? '' : 'Write a request below, then open this list to save it here.')] : [keep]));
   }
 
   function paintSetup(hasKey) {
@@ -265,6 +318,7 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     if (!text || busy) return;
     const mine = ++round;
     busy = true;
+    showSkills(false);
     box.value = '';
     asked = add(make('div', 'chat-you', text));
     asked.dir = 'auto';
@@ -334,8 +388,10 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     send();
   });
   model.addEventListener('change', () => localStorage.setItem('claude-model', model.value));
+  for (const button of panel.querySelectorAll('[data-skills]')) button.addEventListener('click', () => { showSkills($('chat-skills').hidden); paint(); });
+  $('chat-skills').addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); showSkills(false); paint(); box.focus(); } });
   $('chat-ideas').addEventListener('click', (event) => {
-    if (event.target.tagName !== 'BUTTON') return;
+    if (event.target.tagName !== 'BUTTON' || event.target.dataset.skills !== undefined) return;
     box.value = event.target.textContent;
     paint();
     box.focus();
