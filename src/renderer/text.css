@@ -13,7 +13,9 @@
 .caption-hollow .caption-ink { -webkit-text-fill-color: transparent; }
 .caption-accent { color: var(--caption-accent); font-weight: var(--caption-accent-weight); font-size: var(--caption-accent-size); }
 .caption-word, .caption-key { color: var(--caption-highlight); -webkit-text-fill-color: currentcolor; }
-.mark-box .caption-word { border-radius: .16em; box-shadow: 0 0 0 .07em var(--caption-highlight); background: var(--caption-highlight); color: var(--caption-highlight-ink); text-shadow: none; -webkit-text-stroke: 0; }
+/* The box is cut to the letters, whatever the font leaves empty above and below them. It takes no room, so the line stays as it is. */
+.mark-box .caption-word { margin: 0 -.13em; border-radius: .2em; padding: .22em .13em .26em; background: var(--caption-highlight); color: var(--caption-highlight-ink); text-box: trim-both cap alphabetic; text-shadow: none; -webkit-text-stroke: 0; }
+.mark-box .caption-word.caption-deep { padding: .3em .13em .46em; }
 .caption-grown { position: relative; }
 .caption-ghost { visibility: hidden; }
 .caption-swell { position: absolute; z-index: 1; left: 50%; top: 50%; translate: -50% -50%; white-space: nowrap; text-decoration: inherit; }

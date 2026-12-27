@@ -160,7 +160,8 @@ export function createTextBlock() {
         // A word that grows is drawn again above its place, so the words beside it stay where they are.
         if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
         else span.textContent = letters;
-        if (run.lit && state.swell) span.lastChild.style.scale = 1 + state.swell * Math.max(0.1, Math.min(0.24, 0.9 / letters.length));
+        if (run.lit && state.swell) span.lastChild.style.scale = 1 + state.swell * Math.max(0.08, Math.min(0.2, 0.7 / letters.length));
+        span.classList.toggle('caption-deep', run.lit && rightToLeft.test(letters));
         span.classList.toggle('caption-key', run.key);
         span.classList.toggle('caption-grown', Boolean(run.lit && state.swell));
         span.classList.toggle('caption-accent', run.accent);

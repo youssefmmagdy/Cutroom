@@ -707,7 +707,7 @@ export function pictureGeometry(transform, sw, sh, width, height) {
 const captionMinimum = 0.1;
 
 // Keeps the word timings that still fall inside the caption after its start moves by `shift` seconds.
-function shiftedWords(words, shift, length, offset = 0) {
+export function shiftedWords(words, shift, length, offset = 0) {
   return words.map((word) => ({ from: word.from - offset, to: word.to - offset,
     start: roundTime(Math.max(0, word.start - shift)), end: roundTime(Math.min(length, word.end - shift)) }))
     .filter((word) => word.end > word.start);

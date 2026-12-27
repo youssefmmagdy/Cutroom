@@ -2,6 +2,8 @@ import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, cap
   captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
 import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
 import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
+import { shiftedWords } from './project-model.js';
+import { rewordCaption } from './transcript.js';
 import { findKeyWords } from './words.js';
 import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
 
@@ -87,7 +89,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
 
   // A card that shows its look on a few words, and plays them while the pointer is on it.
   function lookCard(id, { name, detail, sample }) {
-    const card = Object.assign(document.createElement('button'), { type: 'button', title: detail });
+    const card = Object.assign(document.createElement('button'), { type: 'button', title: detail, value: id });
     const stage = Object.assign(document.createElement('span'), { className: 'text-stage' });
     const block = createTextBlock();
     const pieces = [...sample.matchAll(/\S+/g)];
@@ -95,7 +97,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const item = { text: sample, start: 0, end: length, words: pieces.map((piece, index) => ({ from: piece.index, to: piece.index + piece[0].length, start: 0.1 + index * 0.45, end: 0.5 + index * 0.45 })) };
     const look = captionLook(id, 1);
     const appearance = normalizeCaptionAppearance({ ...look, layout: { scale: look.layout.scale * (sample.length > 6 ? 2.5 : 1.9), x: 50, y: 50, alignment: 5 } });
-    const still = Math.min(length - 0.3, 0.1 + 0.45 * (pieces.length - 1) + 0.2);
+    // The second word is the one that is said on the still picture.
+    const still = look.animation === 'words' ? length - 0.3 : 0.1 + 0.45 * Math.min(1, pieces.length - 1) + 0.2;
     let turn = 0;
     block.paint(item, appearance, still);
     stage.append(block.element);
@@ -122,6 +125,10 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       draft = undefined;
       selection = null;
       commit(next);
+      // Somebody who chooses a look wants to see it.
+      const [first] = next.captions;
+      const shown = next.captions.find(({ start, end }) => previewTime >= start && previewTime < end);
+      if (first && (!shown || previewTime < shown.start + 0.4)) { const { start, end } = shown ?? first; seek(Math.min(end - 0.05, start + 0.45)); }
       flash(current.captions.length ? `${name}: every caption has this look now. Ctrl+Z brings the old one back.` : `${name}: your next captions get this look.`);
     });
     return card;
@@ -194,6 +201,11 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       $('caption-keywords-find').disabled = !cues.length;
     }
     for (const button of rhythmButtons.children) button.disabled = busy;
+    const chosen = JSON.stringify(defaults);
+    for (const card of $('caption-looks').children) {
+      card.disabled = busy;
+      card.setAttribute('aria-pressed', String(JSON.stringify(captionLook(card.value, aspect(), defaults)) === chosen));
+    }
     const currentCue = cues.find((cue) => cue.id === selection);
     if (!currentCue) selection = null;
     editor.hidden = !currentCue || busy;
@@ -519,8 +531,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       const text = cue.text.split(find.value).join(replacement).trim();
       if (text === cue.text) return cue;
       count++;
-      const { words, ...rest } = cue;
-      return { ...rest, text };
+      return rewordCaption(cue, text);
     });
     if (captions.some((cue) => !cue.text || cue.text.length > 1000)) {
       feedback('Each caption must contain 1 to 1,000 characters after replacement.', true);
@@ -624,9 +635,10 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       showInputError(endInput);
       if (cue.start === change.start && cue.end === change.end) return;
     }
-    if (inputSession?.field !== field) inputSession = { field };
-    const next = { ...cue, ...change };
-    delete next.words;
+    if (inputSession?.field !== field) inputSession = { field, cue };
+    // The words keep the times they had before the typing started.
+    const next = change.text !== undefined ? rewordCaption({ ...inputSession.cue, start: cue.start, end: cue.end }, change.text)
+      : { ...cue, ...change, ...(cue.words && { words: shiftedWords(cue.words, change.start - cue.start, change.end - change.start) }) };
     const wasVisible = previewTime >= cue.start && previewTime < cue.end;
     replaceCue(next, undefined, inputSession);
     if (wasVisible && (previewTime < next.start || previewTime >= next.end)) seek(next.start);
@@ -676,13 +688,18 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const first = textInput.value.slice(0, cursor).trim();
     const second = textInput.value.slice(cursor).trim();
     if (!first || !second) { feedback('Place the text cursor between the parts you want to split.', true); return; }
-    const estimate = cue.start + (cue.end - cue.start) * first.length / (first.length + second.length);
+    // The second part starts with its first word, when that is known.
+    const place = cue.text.length - second.length;
+    const spoken = cue.words?.find(({ to }) => to > place);
+    const estimate = cue.start + (spoken ? spoken.start : (cue.end - cue.start) * first.length / (first.length + second.length));
     const rounded = Math.round(estimate * 100) / 100;
     const boundary = rounded > cue.start && rounded < cue.end ? rounded : estimate;
     if (boundary <= cue.start || boundary >= cue.end) { feedback('Extend the caption before splitting it.', true); return; }
     const following = { ...cue, id: crypto.randomUUID(), start: boundary, text: second };
-    delete cue.words;
-    delete following.words;
+    if (cue.words) {
+      following.words = shiftedWords(cue.words.filter(({ from }) => from >= place), boundary - cue.start, cue.end - boundary, place);
+      cue.words = shiftedWords(cue.words.filter(({ to }) => to <= first.length), 0, boundary - cue.start);
+    }
     selection = following.id;
     replaceCue({ ...cue, end: boundary, text: first }, following);
     select(following.id, true);

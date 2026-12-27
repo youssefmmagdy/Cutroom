@@ -2,7 +2,7 @@
 // after a clip was cut, moved or made faster.
 import { joined } from './cuts.js';
 import { elapsedAt, isFrozen, roundTime, sourceAt } from './project-model.js';
-import { plainWord } from './words.js';
+import { placesOf, plainWord, shareTime } from './words.js';
 
 export { plainWord };
 
@@ -32,6 +32,42 @@ export function wordsOfCue(cue) {
     index = last;
   }
   return timed.map(({ text, time }) => ({ text, start: roundTime(time[0]), end: roundTime(time[1]) }));
+}
+
+// The same caption with another text. Words that stayed keep their time, a corrected word takes over the one it stands for,
+// and new words share the time between their neighbours.
+export function rewordCaption(cue, text) {
+  const { words: old, ...rest } = cue;
+  if (!old?.length) return { ...rest, text };
+  const before = wordsOfCue(cue).map(({ text: word, start, end }) => ({ plain: plainWord(word), start: start - cue.start, end: end - cue.start }));
+  const after = placesOf(text).map((place) => ({ ...place, plain: plainWord(text.slice(place.from, place.to)) }));
+  // The longest row of words that both texts have in the same order.
+  const length = Array.from({ length: before.length + 1 }, () => new Uint16Array(after.length + 1));
+  for (let a = before.length - 1; a >= 0; a--) for (let b = after.length - 1; b >= 0; b--) length[a][b] = before[a].plain === after[b].plain ? length[a + 1][b + 1] + 1 : Math.max(length[a + 1][b], length[a][b + 1]);
+  const pairs = [];
+  for (let a = 0, b = 0; a < before.length && b < after.length;) {
+    if (before[a].plain === after[b].plain) pairs.push([a++, b++]);
+    else if (length[a + 1][b] >= length[a][b + 1]) a++;
+    else b++;
+  }
+  const words = [];
+  let [lastA, lastB] = [-1, -1];
+  for (const [a, b] of [...pairs, [before.length, after.length]]) {
+    const added = after.slice(lastB + 1, b);
+    const gone = before.slice(lastA + 1, a);
+    if (added.length && added.length === gone.length) words.push(...added.map((place, index) => ({ ...place, start: gone[index].start, end: gone[index].end })));
+    else if (added.length) {
+      let from = words.at(-1)?.end ?? 0;
+      const until = before[a]?.start ?? cue.end - cue.start;
+      // Without a gap, the word before gives some of its time.
+      if (until - from < 0.08 * added.length && words.length) { const giver = words.pop(); added.unshift(giver); from = giver.start; }
+      words.push(...shareTime(added, from, until));
+    }
+    if (b < after.length) words.push({ ...after[b], start: before[a].start, end: before[a].end });
+    [lastA, lastB] = [a, b];
+  }
+  const timed = words.map(({ from, to, start, end }) => ({ from, to, start: roundTime(start), end: roundTime(end) })).filter(({ start, end }) => end > start);
+  return { ...rest, text, ...(timed.length && { words: timed }) };
 }
 
 // The words of captions that were made from one or more files. `parts` says which stretch of the sound came from which file.

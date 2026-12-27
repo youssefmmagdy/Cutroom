@@ -71,7 +71,8 @@ test('one click changes the look of all captions and how much they show', () => 
   assert.deepEqual([captionLook('punch', 9 / 16).layout.y, captionLook('punch', 16 / 9).layout.y, captionLook('film', 16 / 9).layout.y], [70, 88, 93]);
   const moved = normalizeCaptionAppearance({ keywords: ['two'], layout: { scale: 100, x: 40, y: 20, alignment: 5 } });
   const kept = captionLook('box', 9 / 16, moved);
-  assert.deepEqual([kept.layout, kept.keywords, kept.highlightKind], [{ scale: 96, x: 40, y: 20, alignment: 5 }, ['two'], 'box']);
+  assert.deepEqual([kept.layout, kept.keywords, kept.highlightKind], [{ scale: 108, x: 40, y: 20, alignment: 5 }, ['two'], 'box']);
+  assert.equal(captionLook('box', 16 / 9).layout.scale, 96);
   // From one look to the next the place follows the shape of the video again.
   assert.equal(captionLook('punch', 9 / 16, captionLook('film', 9 / 16)).layout.y, 70);
   const bare = applyCaptionLook(project([]), 'neon', { aspect: 1, duration: 4 });
@@ -92,4 +93,27 @@ test('translations, staged lines and two speakers at once stay apart in another 
   assert.equal(rhythmOf(inRhythm([wrapped], 'one', 6)), 'one');
   assert.equal(rhythmOf([{ text: 'A line that is a good deal longer than twenty-eight letters' }]), 'lines');
   assert.equal(rhythmOf([both]), undefined);
+});
+
+test('a corrected caption keeps the times of its words', () => {
+  const { rewordCaption } = require('../src/renderer/transcript.js');
+  const times = (next) => next.words?.map(({ from, to, start, end }) => [next.text.slice(from, to), start, end]);
+  // A typo, another ending mark and a changed word.
+  assert.deepEqual(times(rewordCaption(cue, 'One tow, three!')), [['One', 0.1, 0.5], ['tow', 0.6, 1], ['three', 2, 2.5]]);
+  // A word that is gone takes its time with it.
+  assert.deepEqual(times(rewordCaption(cue, 'one three')), [['one', 0.1, 0.5], ['three', 2, 2.5]]);
+  // New words share the gap. Where there is none, the word before gives some of its time.
+  assert.deepEqual(times(rewordCaption(cue, 'one two and three')), [['one', 0.1, 0.5], ['two', 0.6, 1], ['and', 1, 2], ['three', 2, 2.5]]);
+  const tight = { ...cue, words: [{ from: 0, to: 3, start: 0, end: 1 }, { from: 4, to: 7, start: 1, end: 2 }, { from: 8, to: 13, start: 2, end: 3 }] };
+  assert.deepEqual(times(rewordCaption(tight, 'one big two three')), [['one', 0, 0.5], ['big', 0.5, 1], ['two', 1, 2], ['three', 2, 3]]);
+  assert.deepEqual(times(rewordCaption(cue, 'something completely different here')).map(([word]) => word), ['something', 'completely', 'different', 'here']);
+  assert.equal(rewordCaption({ ...cue, words: undefined }, 'x').words, undefined);
+  for (const line of ['One tow, three!', '- one … two', 'واحد two ثلاثة', '…']) {
+    const next = rewordCaption(cue, line);
+    assert.deepEqual(project([next]).captions[0].words, next.words, line);
+  }
+  // Typed captions have no times, so their words take turns.
+  const typed = { id: id(5), start: 2, end: 4, text: 'Hello, big world!' };
+  const look = normalizeCaptionAppearance({ highlight: true });
+  assert.deepEqual([0, 0.9, 1.9].map((at) => { const { lit: word } = textState(typed, look, at); return typed.text.slice(word.from, word.to); }), ['Hello', 'big', 'world']);
 });

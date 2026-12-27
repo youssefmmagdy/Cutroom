@@ -16,6 +16,7 @@ import { voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, lowerUnder, toneBands, toneTools } from './sound-mix.js';
 import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
 import { addMove, moves } from './moves.js';
+import { rewordCaption } from './transcript.js';
 
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
@@ -771,8 +772,9 @@ export function applyEdits(original, assets, edits) {
     const end = roundTime(start + length);
     const { reveal, words, ...rest } = cue;
     const next = { ...rest, start, end, text: edit.text === undefined ? cue.text : text(edit.text) };
-    // Word times belong to the old wording and length.
-    if (words && next.text === cue.text && Math.abs(length - (cue.end - cue.start)) < 0.002) next.words = words;
+    // Word times belong to the old length. Words that stayed keep theirs in another wording.
+    if (words && Math.abs(length - (cue.end - cue.start)) < 0.002) next.words = rewordCaption(cue, next.text).words;
+    if (!next.words) delete next.words;
     const line2At = edit.line2_at === undefined ? reveal && next.text.includes('\n') ? start + reveal : null : edit.line2_at;
     Object.assign(next, line2(line2At, start, end, next.text));
     if (edit.look !== undefined) next.appearance = edit.look === null ? undefined : readLook(edit.look, cue.appearance ? normalizeCaptionAppearance(cue.appearance) : projectCaptionAppearance(project));

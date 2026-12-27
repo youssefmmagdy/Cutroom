@@ -867,7 +867,7 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .segments[hidden] { display: none; }
 .segments button { flex: 1 1 auto; min-height: 28px; padding: 3px 6px; border-radius: 5px; color: var(--muted); font-size: 12px; white-space: nowrap; }
 .segments button:hover { color: var(--text); }
-.segments button[aria-selected=true] { background: var(--surface); color: var(--text); }
+.segments button[aria-selected=true], .segments button[aria-pressed=true] { background: var(--surface); color: var(--text); }
 .other-tab { display: none !important; }
 /* Every group of settings is a flat section with a line above it. */
 .inspector-body > .clip-settings { margin: 0; padding: 0 14px 14px; border: 0; border-top: 1px solid var(--line); border-radius: 0; }
@@ -1192,17 +1192,22 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .export-check button { padding: 2px 4px; color: var(--lime); }
 .export-check[hidden] { display: none; }
 /* Ready-made looks for captions, and how much a caption shows at once */
-.caption-looks { margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
-.caption-looks h3 { margin: 0 0 4px; font-size: 13px; }
-.caption-looks .layer-hint { margin: 0 0 10px; }
-#caption-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 9px 8px; }
+.caption-looks { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+.caption-looks h2 { margin: 0 0 5px; font-size: 12px; }
+.caption-looks p { margin: 0 0 12px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.caption-looks[hidden] { display: none; }
+#caption-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 11px 10px; }
 #caption-looks > button { min-width: 0; padding: 0; color: var(--muted); text-align: center; }
-#caption-looks .text-stage { position: relative; display: block; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 7px; background: linear-gradient(150deg, #46525c, #20262b 70%); }
-#caption-looks > button:hover .text-stage, #caption-looks > button:focus-visible .text-stage { border-color: var(--lime); }
-#caption-looks small { display: block; margin-top: 4px; font-size: 11px; line-height: 1.25; }
-.caption-rhythm { margin: 2px 0 10px; color: var(--muted); font-size: 12px; }
-.caption-rhythm .segments { display: grid; grid-template-columns: 1fr 1fr; margin-top: 5px; }
+#caption-looks .text-stage { position: relative; display: block; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(150deg, #4b5a66, #1f252a 72%); }
+#caption-looks > button:hover .text-stage, #caption-looks > button:focus-visible .text-stage { border-color: #596d45; }
+#caption-looks > [aria-pressed=true] { color: var(--lime); }
+#caption-looks > [aria-pressed=true] .text-stage { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
+#caption-looks small { display: block; margin-top: 5px; font-size: 12px; line-height: 1.25; }
+.caption-rhythm { margin: 4px 14px 14px; color: var(--muted); font-size: 12px; }
+.caption-rhythm .segments { display: grid; grid-template-columns: 1fr 1fr; margin: 6px 0 0; }
+.caption-rhythm [aria-pressed=true] { color: var(--lime); }
 .caption-rhythm[hidden] { display: none; }
 .caption-keywords { display: grid; gap: 5px; margin: 2px 0 12px; color: var(--muted); font-size: 12px; }
-.caption-keywords textarea { min-height: 0; resize: vertical; }
+.caption-keywords textarea { width: 100%; min-height: 44px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); color: var(--text); font: inherit; line-height: 1.4; resize: vertical; }
+.caption-keywords textarea:focus-visible { border-color: var(--lime); outline: none; }
 .caption-keywords button { justify-self: start; }

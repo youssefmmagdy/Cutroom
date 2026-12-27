@@ -267,6 +267,7 @@ const editingLibrary = createEditingLibrary({
     $('speech').hidden = $('sound-maker').hidden = !audioLibrary;
     talkPanel.show(type === 'talk');
     checkPanel.show(type === 'check');
+    $('caption-looks-tools').hidden = type !== 'captions';
     renderMedia();
   },
   apply: applyLibraryItem,

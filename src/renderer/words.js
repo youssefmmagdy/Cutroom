@@ -6,6 +6,25 @@ export function plainWord(text) {
     .replace(/’/g, '\'').replace(/[^\p{L}\p{N}']+/gu, '');
 }
 
+// The words of a text, without the marks around them.
+export function placesOf(text) {
+  return [...text.matchAll(/\S+/g)].flatMap(({ 0: word, index }) => {
+    const [before, after] = [/^[^\p{L}\p{N}]*/u.exec(word)[0].length, /[^\p{L}\p{N}]*$/u.exec(word)[0].length];
+    return before < word.length ? [{ from: index + before, to: index + word.length - after }] : [];
+  });
+}
+// The same words sharing the time from `start` to `end`, longer ones more of it.
+export function shareTime(places, start, end) {
+  const letters = places.reduce((sum, { from, to }) => sum + to - from + 1, 0);
+  let at = start;
+  return places.map((place) => {
+    const next = at + (end - start) * (place.to - place.from + 1) / letters;
+    const word = { ...place, start: Math.round(at * 1e6) / 1e6, end: Math.round(next * 1e6) / 1e6 };
+    at = next;
+    return word;
+  });
+}
+
 // Arabic writes "and", "the" or "for" onto the word, and a plural is still the same word.
 const prefix = /^(?:[وف]?(?:[بلك]?ال|لل|[بلك])|[وف])$/u;
 const isWord = (word, key) => word === key || word === `${key}s` || key.length > 2 && word.endsWith(key) && prefix.test(word.slice(0, -key.length));

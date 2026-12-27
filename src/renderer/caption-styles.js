@@ -1,6 +1,6 @@
 import { clipLoops } from './preset-library.js';
 import { cleanLoop, clipMotion, landing } from './project-model.js';
-import { cleanKeyWords, keyRanges } from './words.js';
+import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
 
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
@@ -258,6 +258,13 @@ const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const typingSpeed = 18;
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
 
+// Nobody knows when the words of a typed text are said, so they share the time that it is shown.
+const shared = new WeakMap();
+function sharedWords(item) {
+  if (!shared.has(item)) shared.set(item, shareTime(placesOf(item.text), 0, item.end - item.start));
+  return shared.get(item);
+}
+
 // The word that is said now. It stays lit through the short gap before the next one, so nothing flickers.
 function spokenNow(words, elapsed, kind) {
   let index = -1;
@@ -292,7 +299,7 @@ export function textState(item, appearance, elapsed) {
     const next = parts[Math.floor(elapsed * speed + 0.0001) + 1];
     shown = Math.min(shown, next ? next.index : text.length);
   }
-  const mark = appearance.highlight ? spokenNow(words, elapsed, appearance.highlightKind) : {};
+  const mark = appearance.highlight ? spokenNow(words.length ? words : sharedWords(item), elapsed, appearance.highlightKind) : {};
   // One frame of head start, so the first frame of a caption is never empty.
   const length = item.end - item.start;
   const part = (kind, time, short) => movingTimes[kind] ? Math.min(1, Math.max(0, time / Math.min(movingTimes[kind], length * 0.45))) : easeOut(time / short);
