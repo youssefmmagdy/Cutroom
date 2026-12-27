@@ -425,7 +425,7 @@ function plainLook({ track, start, end }, clip, time) {
       color: scaledColor({ brightness: 1.02, contrast: 0.92, saturation: 0.68, warmth: 0.5 }, intensity) } : null;
     case 'camcorder': return { camcorder: true, elapsed: time - start };
     // The rest is drawn by picture-effects.js.
-    default: return intensity && Object.hasOwn(effectPresets, clip.preset) ? { paint: clip.preset, force: intensity, elapsed, length: end - start } : null;
+    default: return intensity && Object.hasOwn(effectPresets, clip.preset) ? { paint: clip.preset, force: intensity, elapsed, length: end - start, ...(clip.ink && { ink: clip.ink }), ...(clip.edge && { edge: clip.edge }) } : null;
   }
 }
 

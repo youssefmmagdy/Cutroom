@@ -21,6 +21,9 @@ const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
+const { createTranscripts } = require('./transcripts.cjs');
+const { cuesOf } = require('../renderer/caption-rhythm.js');
+const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/transcript.js');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
 const { audioStems, exportSizes, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows, projectRate } = require('../renderer/project-model.js');
@@ -43,7 +46,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'talk-panel.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -742,6 +745,43 @@ async function listen(project, language, controller, advance) {
   } finally { captionJob = null; done(); }
 }
 
+// What people say in the files, kept for each file and speech model.
+let transcriptStore;
+const transcripts = () => { transcriptStore ??= createTranscripts(path.join(app.getPath('userData'), 'transcripts')); return transcriptStore; };
+// Where somebody speaks in a file. It is measured once.
+const speechRuns = new Map();
+function speechOf(asset) {
+  const key = asset.fingerprint;
+  if (!speechRuns.has(key)) speechRuns.set(key, findSpeech(asset).catch((error) => { speechRuns.delete(key); throw error; }));
+  return speechRuns.get(key);
+}
+const speechModel = () => extras().has('speech') || !extras().has('speech-light') ? 'best' : 'light';
+const wordsOf = (id, language) => transcripts().read(assets.get(id), language, speechModel());
+const hearFiles = (parts, language, controller, advance) => transcripts().hear(parts, assets, { language, model: speechModel() }, (project) => listen(project, language, controller, advance));
+
+// Captions for what is heard on the timeline. When only videos talk, their words are kept for each file, and captions after a cut
+// need no second wait. With other sound files the whole mix is heard, because nobody knows which of them is a song.
+async function captionTimeline(project, language, controller, advance) {
+  const { entries, duration } = evaluate(project);
+  const files = audible(entries, assets).filter(({ clip }) => !assets.get(clip.assetId).soundKey);
+  if (files.length && captionEngine.languages.has(language) && files.every(({ clip }) => assets.get(clip.assetId).kind === 'video')) {
+    const known = new Map();
+    for (const id of new Set(files.map(({ clip }) => clip.assetId))) {
+      const found = await wordsOf(id, language);
+      if (found) known.set(id, found);
+    }
+    const parts = unheard(files, known, assets);
+    const [used, wanted] = [files.reduce((sum, { start, end }) => sum + end - start, 0), parts.reduce((sum, { from, to }) => sum + to - from, 0)];
+    // A little of a long file is quicker to hear on the timeline.
+    if (wanted <= used * 1.3 + 30) {
+      if (parts.length) for (const [id, transcript] of await hearFiles(parts, language, controller, advance)) known.set(id, transcript);
+      return cuesOf(timelineWords(files, known), 'lines', duration);
+    }
+  }
+  const { captions } = await listen(project, language, controller, advance);
+  return cuesOf(captions.flatMap(wordsOfCue), 'lines', duration);
+}
+
 const exportFormats = { mp4: ['MP4 video', 'mp4'], hevc: ['MP4 video', 'mp4'], wav: ['WAV sound', 'wav'], mp3: ['MP3 sound', 'mp3'] };
 
 async function writeMovie({ project, used, options, file: destination, signal, advance }) {
@@ -853,9 +893,9 @@ function connectClaude() {
     const project = validatedProject((await ask('project', {})).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, recentProjects: listRecent,
+  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, speechOf, wordsOf, wavesOf: (asset) => media.waveform(asset, cache), recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
-    transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
+    transcribe: (project, language, advance, controller) => captionTimeline(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
       await exportsList.add(file, { project, used: await checkedSources(project), options }, { controller, advance }).work;
     } });
@@ -909,6 +949,8 @@ function connect() {
   }
   projectAction('sample:load', loadSample);
   projectAction('project:new', () => createProject());
+  // A part of the open project becomes a project of its own.
+  projectAction('project:part', (data) => createProject(data, new Map(assets)));
   projectAction('project:recent', listRecent);
   projectAction('project:remove', async (id) => {
     const entry = recentEntry(id);
@@ -1051,13 +1093,9 @@ function connect() {
     if (!isSoundVariant(variant)) throw new Error('This voice effect does not exist.');
     return media.voicePreview(asset, variant);
   });
-  const speechOf = new Map();
   handle('media:speech', async (id) => {
     const asset = assets.get(id);
-    if (!asset || asset.missing || !asset.hasAudio) return [];
-    const key = asset.fingerprint;
-    if (!speechOf.has(key)) speechOf.set(key, findSpeech(asset).catch((error) => { speechOf.delete(key); throw error; }));
-    return speechOf.get(key);
+    return !asset || asset.missing || !asset.hasAudio ? [] : speechOf(asset);
   });
   // Only the newest wish counts. An older one stops.
   let measuring;
@@ -1074,7 +1112,7 @@ function connect() {
   handle('captions:run', async (projectData, language) => {
     const controller = new AbortController();
     try {
-      const captions = await listen(validatedProject(projectData, assets), language, controller, (progress) => tell('captions:progress', progress));
+      const captions = await captionTimeline(validatedProject(projectData, assets), language, controller, (progress) => tell('captions:progress', progress));
       return controller.signal.aborted ? { canceled: true } : { captions };
     } catch (error) {
       if (controller.signal.aborted) return { canceled: true };
@@ -1082,6 +1120,28 @@ function connect() {
     }
   });
   handle('captions:cancel', () => captionJob?.abort());
+  handle('speech:words', async (ids, language) => {
+    if (!Array.isArray(ids) || !captionEngine.languages.has(language)) throw new Error('Invalid request.');
+    const found = [];
+    for (const id of new Set(ids)) {
+      const asset = assets.get(id);
+      const transcript = asset?.hasAudio && !asset.missing && await wordsOf(id, language);
+      if (transcript) found.push([id, transcript]);
+    }
+    return found;
+  });
+  handle('speech:hear', async (parts, language) => {
+    if (!Array.isArray(parts) || !parts.length || !captionEngine.languages.has(language) || new Set(parts.map((part) => part?.id)).size !== parts.length || parts.some(({ id, from, to }) => {
+      const asset = assets.get(id);
+      return !asset?.hasAudio || !(from >= 0) || !(to > from) || to > asset.duration + 0.01;
+    })) throw new Error('Invalid request.');
+    const controller = new AbortController();
+    try { return { heard: [...await hearFiles(parts.map(({ id, from, to }) => ({ id, from, to })), language, controller, (progress) => tell('speech:progress', progress))] }; }
+    catch (error) {
+      if (controller.signal.aborted) return { canceled: true };
+      throw error;
+    }
+  });
   handle('captions:presets', captionPresets);
   handle('captions:read', async () => {
     const result = await dialog.showOpenDialog(window, { title: 'Load captions', filters: [{ name: 'Subtitle files', extensions: ['srt', 'vtt'] }], properties: ['openFile'] });

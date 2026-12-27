@@ -23,6 +23,7 @@ const library = {
   templates: { title: 'Templates', looks: 'templates', hint: 'Choose one and your videos and photos become a finished video, with text and transitions. Every part stays yours to change, and you can add your own music. Mark some media first to use only those.' },
   stickers: { title: 'Stickers', groups: stickerGroups },
   transitions: { title: 'Transitions', looks: true, hint: 'Click one for the cut nearest to the playhead, or drag it onto a cut.' },
+  moves: { title: 'Moves', looks: true, hint: 'What film and social editors are known for, in one click at the playhead. It plays once, and every part stays yours to change.' },
   captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
     cards: [
       card('auto', 'Auto captions', 'Choose a language and generate', 'wave'),
@@ -31,6 +32,8 @@ const library = {
       card('load-srt', 'Load SRT or VTT', 'Replace the captions with a file', 'plus'),
       card('srt', 'Save SRT', 'Export timed subtitles', 'export')
     ] },
+  talk: { title: 'Speech' },
+  check: { title: 'Check my video' },
   effects: { title: 'Effects', looks: true, hint: 'Click to add at the playhead, or drag to the timeline. An effect changes every video row below it.' },
   filters: { title: 'Filters', looks: true, hint: 'Click to add at the playhead, or drag to the timeline. Filters on separate rows stack.' },
   canvas: { title: 'Canvas', hint: 'Choose the shape of your preview and export.',

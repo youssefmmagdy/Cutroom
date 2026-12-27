@@ -2,7 +2,7 @@
 import { createPainter } from './picture-painter.js';
 import { readCube } from './color-grade.js';
 import { faceReach, loadFaces, loadLut, useFaces, useLuts } from './picture-chip.js';
-import { captionPlacement, normalizeCaptionAppearance, projectCaptionAppearance, textMotion, textState } from './caption-styles.js';
+import { captionPlacement, normalizeCaptionAppearance, projectCaptionAppearance, textKey, textMotion, textState } from './caption-styles.js';
 import { keyTimes, textAt } from './keyframes.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
 
@@ -148,7 +148,7 @@ function createScene({ job, project, assetList, fps, width, height }) {
   const detailOf = ({ keys }, { layout }) => keys?.scale ? Math.max(1, Math.min(4, 7680 / Math.max(width, height), Math.max(...keys.scale.map(({ value }) => value)) / layout.scale)) : 1;
 
   function drawing(text, index, state) {
-    const key = `${index}:${state.shown}:${state.lit?.from ?? ''}`;
+    const key = `${index}:${textKey(state)}`;
     if (!drawings.has(key)) {
       const { item, appearance } = text;
       const detail = detailOf(item, appearance);

@@ -6,6 +6,7 @@ import { channelOnly, duotoneFilter, posterFilter } from './canvas-filters.js';
 import { chance } from './project-model.js';
 
 const { sin, cos, PI, min, max, abs, floor, round, hypot } = Math;
+export const progressInk = '#ffd83d';
 const clamp = (value) => min(1, max(0, value));
 export const smooth = (value) => { const at = clamp(value); return at * at * (3 - 2 * at); };
 
@@ -652,6 +653,15 @@ export const effectPainters = {
     if (left < 0.002) return;
     context.filter = `blur(${h * 0.06 * force * left}px)`;
     context.drawImage(source, 0, 0);
+  },
+  blackout(context, source, { w, h }) { black(context, w, h, 1); },
+  progress(context, source, { w, h, force, elapsed, length, ink = progressInk, edge }) {
+    const tall = max(2, round(min(w, h) * (0.004 + 0.02 * force)));
+    const y = edge === 'bottom' ? h - tall : 0;
+    context.fillStyle = 'rgba(0,0,0,0.35)';
+    context.fillRect(0, y, w, tall);
+    context.fillStyle = ink;
+    context.fillRect(0, y, w * clamp((elapsed + 1 / 60) / length), tall);
   },
   bars(context, source, { w, h, force, elapsed }) {
     const tall = h * 0.125 * force * smooth(elapsed / 0.5);

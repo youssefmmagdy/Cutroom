@@ -4,11 +4,11 @@
 import { normalizeCaptionAppearance } from './caption-styles.js';
 import { addTrack, canvasSize, clipLength, mainTrackId, placePicture, roomFor, roundTime, sequence, transitionLimit, withClips } from './project-model.js';
 
-const text = (words, y, size, look = {}, times = {}) => {
+export const text = (words, y, size, look = {}, times = {}) => {
   const { x = 50, align = 5, angle, ...rest } = look;
   return { text: words, ...times, look: { ...rest, layout: { x, y, scale: size, alignment: align, ...(angle && { angle }) } } };
 };
-const drawing = (shape, x, y, scale, times = {}) => ({ shape, x, y, scale, ...times });
+export const drawing = (shape, x, y, scale, times = {}) => ({ shape, x, y, scale, ...times });
 
 // `at` is when a part comes in, `until` how long before the end it leaves. Without them it is there from start to end.
 export const textTemplates = Object.freeze({
@@ -107,7 +107,8 @@ const beatLength = Object.freeze({ upbeat: 60 / 117, calm: 60 / 84, reflective: 
 const newId = () => globalThis.crypto.randomUUID();
 
 // Puts one more clip on a track of this kind where it has room, or on a new one.
-function put(next, kind, clip, below) {
+// On the first row of its kind with room, or on a new one.
+export function put(next, kind, clip, below) {
   const from = below ? next.tracks.findIndex(({ id }) => id === below) + 1 : 0;
   let track = next.tracks.find((lane, index) => index >= from && lane.kind === kind && lane.id !== mainTrackId && !lane.locked && !lane.hidden && roomFor(lane.clips, clip));
   if (!track) ({ next, track } = addTrack(next, kind, below ? from : undefined));
@@ -116,9 +117,10 @@ function put(next, kind, clip, below) {
 
 export const shapesIn = (id) => [...new Set((textTemplates[id]?.parts ?? []).flatMap(({ shape }) => shape ?? []))];
 
-// Adds a text template at `start`. `shapeAsset(key)` gives the picture of a drawing. The first part of the list lies on top.
-export function addTextTemplate(project, id, start, shapeAsset, assets, length = textTemplates[id].length) {
-  const { parts, length: usual } = textTemplates[id];
+// Adds a text template at `start`: one of the list above, or a list of parts of its own. `shapeAsset(key)` gives the picture of a
+// drawing. The first part of the list lies on top.
+export function addTextTemplate(project, id, start, shapeAsset, assets, length = (textTemplates[id] ?? id).length) {
+  const { parts, length: usual } = textTemplates[id] ?? id;
   // The sizes fit a wide picture. Sizes go by the shorter side, so on a tall one the same text would be too wide.
   const [width, height] = canvasSize(project, new Map(assets));
   const size = Math.min(1, Math.max(0.6, width / height / 1.6));
@@ -139,7 +141,7 @@ export function addTextTemplate(project, id, start, shapeAsset, assets, length =
       if (!asset) continue;
       items.add(asset.id);
       kind = 'video';
-      clip = { ...times, assetId: asset.id, volume: 1, muted: false, transform: { x: roundTime(x / 100 - 0.5), y: roundTime(row(y) / 100 - 0.5), scale: roundTime(scale * size), angle: 0, opacity: 1, fit: 'fit', left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false },
+      clip = { ...times, assetId: asset.id, volume: 1, muted: false, transform: { x: roundTime(x / 100 - 0.5), y: roundTime(row(y) / 100 - 0.5), scale: roundTime(scale * size), tall: 1, angle: 0, opacity: 1, fit: 'fit', left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false },
         motionIn: { kind: 'pop', duration: 0.35 }, motionOut: { kind: 'fade', duration: 0.2 } };
     }
     ({ next } = put(next, kind, clip));

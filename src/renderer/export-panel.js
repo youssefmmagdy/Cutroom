@@ -95,6 +95,14 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     field('captions').checked = true;
     paint();
     $('export-dialog').showModal();
+    // What the check finds comes a moment later. It never stands in the way of an export.
+    field('check').hidden = true;
+    const opened = scene;
+    opened.check().then(({ problems, tips }) => {
+      if (scene !== opened || !problems && !tips) return;
+      field('check').firstElementChild.textContent = `The check found ${[problems && `${problems} ${problems === 1 ? 'problem' : 'problems'}`, tips && `${tips} ${tips === 1 ? 'idea' : 'ideas'}`].filter(Boolean).join(' and ')}.`;
+      field('check').hidden = false;
+    }, () => {});
   }
 
   function choose(event) {
@@ -115,6 +123,8 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     if (target === field('from') || target === field('to')) field('part').value = 'typed';
     paint();
   }
+
+  field('check').querySelector('button').addEventListener('click', () => { $('export-dialog').close(); scene.showCheck(); });
 
   async function send(event) {
     event.preventDefault();

@@ -224,6 +224,16 @@ export function createTimeline(callbacks) {
     }));
   }
 
+  // The pieces that are marked in the Speech tab, over all rows.
+  let shaded = [];
+  function renderShades() {
+    $('cut-shades').replaceChildren(...shaded.map(({ start, end }) => {
+      const shade = node('div');
+      Object.assign(shade.style, { left: `${xAt(start)}px`, width: `${Math.max(1, (end - start) * pixels)}px` });
+      return shade;
+    }));
+  }
+
   function makeClip(entry) {
     const { clip, start, end, track } = entry;
     const asset = state.assets.get(clip.assetId);
@@ -406,6 +416,7 @@ export function createTimeline(callbacks) {
     content.style.width = `${sheetWidth}px`;
     renderRuler();
     renderMarks();
+    renderShades();
     waves = [];
     lanes.replaceChildren(...evaluated.map(({ track, items }) => {
       const lane = node('div', `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`);
@@ -1152,5 +1163,6 @@ export function createTimeline(callbacks) {
 
   setZoom(fitZoom, true);
   // A drag in progress draws the timeline itself and shows the latest state when it ends.
-  return { render: (next) => { if (!held) render(next); }, renderCaptions, updateTime, fit: () => setZoom(fitZoom, true) };
+  return { render: (next) => { if (!held) render(next); }, renderCaptions, updateTime, fit: () => setZoom(fitZoom, true),
+    shade(pieces) { if (!shaded.length && !pieces.length) return; shaded = pieces; renderShades(); } };
 }

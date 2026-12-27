@@ -88,7 +88,10 @@
         <button id="library-stickers" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="stickers"><i data-icon="sticker"></i>Stickers</button>
         <button id="library-effects" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="effects"><i data-icon="sparkles"></i>Effects</button>
         <button id="library-transitions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="transitions"><i data-icon="transition"></i>Transitions</button>
+        <button id="library-moves" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="moves"><i data-icon="bolt"></i>Moves</button>
         <button id="library-captions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="captions"><i data-icon="captions"></i>Captions</button>
+        <button id="library-talk" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="talk"><i data-icon="speech"></i>Speech</button>
+        <button id="library-check" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="check"><i data-icon="checklist"></i>Check</button>
         <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
         <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
         <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
@@ -149,6 +152,68 @@
         <p class="media-tip" id="media-tip" hidden><i data-icon="info"></i><span>Click + to add at the playhead, or drag a card onto a track. Ctrl-click to select multiple sources.</span></p>
         </div>
         <div id="library-tools" hidden></div>
+        <div class="check" id="check-tools" hidden>
+          <p class="layer-hint" id="check-empty">Put something on the timeline first. Then you see here what is broken and what could be better.</p>
+          <div id="check-work" hidden>
+            <p class="check-sum" id="check-sum" role="status"></p>
+            <p class="layer-hint" id="check-note"></p>
+            <ol class="check-list" id="check-list"></ol>
+            <button type="button" class="text-button" id="check-again" hidden></button>
+          </div>
+        </div>
+        <div class="talk" id="talk-tools" hidden>
+          <p class="layer-hint" id="talk-empty">Put a video or a recording with speech on the timeline. Then you can cut it here like a text.</p>
+          <div id="talk-work" hidden>
+            <div class="caption-generate-row">
+              <select id="talk-language" aria-label="Spoken language">
+                <option value="auto">Auto detect</option>
+                <option value="ar">Arabic</option>
+                <option value="de">German</option>
+                <option value="en">English</option>
+              </select>
+              <button type="button" class="button primary" id="talk-listen">Write down what is said</button>
+            </div>
+            <p class="layer-hint" id="talk-listen-note"></p>
+            <div class="caption-progress-row" id="talk-progress-row" hidden>
+              <progress id="talk-progress" max="1" value="0" aria-labelledby="talk-progress-text"></progress>
+              <button type="button" class="button secondary" id="talk-stop">Stop</button>
+            </div>
+            <p class="layer-hint" id="talk-progress-text" role="status"></p>
+            <p class="talk-problem" id="talk-problem" role="alert"></p>
+            <div class="talk-found" id="talk-found" role="group" aria-label="Find and mark"></div>
+            <div class="talk-pauses">
+              <label title="Shorter pauses are left alone">Pauses from <input type="number" id="talk-least" min="0.3" max="10" step="0.1"> s</label>
+              <label title="So much of every pause stays, so nobody sounds rushed">leave <input type="number" id="talk-keep" min="0.1" max="2" step="0.05"> s</label>
+            </div>
+            <div class="talk-search" id="talk-search" hidden>
+              <input type="search" id="talk-find" placeholder="Find words" aria-label="Find words" dir="auto" maxlength="200">
+              <span id="talk-hits" aria-live="polite"></span>
+              <button type="button" class="text-button" id="talk-mark-hits" hidden>Mark all</button>
+            </div>
+            <div class="talk-text" id="talk-text" tabindex="0" aria-label="What is said" hidden></div>
+            <p class="layer-hint" id="talk-none" hidden>No speech was found in these clips.</p>
+            <details class="talk-who" id="talk-who">
+              <summary>Who is talking</summary>
+              <div id="talk-who-list"></div>
+              <p class="layer-hint">Only the files with a tick are searched for words and pauses.</p>
+            </details>
+            <div class="talk-bars">
+              <div class="talk-bar" id="talk-chosen" role="group" aria-label="Selected words" hidden>
+                <span id="talk-chosen-text"></span>
+                <button type="button" class="button primary" data-talk="cut" title="Delete">Cut</button>
+                <button type="button" class="button secondary" id="talk-mark" title="Marks these words, to cut all marked pieces at once">Mark</button>
+                <button type="button" class="button secondary" data-talk="keep" title="Cuts everything before and after these words">Keep only this</button>
+                <button type="button" class="button secondary" data-talk="video" title="Opens these words as a project of their own. This one stays as it is">New video</button>
+                <button type="button" class="button secondary" data-talk="copy">Copy text</button>
+              </div>
+              <div class="talk-bar" id="talk-foot" hidden>
+                <span id="talk-sum" aria-live="polite"></span>
+                <button type="button" class="button secondary" id="talk-clear">Clear</button>
+                <button type="button" class="button primary" id="talk-cut">Cut all marked</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       </div>
       <div class="sound-player" id="sound-player" role="group" aria-label="Sound you are listening to" hidden>
@@ -338,6 +403,8 @@
             <summary><span class="fold-name">Details</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="layer" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="intensity opacity zoom.x zoom.y" data-name="all of these"></span></span></summary>
             <div class="setting-row"><label for="layer-preset">Name</label><select id="layer-preset"></select></div>
             <label class="slider-row" id="layer-intensity-row">Strength <input id="layer-intensity" type="range" min="0" max="100" step="1"><output></output><span class="key-nav" data-keys="intensity" data-name="strength"></span></label>
+            <div class="setting-row" id="layer-ink-row"><label for="layer-ink">Color</label><input id="layer-ink" type="color"></div>
+            <div class="setting-row" id="layer-edge-row"><label for="layer-edge">Edge</label><select id="layer-edge"><option value="top">Top</option><option value="bottom">Bottom</option></select></div>
             <label class="slider-row" id="layer-pace-row" title="How fast it moves">Speed <input id="layer-pace" type="range" min="10" max="400" step="5" data-step="10"><output></output></label>
             <label class="slider-row" id="layer-opacity-row" title="How much of the plain picture comes through">Opacity <input id="layer-opacity" type="range" min="0" max="100" step="1"><output></output><span class="key-nav" data-keys="opacity" data-name="opacity"></span></label>
             <div id="zoom-fields" hidden>
@@ -621,6 +688,10 @@
             <label>Replace with <input id="caption-replace" type="text" maxlength="1000"></label>
             <button class="button secondary" id="caption-replace-all" type="submit">Replace all</button>
           </form>
+          <div class="caption-rhythm" id="caption-rhythm" hidden>
+            <span id="caption-rhythm-title">Show at once</span>
+            <div class="segments" role="group" aria-labelledby="caption-rhythm-title"></div>
+          </div>
           <div class="caption-list" id="caption-list" aria-label="Captions" hidden></div>
           <div class="caption-edit" id="caption-edit" hidden>
             <label for="caption-text">Caption text</label>
@@ -671,6 +742,11 @@
           </div>
         </div>
         <section class="caption-appearance" id="caption-appearance" aria-labelledby="caption-appearance-title" hidden>
+          <section class="caption-looks" aria-labelledby="caption-looks-title">
+            <h3 id="caption-looks-title">Ready-made looks</h3>
+            <p class="layer-hint">One click changes all captions: letters, colors, movement and how much is shown at once.</p>
+            <div id="caption-looks"></div>
+          </section>
           <div class="caption-appearance-heading">
             <h3 id="caption-appearance-title">Track defaults</h3>
             <button type="button" class="text-button" id="caption-track-defaults" hidden>Edit track defaults</button>
@@ -705,7 +781,15 @@
               <label>Second line size (%) <input id="caption-accent-scale" type="number" min="50" max="300" step="5"></label>
               <label class="check-setting"><input id="caption-accent-on" type="checkbox"> Color second line</label>
             </div>
-            <label class="check-setting"><input id="caption-highlight" type="checkbox"> Highlight spoken words</label>
+            <div class="clip-fields">
+              <label>Spoken word <select id="caption-highlight"></select></label>
+              <label>Highlight color <input id="caption-highlight-color" type="color"></label>
+            </div>
+            <div class="caption-keywords">
+              <label for="caption-keywords">Key words that always have the highlight color</label>
+              <textarea id="caption-keywords" dir="auto" rows="2" maxlength="1200" placeholder="free, new, 50%"></textarea>
+              <button type="button" class="text-button" id="caption-keywords-find" title="Picks numbers, strong words and what the video is about. You can change the list.">Find key words</button>
+            </div>
             <label class="caption-position-label" for="caption-position">Alignment<select id="caption-position"><option value="" disabled>Custom position</option></select></label>
             <div class="caption-layout-controls">
               <label for="caption-scale">Scale</label>
@@ -813,6 +897,7 @@
             <div class="ruler-marks" id="ruler-marks"></div>
             <div id="media-lanes"></div>
             <div class="clip-lane caption-lane" id="caption-lane" aria-label="Captions track" hidden></div>
+            <div class="cut-shades" id="cut-shades" aria-hidden="true"></div>
             <div class="playhead" id="playhead" aria-hidden="true"><span></span></div>
             <div class="drop-marker" id="drop-marker" hidden></div>
             <div class="selection-rectangle" id="selection-rectangle" aria-hidden="true" hidden></div>
@@ -870,6 +955,7 @@
       <label class="export-caption-toggle" title="One steady change of level, aimed at -14 LUFS"><input id="export-loudness" type="checkbox" checked> Set the loudness for social media</label>
       <p class="export-summary" id="export-summary" role="status"></p>
       <p class="export-note" id="export-note" hidden></p>
+      <p class="export-check" id="export-check" hidden><span></span><button type="button" class="text-button">Show me</button></p>
       <div class="dialog-actions">
         <button class="button secondary" type="button" id="export-cancel">Cancel</button>
         <button class="button primary" type="submit" id="export-submit"><i data-icon="export"></i><span id="export-submit-label">Save MP4</span></button>

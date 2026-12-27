@@ -6,9 +6,11 @@ const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
 const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
-const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, workClip, workRange } = require('../renderer/project-model.js');
+const { checkProject, speaks } = require('../renderer/check-up.js');
+const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, projectRate, workClip, workRange } = require('../renderer/project-model.js');
 const { sounds } = require('../renderer/sound-library.js');
 const { shapesIn, videoTemplates } = require('../renderer/templates.js');
+const { shapesOf, soundsIn } = require('../renderer/moves.js');
 
 const round = (value) => Number(value.toFixed(3));
 const exists = (file) => fs.access(file).then(() => true, () => false);
@@ -28,7 +30,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, speechOf, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -44,7 +46,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
   }
 
   // Long files take longer than Claude may wait. The work goes on, and the next call picks it up.
-  const soon = (work) => Promise.race([work, pause(40000).then(() => ({ status: 'running', next: 'This file is long. Call analyze again with the same values.' }))]);
+  const soon = (work, name = 'analyze') => Promise.race([work, pause(40000).then(() => ({ status: 'running', next: `This file is long. Call ${name} again with the same values.` }))]);
 
   const assetOf = (id) => media().get(id) ?? (() => { throw new Error(`There is no media with id "${id}".`); })();
 
@@ -123,6 +125,10 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
         const { open, close } = edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '') ? videoTemplates[edit.template] : {};
         for (const name of [open, close, ...(edit?.do === 'add_text_template' ? [edit.template] : [])]) for (const key of shapesIn(name)) drawn.add(key);
       }
+      for (const edit of Array.isArray(edits) ? edits : []) if (edit?.do === 'add_move') {
+        for (const key of soundsIn(edit.move)) keys.add(key);
+        for (const key of shapesOf(edit.move)) drawn.add(key);
+      }
       const known = await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)]);
       // A sound the user keeps for all projects becomes a file of this one first.
       const own = new Map();
@@ -176,6 +182,24 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       return work;
     },
     analyze: (args) => soon(actions.measureAll(args)),
+    // The same list that the user sees in the Check tab.
+    check_video: () => soon(actions.checkAll(), 'check_video'),
+    async checkAll() {
+      const { project: current, assets } = await project();
+      const used = [...new Set(evaluate(current).entries.map(({ clip }) => clip.assetId))].map((id) => assets.get(id)).filter((asset) => asset?.hasAudio && !asset.missing);
+      const [runs, waves, transcripts] = [new Map(), new Map(), new Map()];
+      for (const asset of used) {
+        waves.set(asset.id, await wavesOf(asset));
+        if (!speaks(asset)) continue;
+        runs.set(asset.id, await speechOf(asset));
+        const words = await wordsOf(asset.id, 'auto');
+        if (words) transcripts.set(asset.id, words);
+      }
+      const findings = checkProject(current, assets, { rate: projectRate(current, assets), runs, transcripts, peaksOf: (id) => waves.get(id) });
+      const list = (level) => findings.filter((finding) => finding.level === level).map(({ title, detail, places, fix }) => ({ what: title, detail, at: places.slice(0, 40).map(({ time }) => round(time)),
+        ...(places.some(({ clip }) => clip) && { items: [...new Set(places.flatMap(({ clip }) => clip ?? []))].slice(0, 40) }), ...(fix && { button: fix.name }) }));
+      return { problems: list('problem'), ideas: list('tip'), next: findings.length ? 'Problems are measured, ideas are habits of good editors. button is what the user can press for it under Check. Repair what you made yourself, and ask before you change the user\'s own cut.' : 'Nothing was found. Still look at the frames yourself.' };
+    },
     async measureAll({ asset: id, from = 0, to = 1e6 }) {
       const inside = (start, end = start) => end > from && start < to;
       if (id !== undefined) {
@@ -267,7 +291,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
 
   const quiet = new Set(['check_job', 'list_projects', 'get_project']);
   const act = async (tool, args) => {
-    if (!Object.hasOwn(actions, tool) || tool === 'measureAll') throw new Error('This version of Cutroom does not know this request. Restart the Claude or Codex app to refresh the connection.');
+    if (!Object.hasOwn(actions, tool) || tool === 'measureAll' || tool === 'checkAll') throw new Error('This version of Cutroom does not know this request. Restart the Claude or Codex app to refresh the connection.');
     if (!quiet.has(tool) && !job?.running) announce({ running: tool });
     try { return await actions[tool](args); }
     finally { if (!quiet.has(tool) && !job?.running) announce({ running: null }); }

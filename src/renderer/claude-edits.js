@@ -15,6 +15,7 @@ import { groupItems, splitTogether, ungroupItems } from './arrange.js';
 import { voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, lowerUnder, toneBands, toneTools } from './sound-mix.js';
 import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
+import { addMove, moves } from './moves.js';
 
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
@@ -31,6 +32,7 @@ export const catalog = () => ({
   transitions: Object.fromEntries(Object.entries(transitionKinds).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   places: Object.keys(picturePlaces),
   text_templates: Object.fromEntries(Object.entries(textTemplates).map(([id, { name, detail, parts }]) => [id, `${name}: ${detail}. Texts: ${parts.filter((part) => part.text).map((part) => `"${part.text.replaceAll('\n', ' / ')}"`).join(', ')}`])),
+  moves: Object.fromEntries(Object.entries(moves).map(([id, { name, detail, texts }]) => [id, `${name}: ${detail}${texts ? `. Texts: ${texts.map((text) => `"${text}"`).join(', ')}` : ''}`])),
   video_templates: Object.fromEntries(Object.entries(videoTemplates).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   mask_effects: Object.keys(maskEffects),
   sounds: Object.fromEntries(librarySounds.map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
@@ -173,6 +175,7 @@ const editFields = {
   add_text: ['text', 'start', 'end', 'line2_at', 'preset', 'look', 'animate', 'track'],
   add_text_template: ['template', 'start', 'end', 'texts'],
   add_video_template: ['template', 'assets'],
+  add_move: ['move', 'start', 'texts'],
   add_filter: ['preset', 'start', 'end', 'intensity', 'color', 'grade', 'animate', 'track'],
   add_effect: ['preset', 'start', 'end', 'intensity', 'zoom', 'animate', 'track'],
   add_sound: ['sound', 'start', 'end', 'source_in', 'volume', 'tone', 'fade_in', 'fade_out', 'animate', 'track'],
@@ -483,6 +486,16 @@ export function applyEdits(original, assets, edits) {
         return { ...clip, by: 'claude' };
       }) })) };
       return fresh;
+    },
+    add_move({ move, start, texts }) {
+      if (!Object.hasOwn(moves, move ?? '')) fail(`Unknown move "${move}". Use ${Object.keys(moves).join(', ')}.`);
+      number(start, 'start');
+      const wanted = moves[move].texts?.length ?? 0;
+      if (texts !== undefined && (!Array.isArray(texts) || texts.length > wanted)) fail(wanted ? `texts must be a list with ${wanted === 1 ? 'one text' : `up to ${wanted} texts`} for this move.` : 'This move has no texts.');
+      const made = addMove(project, move, { assets, time: start, rate: projectRate(project, assets), texts: (texts ?? []).map((item) => text(item)), sound: (key) => assets.get(`sound-${key}`), shape: (key) => assets.get(`shape-${key}`) });
+      const added = new Set(made.added);
+      project = { ...made.project, tracks: made.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => added.has(clip.id) ? { ...clip, by: 'claude' } : clip) })) };
+      return made.added;
     },
     add_filter(edit) { return addLayer('filter', edit); },
     add_effect(edit) { return addLayer('effect', edit); },

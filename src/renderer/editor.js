@@ -33,9 +33,15 @@ import { matchGrid } from './color-grade.js';
 import { createGradePanel } from './grade-panel.js';
 import { faceReach, loadFaces, useFaces, useLuts } from './picture-chip.js';
 import { recolorPixels } from './picture-painter.js';
+import { progressInk } from './picture-effects.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
+import { MoveProblem, addMove, moves, shapesOf, soundsIn } from './moves.js';
 import { createSoundMaker } from './sound-maker.js';
+import { clipLimit, cutTimes, rest } from './cuts.js';
+import { createTalkPanel } from './talk-panel.js';
+import { createCheckPanel } from './check-panel.js';
+import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
 import { stickers } from './sticker-library.js';
@@ -213,12 +219,54 @@ const titleEditor = createTitleEditor({ guides, remove: removeItem, rehearse, se
     const [width, height] = canvasSize(project, assets);
     return followShift(cue.follow, position, { width, height, assets }, onScreen(position));
   } });
+// What people say, as a text that can be cut.
+const talkPanel = createTalkPanel({ bridge, seek, flash, message, cut: cutOut, makeVideo: openAsVideo, now: () => ({ allEntries, assets, total, time, playing }),
+  peaksOf: (id) => artwork.get(id)?.peaks, shade: (pieces) => timeline.shade(pieces) });
+
+// What is broken and what could be better.
+const checkPanel = createCheckPanel({ bridge, now: () => ({ project, allEntries, assets, total, rate: rate() }), peaksOf: (id) => artwork.get(id)?.peaks, area: () => guides.free,
+  go({ time: at, clip, caption }) {
+    pause();
+    if (clip && findEntry(clip)) select(clip, false, true);
+    if (caption) captionPanel.open(caption); else captionPanel.close();
+    // A moment inside the item, because at its first frame it can still be coming in.
+    const entry = clip && findEntry(clip);
+    seek(Math.min(total, at + (entry ? Math.min(0.3, Math.max(0, entry.end - at) / 2) : 0.02)));
+  },
+  repair({ fix, places }) {
+    if (fix.open) { editingLibrary.select(fix.open); openCaptionTool('auto'); return; }
+    if (fix.move) { if (fix.time !== undefined) seek(fix.time); applyMove(fix.move); return; }
+    const next = applyFix(project, fix);
+    commit(next, selected, clamp(places[0]?.time ?? time, 0, evaluate(next).duration));
+    flash(`${fix.name}: done. Ctrl+Z takes it back.`);
+  } });
+
+// Takes pieces of time out of the whole project in one step. `through` names the clips that talk. The answer is false when nothing
+// was cut, or the names of locked rows that stayed as they were.
+function cutOut(pieces, through) {
+  const result = cutTimes(project, assets, pieces, { rate: rate(), through });
+  const problem = !result ? 'Unlock the main video first.' : !result.removed ? 'These pieces are too short to cut.'
+    : result.next.tracks.reduce((sum, { clips }) => sum + clips.length, 0) > clipLimit ? `That would make more than ${clipLimit} clips. Mark fewer pieces.` : null;
+  if (problem) { flash(problem, true); return false; }
+  commit(result.next, selected, result.after(time));
+  return result.locked;
+}
+
+// A part of this video as a project of its own. This project stays as it is.
+function openAsVideo({ start, end }, through, name) {
+  const free = { ...project, tracks: project.tracks.map((track) => ({ ...track, locked: false })) };
+  const { next } = cutTimes(free, assets, rest([{ start, end }], total), { rate: rate(), through });
+  return projectAction('part', { ...next, name: name.slice(0, 100) });
+}
+
 // Which file of the project a library sound became.
 const soundAssets = new Map();
 const editingLibrary = createEditingLibrary({
   change(type) {
     audioLibrary = type === 'audio';
     $('speech').hidden = $('sound-maker').hidden = !audioLibrary;
+    talkPanel.show(type === 'talk');
+    checkPanel.show(type === 'check');
     renderMedia();
   },
   apply: applyLibraryItem,
@@ -984,6 +1032,7 @@ function paintTime(follow) {
   $('total-time').textContent = timecode(total, rate());
   timeline.updateTime(time, follow);
   captionPanel.showTime(time);
+  talkPanel.showTime();
   titleEditor.showTime(time);
   paintPictureControls();
   const selection = currentEntry();
@@ -1116,6 +1165,8 @@ function refresh() {
   renderInspector();
   captionPanel.render();
   timeline.render(state());
+  talkPanel.update();
+  checkPanel.update();
   paintTime(false);
 }
 
@@ -1236,6 +1287,7 @@ function applyLibraryItem(type, id, position) {
   if (type === 'text') { addText(undefined, position); return; }
   if (type === 'texts') { applyTextTemplate(id, position); return; }
   if (type === 'templates') { applyVideoTemplate(id); return; }
+  if (type === 'moves') { applyMove(id); return; }
   if (type === 'stickers') { stickers[id].shape ? addShape(stickers[id].shape, position) : addText(stickers[id], position); return; }
   if (type === 'captions') { openCaptionTool(id); return; }
   if (type === 'sounds') { addSound(id, position); return; }
@@ -1346,19 +1398,41 @@ async function addShape(key, position) {
   } catch (error) { flash(message(error), true); }
 }
 
+// A sound of the library becomes a file of this project when it is used.
+async function loadSound(id) {
+  const currentGeneration = generation;
+  const asset = await bridge.sound(id);
+  if (generation !== currentGeneration) return;
+  if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
+  loadArt(assets.get(asset.id));
+  return assets.get(asset.id);
+}
+
+// A move is several items at once. It plays once, so people see and hear what they got.
+async function applyMove(id) {
+  const currentGeneration = generation;
+  try {
+    const [heard] = await Promise.all([Promise.all(soundsIn(id).map(async (key) => [key, await loadSound(key)])), loadShapes(shapesOf(id))]);
+    if (generation !== currentGeneration || navigating) return;
+    const soundOf = new Map(heard);
+    const made = addMove(project, id, { assets, time, rate: rate(), selected: new Set(selectedClips), sound: (key) => soundOf.get(key), shape: shapeAsset });
+    captionPanel.close();
+    commit(made.project, made.chosen ?? selected, made.best);
+    flash(`Added ${moves[id].name}. ${made.told ?? 'Every part of it is on the timeline.'} Ctrl+Z takes it back.`);
+    playPiece(made.start, made.end, made.best);
+  } catch (error) { flash(error instanceof MoveProblem ? error.message : message(error), true); }
+}
+
 async function addSound(id, position = { time }) {
   if (trial) {
     const known = assets.get(soundAssets.get(id));
     if (known) insertSources([known], [...new Set([...project.items, known.id])], position);
     return;
   }
-  const currentGeneration = generation;
   try {
-    const asset = await bridge.sound(id);
-    if (generation !== currentGeneration) return;
-    if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
-    loadArt(assets.get(asset.id));
-    insertSources([assets.get(asset.id)], [...new Set([...project.items, asset.id])], position);
+    const asset = await loadSound(id);
+    if (!asset) return;
+    insertSources([asset], [...new Set([...project.items, asset.id])], position);
     flash(`Added ${sounds[id]?.name ?? asset.name} at ${trimTime(position.time)}.`);
   } catch (error) { flash(message(error), true); }
 }
@@ -2018,11 +2092,14 @@ function addLayer(kind, preset, position) {
     flash('This project has reached its clip limit.', true);
     return;
   }
-  const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: layerPresets[kind][preset].length ?? 3, preset, intensity: 1 };
+  // A bar that shows how much is left belongs to the whole video.
+  const { length = 3, whole } = layerPresets[kind][preset];
+  const place = whole && total > 0 ? { start: 0, in: 0, out: total } : { start: cleanTime(position?.time ?? time), in: 0, out: length };
+  const clip = { id: crypto.randomUUID(), ...place, preset, intensity: whole ? 0.4 : 1 };
   const { next, track } = rowFor(kind, [clip], position);
   if (!trial) captionPanel.close();
-  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
-  flash(`Added ${layerPresets[kind][preset].name}${position ? '' : ' at the playhead'}. Drag its edges on the timeline to change when it runs.`);
+  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, whole ? time : clip.start);
+  flash(`Added ${layerPresets[kind][preset].name}${whole ? ' over the whole video' : position ? '' : ' at the playhead'}. Drag its edges on the timeline to change when it runs.`);
 }
 
 function paintPace(value) {
@@ -2042,6 +2119,9 @@ function renderLayerSettings(entry) {
   slide($('layer-opacity'), (clip.opacity ?? 1) * 100);
   $('layer-pace-row').hidden = track.kind !== 'effect' || !pacedEffects.has(clip.preset);
   paintPace((clip.pace ?? 1) * 100);
+  $('layer-ink-row').hidden = $('layer-edge-row').hidden = clip.preset !== 'progress';
+  $('layer-ink').value = clip.ink ?? progressInk;
+  $('layer-edge').value = clip.edge ?? 'top';
   $('layer-settings').disabled = track.locked;
   const zoom = clip.preset === 'zoom' && track.kind === 'effect' ? layerZoom(clip) : null;
   $('zoom-fields').hidden = !zoom;
@@ -2697,9 +2777,13 @@ function rehearse(part) {
   const takes = { in: clip.motionIn?.duration ?? 0.8, out: clip.motionOut?.duration ?? 0.8, loop: 1.4 }[part] + 0.3;
   const length = Math.min(takes, end - start);
   const from = part === 'out' ? end - length : start;
+  playPiece(from, from + length, part === 'out' ? from : Math.max(from, Math.min(from + length, end - 0.05)));
+}
+// Plays from one moment to another and stops at a third.
+function playPiece(from, until, rest) {
   seek(from);
   play(1);
-  rehearsal = { until: Math.min(from + length, total - 0.001), rest: part === 'out' ? from : Math.max(from, Math.min(from + length, end - 0.05)) };
+  rehearsal = { until: Math.min(until, total - 0.001), rest };
 }
 function syncMotion(now) {
   if (!playing) return;
@@ -2866,6 +2950,8 @@ function setProject(result) {
   editingLibrary.select('media');
   refresh();
   captionPanel.reset();
+  talkPanel.reset();
+  checkPanel.reset();
   timeline.fit();
   for (const asset of assets.values()) loadArt(asset);
 }
@@ -3018,18 +3104,19 @@ async function projectAction(action, id) {
       $('rename-dialog').showModal();
       $('rename-value').select();
     }
-    if (['new', 'open', 'sample', 'home', 'recent', 'locate', 'remove', 'asked', 'version'].includes(action)) {
-      if (captionPanel.busy) { flash('Finish the current caption job first.'); return; }
+    if (['new', 'part', 'open', 'sample', 'home', 'recent', 'locate', 'remove', 'asked', 'version'].includes(action)) {
+      if (captionPanel.busy || talkPanel.busy) { flash('Finish the current caption job first.'); return; }
       navigating = true;
       if (!await save(false, true)) return;
       if (action === 'home') { setProject(null); await renderRecent(); return; }
       if (action === 'remove') { await bridge.removeRecent(id); await renderRecent(); flash('Removed from the list. The project file is still there.'); return; }
-      const result = action === 'new' ? await bridge.newProject() : action === 'sample' ? await bridge.sample()
+      const result = action === 'new' ? await bridge.newProject() : action === 'part' ? await bridge.newPart(id) : action === 'sample' ? await bridge.sample()
         : action === 'asked' ? await bridge.askedProject() : action === 'version' ? await bridge.openVersion(id.key, id.id)
         : await bridge.open(id, action === 'locate');
       if (result?.missing) { await renderRecent(); flash('Project file is unavailable.', true); }
       else if (result) {
         if (result.project) setProject(result);
+        if (action === 'part') flash('This part is a project of its own now. The long video is under Projects.');
         if (result.crashed) flash('The window stopped and opened again. This is your project as it was last saved.');
         damaged = result.damaged;
       }
@@ -3329,7 +3416,7 @@ bridge?.onClaude('ask', async ({ id, action, args }) => {
 
 const exportPanel = createExportPanel({ bridge, message, flash, chime, current() {
   pause();
-  return { project, assets, entries: allEntries, selectedClips, total, time, markers: (project.markers ?? []).filter(({ beat }) => !beat).map((mark) => mark.time).sort((a, b) => a - b) };
+  return { project, assets, entries: allEntries, selectedClips, total, time, check: () => checkPanel.count(), showCheck: () => editingLibrary.select('check'), markers: (project.markers ?? []).filter(({ beat }) => !beat).map((mark) => mark.time).sort((a, b) => a - b) };
 } });
 
 // Fields where Space types a character or opens a list; anywhere else Space plays and pauses.
@@ -3738,6 +3825,8 @@ $('layer-settings').addEventListener('change', (event) => {
   if (id === 'layer-preset' && Object.hasOwn(layerPresets[entry.track.kind], value)) replaceClip(entry.clip, { ...keysWithout(entry.clip, ['zoom', 'color']), preset: value });
   else if (id === 'layer-intensity') setValues(entry, { intensity: clamp(valueAsNumber / 100, 0, 1) });
   else if (id === 'layer-opacity') setValues(entry, { opacity: clamp(valueAsNumber / 100, 0, 1) });
+  else if (id === 'layer-ink') replaceClip(entry.clip, { ink: value });
+  else if (id === 'layer-edge') replaceClip(entry.clip, { edge: value === 'bottom' ? 'bottom' : undefined });
   else if (id === 'layer-pace') replaceClip(entry.clip, { pace: valueAsNumber === 100 ? undefined : clamp(valueAsNumber / 100, ...paceLimits) });
   renderInspector();
 });
@@ -3977,8 +4066,8 @@ async function initialize() {
           discard: 'Stop and close', canSave: false });
         if (choice !== 'discard') return;
       }
-      if (captionPanel.busy) {
-        const choice = await confirmChoice({ heading: 'Stop generating captions?',
+      if (captionPanel.busy || talkPanel.busy) {
+        const choice = await confirmChoice({ heading: 'Stop listening to the speech?',
           question: 'Closing Cutroom will stop the current transcription.', discard: 'Stop and close', canSave: false });
         if (choice !== 'discard') return;
       }
