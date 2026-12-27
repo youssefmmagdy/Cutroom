@@ -41,6 +41,7 @@ import { createSoundMaker } from './sound-maker.js';
 import { clipLimit, cutTimes, rest } from './cuts.js';
 import { createTalkPanel } from './talk-panel.js';
 import { createCheckPanel } from './check-panel.js';
+import { createCutMenu } from './cut-menu.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
@@ -222,6 +223,9 @@ const titleEditor = createTitleEditor({ guides, remove: removeItem, rehearse, se
 // What people say, as a text that can be cut.
 const talkPanel = createTalkPanel({ bridge, seek, flash, message, cut: cutOut, makeVideo: openAsVideo, now: () => ({ allEntries, assets, total, time, playing }),
   peaksOf: (id) => artwork.get(id)?.peaks, shade: (pieces) => timeline.shade(pieces) });
+
+const cutMenu = createCutMenu({ bridge, flash, message, status, longWork, artOf: (id) => artwork.get(id), importMore: () => performImport(() => bridge.import()),
+  now: () => ({ project, assets, allEntries, selectedClips, rate: rate() }), apply: (next, id = selected) => commit(next, id) });
 
 // What is broken and what could be better.
 const checkPanel = createCheckPanel({ bridge, now: () => ({ project, allEntries, assets, total, rate: rate() }), peaksOf: (id) => artwork.get(id)?.peaks, area: () => guides.free,
@@ -818,7 +822,7 @@ function renderInspector() {
   $('voice-control').hidden = !asset?.hasAudio;
   $('clean-voice').checked = Boolean(clip.voice);
   $('clean-voice').disabled = asset?.missing || track.locked || clip.muted || cleaning;
-  $('level-row').hidden = $('mark-beats').hidden = !asset?.hasAudio;
+  $('level-row').hidden = $('mark-beats').hidden = $('cuts-to-beats').hidden = !asset?.hasAudio;
   $('level-sound').checked = Boolean(clip.level);
   $('level-sound').disabled = $('voice-settings').disabled = $('clean-voice').disabled;
   voiceCards.render({ items: [['', 'Original'], ...Object.entries(voiceEffects).map(([id, [name]]) => [id, name])], group: 'voices', value: clip.voiceEffect ?? '' });
@@ -2553,6 +2557,7 @@ function editMenu({ x, y, clip, caption, position, track, free }) {
   const onItem = Boolean(clip || caption);
   clickedGap = !onItem && track && gapAt(project, track, free) ? { at: free, track } : undefined;
   for (const button of menu.querySelectorAll('button')) {
+    button.hidden = !cutMenu.offers(button.dataset.edit, clip);
     button.disabled = button.dataset.edit === 'close-gap' ? !clickedGap : button.dataset.edit === 'group' ? selectedClips.size < 2 : button.dataset.edit === 'ungroup' ? !findEntry(clip)?.clip.group
       : button.dataset.edit === 'paste' ? !clipboard : button.dataset.edit === 'paste-look' ? !copiedLook || !clip : button.dataset.edit === 'copy-look' ? !clip : ['freeze', 'detach', 'reverse'].includes(button.dataset.edit)
       ? !clip || findEntry(clip)?.track.kind !== 'video' : !onItem;
@@ -3503,10 +3508,11 @@ $('edit-menu').addEventListener('click', (event) => {
   ({ cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, split,
     'remove-left': () => removeSide('in'), 'remove-right': () => removeSide('out'),
     group: groupSelected, ungroup: ungroupSelected, 'close-gap': () => clickedGap && closeGapAt(clickedGap.at, clickedGap.track),
-    'copy-look': copyLook, 'paste-look': pasteLook, freeze: freezeFrame, reverse: reverseSelected, detach: detachAudio, delete: removeClip })[action]();
+    'copy-look': copyLook, 'paste-look': pasteLook, freeze: freezeFrame, reverse: reverseSelected, detach: detachAudio, delete: removeClip,
+    swap: () => cutMenu.openSwap(selected), shots: cutMenu.split, align: cutMenu.align })[action]();
 });
 $('edit-menu').addEventListener('keydown', (event) => {
-  const items = [...$('edit-menu').querySelectorAll('button:not(:disabled)')];
+  const items = [...$('edit-menu').querySelectorAll('button:not(:disabled, [hidden])')];
   const direction = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
   if (!direction) return;
   event.preventDefault();
@@ -3571,6 +3577,7 @@ $('smooth-slow').addEventListener('change', ({ target }) => reworkClip((work, cl
 $('marker').addEventListener('click', toggleMarker);
 $('record').addEventListener('click', record);
 $('mark-beats').addEventListener('click', markBeats);
+$('cuts-to-beats').addEventListener('click', () => cutMenu.toBeats(selected));
 $('detach-audio').addEventListener('click', detachAudio);
 $('save-cover').addEventListener('click', async () => {
   pause();

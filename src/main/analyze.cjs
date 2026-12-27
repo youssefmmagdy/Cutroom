@@ -5,8 +5,9 @@ const { base, ffmpeg, inputs, run } = require('./media.cjs');
 
 const rate = 16000;
 const step = 0.01;
-const wide = 90;
-const high = 160;
+// Pictures are compared as small squares.
+const side = 48;
+const leastChange = 9;
 
 function read(args, size, use, signal) {
   return new Promise((resolve, reject) => {
@@ -45,12 +46,98 @@ function speechRuns(levels) {
     level: Math.round(Math.max(...levels.slice(from, to)) * 10) / 10 }));
 }
 
-// A cut is a frame that differs from the one before it far more than its neighbours do.
-function cutFrames(changes) {
+// How different two small pictures are. A camera that moves only shifts the picture, so the best shift counts, together with
+// the colors. Two frames of one shot stay under about 15 even when the camera shakes. Another shot is far above that.
+function plain(one, other) {
+  let sum = 0;
+  for (let at = 0; at < side * side; at++) sum += Math.abs(one[at] - other[at]);
+  return sum / side / side;
+}
+function shifted(one, other) {
+  const apart = (right, down, step) => {
+    let sum = 0;
+    let count = 0;
+    for (let y = Math.max(0, down); y < side + Math.min(0, down); y += step) for (let x = Math.max(0, right); x < side + Math.min(0, right); x += step) {
+      sum += Math.abs(one[(y - down) * side + x - right] - other[y * side + x]);
+      count++;
+    }
+    return sum / count;
+  };
+  let best = { value: Infinity };
+  for (let down = -10; down <= 10; down += 2) for (let right = -10; right <= 10; right += 2) {
+    const value = apart(right, down, 2);
+    if (value < best.value) best = { value, right, down };
+  }
+  let least = Infinity;
+  for (let down = best.down - 1; down <= best.down + 1; down++) for (let right = best.right - 1; right <= best.right + 1; right++) least = Math.min(least, apart(right, down, 1));
+  return least;
+}
+function colorShares(picture) {
+  const shares = new Int32Array(48);
+  const size = side * side;
+  for (let at = 0; at < size; at++) {
+    shares[picture[at] >> 4]++;
+    shares[16 + Math.max(0, Math.min(15, (picture[size + at] - 64) >> 3))]++;
+    shares[32 + Math.max(0, Math.min(15, (picture[2 * size + at] - 64) >> 3))]++;
+  }
+  return shares;
+}
+// How far the brightness of a picture spreads around its middle. In a dark shot everything differs less.
+function spread(picture) {
+  let middle = 0;
+  for (let at = 0; at < side * side; at++) middle += picture[at];
+  middle /= side * side;
+  let sum = 0;
+  for (let at = 0; at < side * side; at++) sum += Math.abs(picture[at] - middle);
+  return sum / side / side;
+}
+function difference(one, other) {
+  const rough = plain(one, other);
+  if (rough < 2.5) return rough;
+  const [a, b] = [colorShares(one), colorShares(other)];
+  let sum = 0;
+  for (let at = 0; at < 48; at++) sum += Math.abs(a[at] - b[at]);
+  const strength = Math.max(1, Math.min(3, 32 / Math.max(spread(one), spread(other), 1)));
+  return Math.min(rough, shifted(one, other)) * strength + sum / (6 * side * side) * 100;
+}
+
+// Where the picture of a video cuts to another shot, in seconds of the file.
+async function findShots(asset, { signal, from = 0, to = asset.duration, fps = asset.fps || 30, advance = () => {} } = {}) {
+  // On a frame of the file, or every time would be a little off.
+  const start = Math.max(0, Math.floor(from * fps) / fps);
+  const changes = [];
+  const flashes = new Set();
+  const last = [];
+  let waiting = [];
+  // The light preview copy has the same frames and opens much faster.
+  const light = asset.proxy && existsSync(asset.proxy);
+  await read([...inputs, ...(asset.accelerated && !light ? ['-hwaccel', 'd3d11va'] : []), ...(start ? ['-ss', start.toFixed(6)] : []), '-t', (to - start).toFixed(6), '-i', light ? asset.proxy : asset.file, '-an',
+    '-vf', `fps=${fps},scale=${side}:${side}:flags=area,format=yuv444p`, '-f', 'rawvideo'], side * side * 3, (block) => {
+    const picture = Buffer.from(block);
+    if (last.length) {
+      const change = difference(last.at(-1), picture);
+      const number = changes.push(change);
+      // A flash has the same picture on both sides, so neither of its ends is a cut.
+      waiting = waiting.filter(({ due, before, cut, size }) => {
+        if (due === number && difference(before, picture) < size / 2) flashes.add(cut);
+        return due > number;
+      });
+      if (change > leastChange) {
+        if (last.length === 4 && difference(last[0], picture) < change / 2) flashes.add(number);
+        waiting.push({ due: number + 3, before: last.at(-1), cut: number, size: change });
+      }
+    }
+    last.push(picture);
+    if (last.length > 4) last.shift();
+    if (changes.length % 60 === 0) advance(Math.min(1, changes.length / fps / (to - start)));
+  }, signal);
+  // A cut stands out from what happens around it, so wild movement is not taken for one.
   return changes.flatMap((change, index) => {
-    const around = [...changes.slice(Math.max(0, index - 12), index), ...changes.slice(index + 1, index + 13)];
-    return change > median(around) * 4 + 1.5 && change >= Math.max(...changes.slice(Math.max(0, index - 3), index + 4)) ? [index + 1] : [];
-  });
+    if (change <= leastChange || flashes.has(index + 1)) return [];
+    const around = [...changes.slice(Math.max(0, index - 10), index), ...changes.slice(index + 1, index + 11)].sort((a, b) => a - b);
+    if (change < 2 * (around[Math.floor(around.length * 0.8)] ?? 0) + 3 || change < Math.max(...changes.slice(Math.max(0, index - 2), index + 3))) return [];
+    return [Math.round((start + (index + 1) / fps) * 1e6) / 1e6];
+  }).filter((time) => time > from && time < to);
 }
 
 async function findSpeech(asset, signal) {
@@ -75,24 +162,9 @@ async function analyzeFile(asset, signal) {
       result.loudness = Number.isFinite(value) ? value : null;
     }));
   }
-  if (asset.kind === 'video') {
-    const fps = Math.min(30, asset.fps || 30);
-    const changes = [];
-    let previous;
-    // The light preview copy has the same frames and opens much faster.
-    const light = asset.proxy && existsSync(asset.proxy);
-    work.push(read([...inputs, ...(asset.accelerated && !light ? ['-hwaccel', 'd3d11va'] : []), '-i', light ? asset.proxy : asset.file, '-an',
-      '-vf', `fps=${fps},scale=${wide}:${high}:flags=fast_bilinear,format=gray`, '-f', 'rawvideo'], wide * high, (block) => {
-      if (previous) {
-        let sum = 0;
-        for (let at = 0; at < block.length; at++) sum += Math.abs(block[at] - previous[at]);
-        changes.push(sum / block.length);
-      }
-      previous = Buffer.from(block);
-    }, signal).then(() => { result.cuts = cutFrames(changes).map((index) => index / fps); }));
-  }
+  if (asset.kind === 'video') work.push(findShots(asset, { signal, fps: Math.min(30, asset.fps || 30) }).then((cuts) => { result.cuts = cuts; }));
   await Promise.all(work);
   return result;
 }
 
-module.exports = { analyzeFile, findSpeech };
+module.exports = { analyzeFile, findShots, findSpeech };

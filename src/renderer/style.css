@@ -276,6 +276,12 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .media-card { min-width: 0; overflow: hidden; position: relative; border: 1px solid #3c4035; border-radius: 7px; color: #dbe1d3; background: #272a23; cursor: grab; }
 .media-card:focus-within, .media-card:hover, .media-card.active { border-color: #829b59; }
 .media-card.active { box-shadow: 0 0 0 1px #a9c77d30; }
+#swap-dialog { width: min(560px, calc(100vw - 32px)); }
+.swap-files { max-height: min(46vh, 380px); overflow: auto; padding: 1px; }
+.swap-card { padding: 0 0 5px; font: inherit; text-align: left; cursor: pointer; }
+.swap-card .media-card-name { display: block; }
+.swap-card:disabled { opacity: .5; cursor: not-allowed; border-color: #3c4035; }
+.swap-card:focus-visible { border-color: var(--lime); outline: none; }
 .media-card.selected { border-color: var(--lime); box-shadow: 0 0 0 1px #cbea8b44; }
 .media-card:active { cursor: grabbing; }
 .media-select { display: grid; grid-template-rows: auto 25px; width: 100%; min-width: 0; padding: 0; text-align: start; cursor: inherit; }

@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   cancelWork: () => ipcRenderer.invoke('media:work-cancel'),
   onWork: (callback) => listen('media:work', callback),
   beats: (id) => ipcRenderer.invoke('media:beats', id),
+  shots: (id, from, to) => ipcRenderer.invoke('media:shots', id, from, to),
   record: (data, skip) => ipcRenderer.invoke('media:record', data, skip),
   measure: (id, time) => ipcRenderer.invoke('media:measure', id, time),
   pixels: (id, time) => ipcRenderer.invoke('media:pixels', id, time),

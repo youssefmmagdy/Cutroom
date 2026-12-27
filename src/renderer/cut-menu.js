@@ -1,0 +1,154 @@
+// The small cutting tools in the right-click menu and the Audio panel: shots, cuts on the beat, another file for a clip,
+// and two recordings that are lined up by their sound.
+import { cutsToBeats, lineUp, soundShift, splitAtShots, swapHindrance, swapMedia, ToolProblem } from './cut-tools.js';
+import { icon } from './icons.js';
+import { clipLength, elapsedAt, isFrozen, mainTrackId } from './project-model.js';
+
+const $ = (id) => document.getElementById(id);
+const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+// `now()` gives the project and what is selected. `apply(next, id)` makes a change that can be undone.
+export function createCutMenu({ bridge, now, apply, flash, message, status, longWork, artOf, importMore }) {
+  let swapped;
+
+  const chosen = () => { const { allEntries, selectedClips } = now(); return allEntries.filter(({ clip }) => selectedClips.has(clip.id)); };
+  const present = (clip) => { const asset = now().assets.get(clip.assetId); return asset && !asset.missing ? asset : undefined; };
+  const shotClips = () => chosen().filter(({ clip, track }) => track.kind === 'video' && !track.locked && !isFrozen(clip) && present(clip)?.kind === 'video');
+
+  // The two recordings among the selected clips, the one that stays first. Sound that was taken out of a video counts as its video.
+  function recordings() {
+    const files = new Map();
+    for (const entry of chosen()) {
+      if (!present(entry.clip)?.hasAudio || isFrozen(entry.clip)) continue;
+      const other = files.get(entry.clip.assetId);
+      if (other && other.track.kind === entry.track.kind) return undefined;
+      if (!other || entry.track.kind === 'video') files.set(entry.clip.assetId, entry);
+    }
+    const rank = ({ track, start }) => (track.id === mainTrackId ? 0 : track.kind === 'video' ? 1e8 : 2e8) + start;
+    return files.size === 2 ? [...files.values()].sort((a, b) => rank(a) - rank(b)) : undefined;
+  }
+
+  // Whether an entry of the right-click menu makes sense for what is selected.
+  function offers(action, id) {
+    const entry = now().allEntries.find(({ clip }) => clip.id === id);
+    if (action === 'shots') return Boolean(entry) && shotClips().length > 0;
+    if (action === 'align') return Boolean(entry && recordings());
+    if (action === 'swap') return Boolean(entry && entry.clip.assetId && !entry.track.locked);
+    return true;
+  }
+
+  async function split() {
+    const clips = shotClips();
+    if (!clips.length) return flash('Select a video on the timeline first.', true);
+    const shots = await longWork(clips[0].clip.id, 'Looking for shot changes…', async () => {
+      const found = new Map();
+      for (const { clip } of clips) found.set(clip.assetId, [...new Set([...found.get(clip.assetId) ?? [], ...await bridge.shots(clip.assetId, clip.in, clip.out)])].sort((a, b) => a - b));
+      return found;
+    });
+    if (!shots) return;
+    const { project, assets, rate } = now();
+    const { next, count, full } = splitAtShots(project, assets, clips.map(({ clip }) => clip.id), shots, rate);
+    if (!next) return flash(full ? 'This project has reached its clip limit.' : 'No shot change was found here.', true);
+    apply(next);
+    flash(`Split at ${count} shot ${count === 1 ? 'change' : 'changes'}.${full ? ' Then the clip limit was reached.' : ''} Ctrl+Z puts the pieces together again.`);
+  }
+
+  // `id` is the music. Its beats decide where the cuts of the main video go.
+  async function toBeats(id) {
+    const entry = now().allEntries.find(({ clip }) => clip.id === id);
+    if (!entry) return;
+    const button = $('cuts-to-beats');
+    button.disabled = true;
+    status('Listening for the beats…', true);
+    try {
+      const beats = await bridge.beats(entry.clip.assetId);
+      const { project, assets, allEntries, rate } = now();
+      const music = allEntries.find(({ clip }) => clip.id === id);
+      if (!music) return;
+      const placed = beats.filter((beat) => beat >= music.clip.in && beat <= music.clip.out).map((beat) => music.start + elapsedAt(music.clip, beat));
+      if (placed.length < 2) return flash('No steady beat was found in this sound.', true);
+      const { next, cuts, joined, moved, there, stuck } = cutsToBeats(project, assets, placed, { rate });
+      if (!cuts) return flash(joined ? 'These pieces run on from one to the next, so moving a cut would change nothing you can see.' : 'There is only one clip on the main track, so there is no cut to move.', true);
+      const short = stuck ? ` ${stuck} could not move, because a clip beside ${stuck === 1 ? 'it' : 'them'} has no more footage.` : '';
+      if (!next) return flash(there ? `${there === cuts ? 'Every cut is' : 'The cuts near a beat are'} on the beat already.${short}` : `No cut is close enough to a beat.${short}`, !there);
+      apply(next);
+      flash(`${moved} of ${cuts} ${cuts === 1 ? 'cut' : 'cuts'} moved onto the beat. The video is as long as before.${short}`);
+    } catch (error) { flash(message(error), true); }
+    finally { status('Ready'); button.disabled = false; }
+  }
+
+  const waveOf = async (id) => artOf(id)?.peaks?.length ? artOf(id).peaks : (await bridge.artwork(id)).peaks;
+  async function align() {
+    const pair = recordings();
+    if (!pair) return flash('Select two recordings of the same moment, such as a video and the sound of a microphone.', true);
+    status('Comparing the sound…', true);
+    try {
+      const waves = await Promise.all(pair.map(({ clip }) => waveOf(clip.assetId)));
+      // The line at the bottom is drawn before the work starts.
+      await new Promise((resolve) => { setTimeout(resolve, 30); });
+      const { shift, sure } = soundShift(...waves);
+      if (sure < 0.5) return flash('No common sound was found in these two. They need to be recordings of the same moment.', true);
+      const { project, assets } = now();
+      const { next, id, sound, covers } = lineUp(project, assets, ...pair.map(({ clip }) => clip.id), shift);
+      apply(next, id);
+      flash(!sound ? 'Lined up. The second video is on its own row, without its sound. Remove parts of it to switch between the two.'
+        : covers ? 'Lined up. This sound replaces the sound of the video, and both are linked.' : 'Lined up and linked. The video keeps its own sound where this one has none.');
+    } catch (error) { flash(error instanceof ToolProblem ? error.message : message(error), true); }
+    finally { status('Ready'); }
+  }
+
+  function swapCard(asset, entry) {
+    const hindrance = swapHindrance(entry, asset);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'media-card swap-card';
+    card.dataset.swap = asset.id;
+    card.disabled = Boolean(hindrance);
+    card.title = hindrance || asset.name;
+    const cover = document.createElement('span');
+    cover.className = `media-card-cover${asset.kind === 'audio' ? ' audio-cover' : ''}`;
+    cover.innerHTML = `<i class="dynamic-icon">${icon(asset.kind === 'audio' ? 'wave' : 'film')}</i>`;
+    const picture = artOf(asset.id)?.cover;
+    if (picture) cover.prepend(Object.assign(document.createElement('img'), { src: picture, alt: '', draggable: false }));
+    cover.append(Object.assign(document.createElement('span'), { className: 'media-card-time', textContent: hindrance ? hindrance.split(':')[0].replace(/\.$/, '') : asset.kind === 'image' ? 'Still' : clock(asset.duration) }));
+    card.append(cover, Object.assign(document.createElement('span'), { className: 'media-card-name', textContent: asset.name }));
+    return card;
+  }
+
+  function fill() {
+    const { project, assets, allEntries } = now();
+    const entry = allEntries.find(({ clip }) => clip.id === swapped);
+    if (!entry) { $('swap-dialog').close(); return; }
+    const sound = entry.track.kind === 'audio';
+    const files = project.items.map((id) => assets.get(id)).filter((asset) => asset && asset.id !== entry.clip.assetId && (sound ? asset.hasAudio : asset.kind !== 'audio'));
+    files.sort((a, b) => Boolean(swapHindrance(entry, a)) - Boolean(swapHindrance(entry, b)));
+    $('swap-note').textContent = files.length ? `Its place, its length (${Number(clipLength(entry.clip).toFixed(1))} s), its look and its movement stay.` : `There is no other ${sound ? 'sound' : 'video or photo'} in this project yet.`;
+    $('swap-files').replaceChildren(...files.map((asset) => swapCard(asset, entry)));
+  }
+
+  function openSwap(id) {
+    const entry = now().allEntries.find(({ clip }) => clip.id === id);
+    if (!entry?.clip.assetId) return flash('Select a video, a photo or a sound on the timeline first.', true);
+    if (entry.track.locked) return flash('This track is locked.', true);
+    swapped = id;
+    fill();
+    $('swap-dialog').showModal();
+  }
+  $('swap-files').addEventListener('click', (event) => {
+    const { swap } = event.target.closest('[data-swap]')?.dataset ?? {};
+    if (!swap) return;
+    const { project, assets, allEntries } = now();
+    const asset = assets.get(swap);
+    try {
+      const next = swapMedia(project, assets, swapped, asset);
+      $('swap-dialog').close();
+      apply(next, swapped);
+      const { clip } = allEntries.find((entry) => entry.clip.id === swapped);
+      const spare = asset.kind !== 'image' && asset.duration - (clip.out - clip.in) > 0.1;
+      flash(`Replaced with ${asset.name}.${spare ? ' Alt+← and Alt+→ choose another part of it.' : ''}`);
+    } catch (error) { flash(error instanceof ToolProblem ? error.message : message(error), true); }
+  });
+  $('swap-import').addEventListener('click', async () => { await importMore(); if ($('swap-dialog').open) fill(); });
+
+  return { offers, split, toBeats, align, openSwap };
+}

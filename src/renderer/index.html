@@ -445,6 +445,7 @@
           <div class="button-row">
             <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
             <button type="button" class="button secondary" id="mark-beats" title="Put a small marker on every beat of this music. Clips snap to markers">Mark the beats</button>
+            <button type="button" class="button secondary" id="cuts-to-beats" title="Move every cut of the main video to the nearest beat of this music. The video keeps its length">Cuts to the beat</button>
           </div>
         </section>
         <fieldset class="clip-settings" id="voice-settings" aria-label="Voice changer" hidden>
@@ -985,6 +986,9 @@
     <button type="button" role="menuitem" data-edit="freeze" data-command="freeze">Freeze frame<kbd>F</kbd></button>
     <button type="button" role="menuitem" data-edit="reverse">Play backwards</button>
     <button type="button" role="menuitem" data-edit="detach">Detach audio</button>
+    <button type="button" role="menuitem" data-edit="swap">Replace with another file…</button>
+    <button type="button" role="menuitem" data-edit="shots">Split at shot changes</button>
+    <button type="button" role="menuitem" data-edit="align">Line up by sound</button>
     <hr>
     <button type="button" role="menuitem" data-edit="group" data-command="group">Group<kbd></kbd></button>
     <button type="button" role="menuitem" data-edit="ungroup" data-command="ungroup">Ungroup or unlink<kbd></kbd></button>
@@ -1056,6 +1060,13 @@
     <p id="versions-empty" class="dialog-note" hidden>There is no earlier version yet.</p>
   </dialog>
 
+  <dialog id="swap-dialog">
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="film"></i></span><h2>Replace with another file</h2>
+      <button class="icon-button dialog-close" type="button" data-close="swap-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+    <p class="dialog-note" id="swap-note"></p>
+    <div class="media-grid swap-files" id="swap-files"></div>
+    <div class="dialog-actions"><button class="button secondary" type="button" id="swap-import">Import a file…</button></div>
+  </dialog>
   <dialog id="confirm-dialog">
     <form method="dialog">
       <div class="dialog-heading"><span class="dialog-icon"><i data-icon="info"></i></span><h2 id="confirm-title">Save changes?</h2></div>
