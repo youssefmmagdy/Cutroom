@@ -26,10 +26,13 @@ function read(args, size, use, signal) {
 
 const median = (values) => values.length ? [...values].sort((a, b) => a - b)[values.length >> 1] : 0;
 
+// A long recording has more values than a function takes at once, so they are compared one by one.
+const highest = (levels, from = 0, to = levels.length) => { let top = -120; for (let at = from; at < to; at++) top = Math.max(top, levels[at]); return top; };
+
 // Speech runs from energy between 250 and 4000 Hz: 17 dB under the loudest sound nearby counts as quiet.
 function speechRuns(levels) {
   const near = Math.round(1.5 / step);
-  const top = Math.max(...levels, -120);
+  const top = highest(levels);
   const speaking = levels.map((level, index) => {
     let local = -120;
     for (let other = Math.max(0, index - near); other <= Math.min(levels.length - 1, index + near); other += 5) local = Math.max(local, levels[other]);
@@ -43,7 +46,7 @@ function speechRuns(levels) {
     else runs.push([index, index + 1]);
   }
   return runs.filter(([from, to]) => to - from >= 0.08 / step).map(([from, to]) => ({ start: from * step, end: to * step,
-    level: Math.round(Math.max(...levels.slice(from, to)) * 10) / 10 }));
+    level: Math.round(highest(levels, from, to) * 10) / 10 }));
 }
 
 // How different two small pictures are. A camera that moves only shifts the picture, so the best shift counts, together with
@@ -167,4 +170,4 @@ async function analyzeFile(asset, signal) {
   return result;
 }
 
-module.exports = { analyzeFile, findShots, findSpeech };
+module.exports = { analyzeFile, findShots, findSpeech, speechRuns };

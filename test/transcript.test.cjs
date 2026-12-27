@@ -100,6 +100,13 @@ test('a cut lies in the quiet between the words and leaves a breath', () => {
   assert.deepEqual(groupsOf(new Set([4, 1, 2, 7])), [{ first: 1, last: 2 }, { first: 4, last: 4 }, { first: 7, last: 7 }]);
 });
 
+test('half an hour of silence between two words is no problem', () => {
+  const words = said('The end', 1800, 'Hello again');
+  const { start, end } = pieceAround(words, 2, 2, { loud: (time) => time < 0.6 || time > 1800.55 ? 90 : 0 });
+  assert.ok(start > 0.58 && start < 1.2, `cut from ${start}`);
+  assert.ok(end > 1800.8 && end < 1800.95, `cut to ${end}`);
+});
+
 test('waves give the loudness of the timeline, and long talks become paragraphs', () => {
   const entries = [{ clip: { id: '1', assetId: 'a', in: 1, out: 3, speed: 2 }, start: 0, end: 1 }];
   const peaks = new Uint8Array(400).map((_, index) => index >= 200 && index < 210 ? 200 : 2);

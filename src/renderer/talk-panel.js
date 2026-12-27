@@ -66,7 +66,9 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     }) : [];
     tokens = [...words, ...sounds].sort((a, b) => a.start - b.start);
     for (const token of tokens) token.name = nameOf(token);
-    pauses = pausesIn(speech, regions, settings).map((pause) => ({ ...pause, name: `pause:${pause.from.toFixed(2)}` }));
+    // Sound that was not read yet is no pause, and without a voice there is nothing to shorten.
+    const read = joined(entries.filter(({ clip }) => runs.get(clip.assetId)), 0.05);
+    pauses = (speech.length ? pausesIn(speech, read, settings) : []).map((pause) => ({ ...pause, name: `pause:${pause.from.toFixed(2)}` }));
     // The searches only look at words.
     const names = (list) => list.flatMap(({ first, last }) => words.slice(first, last + 1).map(nameOf));
     const fillers = fillersIn(words);
@@ -99,6 +101,8 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     shade(open ? list : []);
   }
 
+  const reading = () => entries.some(({ clip }) => !runs.has(clip.assetId));
+
   function paintFound() {
     $('talk-found').replaceChildren(...Object.entries(kinds).flatMap(([kind, [name, detail]]) => {
       if (kind !== 'pauses' && !tokens.length) return [];
@@ -107,10 +111,11 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.kind = kind;
-      button.title = detail;
+      const wait = kind === 'pauses' && !count && reading();
+      button.title = wait ? 'Cutroom is reading the sound' : detail;
       button.disabled = !count;
       const number = document.createElement('b');
-      number.textContent = count;
+      number.textContent = wait ? '…' : count;
       button.append(name, number);
       return [button];
     }));
@@ -177,7 +182,7 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     page.hidden = !tokens.length && !pauses.length;
     $('talk-search').hidden = !tokens.length;
     $('talk-none').hidden = Boolean(parts.length || tokens.length || !files.length || !total || !allEntries.length);
-    const text = JSON.stringify([tokens.map(({ name, start }) => [name, Math.round(start * 100)]), pauses.map(({ name, quiet }) => [name, quiet])]);
+    const text = JSON.stringify([tokens.map(({ name, start }) => [name, Math.round(start * 100)]), pauses.map(({ name, quiet }) => [name, quiet]), reading()]);
     if (text !== signature) { signature = text; paintFound(); keepSelection(paintText); }
     paintMarks();
     search();
@@ -207,7 +212,11 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
         const speech = await bridge.speech(id);
         if (turn !== asking) return;
         if (assets.get(id)) runs.set(id, speech);
-      } catch { runs.set(id, []); }
+      } catch {
+        if (turn !== asking) return;
+        runs.set(id, null);
+        $('talk-problem').textContent = `The sound of ${assets.get(id)?.name ?? 'one file'} could not be read, so its pauses are not shown.`;
+      }
       update();
     }
   }

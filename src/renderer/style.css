@@ -1192,14 +1192,15 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .talk-search .text-button { font-size: 11px; white-space: nowrap; }
 .talk-text { padding: 9px 11px; border: 1px solid var(--line); border-radius: 7px; background: #151813; color: #dfe3d6; font-size: 13px; line-height: 1.75; cursor: text; user-select: text; overflow-wrap: anywhere; }
 .talk-text:focus-visible { outline: 1px solid var(--lime); }
-.talk-text p { margin: 0 0 10px; }
+/* Paragraphs out of view cost nothing, so the text of a long talk stays quick. */
+.talk-text p { margin: 0 0 10px; content-visibility: auto; contain-intrinsic-size: auto 150px; }
 .talk-text p:last-child { margin: 0; }
 .talk-text ::selection { background: #5d7a2e; color: #fff; }
 .talk-text span { border-radius: 3px; }
 .talk-text [data-at]:hover { background: #2d3227; cursor: pointer; }
 .talk-text .now { background: #3d4e21; color: var(--lime-bright); }
 .talk-text .hit { background: #57491a; color: #ffe59a; }
-.talk-text .pause { display: inline-block; padding: 1px 6px; border-radius: 9px; background: #272b22; color: var(--muted); font: 10px/1.4 var(--mono); vertical-align: 1px; cursor: pointer; user-select: none; }
+.talk-text .pause { display: inline-block; direction: ltr; padding: 1px 6px; border-radius: 9px; background: #272b22; color: var(--muted); font: 10px/1.4 var(--mono); vertical-align: 1px; cursor: pointer; user-select: none; }
 .talk-text .pause:hover { background: #363d2f; color: var(--text); }
 .talk-text .sound { padding: 0 4px; color: #ffb347; }
 .talk-text .goes { background: #4a2720; color: #e69a89; text-decoration: line-through; }

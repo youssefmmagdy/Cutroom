@@ -14,7 +14,7 @@ import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogeth
 import { createGuides } from './guides.js';
 import { createPanelSizes } from './panel-sizes.js';
 import { createPicturePanel } from './picture-panel.js';
-import { addSteps, createChoiceCards, dressSlider, fillRange } from './setting-rows.js';
+import { addSteps, createChoiceCards, dressSlider, fillRange, say } from './setting-rows.js';
 import { createTabStrip, rollSideways } from './tab-strip.js';
 import { createScopes } from './scopes.js';
 import { createShortcuts } from './shortcuts.js';
@@ -1044,8 +1044,8 @@ function paintSplit() {
 }
 
 function paintTime(follow) {
-  $('current-time').textContent = timecode(time, rate());
-  $('total-time').textContent = timecode(total, rate());
+  say($('current-time'), timecode(time, rate()));
+  say($('total-time'), timecode(total, rate()));
   timeline.updateTime(time, follow);
   captionPanel.showTime(time);
   talkPanel.showTime();

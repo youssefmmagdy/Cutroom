@@ -272,7 +272,7 @@ export function loudnessOf(entries, peaksOf) {
 function quietBetween(from, to, wanted, loud) {
   const step = 0.01;
   const values = Array.from({ length: Math.max(1, Math.round((to - from) / step)) }, (_, index) => loud(from + (index + 0.5) * step));
-  const limit = Math.max(3, Math.max(...values) * 0.12);
+  const limit = Math.max(3, values.reduce((most, value) => Math.max(most, value), 0) * 0.12);
   const spans = [];
   for (const [index, value] of values.entries()) {
     if (value > limit) continue;
@@ -283,7 +283,7 @@ function quietBetween(from, to, wanted, loud) {
   const longest = spans.sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0];
   if (longest && longest[1] - longest[0] >= 4) return [from + longest[0] * step, from + longest[1] * step];
   const smooth = values.map((value, index) => (values[index - 1] ?? value) + value + (values[index + 1] ?? value) + Math.abs(from + index * step - wanted) * 60);
-  const at = from + (smooth.indexOf(Math.min(...smooth)) + 0.5) * step;
+  const at = from + (smooth.indexOf(smooth.reduce((least, value) => Math.min(least, value), Infinity)) + 0.5) * step;
   return [at, at];
 }
 
