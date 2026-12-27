@@ -259,7 +259,6 @@
           <div class="follow-pick" id="follow-pick" role="button" aria-label="Click on what it should follow" hidden></div>
           <div class="picture-controls" id="picture-controls" aria-hidden="true" hidden>
             <div class="picture-box" id="picture-box" data-picture="move">
-              <span class="picture-move" id="picture-move" data-picture="move"></span>
               <span class="picture-corner top-left" data-picture="scale"></span>
               <span class="picture-corner top-right" data-picture="scale"></span>
               <span class="picture-corner bottom-left" data-picture="scale"></span>
@@ -562,7 +561,8 @@
         <fieldset class="clip-settings" id="person-settings" hidden>
           <legend>Person</legend>
           <label class="check-setting" title="Finds the people in the picture, without a green screen"><input id="person-cut" type="checkbox"> Remove the background</label>
-          <p class="layer-hint">Takes about two to four seconds for each second of video, and everything stays on this computer. Put the clip on a row above the new background.</p>
+          <p class="layer-hint" id="person-progress" role="status" hidden></p>
+          <p class="layer-hint">Takes several minutes for a video of a minute or more, and everything stays on this computer. Put the clip on a row above the new background.</p>
           <div class="clip-fields" id="person-behind">
             <label>Behind the person <select id="person-kind"></select></label>
             <button type="button" class="button secondary" id="person-add" title="Puts a copy of the person on a row above, so things fit in between">Add</button>

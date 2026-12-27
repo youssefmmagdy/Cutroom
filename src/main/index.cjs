@@ -786,7 +786,7 @@ function busyCheck() {
 
 async function listen(project, language, controller, advance) {
   busyCheck();
-  const [{ name }] = packs[needExtra(['speech', 'speech-light'], 'Speech recognition')].files;
+  const [{ name }] = packs[needExtra(['speech'], 'Speech recognition')].files;
   captionJob = controller;
   let done;
   captionsDone = new Promise((resolve) => { done = resolve; });
@@ -805,9 +805,9 @@ function speechOf(asset) {
   if (!speechRuns.has(key)) speechRuns.set(key, findSpeech(asset).catch((error) => { speechRuns.delete(key); throw error; }));
   return speechRuns.get(key);
 }
-const speechModel = () => extras().has('speech') || !extras().has('speech-light') ? 'best' : 'light';
-const wordsOf = (id, language) => transcripts().read(assets.get(id), language, speechModel());
-const hearFiles = (parts, language, controller, advance) => transcripts().hear(parts, assets, { language, model: speechModel() }, (project) => listen(project, language, controller, advance));
+const speechModel = 'best';
+const wordsOf = (id, language) => transcripts().read(assets.get(id), language, speechModel);
+const hearFiles = (parts, language, controller, advance) => transcripts().hear(parts, assets, { language, model: speechModel }, (project) => listen(project, language, controller, advance));
 
 // Captions for what is heard on the timeline. When only videos talk, their words are kept for each file, and captions after a cut
 // need no second wait. With other sound files the whole mix is heard, because nobody knows which of them is a song.

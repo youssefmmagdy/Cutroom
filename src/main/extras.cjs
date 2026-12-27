@@ -12,8 +12,6 @@ const mediapipe = 'https://storage.googleapis.com/mediapipe-models/';
 const packs = Object.freeze({
   speech: { name: 'Captions, best quality', detail: 'Writes down what people say. The most exact choice, also for Arabic.', files: [
     { name: 'ggml-large-v3-q5_0.bin', url: `${whisper}ggml-large-v3-q5_0.bin`, size: 1081140203, sha256: 'd75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1' }] },
-  'speech-light': { name: 'Captions, half the size', detail: 'Faster on slow computers. It makes more mistakes. Not needed next to the best quality.', files: [
-    { name: 'ggml-large-v3-turbo-q5_0.bin', url: `${whisper}ggml-large-v3-turbo-q5_0.bin`, size: 574041195, sha256: '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2' }] },
   people: { name: 'People and faces', detail: 'For background removal, face touch-ups, hidden faces and following a person.', files: [
     { name: 'selfie_multiclass_256x256.tflite', url: `${mediapipe}image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite`, size: 16371837, sha256: 'c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0' },
     { name: 'face_landmarker.task', url: `${mediapipe}face_landmarker/face_landmarker/float16/1/face_landmarker.task`, size: 3758596, sha256: '64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff' },
