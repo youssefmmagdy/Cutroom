@@ -4,7 +4,7 @@ import { inRhythm, rhythms } from './caption-rhythm.js';
 import { isSticker, normalizeCaptionAppearance, projectCaptionAppearance, textArea } from './caption-styles.js';
 import { joined, rest } from './cuts.js';
 import { clipAt } from './keyframes.js';
-import { canvasSize, clipFades, clipLength, defaultTransform, evaluate, isFrozen, isLayerKind, mainTrackId, pictureGeometry, roundTime, sourceAfter, sourceAt, transitionWindows, volumeLimit } from './project-model.js';
+import { canvasSize, clipFades, clipLength, defaultTransform, drawnTransitions, evaluate, isFrozen, isLayerKind, isShown, mainTrackId, pictureGeometry, roundTime, shownCaptions, sourceAfter, sourceAt, volumeLimit } from './project-model.js';
 import { lowerUnder, speechOnTimeline } from './sound-mix.js';
 import { audible, spokenFile } from './transcript.js';
 
@@ -32,7 +32,7 @@ export const speaks = (asset) => asset.hasAudio && !asset.missing && !asset.soun
 // `area` is the part of the picture that an app leaves free, when a person has chosen one app.
 export function checkProject(project, assets, { rate = 30, runs = new Map(), transcripts = new Map(), peaksOf = () => undefined, area, app } = {}) {
   const { entries, pictures, visuals, titles, duration } = evaluate(project);
-  const main = entries.filter(({ track }) => track.id === mainTrackId);
+  const main = entries.filter(({ track, clip }) => track.id === mainTrackId && !clip.off);
   const findings = [];
   const add = (level, id, title, detail, places, fix) => findings.push({ id, level, title, detail, places: places.sort((a, b) => a.time - b.time), ...(fix && { fix }) });
   const problem = (...rest) => add('problem', ...rest);
@@ -44,11 +44,11 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
   const talking = heard.filter(({ clip }) => speaks(assets.get(clip.assetId)));
   const speech = joined(speechOnTimeline(talking, runs), 0.5);
   const defaults = projectCaptionAppearance(project);
-  const captions = [...project.captions].filter(({ start }) => start < duration).sort((a, b) => a.start - b.start);
+  const captions = shownCaptions(project).filter(({ start }) => start < duration).sort((a, b) => a.start - b.start);
   const shown = pictures.filter(({ clip }) => assets.has(clip.assetId) && !assets.get(clip.assetId).missing);
 
   // Broken things first.
-  const lost = entries.filter(({ clip }) => clip.assetId && (!assets.has(clip.assetId) || assets.get(clip.assetId).missing));
+  const lost = entries.filter(({ clip }) => clip.assetId && !clip.off && (!assets.has(clip.assetId) || assets.get(clip.assetId).missing));
   if (lost.length) problem('missing', `${many(new Set(lost.map(({ clip }) => clip.assetId)).size, 'file')} cannot be found`, 'The video has a hole where they belong. Select the clip and press Locate file.', lost.map(placeOf));
 
   if (pictures.length) {
@@ -69,7 +69,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
   }
 
   // A logo or a frame that is there from the start belongs to the whole video. It is left behind when the video gets longer.
-  const lags = visuals.filter(({ clip, track, start, end }) => track.id !== mainTrackId && track.kind === 'video' && !track.hidden && assets.get(clip.assetId)?.kind === 'image' && start < 0.1
+  const lags = visuals.filter(({ clip, track, start, end }) => track.id !== mainTrackId && track.kind === 'video' && assets.get(clip.assetId)?.kind === 'image' && start < 0.1
     && end > duration * 0.4 && end < duration - 0.3 && end - start > 4);
   if (lags.length) {
     const open = lags.filter(({ clip, track, end }) => !track.locked && !track.clips.some((other) => other !== clip && other.start >= end - 0.01));
@@ -109,7 +109,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
   }
   if (torn.length) problem('torn', torn.length === 1 ? 'One cut goes through a word' : `${torn.length} cuts go through a word`, 'Drag the edge of the clip to the quiet place beside the word.', torn);
 
-  const forgotten = [...entries.filter(({ clip, track }) => track.kind === 'title' && !track.hidden && placeholder.test(clip.text)).map((entry) => ({ ...placeOf(entry), text: entry.clip.text })), ...captions.filter(({ text }) => placeholder.test(text)).map(({ id, start, text }) => ({ time: start, caption: id, text }))];
+  const forgotten = [...entries.filter((entry) => entry.track.kind === 'title' && isShown(entry) && placeholder.test(entry.clip.text)).map((entry) => ({ ...placeOf(entry), text: entry.clip.text })), ...captions.filter(({ text }) => placeholder.test(text)).map(({ id, start, text }) => ({ time: start, caption: id, text }))];
   if (forgotten.length) problem('placeholder', forgotten.length === 1 ? 'One text still has its sample words' : `${forgotten.length} texts still have their sample words`, `${[...new Set(forgotten.map(({ text }) => `“${text.replaceAll('\n', ' ')}”`))].slice(0, 3).join(', ')}. Write your own words over them.`, forgotten.map(({ text, ...place }) => place));
 
   // Sound.
@@ -206,7 +206,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
   if (heavy.length) tip('long', heavy.length === 1 ? 'One caption is very long' : `${heavy.length} captions are very long`, 'Two lines are enough to read at once.', heavy.map(({ id, start }) => ({ time: start, caption: id })),
     { name: 'Make shorter ones', captions: Object.fromEntries(heavy.map((cue) => [cue.id, inRhythm([cue], 'lines', cue.end)])) });
 
-  const texts = entries.filter(({ clip, track }) => track.kind === 'title' && !track.hidden && !isSticker(clip.text));
+  const texts = entries.filter((entry) => entry.track.kind === 'title' && isShown(entry) && !isSticker(entry.clip.text));
   const hurried = texts.filter(({ clip, start, end }) => wordsIn(clip.text) >= 2 && end - start < 0.35 + wordsIn(clip.text) * 0.2);
   if (hurried.length) {
     const free = hurried.flatMap(({ clip, track, start, end }) => {
@@ -273,7 +273,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
   }
 
   // Rhythm. These are habits of good editors, not rules.
-  const windows = transitionWindows(project, assets);
+  const windows = drawnTransitions(project, assets);
   const layers = visuals.filter(({ track, start, end }) => isLayerKind(track.kind) && end - start < duration * 0.8);
   const near = (time, list, room = 0.12) => list.some((other) => Math.abs(other - time) < room);
   const edges = [...layers.flatMap(({ start, end }) => [start, end]), ...pictures.filter(({ track }) => track.id !== mainTrackId).flatMap(({ start, end }) => [start, end])];
@@ -281,7 +281,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
     const before = main[index];
     const gap = entry.clip.in - before.clip.out;
     const scale = ({ clip }) => clip.transform?.scale ?? 1;
-    return entry.clip.assetId === before.clip.assetId && !isFrozen(entry.clip) && !isFrozen(before.clip) && Math.abs(gap) > 0.05 && Math.abs(gap) < 30 && Math.abs(scale(entry) - scale(before)) < 0.03 && !entry.clip.keys?.scale && !before.clip.keys?.scale &&
+    return entry.clip.assetId === before.clip.assetId && entry.start - before.end < 0.01 && !isFrozen(entry.clip) && !isFrozen(before.clip) && Math.abs(gap) > 0.05 && Math.abs(gap) < 30 && Math.abs(scale(entry) - scale(before)) < 0.03 && !entry.clip.keys?.scale && !before.clip.keys?.scale &&
       !near(entry.start, edges) && !windows.some(({ start, end }) => entry.start >= start - 0.05 && entry.start <= end + 0.05);
   });
   if (jumps.length > 1) tip('jumps', `${jumps.length} jump cuts look like mistakes`, 'The picture jumps a little, and the framing stays the same. When every second shot is a bit closer, the cuts look meant.', jumps.map(placeOf), main[0].track.locked ? undefined : { name: 'Bring every second shot closer', move: 'secondCamera' });
@@ -299,6 +299,8 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
   if (duration >= 8 && main.length && !moments.some((time) => time > 0 && time < 3) && !titles.some(({ start }) => start < 3) && !captions.some(({ start }) => start < 3))
     tip('start', 'Not much happens in the first 3 seconds', 'People decide now whether they stay. Begin with the best moment, a question or a line of text.', [{ time: 0 }], { name: 'Add a hook', move: 'hook', time: 0 });
 
+  const asleep = [...entries.filter(({ clip, track }) => clip.off && !track.hidden).map(placeOf), ...project.captions.filter(({ off, start }) => off && start < duration).map(({ id, start }) => ({ time: start, caption: id }))];
+  if (asleep.length) tip('off', `${many(asleep.length, 'item')} ${asleep.length === 1 ? 'is' : 'are'} deactivated`, 'They keep their place and will not be in the video. Select them and press V to bring them back.', asleep);
   for (const track of project.tracks) {
     if (!track.clips.length || !(track.hidden || track.muted && track.kind === 'audio')) continue;
     tip(`row:${track.id}`, `The row “${track.name}” is ${track.hidden ? 'hidden' : 'muted'}`, `${many(track.clips.length, 'item')} on it will not be in the video.`, [{ time: Math.min(...entries.filter((entry) => entry.track.id === track.id).map(({ start }) => start)) }], { name: track.hidden ? 'Show it' : 'Turn the sound on', rows: { [track.id]: track.hidden ? { hidden: false } : { muted: false } } });

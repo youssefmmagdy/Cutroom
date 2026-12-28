@@ -47,7 +47,8 @@ const library = {
     ] }
 };
 
-export function createEditingLibrary({ change, apply, drag, sample, own }) {
+// `extra` can add a part of its own at the top of a tab.
+export function createEditingLibrary({ change, apply, drag, sample, own, extra = {} }) {
   const lookCards = createLookCards({ apply, drag, sample });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
@@ -208,7 +209,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own }) {
     get('library-sources').hidden = get('media-count').hidden = type !== 'media' && type !== 'audio';
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
     tools.hidden = !section.cards && !groups && !looks;
-    tools.replaceChildren(...groups ? showStickers(groups) : looks ? [...section.cards ? showSection(type, section) : [note(section.hint)], ...lookCards.show(looks === true ? type : looks)] : section.cards ? showSection(type, section) : []);
+    tools.replaceChildren(...extra[type]?.() ?? [], ...groups ? showStickers(groups) : looks ? [...section.cards ? showSection(type, section) : [note(section.hint)], ...lookCards.show(looks === true ? type : looks)] : section.cards ? showSection(type, section) : []);
     change(type);
     if (type === 'audio') audio.open();
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });

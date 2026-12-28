@@ -212,7 +212,7 @@ async function readyFaces(project, assets, signal) {
     if (track.hidden || !track.clips.some(({ face }) => face)) { tracks.push(track); continue; }
     const clips = [];
     for (const clip of track.clips) {
-      const asset = clip.face && assets.get(clip.assetId);
+      const asset = clip.face && !clip.off && assets.get(clip.assetId);
       if (!asset) { clips.push(clip); continue; }
       const { from, to } = faceRange(clip, asset);
       const key = await findFaces(asset, from, to, faceFolder(), { signal });

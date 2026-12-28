@@ -3,7 +3,7 @@ const captionEngine = require('./captions.cjs');
 const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
 const { cleanCount } = require('../renderer/counting.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
-const { cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
+const { cleanCurve, cleanFollow, cleanMarkers, cleanRange, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
   mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { cleanGrade } = require('../renderer/color-grade.js');
 const { shapes } = require('../renderer/shape-library.js');
@@ -34,7 +34,7 @@ function validatedProject(project, registry) {
   if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
   const used = new Set(items);
   const clipIds = new Set();
-  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }) });
+  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }), ...(item.off === true && { off: true }) });
   function bounded(value, low, high, fallback) {
     if (value === undefined) return fallback;
     if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
@@ -178,7 +178,8 @@ function validatedProject(project, registry) {
     return false;
   })) throw new Error('This project has an invalid transition.');
   const markers = cleanMarkers(project.markers);
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(frameRates.includes(project.fps) && { fps: project.fps }),
+  const range = cleanRange(project.range);
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(range && { range }), ...(frameRates.includes(project.fps) && { fps: project.fps }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: transitionWindows({ tracks, transitions }, registry).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
@@ -204,7 +205,7 @@ function repairedProject(project, registry) {
   const plain = { id: mainTrackId, kind: 'video', name: 'Main video', clips: [] };
   const base = { name: typeof project.name === 'string' ? project.name : 'Untitled project', tracks: [plain],
     items: [...new Set(Array.isArray(project.items) ? project.items : [])].filter((id) => assetId(id) && registry.has(id)).slice(0, 500) };
-  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
+  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', range: '', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
     if (project[key] === undefined) continue;
     if (works({ ...base, [key]: project[key] })) base[key] = project[key];
     else if (name) left.push(name);

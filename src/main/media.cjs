@@ -127,7 +127,7 @@ const url = (asset, kind) => `cutroom://media/${asset.id}/${kind}?v=${asset.fing
 
 function publicAsset(asset) {
   const { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing } = asset;
-  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }),
+  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }), ...(asset.file && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && { own: true }),
     preview: missing ? null : url(asset, 'original') };
 }
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Cutroom</title>
   <link rel="stylesheet" href="text.css">
   <link rel="stylesheet" href="style.css">
@@ -346,6 +346,9 @@
       <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Settings for the selected item" hidden></div>
       <div class="segments" id="inspector-parts" role="tablist" aria-label="Parts of these settings" hidden></div>
       <div class="inspector-body" id="inspector-content" hidden>
+        <div id="off-note" class="missing-source off-note" hidden>
+          <p>This item is deactivated. It is neither seen nor heard.</p><button class="button secondary" id="off-back"><i data-icon="eye"></i>Activate</button>
+        </div>
         <div id="missing-source" class="missing-source" hidden>
           <p>Source file is missing.</p><button class="button secondary" id="relink"><i data-icon="folder"></i>Locate file</button>
         </div>
@@ -646,6 +649,9 @@
           <details class="grade-group" id="lut-group">
             <summary>LUTs and color match</summary>
             <div class="clip-fields">
+              <label title="Cameras can record a flat, grey picture, called log. Choose the one you filmed with, and the picture gets normal colors.">Restore camera log <select id="log-choice"></select></label>
+            </div>
+            <div class="clip-fields">
               <label>LUT <select id="lut-choice"></select></label>
               <button type="button" class="button secondary" id="lut-add" title="Adds .cube files from your computer">Add .cube file</button>
             </div>
@@ -911,6 +917,7 @@
           </div>
           <div class="timeline-content" id="timeline-content">
             <div class="ruler" id="ruler" aria-label="Timeline scrubber"></div>
+            <div class="ruler-range" id="ruler-range" hidden><span class="range-edge" data-range="start" title="Start of the range. Drag it"></span><span class="range-edge" data-range="end" title="End of the range. Drag it"></span></div>
             <div class="ruler-marks" id="ruler-marks"></div>
             <div id="media-lanes"></div>
             <div class="clip-lane caption-lane" id="caption-lane" aria-label="Captions track" hidden></div>
@@ -965,7 +972,7 @@
         <label class="export-picture">Resolution <select id="export-size"><option value="source">Canvas</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
         <label class="export-picture">Frame rate <select id="export-fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
         <label class="export-picture">Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
-        <label>Part <select id="export-part"><option value="all">The whole video</option><option value="selected">The selected clips</option><option value="marks">Between the markers at the playhead</option><option value="typed">From one time to another</option></select></label>
+        <label>Part <select id="export-part"><option value="all">The whole video</option><option value="range">The range on the timeline</option><option value="selected">The selected clips</option><option value="marks">Between the markers at the playhead</option><option value="typed">From one time to another</option></select></label>
         <div class="export-times" id="export-times" hidden><label>From <input id="export-from" inputmode="decimal" autocomplete="off" spellcheck="false"></label><label>to <input id="export-to" inputmode="decimal" autocomplete="off" spellcheck="false"></label></div>
       </div>
       <label class="export-caption-toggle" id="export-caption-row" hidden><input id="export-captions" type="checkbox" checked> Burn captions into the video</label>
@@ -988,31 +995,8 @@
     <button type="button" role="menuitem" data-kind="effect"><i data-icon="sparkles"></i>Effect row</button>
     <button type="button" role="menuitem" data-kind="audio"><i data-icon="wave"></i>Audio row</button>
   </div>
-  <div class="popup edit-menu" id="edit-menu" role="menu" aria-label="Edit" hidden>
-    <button type="button" role="menuitem" data-edit="cut" data-command="cut">Cut<kbd>Ctrl X</kbd></button>
-    <button type="button" role="menuitem" data-edit="copy" data-command="copy">Copy<kbd>Ctrl C</kbd></button>
-    <button type="button" role="menuitem" data-edit="paste" data-command="paste">Paste<kbd>Ctrl V</kbd></button>
-    <button type="button" role="menuitem" data-edit="duplicate" data-command="duplicate">Duplicate<kbd>Ctrl D</kbd></button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="copy-look" data-command="copy-look">Copy look<kbd>Ctrl Shift C</kbd></button>
-    <button type="button" role="menuitem" data-edit="paste-look" data-command="paste-look">Paste look<kbd>Ctrl Shift V</kbd></button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="split" data-command="split">Split at playhead<kbd>Ctrl B</kbd></button>
-    <button type="button" role="menuitem" data-edit="remove-left" data-command="remove-left">Remove left of playhead<kbd>Q</kbd></button>
-    <button type="button" role="menuitem" data-edit="remove-right" data-command="remove-right">Remove right of playhead<kbd>W</kbd></button>
-    <button type="button" role="menuitem" data-edit="freeze" data-command="freeze">Freeze frame<kbd>F</kbd></button>
-    <button type="button" role="menuitem" data-edit="reverse">Play backwards</button>
-    <button type="button" role="menuitem" data-edit="detach">Detach audio</button>
-    <button type="button" role="menuitem" data-edit="swap">Replace with another file…</button>
-    <button type="button" role="menuitem" data-edit="shots">Split at shot changes</button>
-    <button type="button" role="menuitem" data-edit="align">Line up by sound</button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="group" data-command="group">Group<kbd></kbd></button>
-    <button type="button" role="menuitem" data-edit="ungroup" data-command="ungroup">Ungroup or unlink<kbd></kbd></button>
-    <button type="button" role="menuitem" data-edit="close-gap" data-command="close-gap">Close this gap<kbd></kbd></button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="delete" data-command="delete">Delete<kbd>Delete</kbd></button>
-  </div>
+  <div class="popup clip-menu" id="edit-menu" role="menu" aria-label="Edit" hidden></div>
+  <div class="popup clip-menu" id="edit-more" role="menu" aria-label="More" hidden></div>
 
   <form class="popup marker-card" id="marker-card" hidden>
     <label>Name of this marker <input id="marker-name" maxlength="100" dir="auto" placeholder="Such as: The first trick" autocomplete="off"></label>
@@ -1074,6 +1058,38 @@
       <div class="dialog-heading"><span class="dialog-icon"><i data-icon="edit"></i></span><h2>Rename project</h2></div>
       <label class="rename-field">Project name<input id="rename-value" maxlength="100" required></label>
       <div class="dialog-actions"><button type="button" class="button secondary" data-close="rename-dialog">Cancel</button><button class="button primary">Rename</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="preset-dialog">
+    <form id="preset-form">
+      <div class="dialog-heading"><span class="dialog-icon"><i data-icon="save"></i></span><h2 id="preset-title">Save preset</h2></div>
+      <label class="rename-field">Name<input id="preset-name" maxlength="60" dir="auto" autocomplete="off" required></label>
+      <p class="dialog-note" id="preset-note">You find it under Templates, in every project. Its videos and sounds stay in their folders, so do not move them.</p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="preset-dialog">Cancel</button><button class="button primary" id="preset-save">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="trim-dialog">
+    <form id="trim-form">
+      <div class="dialog-heading"><span class="dialog-icon"><i data-icon="trim"></i></span><h2>Trim clip</h2>
+        <button class="icon-button dialog-close" type="button" data-close="trim-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+      <p class="dialog-note" id="trim-name" dir="auto"></p>
+      <div class="trim-view"><video id="trim-video" playsinline preload="auto"></video><p id="trim-wait" hidden>Preparing this file…</p></div>
+      <div class="trim-strip" id="trim-strip" title="Drag the two ends. The bar on top moves both. The wheel zooms">
+        <canvas id="trim-frames"></canvas><div class="trim-off" id="trim-before"></div><div class="trim-off after" id="trim-after"></div>
+        <div class="trim-part" id="trim-part"><b data-edge="both"></b><span data-edge="in"></span><span data-edge="out"></span></div>
+        <div class="trim-now" id="trim-now"></div>
+      </div>
+      <div class="trim-row">
+        <button type="button" class="icon-button play-button" id="trim-play" aria-label="Play this part" title="Play this part (Space)"><i data-icon="play"></i><i data-icon="pause"></i></button>
+        <span class="trim-time" id="trim-time"></span>
+        <label>Start <input id="trim-from" inputmode="decimal" autocomplete="off" spellcheck="false" title="I sets it to what you see"></label>
+        <label>End <input id="trim-to" inputmode="decimal" autocomplete="off" spellcheck="false" title="O sets it to what you see"></label>
+        <button type="button" class="button secondary" id="trim-whole">Whole file</button>
+      </div>
+      <p class="dialog-note" id="trim-length" role="status"></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="trim-dialog">Cancel</button><button class="button primary" id="trim-apply">Trim</button></div>
     </form>
   </dialog>
 

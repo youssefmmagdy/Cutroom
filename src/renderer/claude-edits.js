@@ -8,6 +8,7 @@ import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
   cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
+import { logs } from './camera-logs.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { shapeInks, shapeNames } from './shape-library.js';
 import { librarySounds, sounds, startingVolume } from './sound-library.js';
@@ -121,6 +122,8 @@ function readCount(count, words, length) {
 const describeCount = ({ from, time, even, which }) => ({ from, seconds: time, ...(even && { even }), ...(which && { which }) });
 
 const mark = (item) => item.by === 'claude' ? { by: 'claude' } : {};
+// An item that is switched off keeps its place and is neither seen nor heard.
+const switched = ({ off, ...item }, wish = off) => wish ? { ...item, off: true } : item;
 // Keyframes have the names that the other fields use. Places and sizes of a text are percents, as in its look.
 const keyNames = { rotation: 'angle', size: 'scale' };
 const keyName = (clip, name) => typeof clip.text === 'string' ? keyNames[name] ?? name : name;
@@ -140,7 +143,7 @@ function describeKeys(clip, start) {
 const shorten = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
 
 function describeClip({ clip, track, start, end }, assets) {
-  const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip), ...(clip.group && { group: clip.group.slice(0, 8) }), ...(clip.keys && { animate: describeKeys(clip, start) }) };
+  const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip), ...(clip.off && { off: true }), ...(clip.group && { group: clip.group.slice(0, 8) }), ...(clip.keys && { animate: describeKeys(clip, start) }) };
   if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.reveal && { line2_at: round(start + clip.reveal) }), ...(clip.count && { count: describeCount(clip.count) }), ...(clip.follow && { follows_something: true }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
   if (isLayerKind(track.kind)) return { ...item, preset: clip.preset, ...((clip.intensity ?? 1) !== 1 && { intensity: clip.intensity }),
     ...(clip.preset === 'zoom' && { zoom: layerZoom(clip) }), ...(clip.color && { color: clip.color }), ...(clip.grade && { grade: clip.grade }) };
@@ -158,7 +161,7 @@ function describeClip({ clip, track, start, end }, assets) {
     mask: clip.mask && { ...mask, ...(follow && { follows_something: true }) }, follows_something: clip.follow && true, blend: clip.blend, cutout: clip.key, outline: clip.outline, faces: clip.face && (({ key, ...face }) => face)(clip.face), background_removed: clip.work?.person, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop, motion_blur: clip.motionBlur });
 }
 
-const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), text: cue.text,
+const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), ...(cue.off && { off: true }), text: cue.text,
   ...(cue.reveal && { line2_at: round(cue.start + cue.reveal) }), ...(cue.words && { word_times: true }),
   ...(cue.appearance && { look: writeLook(normalizeCaptionAppearance(cue.appearance)) }) });
 
@@ -213,7 +216,7 @@ const editFields = {
   add_clip: ['asset', 'start', 'end', 'source_in', 'track', 'before', 'move_others', ...clipFields],
   add_logo: ['corner', 'size', 'opacity', 'asset'],
   use_brand: ['font', 'colors'],
-  change: ['id', 'text', 'start', 'end', 'line2_at', 'count', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
+  change: ['id', 'off', 'text', 'start', 'end', 'line2_at', 'count', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
   freeze: ['at', 'length', 'id'],
@@ -321,8 +324,9 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       next.color = edit.color === null ? undefined : { ...colorAdjustments(next), ...edit.color };
     }
     if (edit.grade === undefined) return;
-    const { curves, wheels, colors, lut } = edit.grade ?? {};
-    known(['curves', 'wheels', 'colors', 'lut'], edit.grade ?? {}, 'grade');
+    const { curves, wheels, colors, lut, log } = edit.grade ?? {};
+    known(['curves', 'wheels', 'colors', 'lut', 'log'], edit.grade ?? {}, 'grade');
+    if (log && !Object.hasOwn(logs, log)) fail(`grade.log must be one of these, or null: ${Object.keys(logs).join(', ')}.`);
     known(Object.keys(curveChannels), curves ?? {}, 'grade.curves');
     known(Object.keys(wheelTones), wheels ?? {}, 'grade.wheels');
     known(Object.keys(singleColors), colors ?? {}, 'grade.colors');
@@ -333,7 +337,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
     if (lut) known(['key', 'name', 'strength'], lut, 'grade.lut');
     const old = next.grade ?? {};
     const mixed = (part) => edit.grade[part] === null ? undefined : { ...old[part], ...edit.grade[part] };
-    next.grade = edit.grade === null ? undefined : cleanGrade({ curves: mixed('curves'), wheels: mixed('wheels'), colors: mixed('colors'), lut: lut === undefined ? old.lut : lut });
+    next.grade = edit.grade === null ? undefined : cleanGrade({ curves: mixed('curves'), wheels: mixed('wheels'), colors: mixed('colors'), lut: lut === undefined ? old.lut : lut, log: log === undefined ? old.log : log });
   }
 
   // Settings that video, image and sound clips share.
@@ -371,7 +375,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       if (!Object.hasOwn(picturePlaces, edit.place)) fail(`Unknown place "${edit.place}". Use ${Object.keys(picturePlaces).join(', ')}.`);
       const focus = edit.focus && { x: number(edit.focus.x, 'focus.x', 0, 1), y: number(edit.focus.y, 'focus.y', 0, 1) };
       const { angle, opacity, flipX, flipY } = { ...defaultTransform, ...next.transform };
-      next.transform = { ...placePicture(edit.place, asset, ...canvasSize(project, assets), focus), angle, opacity, flipX, flipY };
+      next.transform = { ...placePicture(edit.place, asset, ...canvasSize(project, assets), focus, angle), angle, opacity, flipX, flipY };
     }
     if (edit.transform !== undefined) {
       known(Object.keys(defaultTransform), edit.transform, 'transform');
@@ -652,7 +656,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       if (cue) return changeCaption(cue, edit);
       const { clip, track, start, end } = find(edit.id);
       open(track);
-      let next = { ...clip };
+      let next = switched(clip, edit.off);
       const refuse = (keys, why) => { for (const key of keys) if (edit[key] !== undefined) fail(`${key} ${why}`); };
       if (track.kind === 'title' || isLayerKind(track.kind)) {
         const adjusts = track.kind === 'filter' && (edit.preset ?? clip.preset) === 'adjust';
@@ -888,10 +892,10 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
   }
 
   function changeCaption(cue, edit) {
-    known(['do', 'id', 'text', 'start', 'end', 'line2_at', 'look'], edit, 'A caption');
+    known(['do', 'id', 'off', 'text', 'start', 'end', 'line2_at', 'look'], edit, 'A caption');
     const { start, length } = span({ start: edit.start ?? cue.start, end: edit.end ?? (edit.start === undefined ? cue.end : edit.start + cue.end - cue.start) });
     const end = roundTime(start + length);
-    const { reveal, words, ...rest } = cue;
+    const { reveal, words, ...rest } = switched(cue, edit.off);
     const next = { ...rest, start, end, text: edit.text === undefined ? cue.text : text(edit.text) };
     // Word times belong to the old length. Words that stayed keep theirs in another wording.
     if (words && Math.abs(length - (cue.end - cue.start)) < 0.002) next.words = rewordCaption(cue, next.text).words;

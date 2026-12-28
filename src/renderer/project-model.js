@@ -485,6 +485,12 @@ export function transitionLimit(left, right, kind, assets) {
   return Math.max(0, Math.floor(limit * 1e6 + 0.00001) / 1e6);
 }
 
+// A clip that is switched off keeps its place and is neither seen nor heard.
+export const isShown = ({ track, clip }) => !track.hidden && !clip.off;
+export const shownCaptions = (project) => (project.captions ?? []).filter(({ off }) => !off);
+// The transitions that are drawn: both of their clips have to be seen.
+export const drawnTransitions = (project, assets) => transitionWindows(project, assets).filter(({ left, right }) => isShown(left) && isShown(right));
+
 export function transitionWindows(project, assets) {
   const track = project.tracks.find(({ id }) => id === mainTrackId);
   const entries = trackEntries(track);
@@ -574,9 +580,10 @@ export function legacyTracks(clips = [], sounds = []) {
 export function evaluate(project) {
   const tracks = project.tracks.map((track, row) => ({ track, entries: trackEntries(track).map((entry) => ({ ...entry, row })) }));
   const entries = tracks.flatMap((lane) => lane.entries);
-  const pictures = entries.filter(({ track }) => track.kind === 'video' && !track.hidden);
-  const visuals = entries.filter(({ track }) => (track.kind === 'video' || isLayerKind(track.kind)) && !track.hidden);
-  const titles = entries.filter(({ track }) => track.kind === 'title' && !track.hidden).reverse()
+  const shown = entries.filter(isShown);
+  const pictures = shown.filter(({ track }) => track.kind === 'video');
+  const visuals = shown.filter(({ track }) => track.kind === 'video' || isLayerKind(track.kind));
+  const titles = shown.filter(({ track }) => track.kind === 'title').reverse()
     .map(({ clip, start, end, row }) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, row, layer: (tracks.length - row) * 2,
       ...(clip.keys && { keys: clip.keys, in: clip.in }), ...(clip.count && { count: clip.count, in: clip.in }), ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }) }));
   const duration = entries.reduce((end, entry) => Math.max(end, entry.end), 0);
@@ -604,6 +611,12 @@ export function cleanMarkers(markers) {
     if (!times.has(time) || times.get(time).beat) times.set(time, { time, ...(mark.beat === true && { beat: true }), ...(name && { name }) });
   }
   return [...times.values()].sort((a, b) => a.time - b.time);
+}
+
+// A part of the timeline that was marked, for the export.
+export function cleanRange(range, duration = 1e6) {
+  const [start, end] = [range?.start, range?.end].map((value) => Number.isFinite(value) ? roundTime(Math.max(0, Math.min(duration, value))) : NaN);
+  return end - start >= 0.05 ? { start, end } : undefined;
 }
 
 // Some changes need a new file: playing backwards, a steadier picture, less noise, more frames. The clip then uses a copy
@@ -652,7 +665,8 @@ const soundGoesOn = (before, after) => {
     ['voice', 'voiceEffect', 'tone', 'level'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
 };
 
-export function audioStems(entries, assets) {
+export function audioStems(all, assets) {
+  const entries = all.filter(({ clip }) => !clip.off);
   return entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && highestValue(clip, 'volume') > 0 &&
     trackVolume(track) > 0 && assets.get(clip.assetId)?.hasAudio).map((entry) => ({ ...entry.clip, start: entry.start, ...(trackVolume(entry.track) !== 1 && { loud: trackVolume(entry.track) }),
       trackId: entry.track.id,
@@ -768,17 +782,24 @@ export function splitCaption(cue, position, id) {
   return [left, right];
 }
 
-// Transform values that place a picture in one part of the canvas and fill it, keeping `focus` (0 to 1) in view.
+// Transform values that place a picture in one part of the canvas and fill it, keeping `focus` (0 to 1) in view. A picture
+// that is turned by `angle` covers that part as well.
 export const picturePlaces = Object.freeze({ full: [0, 0, 1, 1], top: [0, 0, 1, 0.5], bottom: [0, 0.5, 1, 0.5],
   left: [0, 0, 0.5, 1], right: [0.5, 0, 0.5, 1], corner: [0.62, 0.05, 0.33, 0.33] });
 
-export function placePicture(place, asset, width, height, focus = { x: 0.5, y: 0.35 }) {
+export function placePicture(place, asset, width, height, focus, angle = 0) {
   let [x, y, w, h] = picturePlaces[place];
   // Halves leave a thin line between them, where the canvas background shows.
   const gap = 0.002 * Math.max(width, height);
   if (h === 0.5) { h -= gap / height; if (y) y += gap / height; }
   if (w === 0.5) { w -= gap / width; if (x) x += gap / width; }
-  const target = w * width / (h * height);
+  // Heads are a little above the middle of what is seen, wherever the turned picture has that side.
+  const quarter = (Math.round(angle / 90) % 4 + 4) % 4;
+  focus ??= [{ x: 0.5, y: 0.35 }, { x: 0.35, y: 0.5 }, { x: 0.5, y: 0.65 }, { x: 0.65, y: 0.5 }][quarter];
+  const turn = (place === 'full' ? angle : quarter * 90) * Math.PI / 180;
+  const [along, across] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
+  const wide = w * width * along + h * height * across;
+  const target = wide / (w * width * across + h * height * along);
   const ratio = asset.width / asset.height;
   const keepX = Math.min(1, target / ratio);
   const keepY = Math.min(1, ratio / target);
@@ -789,7 +810,7 @@ export function placePicture(place, asset, width, height, focus = { x: 0.5, y: 0
   const cropped = { w: asset.width * keepX, h: asset.height * keepY };
   const fit = Math.min(width / cropped.w, height / cropped.h);
   return { ...defaultTransform, fit: 'fit', x: roundTime(x + w / 2 - 0.5), y: roundTime(y + h / 2 - 0.5),
-    scale: roundTime(w * width / cropped.w / fit), left, top,
+    scale: roundTime(wide / cropped.w / fit), left, top,
     right: roundTime(1 - keepX - left), bottom: roundTime(1 - keepY - top) };
 }
 

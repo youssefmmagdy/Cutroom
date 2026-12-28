@@ -428,5 +428,16 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
   });
   bridge?.onClaude('chat', (event) => { if (busy && event.round === round) on[event.type]?.(event); });
 
-  return { fresh, request };
+  // Opens the chat with the beginning of a request, for the rest to be typed.
+  async function prepare(text) {
+    await toggle(true);
+    box.value = text;
+    paint();
+    if ($('chat-form').hidden) return;
+    box.focus();
+    box.setSelectionRange(text.length, text.length);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  return { fresh, request, prepare };
 }

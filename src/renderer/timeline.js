@@ -1,7 +1,7 @@
 import { icon } from './icons.js';
 import { easeAt, highestValue, keyTimes, sameMoment, valueNow } from './keyframes.js';
 import { heightOf, volumeAt } from './sound-mix.js';
-import { captionRows, clipFades, clipLength, clipSpeed, clipStep, elapsedAt, frameEdge, isFrozen, isLayerKind, layerPresets, mainTrackId, onFrame, retimeCaption, roomFor, sourceAfter, sourceLimit, trackEntries, trimRoom } from './project-model.js';
+import { captionRows, clipFades, clipLength, clipSpeed, clipStep, elapsedAt, frameEdge, isFrozen, isLayerKind, layerPresets, mainTrackId, onFrame, retimeCaption, roomFor, sourceAfter, sourceLimit, speedAt, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
 
@@ -89,6 +89,15 @@ function volumeLine(clip, points, width, height) {
     if (ease === 'hold') path += `L${across(next[0]).toFixed(1)} ${up(volume).toFixed(1)}`;
   }
   return { path: `${path}L${width.toFixed(1)} ${up(points.at(-1)[1]).toFixed(1)}`, across, up };
+}
+
+// How fast a clip with a speed curve runs, from left to right: over the dashed line it is faster than normal, under it slower.
+function speedLine(clip, width, height) {
+  const up = (speed) => (height - 4 - (Math.log10(speed) + 1) / 2 * (height - 8)).toFixed(1);
+  const length = clipLength(clip);
+  const steps = Math.min(300, Math.max(12, Math.round(width / 4)));
+  const points = Array.from({ length: steps + 1 }, (_, step) => `${(step / steps * width).toFixed(1)} ${up(speedAt(clip, sourceAfter(clip, step / steps * length)))}`);
+  return `<path class="normal" d="M0 ${up(1)}H${width.toFixed(1)}"/><path class="speed" d="M${points.join('L')}"/>`;
 }
 
 // Fills a clip with small frames from the part of the source it shows.
@@ -241,6 +250,36 @@ export function createTimeline(callbacks) {
     }));
   }
 
+  // The range: a band on the ruler whose two ends can be dragged.
+  let stretched;
+  function renderRange(range = state.range) {
+    $('ruler-range').hidden = !range;
+    if (range) Object.assign($('ruler-range').style, { left: `${xAt(range.start)}px`, width: `${Math.max(2, (range.end - range.start) * pixels)}px` });
+  }
+  $('ruler-range').addEventListener('pointerdown', (event) => {
+    const { range: edge } = event.target.dataset;
+    if (!edge || event.button !== 0 || dragging || !state.range) return;
+    stretched = { pointerId: event.pointerId, edge, from: state.range };
+    event.target.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  $('ruler-range').addEventListener('pointermove', (event) => {
+    if (stretched?.pointerId !== event.pointerId) return;
+    const { edge, from: { start, end } } = stretched;
+    const at = clamp(frameTime(timeAt(event.clientX), 'range'), 0, duration);
+    stretched.range = edge === 'start' ? { start: Math.min(at, end - 0.1), end } : { start, end: Math.max(at, start + 0.1) };
+    renderRange(stretched.range);
+    callbacks.tip(`${(stretched.range.end - stretched.range.start).toFixed(2)} s`, event);
+  });
+  for (const type of ['pointerup', 'pointercancel']) $('ruler-range').addEventListener(type, (event) => {
+    if (stretched?.pointerId !== event.pointerId) return;
+    const { range } = stretched;
+    stretched = undefined;
+    callbacks.tip('');
+    if (type === 'pointerup' && range) callbacks.setRange(range); else renderRange();
+  });
+
   function makeClip(entry) {
     const { clip, start, end, track } = entry;
     const asset = state.assets.get(clip.assetId);
@@ -261,12 +300,14 @@ export function createTimeline(callbacks) {
     block.setAttribute('aria-label', name);
     block.title = clip.by === 'claude' ? `${name} · added by AI` : name;
     if (clip.by === 'claude') block.classList.add('by-claude');
+    if (clip.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
     block.style.left = `${xAt(start)}px`;
     block.style.width = `${width}px`;
     const label = node('span', 'timeline-label');
     const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film';
     label.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i><span></span>`;
-    label.children[1].textContent = isFrozen(clip) ? `Freeze · ${name}` : clip.curve ? `Curve · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
+    label.lastElementChild.textContent = isFrozen(clip) ? `Freeze · ${name}` : clip.curve ? `Curve · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
+    if (clip.off) label.insertAdjacentHTML('afterbegin', `<i class="dynamic-icon">${icon('eye-off')}</i>`);
     if (clip.group) {
       label.insertAdjacentHTML('beforeend', `<i class="dynamic-icon group-mark">${icon('link')}</i>`);
       block.title += ' · moves with its group';
@@ -304,6 +345,14 @@ export function createTimeline(callbacks) {
           block.append(handle);
         }
       }
+    }
+    if (state.speedLines && clip.curve) {
+      const [line, height] = [document.createElementNS('http://www.w3.org/2000/svg', 'svg'), independent ? 28 : 44];
+      line.classList.add('speed-line');
+      line.setAttribute('viewBox', `0 0 ${width} ${height}`);
+      line.style.height = `${height}px`;
+      line.innerHTML = speedLine(clip, width, height);
+      block.append(line);
     }
     // A diamond for every moment with keyframes. Where they are too close together, zooming in shows them all.
     let last = -Infinity;
@@ -423,6 +472,7 @@ export function createTimeline(callbacks) {
     content.style.width = `${sheetWidth}px`;
     renderRuler();
     renderMarks();
+    renderRange();
     renderShades();
     waves = [];
     lanes.replaceChildren(...evaluated.map(({ track, items }) => {
@@ -477,6 +527,7 @@ export function createTimeline(callbacks) {
       block.textContent = cue.text;
       block.title = cue.by === 'claude' ? `${cue.text} · added by AI` : cue.text;
       if (cue.by === 'claude') block.classList.add('by-claude');
+      if (cue.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
       block.setAttribute('aria-pressed', String(selected));
       block.style.top = `${4 + captionRow * (count - 1 - rows[index])}px`;
       block.style.left = `${xAt(cue.start)}px`;

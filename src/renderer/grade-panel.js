@@ -1,3 +1,4 @@
+import { logs } from './camera-logs.js';
 import { cleanGrade, curveChannels, curveThrough, singleColors, wheelTones } from './color-grade.js';
 
 const $ = (id) => document.getElementById(id);
@@ -203,8 +204,11 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
   $('single-sliders').addEventListener('dblclick', ({ target }) => { if (target.dataset.part) keep(withSingle({ [target.dataset.part]: 0 })); });
 
   // LUTs
+  $('log-choice').append(new Option('No log', ''), ...Object.entries(logs).map(([id, name]) => new Option(name, id)));
+  $('log-choice').addEventListener('change', ({ target }) => keep({ log: target.value || undefined }));
   function paintLut() {
     const { lut } = grade;
+    $('log-choice').value = grade.log ?? '';
     const options = [new Option('None', ''), ...known.map(({ key, name }) => new Option(name, key))];
     if (lut && !known.some(({ key }) => key === lut.key)) options.push(new Option(`${lut.name} (not on this computer)`, lut.key));
     $('lut-choice').replaceChildren(...options);
@@ -262,7 +266,7 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
       const chosen = $('match-choice').value;
       $('match-choice').replaceChildren(...others.map(({ id, name }) => new Option(name, id)));
       if (others.some(({ id }) => id === chosen)) $('match-choice').value = chosen;
-      for (const [key, holder] of [['curves', 'curve-group'], ['wheels', 'wheel-group'], ['colors', 'single-group'], ['lut', 'lut-group']]) $(holder).classList.toggle('in-use', Boolean(grade[key]));
+      for (const [key, holder] of [['curves', 'curve-group'], ['wheels', 'wheel-group'], ['colors', 'single-group'], ['lut', 'lut-group']]) $(holder).classList.toggle('in-use', Boolean(grade[key] || key === 'lut' && grade.log));
     }
   };
 }

@@ -1,7 +1,7 @@
 // The library of transitions, effects and filters: cards with a picture of each look, which moves under the mouse.
 import { createPainter } from './picture-painter.js';
 import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
-import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, transitionWindows, withClips } from './project-model.js';
+import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, drawnTransitions, withClips } from './project-model.js';
 import { addMove, moves } from './moves.js';
 import { shapes } from './shape-library.js';
 import { addTextTemplate, addVideoTemplate, text, textTemplates, videoTemplates } from './templates.js';
@@ -94,7 +94,7 @@ export function createLookCards({ apply, drag, sample }) {
     const empty = { items: [], tracks: legacyTracks(), canvas: { ...defaultCanvas, mode: 'custom', width, height }, captions: [], transitions: [] };
     const { project, best } = type === 'moves' ? moveSample(empty, id) : { project: type === 'templates' ? addVideoTemplate(empty, id, { media, assets, shapeAsset }).project
       : addTextTemplate(withClips(empty, mainTrackId, [{ id: '0', assetId: '0', in: 0, out: textTemplates[id].length, transform: { fit: 'fill' } }]), id, 0, shapeAsset, assets).project };
-    const sample = { best, ...evaluate(project), transitions: transitionWindows(project, assets), blocks: new Map() };
+    const sample = { best, ...evaluate(project), transitions: drawnTransitions(project, assets), blocks: new Map() };
     samples.set(id, sample);
     return sample;
   }

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, protocol, safeStorage, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeImage, net, protocol, safeStorage, session, shell } = require('electron');
 const { createHash, randomUUID } = require('node:crypto');
 const { createReadStream } = require('node:fs');
 const fs = require('node:fs/promises');
@@ -27,7 +27,7 @@ const { cuesOf } = require('../renderer/caption-rhythm.js');
 const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/transcript.js');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
-const { audioStems, canvasSize, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows, projectRate } = require('../renderer/project-model.js');
+const { audioStems, canvasSize, drawnTransitions, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, projectRate } = require('../renderer/project-model.js');
 const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
@@ -37,6 +37,7 @@ const { trackMotion } = require('./track-motion.cjs');
 const { closePeople, faceFolder, findFaces, followPerson, useModels } = require('./people.cjs');
 const { soundFile, sounds } = require('../renderer/sound-library.js');
 const mySounds = require('./my-sounds.cjs');
+const { busyPart, createOwnPresets } = require('./own-presets.cjs');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
 const { shapes } = require('../renderer/shape-library.js');
@@ -47,7 +48,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'camera-logs.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'clip-menu.js', 'clip-extras.js', 'own-presets.js', 'trim-dialog.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -151,6 +152,7 @@ async function serve(request) {
       const id = Object.keys(sounds).find((name) => soundFile(name) === pathname.slice(1));
       if (id) return await streamFile(path.join(soundDir, soundFile(id)), request, mime[sounds[id].file]);
     }
+    if (hostname === 'presets') return await streamFile(ownPresets().pictureOf(pathname.slice(1)), request, 'image/jpeg');
     if (hostname === 'projects') return await streamFile(await coverOf(pathname.slice(1)), request, 'image/jpeg');
     if (hostname === 'media') {
       const [, id, kind] = pathname.split('/');
@@ -623,6 +625,26 @@ async function sourcesOf(data, directory, look = true) {
   return { registry, left };
 }
 
+// Parts of a timeline that were saved for all projects.
+let presetStore;
+const ownPresets = () => { presetStore ??= createOwnPresets({ folder: path.join(app.getPath('userData'), 'own-presets'),
+  write: (project, file, registry = assets) => writeProject(project, file, registry, 0),
+  async read(file) {
+    const data = readProject(await fs.readFile(file, 'utf8'));
+    const { registry } = await sourcesOf(data, path.dirname(file));
+    return { project: repairedProject(data.project, registry).project, registry };
+  },
+  async draw(project, time, destination) {
+    const [width, height] = canvasSize(project, assets);
+    const factor = Math.min(1, 1280 / Math.max(width, height));
+    const canvas = { ...project.canvas, mode: 'custom', width: Math.max(16, 2 * Math.round(width * factor / 2)), height: Math.max(16, 2 * Math.round(height * factor / 2)) };
+    await renderStill({ ...project, canvas, assets, time, destination });
+    const picture = nativeImage.createFromPath(destination);
+    const part = busyPart(picture.toBitmap(), picture.getSize());
+    const shown = part ? picture.crop(part) : picture;
+    await fs.writeFile(destination, shown.resize({ width: Math.min(480, shown.getSize().width), quality: 'best' }).toJPEG(86));
+  } }); return presetStore; };
+
 function readProject(content) {
   let data;
   try { data = JSON.parse(content); } catch { throw new Error('This is not a readable Cutroom project.'); }
@@ -751,7 +773,7 @@ async function checkedSources(project, audioOnly = false) {
   if (!entries.length) throw new Error('Add media to the timeline first.');
   const used = new Map(assets);
   const stems = audioStems(entries, used);
-  const affected = new Set(transitionWindows(project, used).filter(({ left }) => !left.track.hidden).flatMap(({ from, to }) => [from, to]));
+  const affected = new Set(drawnTransitions(project, used).flatMap(({ from, to }) => [from, to]));
   const visual = audioOnly ? [] : pictures.filter(({ clip }) => highestValue(clip, 'opacity') > 0 || affected.has(clip.id)).map(({ clip }) => clip);
   for (const id of new Set([...stems, ...visual].map((clip) => clip.assetId))) {
     const asset = used.get(id);
@@ -1203,6 +1225,16 @@ function connect() {
     }
   });
   handle('captions:presets', captionPresets);
+  handle('presets:list', () => ownPresets().list());
+  handle('presets:save', async (name, project) => { await ownPresets().save(name, validatedProject({ ...project, name: 'Preset' }, assets)); return ownPresets().list(); });
+  handle('presets:rename', async (id, name) => { await ownPresets().rename(id, name); return ownPresets().list(); });
+  handle('presets:remove', async (id) => { await ownPresets().remove(id); return ownPresets().list(); });
+  // The files of a preset come into the open project with it.
+  handle('presets:open', async (id) => {
+    const { project, registry } = await ownPresets().open(id);
+    for (const [key, asset] of registry) if (!assets.has(key) || assets.get(key).missing) assets.set(key, asset);
+    return { project, assets: project.items.map((key) => media.publicAsset(assets.get(key))) };
+  });
   handle('captions:read', async () => {
     const result = await dialog.showOpenDialog(window, { title: 'Load captions', filters: [{ name: 'Subtitle files', extensions: ['srt', 'vtt'] }], properties: ['openFile'] });
     if (result.canceled || !result.filePaths[0]) return null;
@@ -1257,6 +1289,13 @@ function connect() {
   });
   handle('export:cancel', (id) => exportsList.cancel(id));
   handle('export:reveal', (file) => { if (recentOutputs.has(file)) shell.showItemInFolder(file); });
+  // Shows the file of a clip in its folder.
+  handle('media:show', async (id) => {
+    const asset = assets.get(id);
+    if (!asset?.file || asset.sampleKey || asset.soundKey || asset.shapeKey) throw new Error('This one comes with Cutroom and has no file of its own.');
+    if (!await fs.access(asset.file).then(() => true, () => false)) throw new Error('The file is not there any more. Use “Link to media” to find it again.');
+    shell.showItemInFolder(asset.file);
+  });
   handle('window:close', () => {
     allowedToClose = true;
     exportsList.stop();

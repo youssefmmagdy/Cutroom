@@ -376,7 +376,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
 
   function showTime(time) {
     previewTime = time;
-    const visible = project().captions.filter((cue) => time >= cue.start && time < cue.end);
+    const visible = project().captions.filter((cue) => !cue.off && time >= cue.start && time < cue.end);
     const activeIds = new Set(visible.map((cue) => cue.id));
     for (const [id, block] of visibleCues) {
       if (activeIds.has(id)) continue;

@@ -1,6 +1,6 @@
 import { keepButtons, turned } from './guides.js';
 import { createPainter } from './picture-painter.js';
-import { sourceAfter, speedAt, animatedProperties, continues, defaultTransform, mainTrackId, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
+import { sourceAfter, speedAt, animatedProperties, continues, defaultTransform, isShown, mainTrackId, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
 
 // Where a spot of the canvas falls inside a picture, from 0 to 1 on each side, or undefined when it is outside.
 export function spotInPicture(g, x, y) {
@@ -264,14 +264,14 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   function activeEntries() {
     const at = position === duration ? Math.max(0, position - 0.0000001) : position;
     const visible = entries.filter((entry) => at >= entry.start && at < entry.end);
-    if (!override || override.entry.track.hidden) return visible;
+    if (!override || !isShown(override.entry)) return visible;
     return [...visible.filter(({ track }) => track.id !== override.entry.track.id), override.entry]
       .sort((a, b) => entries.findIndex((entry) => entry.track.id === a.track.id) -
         entries.findIndex((entry) => entry.track.id === b.track.id));
   }
 
   function transitionAt(time) {
-    return !override && transitions.find(({ start, end, left }) => !left.track.hidden && time >= start && time < end);
+    return !override && transitions.find(({ start, end }) => time >= start && time < end);
   }
 
   function draw(visible = activeEntries()) {
@@ -326,7 +326,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     const upcoming = entries.filter((entry) => time < entry.start && time + readyAhead >= entry.start &&
       !entries.some((other) => other.end > time && continues(other, entry)));
     for (const edit of transitions) {
-      if (transitionKinds[edit.kind].overlap && !edit.left.track.hidden && time < edit.start && time + readyAhead >= edit.start) upcoming.push(edit.right);
+      if (transitionKinds[edit.kind].overlap && time < edit.start && time + readyAhead >= edit.start) upcoming.push(edit.right);
     }
     const needed = new Set();
     const onScreen = new Set([...crossing, ...visible].map(({ clip }) => clip.id));
