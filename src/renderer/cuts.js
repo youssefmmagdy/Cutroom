@@ -187,6 +187,13 @@ export function cutTimes(project, assets, wanted, { rate = 30, through = new Set
   return { next, removed, times, after, ids, locked: project.tracks.filter((track) => track.locked && trackEntries(track).some(({ end }) => end > times[0].start)).map(({ name }) => name) };
 }
 
+// Only the part of a project between two moments. It starts at 0, and every clip of the main video keeps its id. No row may be locked.
+export function onlyPart(project, assets, start, end) {
+  const { entries, duration } = evaluate(project);
+  if (duration > start) return cutTimes(project, assets, rest([{ start, end: Math.min(end, duration) }], duration), { rate: 1e6, through: new Set(entries.map(({ clip }) => clip.id)) }).next;
+  return { ...project, captions: project.captions.map((cue) => ({ ...cue, start: roundTime(cue.start - start), end: roundTime(cue.end - start) })) };
+}
+
 // Beats belong to the music they were found in. Other marks belong to a moment of the video.
 function movedMarkers(markers, music, after) {
   return markers.flatMap((mark) => {

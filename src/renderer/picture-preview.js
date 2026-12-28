@@ -148,6 +148,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   let background;
   let copying = false;
   let pace = 1;
+  // Videos of the Cameras panel, by file. One that is in time already is shown at once when the preview switches to it.
+  let guests = () => undefined;
 
   // The copy keeps the graphics chip busy, so the picture on screen goes first.
   async function firstPicture() {
@@ -184,7 +186,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   function release(id) {
     const player = players.get(id);
     players.delete(id);
-    if (player.element instanceof HTMLVideoElement) {
+    if (player.element instanceof HTMLVideoElement && !player.guest) {
       player.element.pause();
       player.element.removeAttribute('src');
       player.element.load();
@@ -250,6 +252,14 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     return player;
   }
 
+  function borrow(entry, asset) {
+    const element = guests(asset.id);
+    if (!element || element.readyState < 2 || element.seeking || Math.abs(element.currentTime - sourceAt(entry, position)) > 0.25) return;
+    const player = { id: entry.clip.id, element, asset, failed: false, proxy: true, presented: true, guest: true };
+    players.set(player.id, player);
+    return player;
+  }
+
   // The other half of a split goes on with the player that is already running.
   function takeOver(entry, busy) {
     const donor = entries.find((other) => players.has(other.clip.id) && !busy.has(other.clip.id) && (continues(other, entry) || continues(entry, other)));
@@ -283,7 +293,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       const asset = assets.get(clip.assetId);
       if (!asset || pictures.has(clip.id)) continue;
       const player = players.get(clip.id);
-      if (asset.missing) issue = `Locate ${asset.name} to preview it.`;
+      if (asset.missing) issue = asset.compound ? 'This compound clip is not drawn yet.' : `Locate ${asset.name} to preview it.`;
       else if (player?.failed) issue = `Unable to preview ${asset.name}.`;
       else if (player) {
         const image = player.element;
@@ -335,7 +345,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       const asset = assets.get(clip.assetId);
       if (!asset?.preview || needed.has(clip.id)) continue;
       needed.add(clip.id);
-      const player = players.get(clip.id) ?? takeOver(entry, onScreen) ?? prepare(clip, asset);
+      const player = players.get(clip.id) ?? takeOver(entry, onScreen) ?? (visible.includes(entry) && !override ? borrow(entry, asset) : undefined) ?? prepare(clip, asset);
       const { element } = player;
       if (!(element instanceof HTMLVideoElement) || element.readyState < 1 || player.failed) continue;
       const extend = crossing.includes(entry);
@@ -392,13 +402,26 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       transitions = edits;
       background = fill;
       const factor = Math.min(1, 1600 / Math.max(w, h));
-      canvas.width = Math.max(1, Math.round(w * factor));
-      canvas.height = Math.max(1, Math.round(h * factor));
-      for (const [id, player] of players) if (registry.get(player.asset.id) !== player.asset) release(id);
+      // Setting the size empties the canvas, and the last picture should stay until the next one is there.
+      const size = { width: Math.max(1, Math.round(w * factor)), height: Math.max(1, Math.round(h * factor)) };
+      if (canvas.width !== size.width || canvas.height !== size.height) Object.assign(canvas, size);
+      // A clip can also show another file now, because it was replaced, reworked or drawn again.
+      const files = new Map(next.map(({ clip }) => [clip.id, clip.assetId]));
+      for (const [id, player] of players) if (registry.get(player.asset.id) !== player.asset || (files.get(id) ?? player.asset.id) !== player.asset.id) release(id);
       lighten();
     },
     update,
     redraw: () => { if (!moving) draw(); },
+    setGuests(find) { guests = find; },
+    dropGuests() { for (const [id, { guest }] of players) if (guest) players.delete(id); },
+    shows: (element) => [...players.values()].some((player) => player.element === element),
+    // Where a small picture of a file plays from. Heavy files, and those that this window cannot play, have a light copy.
+    async playable(asset, light = heavy(asset)) {
+      if (!light && !proxies.has(asset.preview)) return asset.preview;
+      const request = proxies.get(asset.preview) ?? makeProxy(asset.id);
+      proxies.set(asset.preview, request);
+      return request;
+    },
     pause() {
       moving = false;
       for (const { element } of players.values()) if (element instanceof HTMLVideoElement) element.pause();

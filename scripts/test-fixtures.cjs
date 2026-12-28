@@ -30,12 +30,19 @@ async function fixtures(t) {
       await encode([...args, file]);
       assets.set(id, await inspect(file, null, directory));
     },
+    // Takes a finished file as a source, under a name that the next export does not use.
+    async adopt(id, finished) {
+      const file = path.join(directory, `${id}${path.extname(finished)}`);
+      await fs.rename(finished, file);
+      assets.set(id, await inspect(file, null, directory));
+    },
     // Exports several projects in one hidden run of the app's drawing engine.
     async exports(jobs) {
-      const files = jobs.map((job, index) => path.join(directory, `${index}.${job.still ? 'png' : ['wav', 'mp3', 'gif'].includes(job.format) ? job.format : 'mp4'}`));
+      const files = jobs.map((job, index) => path.join(directory, `${index}.${job.still ? 'png' : ['wav', 'mp3', 'gif', 'webm'].includes(job.format) ? job.format : 'mp4'}`));
       const [list, answers] = [path.join(directory, 'jobs.json'), path.join(directory, 'answers')];
       await fs.writeFile(list, JSON.stringify(jobs.map((job, index) => ({ canvas, fps: 24, size: 'source', quality: 'high',
         ...job, assets: [...assets], destination: files[index] }))));
+      await Promise.all(files.map((file) => fs.rm(file, { force: true })));
       const env = { ...process.env, CUTROOM_TEST: JSON.stringify({ jobs: list, answers }) };
       delete env.ELECTRON_RUN_AS_NODE;
       await promisify(execFile)(require('electron'), [path.join(__dirname, 'run-exports.cjs'),

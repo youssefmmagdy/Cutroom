@@ -116,3 +116,45 @@ test('a GIF repeats, has no sound, and keeps the colors of the picture', async (
     assert.ok(Math.abs(before[at] - after[at]) <= 8, `${x}: ${before[at]} and ${after[at]}`);
   }
 });
+
+// How far two pictures are apart: on average, and the share of points where the difference can be seen.
+const apart = (one, other) => { let [sum, seen] = [0, 0]; for (let index = 0; index < one.length; index++) { const gap = Math.abs(one[index] - other[index]); sum += gap; if (gap > 24) seen++; } return [sum / one.length, seen / one.length]; };
+
+test('a compound clip looks and sounds like what is in it', async (t) => {
+  const f = await fixtures(t);
+  const code = ['-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac'];
+  await Promise.all([['one', 'testsrc2', 330], ['two', 'smptebars', 660]].map(([id, picture, tone]) => f.create(id, 'mp4', ['-f', 'lavfi', '-i', `${picture}=s=640x360:r=30:d=3`, '-f', 'lavfi', '-i', `sine=f=${tone}:d=3`, ...code])));
+  const shared = { canvas: { mode: 'custom', width: 640, height: 360 }, fps: 30, transitions: [], captions: [] };
+  const row = (id, kind, clips) => ({ id, kind, name: id, clips });
+  const title = (id, start) => ({ id, start, in: 0, out: 2, text: 'Compound', preset: 'hook', transform: { x: 0, y: -0.2, scale: 1.4, angle: 0, opacity: 1 } });
+  const small = (id, start) => ({ ...clip('two', 0.5, 2.5), id, start, volume: 0.5, transform: { x: 0.25, y: 0.2, scale: 0.4, angle: 12, opacity: 0.8 } });
+  const caption = (id, start) => ({ id, start, end: start + 1.5, text: 'A caption here' });
+  const tone = (start) => ({ ...clip('two', 0, 2), start, id: 'tone' });
+  const film = [clip('one', 0, 2), { ...clip('two', 0.5, 2.5), id: 'later' }];
+  const transitions = [{ from: 'one', to: 'later', kind: 'dissolve', duration: 0.8 }];
+  // The main clips with everything over them, then pictures alone, then a sound alone.
+  const insides = [{ ...shared, transitions, captions: [caption('c1', 1)], tracks: [row('t', 'title', [title('t1', 1)]), row('v', 'video', [small('s1', 1)]), row('main', 'video', film)] },
+    { ...shared, captions: [caption('c2', 0.2)], tracks: [row('t', 'title', [title('t2', 0)]), row('v', 'video', [small('s2', 0)]), row('main', 'video', [])] },
+    { ...shared, tracks: [row('main', 'video', []), row('a', 'audio', [tone(0)])] }];
+  const parts = await f.exports(insides.map((inside, index) => ({ fps: 30, format: [undefined, 'webm', 'wav'][index], inside: { captionStyle: 'clean', captionLayout: {}, ...inside, items: ['one', 'two'] } })));
+  const seen = await Promise.all(parts.map(async (file) => (await probe(file)).streams.map(({ codec_name, width, nb_frames, duration }) => [codec_name, ...(width ? [width, nb_frames, duration && Number(duration).toFixed(1)] : [])].join(' ').trim())));
+  assert.deepEqual(seen, [['h264 640 120 4.0', 'aac'], ['vp9 640', 'opus'], ['pcm_s24le']]);
+  for (const [index, name] of ['whole', 'overlay', 'sound'].entries()) await f.adopt(name, parts[index]);
+  assert.deepEqual(['whole', 'overlay', 'sound'].map((name) => f.assets.get(name).duration.toFixed(1)), ['4.0', '2.0', '2.0']);
+  const [before, after] = [{ ...clip('one', 0, 1), id: 'before' }, { ...clip('one', 0, 3), id: 'after' }];
+  const direct = { ...shared, transitions, captions: [caption('c1', 2), caption('c2', 5.7)],
+    tracks: [row('t', 'title', [title('t1', 2), title('t2', 5.5)]), row('v', 'video', [small('s1', 2), small('s2', 5.5)]), row('main', 'video', [before, ...film, after]), row('a', 'audio', [tone(0)])] };
+  const through = { ...shared, tracks: [row('v', 'video', [{ ...clip('overlay', 0, 2), start: 5.5 }]), row('main', 'video', [before, clip('whole', 0, 4), after]), row('a', 'audio', [{ ...clip('sound', 0, 2), start: 0 }])] };
+  // Few frames, nearly without loss. The dissolve is left out, because it is a little further on in the middle of a longer frame.
+  const files = await f.exports([direct, through].flatMap((project) => [{ ...project, fps: 5, part: 8 }, { ...project, format: 'wav' }]));
+  await Promise.all([0.4, 1, 2.2, 2.4, 3.6, 4.8, 5.2, 5.6, 6.2, 7.4, 7.8].map(async (time) => {
+    const [average, visible] = apart(...await Promise.all([files[0], files[2]].map((file) => raw(file, time - 0.05))));
+    assert.ok(average < 3.6 && visible < 0.004, `${time}: ${average.toFixed(2)} on average, ${(visible * 100).toFixed(2)} % can be seen`);
+  }));
+  // The sound is as loud, and lies at the same moment.
+  const [one, other] = await Promise.all([files[1], files[3]].map(async (file) => { const data = await encode(['-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1']); return new Int16Array(data.buffer, data.byteOffset, data.length >> 1); }));
+  const sums = (from, to) => { let [error, first, second] = [0, 0, 0]; for (let at = Math.round(from * 48000); at < to * 48000; at++) { error += (one[at] - other[at]) ** 2; first += one[at] ** 2; second += other[at] ** 2; } return [Math.sqrt(error / first), Math.sqrt(second / first)]; };
+  for (const [from, to] of [[0.1, 4.9], [5.1, 5.45], [7.55, 7.9]]) assert.ok(sums(from, to)[0] < 0.05, `sound from ${from}: ${sums(from, to)[0].toFixed(3)}`);
+  // A see-through file keeps its times in whole thousandths of a second, so there only the loudness is compared.
+  assert.ok(Math.abs(sums(5.6, 7.4)[1] - 1) < 0.02, `${sums(5.6, 7.4)[1]}`);
+});

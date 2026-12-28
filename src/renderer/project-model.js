@@ -619,6 +619,29 @@ export function cleanRange(range, duration = 1e6) {
   return end - start >= 0.05 ? { start, end } : undefined;
 }
 
+// Recordings of the same moment, at hand in every piece of a multi-camera clip: { assetId, shift }. When the clock that they share
+// is at zero, a file is at `shift` seconds.
+export function cleanCams(value, known = () => true) {
+  if (!Array.isArray(value)) return undefined;
+  const cams = [];
+  for (const { assetId, shift } of value.slice(0, 12).filter(Boolean))
+    if (typeof assetId === 'string' && known(assetId) && !cams.some((cam) => cam.assetId === assetId)) cams.push({ assetId, shift: Number.isFinite(shift) ? roundTime(Math.max(-1e5, Math.min(1e5, shift))) : 0 });
+  return cams.length > 1 ? cams : undefined;
+}
+const camOf = ({ cams, source, assetId }) => cams?.find((cam) => cam.assetId === (source?.assetId ?? assetId));
+// The same moment is this much later in the file of one clip than in the file of another. Without an answer they do not belong together.
+export function fileShift(clip, other) {
+  if (clip.assetId === undefined || other.assetId === undefined) return undefined;
+  if (clip.assetId === other.assetId) return 0;
+  if (clip.work?.reverse || other.work?.reverse) return undefined;
+  const [file, otherFile] = [clip, other].map(({ source, assetId }) => source?.assetId ?? assetId);
+  const copies = (other.source?.in ?? 0) - (clip.source?.in ?? 0);
+  if (file === otherFile) return roundTime(copies);
+  const [cam, otherCam] = [camOf(clip), camOf(other)];
+  if (!cam || !otherCam || !clip.cams.some(({ assetId }) => other.cams.some((one) => one.assetId === assetId))) return undefined;
+  return roundTime(copies + cam.shift - otherCam.shift);
+}
+
 // Some changes need a new file: playing backwards, a steadier picture, less noise, more frames. The clip then uses a copy
 // of its part of the file. `work` says what was done, and `source` says which part of which file it was.
 export function cleanWork(work) {

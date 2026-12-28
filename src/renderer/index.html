@@ -245,6 +245,7 @@
               <label class="check-setting"><input type="checkbox" data-guide="snap"> Hold on to edges, the center and these lines</label>
             </div>
           </div>
+          <button type="button" class="icon-button" id="cameras-open" data-command="cameras" aria-pressed="false" aria-label="Cameras" title="Cameras" hidden><i data-icon="cameras"></i></button>
           <button type="button" class="icon-button" id="scopes-open" data-command="scopes" aria-pressed="false" aria-label="Color scopes" title="Color scopes"><i data-icon="scope"></i></button>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
             <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (wheel down)" disabled><i data-icon="minus"></i></button>
@@ -290,6 +291,13 @@
           <div class="scope-tabs"><button type="button" data-scope="light" title="How bright the picture is, from left to right. 0 is black and 100 is white">Brightness</button><button type="button" data-scope="rgb" title="Red, green and blue side by side. White things have all three at the same height">RGB</button><button type="button" data-scope="color" title="Which colors there are and how strong. Skin of every shade lies along the line">Color</button></div>
           <canvas id="scope-picture" role="img" width="256" height="128"></canvas>
         </div>
+        <aside class="cameras" id="cameras" aria-label="Cameras" hidden>
+          <div class="cameras-heading"><strong>Cameras</strong><button type="button" class="icon-button" id="cameras-close" aria-label="Close the cameras" title="Close"><i data-icon="x"></i></button></div>
+          <div class="camera-grid" id="camera-grid"></div>
+          <p class="cameras-none">Put the playhead on a multi-camera clip.</p>
+          <label class="camera-sound" id="camera-sound-row" hidden>Sound from <select id="camera-sound"></select></label>
+          <p class="setting-note" id="cameras-hint">Click a camera or press its number, also while the video plays. It is seen from the playhead on, with Shift in the whole piece.</p>
+        </aside>
         <div class="preview-empty" id="preview-empty">
           <span><i data-icon="play-square"></i></span>
           <strong>Preview your edit</strong>
@@ -898,6 +906,7 @@
         <span class="action-divider"></span>
         <label class="check-setting" title="Move clips and captions after main track edits"><input id="ripple-other" type="checkbox"> Ripple other tracks</label>
       </div>
+      <nav class="level-bar" id="level-bar" aria-label="Open compound clips" hidden></nav>
       <div class="timeline-options">
         <button class="icon-button is-on" id="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
         <span class="action-divider"></span>

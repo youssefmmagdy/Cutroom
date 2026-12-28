@@ -38,6 +38,7 @@ const { closePeople, faceFolder, findFaces, followPerson, useModels } = require(
 const { soundFile, sounds } = require('../renderer/sound-library.js');
 const mySounds = require('./my-sounds.cjs');
 const { busyPart, createOwnPresets } = require('./own-presets.cjs');
+const { drawPart, tidyParts } = require('./compounds.cjs');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
 const { shapes } = require('../renderer/shape-library.js');
@@ -48,7 +49,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'camera-logs.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'clip-menu.js', 'clip-extras.js', 'own-presets.js', 'trim-dialog.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'cameras.js', 'camera-panel.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'camera-logs.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'clip-menu.js', 'clip-extras.js', 'own-presets.js', 'trim-dialog.js', 'compounds.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -260,6 +261,23 @@ async function workMedia(id, from, to, work, controller = new AbortController(),
     const file = await workedCopy(asset, from, to, work, path.join(app.getPath('userData'), 'graphics', 'clips'), { signal: controller.signal,
       advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); tell('media:work', part); } } });
     return await importPaths([file]);
+  } finally { clipJob = null; }
+}
+
+const partFolder = () => path.join(app.getPath('userData'), 'graphics', 'compounds');
+// Draws the inside of a compound clip into a file of its own.
+async function drawCompound(name, wanted, controller = new AbortController(), advance = () => {}) {
+  const project = validatedProject({ ...wanted, name: 'Compound clip' }, assets);
+  if (clipJob) throw new Error('Another clip is being worked on. Wait for it to finish.');
+  clipJob = controller;
+  try {
+    let shown = 0;
+    const file = await drawPart({ name: String(name ?? ''), project, assets: evaluate(project).entries.length ? await checkedSources(project) : assets, fps: projectRate(project, assets),
+      folder: partFolder(), signal: controller.signal,
+      advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); tell('media:work', part); } } });
+    const { imported: [asset], errors } = await importPaths([file]);
+    if (!asset) throw new Error(errors[0]);
+    return asset;
   } finally { clipJob = null; }
 }
 
@@ -591,7 +609,8 @@ async function chooseProject() {
 async function sourcesOf(data, directory, look = true) {
   const used = [...(Array.isArray(data.project?.clips) ? data.project.clips : []),
     ...(Array.isArray(data.project?.audioClips) ? data.project.audioClips : []),
-    ...(Array.isArray(data.project?.tracks) ? data.project.tracks.flatMap((track) => Array.isArray(track?.clips) ? track.clips : []) : [])];
+    ...[data.project, ...(Array.isArray(data.project?.compounds) ? data.project.compounds.map((entry) => entry?.project) : [])]
+      .flatMap((project) => Array.isArray(project?.tracks) ? project.tracks.flatMap((track) => Array.isArray(track?.clips) ? track.clips : []) : [])];
   const registry = new Map();
   const left = [];
   for (const source of data.sources) {
@@ -732,7 +751,7 @@ async function packOpenProject(projectData, position) {
   const result = await dialog.showOpenDialog(window, { title: 'Choose where to put the project folder', buttonLabel: 'Pack here', properties: ['openDirectory', 'createDirectory'] });
   if (result.canceled) return null;
   const known = new Set((await luts().list()).map(({ key }) => key));
-  const keys = new Set([...JSON.stringify(project.tracks).matchAll(/"([a-f\d]{16})"/g)].map(([, key]) => key).filter((key) => known.has(key)));
+  const keys = new Set([...JSON.stringify([project.tracks, project.compounds]).matchAll(/"([a-f\d]{16})"/g)].map(([, key]) => key).filter((key) => known.has(key)));
   const { folder, project: file, missing } = await packProject({ name: nameForFile(project.name), parent: result.filePaths[0],
     assets: new Map(project.items.map((id) => [id, registry.get(id)])), luts: [...keys].map((key) => luts().fileOf(key)),
     write: (place, moved) => writeProject(project, place, moved, Number.isFinite(position) && position >= 0 ? position : 0),
@@ -743,7 +762,7 @@ async function packOpenProject(projectData, position) {
 
 // Looks for all missing files at once. A file counts when its name, kind and length are the same.
 async function findMissing(needs) {
-  const missing = [...assets.values()].filter((asset) => asset.missing && !asset.sampleKey && !asset.soundKey && !asset.shapeKey);
+  const missing = [...assets.values()].filter((asset) => asset.missing && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && !media.drawnPart(asset));
   if (!missing.length) return { found: [], left: 0 };
   const result = await dialog.showOpenDialog(window, { title: 'Choose a folder to search', buttonLabel: 'Search here', properties: ['openDirectory'] });
   if (result.canceled) return null;
@@ -966,8 +985,8 @@ function connectClaude() {
       window.webContents.send('claude:ask', { id, action, args });
     });
   }
-  async function current() {
-    const project = validatedProject((await ask('project', {})).project, assets);
+  async function current({ whole } = {}) {
+    const project = validatedProject((await ask('project', { whole })).project, assets);
     return { project, assets: await checkedSources(project) };
   }
   const call = createActions({ speak: speakText, voices, ask, keepProject, brand: { read: () => brand().read(), logo: brandLogo }, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, speechOf, wordsOf, wavesOf: (asset) => media.waveform(asset, cache), recentProjects: listRecent,
@@ -1225,6 +1244,7 @@ function connect() {
     }
   });
   handle('captions:presets', captionPresets);
+  handle('compound:draw', (name, project) => drawCompound(name, project));
   handle('presets:list', () => ownPresets().list());
   handle('presets:save', async (name, project) => { await ownPresets().save(name, validatedProject({ ...project, name: 'Preset' }, assets)); return ownPresets().list(); });
   handle('presets:rename', async (id, name) => { await ownPresets().rename(id, name); return ownPresets().list(); });
@@ -1313,6 +1333,7 @@ app.whenReady().then(async () => {
   captionPresetFile = path.join(app.getPath('userData'), 'caption-presets.json');
   await Promise.all([fs.mkdir(cache, { recursive: true }), fs.mkdir(projectDirectory, { recursive: true })]);
   await loadRecent();
+  tidyParts(partFolder()).catch(() => {});
   // A copy that was being written when the app closed is no use.
   for (const name of await fs.readdir(cache)) if (/\.[a-f\d-]{36}\.\w+$/.test(name)) await fs.rm(path.join(cache, name), { force: true }).catch(() => {});
   protocol.handle('cutroom', serve);

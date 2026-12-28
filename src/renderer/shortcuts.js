@@ -13,12 +13,12 @@ export const commands = {
   extract: ['Cutting', 'Extract the audio of a video', 'Ctrl+Shift+S'], delete: ['Cutting', 'Remove what is selected', 'Delete', 'Backspace'],
   'select-all': ['Selecting', 'Select everything', 'Ctrl+A'], 'select-after': ['Selecting', 'Select everything after the playhead', 'A'],
   group: ['Selecting', 'Group what is selected', 'Ctrl+G'], ungroup: ['Selecting', 'Ungroup, or unlink sound from its picture', 'Ctrl+Shift+G'],
-  compound: ['Selecting', 'Make a compound clip of what is selected', 'Alt+G'],
+  compound: ['Selecting', 'Make a compound clip of what is selected', 'Alt+G'], 'undo-compound': ['Selecting', 'Take a compound clip apart', 'Alt+Shift+G'],
   cut: ['Copying', 'Cut', 'Ctrl+X'], copy: ['Copying', 'Copy', 'Ctrl+C'], paste: ['Copying', 'Paste', 'Ctrl+V'], duplicate: ['Copying', 'Duplicate', 'Ctrl+D'],
   'copy-look': ['Copying', 'Copy the attributes (the look) of a clip', 'Ctrl+Shift+C'], 'paste-look': ['Copying', 'Paste the attributes', 'Ctrl+Shift+V'],
   'previous-key': ['Marks', 'Previous keyframe', '['], 'next-key': ['Marks', 'Next keyframe', ']'], marker: ['Marks', 'Add or remove a marker', 'M'], record: ['Marks', 'Record your voice / stop', 'R'],
   'range-start': ['Range', 'Start the range at the playhead', 'Shift+I'], 'range-end': ['Range', 'End the range at the playhead', 'Shift+O'], 'range-around': ['Range', 'Range around what is selected', 'Shift+X'], 'range-clear': ['Range', 'Remove the range', 'Alt+X'],
-  guides: ['View', 'Show or hide the guides', 'G'], scopes: ['View', 'Show or hide the color scopes', 'Shift+V'],
+  guides: ['View', 'Show or hide the guides', 'G'], scopes: ['View', 'Show or hide the color scopes', 'Shift+V'], cameras: ['View', 'Show or hide the cameras of a multi-camera clip', 'Shift+C'],
   undo: ['Project', 'Undo', 'Ctrl+Z'], redo: ['Project', 'Redo', 'Ctrl+Shift+Z', 'Ctrl+Y'], import: ['Project', 'Import media', 'Ctrl+I'], save: ['Project', 'Save', 'Ctrl+S'], 'save-as': ['Project', 'Save as', 'Ctrl+Alt+S'],
   new: ['Project', 'New project', 'Ctrl+N'], open: ['Project', 'Open a project', 'Ctrl+O'], shortcuts: ['Project', 'Show this window', '?']
 };

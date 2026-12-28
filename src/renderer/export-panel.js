@@ -21,7 +21,8 @@ export function readClock(text) {
 const inWords = (bytes) => bytes >= 995e6 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 const timeLeft = (seconds) => seconds < 60 ? 'less than a minute left' : `about ${Math.round(seconds / 60)} min left`;
 
-export function createExportPanel({ bridge, message, flash, chime, current }) {
+// `ready` says whether the project can be exported now, and tells the user why when it cannot.
+export function createExportPanel({ bridge, message, flash, chime, ready, current }) {
   let scene;
   let sending = false;
   let chapters;
@@ -83,6 +84,7 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
 
   // `change` can give another scene, such as one with only the selected clips.
   function open(change = (scene) => scene) {
+    if (!ready()) return;
     scene = change(current());
     if (!scene.entries.length) return;
     const { project, assets, entries, selectedClips, markers, total } = scene;

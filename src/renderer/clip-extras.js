@@ -1,6 +1,7 @@
 // Small steps with what is selected: switching it off, a range of time around it, and a project that holds nothing else.
-import { cutTimes, joined, rest } from './cuts.js';
-import { cleanRange, evaluate, mainTrackId, roundTime } from './project-model.js';
+import { carried } from './compounds.js';
+import { cutTimes, joined, onlyPart, rest } from './cuts.js';
+import { canvasSize, cleanRange, evaluate, mainTrackId, projectRate } from './project-model.js';
 
 const turned = ({ off, ...item }, wish) => wish ? { ...item, off: true } : item;
 
@@ -57,13 +58,11 @@ export function pickOut(project, assets, clips, captions, { exact = false } = {}
     const left = track.clips.filter(({ id }) => clips.has(id));
     return left.length ? [{ ...track, locked: false, clips: left }] : [];
   });
-  const { markers, range, transitions = [], ...plain } = project;
-  const open = { ...plain, tracks, captions: cues, transitions: transitions.filter(({ from, to }) => clips.has(from) && clips.has(to)) };
-  const { entries: left, duration } = evaluate(open);
-  let next = open;
-  if (duration > start) next = cutTimes(open, assets, rest([{ start, end: Math.min(end, duration) }], duration), { rate: 1e6, through: new Set(left.map(({ clip }) => clip.id)) }).next;
-  else next = { ...open, captions: cues.map((cue) => ({ ...cue, start: roundTime(cue.start - start), end: roundTime(cue.end - start) })) };
-  next = { ...next, tracks: next.tracks.map((track) => track.id === mainTrackId ? { ...track, clips: track.clips.filter(({ id }) => clips.has(id)) } : track) };
-  const used = new Set(next.tracks.flatMap((track) => track.clips.flatMap((clip) => [clip.assetId, clip.source?.assetId]).filter(Boolean)));
-  return { project: { ...next, rippleOthers: false, items: project.items.filter((id) => used.has(id)) }, start, end, together, shorter: all.filter((item) => item.start < start - 0.002 || item.end > end + 0.002).length };
+  const { markers, range, compounds, transitions = [], ...plain } = project;
+  const [width, height] = canvasSize(project, assets);
+  const open = { ...plain, rippleOthers: false, fps: projectRate(project, assets), canvas: { ...project.canvas, mode: 'custom', width, height }, tracks, captions: cues, transitions: transitions.filter(({ from, to }) => clips.has(from) && clips.has(to)) };
+  const part = onlyPart(open, assets, start, end);
+  const next = { ...part, tracks: part.tracks.map((track) => track.id === mainTrackId ? { ...track, clips: track.clips.filter(({ id }) => clips.has(id)) } : track) };
+  const used = carried(project, next.tracks);
+  return { project: { ...next, items: project.items.filter((id) => used.items.has(id)) }, compounds: used.compounds, start, end, together, shorter: all.filter((item) => item.start < start - 0.002 || item.end > end + 0.002).length };
 }

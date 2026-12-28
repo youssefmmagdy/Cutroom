@@ -90,7 +90,7 @@ export function swapMedia(project, assets, id, asset, from = 0) {
   const hindrance = swapHindrance(entry, asset);
   if (hindrance) throw new ToolProblem(hindrance);
   // What was worked out for the old picture does not fit the new one: faces, a followed point and finished copies.
-  const { face, freeze, keys, curve, speed, mask: { follow, ...mask } = {}, ...clip } = originalClip(entry.clip);
+  const { face, freeze, keys, curve, speed, cams, mask: { follow, ...mask } = {}, ...clip } = originalClip(entry.clip);
   const old = originalClip(entry.clip);
   const still = asset.kind === 'image';
   const held = isFrozen(old);
@@ -98,7 +98,7 @@ export function swapMedia(project, assets, id, asset, from = 0) {
   const need = held ? length : old.out - old.in;
   const start = still ? 0 : Math.max(0, Math.min(from, sourceLimit({}, asset) - need));
   const place = (time) => roundTime(Math.max(0, still && !held ? elapsedAt(old, time) : time - old.in + start));
-  const next = { ...clip, assetId: asset.id, in: roundTime(start), out: roundTime(still ? length : start + need), ...(mask.shape && { mask }),
+  const next = { ...clip, assetId: asset.id, in: roundTime(start), out: roundTime(still ? length : start + need), ...(mask.shape && { mask }), ...(cams?.some(({ assetId }) => assetId === asset.id) && { cams }),
     ...(keys && { keys: carryKeys(keys, place) }), ...(!still && !held && speed !== undefined && { speed }),
     ...(!still && !held && curve && { curve: curve.map((point) => ({ ...point, time: place(point.time) })) }) };
   const items = project.items.includes(asset.id) ? project.items : [...project.items, asset.id];

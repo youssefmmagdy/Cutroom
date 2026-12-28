@@ -8,6 +8,8 @@ const strokes = {
   'transition': '<path d="m3 6 9 6-9 6V6Zm18 0-9 6 9 6V6Z"/>',
   'chevron-down': '<path d="m6 9 6 6 6-6"/>',
   'chevron-right': '<path d="m9 6 6 6-6 6"/>',
+  'chevron-left': '<path d="m15 6-6 6 6 6"/>',
+  'cameras': '<rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/>',
   'reset': '<path d="M4 5v5h5M4.500 10a8 8 0 1 1-.4 4.500"/>',
   'align-left': '<path d="M4 4v16M8 9h12M8 15h7"/>',
   'align-center': '<path d="M12 4v16M5 9h14M8 15h8"/>',

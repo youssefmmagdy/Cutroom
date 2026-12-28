@@ -1,3 +1,4 @@
+import { cameraOf } from './cameras.js';
 import { icon } from './icons.js';
 import { easeAt, highestValue, keyTimes, sameMoment, valueNow } from './keyframes.js';
 import { heightOf, volumeAt } from './sound-mix.js';
@@ -286,7 +287,8 @@ export function createTimeline(callbacks) {
     const title = track.kind === 'title';
     const layer = isLayerKind(track.kind) ? layerPresets[track.kind][clip.preset] : null;
     if (!asset && !title && !layer) return;
-    const name = title ? clip.text : layer ? layer.name : asset.name;
+    const compound = asset && state.compounds.get(clip.assetId);
+    const name = title ? clip.text : layer ? layer.name : compound?.name ?? asset.name;
     const artwork = state.artwork.get(clip.assetId);
     const selected = state.selectedClips.has(clip.id);
     const independent = track.kind === 'audio';
@@ -300,13 +302,20 @@ export function createTimeline(callbacks) {
     block.setAttribute('aria-label', name);
     block.title = clip.by === 'claude' ? `${name} · added by AI` : name;
     if (clip.by === 'claude') block.classList.add('by-claude');
+    if (compound) { block.classList.add('compound-clip'); block.title += compound.stale ? ' · shows how it was until it is drawn again' : ' · double-click to open it'; block.classList.toggle('is-stale', Boolean(compound.stale)); }
     if (clip.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
     block.style.left = `${xAt(start)}px`;
     block.style.width = `${width}px`;
     const label = node('span', 'timeline-label');
-    const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : independent ? 'wave' : 'film';
+    const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : compound ? 'layers' : independent ? 'wave' : 'film';
     label.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i><span></span>`;
     label.lastElementChild.textContent = isFrozen(clip) ? `Freeze · ${name}` : clip.curve ? `Curve · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
+    if (clip.cams && track.kind === 'video') {
+      const camera = node('b', 'camera-mark');
+      camera.textContent = cameraOf(clip) + 1;
+      label.lastElementChild.before(camera);
+      block.title += ` · camera ${cameraOf(clip) + 1} of ${clip.cams.length}`;
+    }
     if (clip.off) label.insertAdjacentHTML('afterbegin', `<i class="dynamic-icon">${icon('eye-off')}</i>`);
     if (clip.group) {
       label.insertAdjacentHTML('beforeend', `<i class="dynamic-icon group-mark">${icon('link')}</i>`);
@@ -955,6 +964,13 @@ export function createTimeline(callbacks) {
     }
   }
 
+  // The blocks are made anew after a press, so a double-click is counted here. `line` asks for both presses on the volume line.
+  function pressedAgain({ timeStamp: time, clientX: x, clientY: y }, id, line) {
+    const again = lastPress?.id === id && lastPress.line === line && time - lastPress.time < 420 && Math.hypot(x - lastPress.x, y - lastPress.y) < 5;
+    lastPress = again ? undefined : { id, line, time, x, y };
+    return again;
+  }
+
   content.addEventListener('pointerdown', (event) => {
     if (dragging || event.button !== 0 || !duration || event.target.closest('[data-cut]')) return;
     const caption = event.target.closest('[data-caption]');
@@ -990,12 +1006,12 @@ export function createTimeline(callbacks) {
       const { width, height } = svg.getBoundingClientRect();
       const points = volumePoints(entry.clip);
       const at = timeAt(event.clientX) - entry.start;
-      // The blocks are made anew after a press, so a double-click is counted here.
-      const again = lastPress && lastPress.id === entry.clip.id && event.timeStamp - lastPress.time < 420 && Math.hypot(event.clientX - lastPress.x, event.clientY - lastPress.y) < 5;
-      lastPress = again ? undefined : { id: entry.clip.id, time: event.timeStamp, x: event.clientX, y: event.clientY };
-      if (again) {
+      // The first press of a double-click selects the clip, and only then this line appears under the pointer.
+      const compound = line === 'line' && state.compounds.has(entry.clip.assetId);
+      if (pressedAgain(event, entry.clip.id, !compound)) {
         dragging = null;
-        callbacks.toggleVolumePoint(entry.clip.id, clamp(at, 0, clipLength(entry.clip)), line === 'line' ? undefined : Number(line));
+        if (compound) callbacks.openCompound(entry.clip.id);
+        else callbacks.toggleVolumePoint(entry.clip.id, clamp(at, 0, clipLength(entry.clip)), line === 'line' ? undefined : Number(line));
         event.preventDefault();
         return;
       }
@@ -1019,6 +1035,8 @@ export function createTimeline(callbacks) {
       return;
     }
     if (entry) {
+      // A second press on a compound clip opens it.
+      if (!edge && !fade && state.compounds.has(entry.clip.assetId) && pressedAgain(event, entry.clip.id, false)) { dragging = null; event.preventDefault(); callbacks.openCompound(entry.clip.id); return; }
       // Several selected items stay selected, so they can be dragged. With Alt only the item itself is chosen.
       const kept = !event.altKey && state.selectedClips.has(entry.clip.id) && state.selectedClips.size + state.selectedCaptions.size > 1;
       if (!kept) callbacks.select(entry.clip.id, false, event.altKey);

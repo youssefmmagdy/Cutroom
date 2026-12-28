@@ -6,7 +6,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { readyFaces } = require('./people.cjs');
+const { feed, readyFaces } = require('./people.cjs');
 const { base, ffmpeg, inputs, limiter, mixAudio, progressReader, run, silentAudio, toSdr } = require('./media.cjs');
 const { audioStems, canvasSize, cleanCurve, clipLength, defaultCanvas, evaluate, exportSize, speedPieces, videoBitrate } = require('../renderer/project-model.js');
 
@@ -176,9 +176,10 @@ async function serveRender(request) {
 }
 
 // Runs one call in a fresh hidden page and cleans up after it, whatever happens.
-async function inPage(call, { project, assets, output, signal, advance = () => {}, ...settings }) {
+// What the page draws goes into the file `output`, or to `write` piece by piece.
+async function inPage(call, { project, assets, output, write, signal, advance = () => {}, ...settings }) {
   const id = randomUUID();
-  const file = await fs.open(output, 'w');
+  const file = write ? { write, async close() {} } : await fs.open(output, 'w');
   let window;
   let stop;
   const stopped = new Promise((_, reject) => { stop = reject; });
@@ -204,14 +205,15 @@ async function inPage(call, { project, assets, output, signal, advance = () => {
   }
 }
 
-function sceneOf(project, assets, size, fps) {
+// With a `length` the picture lasts at least that long, down to its last frame.
+function sceneOf(project, assets, size, fps, length) {
   const canvas = canvasSize(project, assets);
   const [width, height] = exportSize(canvas, size);
   const { duration, entries } = evaluate(project);
   const { tracks, transitions, captions = [], captionStyle, captionLayout, captionAppearance } = project;
   const { background } = project.canvas ?? defaultCanvas;
   const used = new Set(entries.map(({ clip }) => clip.assetId));
-  return { width, height, frames: Math.max(1, Math.round(duration * fps)),
+  return { width, height, frames: Math.max(1, length ? Math.ceil(length * fps - 0.001) : Math.round(duration * fps)),
     assets: new Map([...assets].filter(([id]) => used.has(id))),
     project: { tracks, transitions, captions, captionStyle, captionLayout, captionAppearance, background, width: canvas[0], height: canvas[1] } };
 }
@@ -271,11 +273,11 @@ async function measureSound({ assets, loudnessTarget, signal, ...project }) {
 const soundFormats = { wav: ['-c:a', 'pcm_s24le', '-rf64', 'auto'], mp3: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'] };
 
 // Only the sound of the timeline, for a podcast or another program.
-async function renderSound({ assets, format, fps = 30, range, loudnessTarget, destination, signal, advance, ...project }) {
+async function renderSound({ assets, format, fps = 30, range, loudnessTarget, part, destination, signal, advance, ...project }) {
   if (!Object.hasOwn(soundFormats, format)) throw new Error('Choose WAV or MP3.');
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.${format}`);
-  const frames = Math.max(1, Math.round(evaluate(project).duration * fps));
+  const frames = Math.max(1, part ? Math.ceil(part * fps - 0.001) : Math.round(evaluate(project).duration * fps));
   const { first, last } = frameRange(range, frames, fps);
   try {
     const { mixed, filters } = await soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length: (last - first) / fps, loudnessTarget, signal,
@@ -300,18 +302,19 @@ async function writeGif({ video, fps, staging, output, packing }) {
     '-loop', '0', '-progress', 'pipe:1', output], packing);
 }
 
-async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, loudnessTarget, destination, signal, advance, ...wanted }) {
-  if (Object.hasOwn(soundFormats, format)) return renderSound({ ...wanted, assets, format, fps, range, loudnessTarget, destination, signal, advance });
+// With a `part`, its length in seconds, the file is made to be edited further: nearly without loss, and without silence for a sound.
+async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, loudnessTarget, part, destination, signal, advance, ...wanted }) {
+  if (Object.hasOwn(soundFormats, format)) return renderSound({ ...wanted, assets, format, fps, range, loudnessTarget, part, destination, signal, advance });
   const project = await readyFaces(wanted, assets, signal);
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const gif = format === 'gif';
   const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.${gif ? 'gif' : 'mp4'}`);
-  const scene = sceneOf(project, assets, size, fps);
+  const scene = sceneOf(project, assets, size, fps, part);
   const { width, height, frames } = scene;
   const { first, last } = frameRange(range, frames, fps);
   const length = (last - first) / fps;
   const hevc = format === 'hevc';
-  const bitrate = gif ? Math.max(4e6, videoBitrate({ width, height, fps, quality: 'high' }) * 3) : videoBitrate({ width, height, fps, quality, format });
+  const bitrate = part ? Math.min(160e6, Math.max(12e6, width * height * fps * 0.32)) : gif ? Math.max(4e6, videoBitrate({ width, height, fps, quality: 'high' }) * 3) : videoBitrate({ width, height, fps, quality, format });
   const drawn = hevc || gif ? 0.65 : 0.95;
   const video = path.join(staging, 'video.h264');
   const stop = new AbortController();
@@ -327,9 +330,9 @@ async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, 
     const packing = { signal, onOutput: progressReader((time) => advance(drawn + Math.min(1, time / length) * (0.99 - drawn))) };
     if (gif) await writeGif({ video, fps, staging, output, packing });
     const pack = (encoding) => run(ffmpeg, [...base, '-fflags', '+genpts', '-r', String(fps), '-f', 'h264', '-i', video,
-      ...(mixed ? ['-i', mixed] : silentAudio(length)), '-map', '0:v:0', '-map', '1:a:0', ...(mixed ? ['-af', filters.join(',')] : []),
+      ...(mixed ? ['-i', mixed] : part ? [] : silentAudio(length)), '-map', '0:v:0', ...(mixed || !part ? ['-map', '1:a:0'] : []), ...(mixed ? ['-af', filters.join(',')] : []),
       ...encoding, '-bsf:v', `${hevc ? 'hevc' : 'h264'}_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0`,
-      '-c:a', 'aac', '-ar', '48000', '-b:a', '192k', '-movflags', '+faststart', '-progress', 'pipe:1', output], packing);
+      '-c:a', 'aac', '-ar', '48000', '-b:a', part ? '320k' : '192k', '-movflags', '+faststart', '-progress', 'pipe:1', output], packing);
     if (format === 'mp4') await pack(['-c:v', 'copy']);
     if (hevc) for (const [index, encoder] of hevcEncoders.entries()) {
       try {
@@ -338,6 +341,37 @@ async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, 
       } catch (error) { if (signal?.aborted || index === hevcEncoders.length - 1) throw error; }
     }
     if (signal?.aborted) throw new Error('Operation cancelled.');
+    await fs.rename(output, destination);
+    advance(1);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    await Promise.allSettled([fs.rm(staging, { recursive: true, force: true }), fs.rm(output, { force: true })]);
+  }
+}
+
+// A part of a timeline that has no main video, with everything around its pictures see-through. VP9 keeps that, and the preview can play it.
+async function renderClear({ assets, fps, part, destination, signal, advance, ...wanted }) {
+  const project = await readyFaces(wanted, assets, signal);
+  const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
+  const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.webm`);
+  const scene = sceneOf(project, assets, 'source', fps, part);
+  const { width, height, frames } = scene;
+  const length = frames / fps;
+  const video = path.join(staging, 'video.webm');
+  const stop = new AbortController();
+  const cancel = () => stop.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
+  try {
+    let child;
+    const sound = soundOf({ project, assets, staging, duration: length, from: 0, length, signal: stop.signal });
+    const packed = run(ffmpeg, [...base, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-video_size', `${width}x${height}`, '-framerate', String(fps), '-i', 'pipe:0', '-an',
+      '-vf', 'scale=out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuva420p', '-c:v', 'libvpx-vp9', '-crf', '14', '-b:v', '0', '-deadline', 'realtime', '-cpu-used', '6', '-row-mt', '1', '-tile-columns', '2', '-auto-alt-ref', '0', '-g', '15',
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv', video], { signal: stop.signal, onStart(started) { child = started; } });
+    packed.catch(() => {});
+    const drawn = inPage('renderClear', { ...scene, write: feed(child), fps, first: 0, last: frames, signal: stop.signal, advance: (frame) => advance(Math.min(1, frame / frames) * 0.95) }).then(() => child.stdin.end());
+    const [{ mixed, filters }] = await Promise.all([sound, packed, drawn].map((work) => work.catch((error) => { cancel(); throw error; })));
+    await run(ffmpeg, [...base, '-i', video, ...(mixed ? ['-i', mixed] : []), '-map', '0:v:0', ...(mixed ? ['-map', '1:a:0', '-af', filters.join(','), '-c:a', 'libopus', '-ar', '48000', '-b:a', '256k'] : []), '-c:v', 'copy', output], { signal });
     await fs.rename(output, destination);
     advance(1);
   } finally {
@@ -361,4 +395,4 @@ async function renderStill({ assets, time, size = 'source', fps = 30, quality = 
 // Draws an SVG as a transparent PNG. As an image it can run no scripts and load no files.
 const renderGraphic = async (request) => (await drawText(request, 'drawGraphic')).png;
 
-module.exports = { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender };
+module.exports = { closePages, measureSound, renderClear, renderGraphic, renderMovie, renderStill, serveRender };

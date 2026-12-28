@@ -1,6 +1,6 @@
 // Items that belong together: moving, trimming, splitting and grouping several at once.
 import { shiftKeys } from './keyframes.js';
-import { addTrack, adjustRipple, clipFades, clipLength, clipStep, elapsedAt, freezeClip, isFrozen, mainTrackId, roomFor, roundTime, sourceAfter, sourceLimit, splitClip, trackEntries, withClips } from './project-model.js';
+import { addTrack, adjustRipple, clipFades, clipLength, clipStep, elapsedAt, fileShift, freezeClip, isFrozen, mainTrackId, roomFor, roundTime, sourceAfter, sourceLimit, splitClip, trackEntries, withClips } from './project-model.js';
 
 const near = (a, b, room = 0.002) => Math.abs(a - b) <= room;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -23,11 +23,13 @@ export function ungroupItems(project, ids) {
   return mapClips(project, (clip) => clip.group && all.has(clip.id) ? ungrouped(clip) : clip);
 }
 
-// Sound that was taken out of a video and still plays at the same moment as its picture.
+// Sound that was taken out of a video and still plays at the same moment as its picture. The sound of another recording of
+// that moment counts too.
 export function inStep(entry, other) {
   const [a, b] = [entry.clip, other.clip];
-  return a.id !== b.id && Boolean(a.group) && a.group === b.group && a.assetId !== undefined && a.assetId === b.assetId && !isFrozen(a) && !isFrozen(b) &&
-    near(other.start - entry.start, elapsedAt(a, b.in), 0.02);
+  if (a.id === b.id || !a.group || a.group !== b.group || isFrozen(a) || isFrozen(b)) return false;
+  const by = fileShift(a, b);
+  return by !== undefined && near(other.start - entry.start, elapsedAt(a, b.in + by), 0.02);
 }
 
 // An empty row goes away, except the main one and the last one for sound.
@@ -39,7 +41,7 @@ export function tidyRow(next, id) {
 
 const without = (project, ids) => ({ ...project, tracks: project.tracks.map((track) => track.clips.some(({ id }) => ids.has(id)) ? { ...track, clips: track.clips.filter(({ id }) => !ids.has(id)) } : track) });
 // Puts items back on their own row, or on another one where there is room.
-function place(project, items) {
+export function place(project, items) {
   let next = project;
   for (const { clip, track: home } of items) {
     const fits = (lane) => lane && lane.id !== mainTrackId && lane.kind === home.kind && !lane.locked && roomFor(lane.clips, clip);
@@ -151,16 +153,20 @@ export function changeTogether(project, assets, id, updated, ids) {
   const mates = retimed ? all.filter((other) => other.clip.id !== id && ids.has(other.clip.id) && !other.track.locked) : [];
   const changed = (edge) => Math.abs(updated[edge] - clip[edge]) > 0.000001;
   const speeds = JSON.stringify([updated.speed, updated.curve]) !== JSON.stringify([clip.speed, clip.curve]);
-  const follow = (other, from) => {
+  const follow = (other) => {
     const next = { ...other.clip };
-    for (const edge of ['in', 'out']) if (changed(edge) && near(next[edge], from[edge])) next[edge] = updated[edge];
+    // The other one can be another recording of the same moment, with its own length.
+    const by = fileShift(next, clip) ?? 0;
+    const limit = by && sourceLimit(next, assets.get(next.assetId)) || Infinity;
+    for (const edge of ['in', 'out']) if (changed(edge) && near(next[edge], clip[edge] + by)) next[edge] = by ? roundTime(clamp(updated[edge] + by, 0, limit)) : updated[edge];
     if (speeds) for (const key of ['speed', 'curve', 'preservePitch']) if (updated[key] === undefined) delete next[key]; else next[key] = updated[key];
-    return next;
+    if (speeds && by && next.curve) next.curve = next.curve.map((point) => ({ ...point, time: roundTime(Math.max(0, point.time + by)) }));
+    return next.out - next.in > 0.001 ? next : { ...other.clip };
   };
   // The main video has no gaps, so its clip leads and the sound finds its place under it.
   const picture = !isMain(entry) && mates.find((other) => isMain(other) && inStep(entry, other));
   if (picture) {
-    const next = follow(picture, clip);
+    const next = follow(picture);
     if (timing.some((key) => next[key] !== picture.clip[key])) {
       const { in: from, out, speed, curve, start: placed, ...own } = updated;
       const same = withClips(project, track.id, track.clips.map((item) => item === clip ? { ...clip, ...own } : item));
@@ -174,9 +180,10 @@ export function changeTogether(project, assets, id, updated, ids) {
     let next;
     if (inStep(entry, other)) {
       if (isMain(other)) continue;
-      next = follow(other, clip);
-      next.start = roundTime(at + elapsedAt(updated, next.in));
-      if (next.start < 0) { next.in = roundTime(sourceAfter(updated, -at)); next.start = 0; }
+      next = follow(other);
+      const by = fileShift(next, clip) ?? 0;
+      next.start = roundTime(at + elapsedAt(updated, next.in - by));
+      if (next.start < 0) { next.in = roundTime(sourceAfter(updated, -at) + by); next.start = 0; }
     } else if (!isMain(other) && !speeds) {
       const asset = assets.get(other.clip.assetId);
       const step = Math.min(clipStep(asset), other.clip.out - other.clip.in);
@@ -231,7 +238,7 @@ export function freezeTogether(project, assets, entry, time, length, rate) {
   for (const other of mates) {
     const step = clipStep(assets.get(other.clip.assetId));
     if (plain.cutTime < other.start + step || plain.cutTime > other.end - step) continue;
-    const cut = splitClip(start, entriesOf(start).find(({ clip }) => clip.id === other.clip.id), asset, plain.cutTime);
+    const cut = splitClip(start, entriesOf(start).find(({ clip }) => clip.id === other.clip.id), assets.get(other.clip.assetId), plain.cutTime);
     start = cut.next;
     later.add(cut.right.id);
   }
@@ -251,7 +258,7 @@ export function slipClip(project, assets, id, by) {
   if (!asset || entry.track.locked || asset.missing || asset.kind === 'image' || isFrozen(entry.clip)) return null;
   const chosen = [entry, ...all.filter((other) => !other.track.locked && inStep(entry, other))];
   const low = Math.max(...chosen.map(({ clip }) => -clip.in));
-  const high = Math.min(...chosen.map(({ clip }) => sourceLimit(clip, asset) - clip.out));
+  const high = Math.min(...chosen.map(({ clip }) => sourceLimit(clip, assets.get(clip.assetId)) - clip.out));
   const shift = roundTime(clamp(by, Math.min(0, low), Math.max(0, high)));
   const ids = new Set(chosen.map(({ clip }) => clip.id));
   return mapClips(project, (clip) => ids.has(clip.id) ? { ...shiftKeys(clip, shift), in: roundTime(clip.in + shift), out: roundTime(clip.out + shift),

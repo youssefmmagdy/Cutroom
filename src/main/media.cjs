@@ -125,9 +125,12 @@ async function inspect(file, sample, cache) {
 
 const url = (asset, kind) => `cutroom://media/${asset.id}/${kind}?v=${asset.fingerprint}`;
 
+// Files that Cutroom drew from the inside of a compound clip. It can draw them again.
+const drawnPart = (asset) => /[\\/]graphics[\\/]compounds[\\/]/.test(asset.file ?? '');
+
 function publicAsset(asset) {
   const { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing } = asset;
-  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/]clips[\\/]/.test(asset.file) && { made: true }), ...(asset.file && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && { own: true }),
+  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/](?:clips|compounds)[\\/]/.test(asset.file) && { made: true }), ...(drawnPart(asset) && { compound: true }), ...(asset.file && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && { own: true }),
     preview: missing ? null : url(asset, 'original') };
 }
 
@@ -306,14 +309,24 @@ const stripFrames = (asset) => Math.min(80, Math.max(1, Math.ceil(asset.duration
 
 async function filmstrip(asset, cache) {
   if (asset.kind !== 'video') return null;
-  const file = path.join(cache, `${asset.fingerprint}-strip.jpg`);
+  const file = path.join(cache, `${asset.fingerprint}-frames.jpg`);
   if (await cached(file)) return file;
   const temp = `${file}.${randomUUID()}.jpg`;
   const count = stripFrames(asset);
+  const make = async (skip, watch, onDiagnostic) => run(ffmpeg, [...base, ...workload, ...skip, ...inputs, '-i', asset.file, '-map', `0:${asset.videoIndex}`,
+    '-vf', `setpts=PTS-STARTPTS,${watch}fps=${count}/${asset.duration.toFixed(4)}:start_time=0:eof_action=pass,${['scale=-2:88', ...toSdr(asset)].join(',')},setsar=1,tpad=stop_mode=clone:stop=${count},tile=${count}x1`,
+    '-frames:v', '1', '-q:v', '4', '-update', '1', temp], { quiet: true, onDiagnostic });
   try {
-    await run(ffmpeg, [...base, ...workload, '-skip_frame', 'nokey', ...inputs, '-i', asset.file, '-map', `0:${asset.videoIndex}`,
-      '-vf', `setpts=PTS-STARTPTS,fps=${count}/${asset.duration.toFixed(4)}:start_time=0,${['scale=-2:88', ...toSdr(asset)].join(',')},setsar=1,tpad=stop_mode=clone:stop=${count},tile=${count}x1`,
-      '-frames:v', '1', '-q:v', '4', '-update', '1', temp], { quiet: true });
+    // Key frames alone are read in no time. Some files have so few of them that most pictures would come from another moment.
+    const times = [0];
+    let rest = '';
+    await make(['-loglevel', 'info', '-skip_frame', 'nokey'], 'showinfo=checksum=0,', (text) => {
+      const lines = (rest + text).split('\n');
+      rest = lines.pop();
+      for (const line of lines) { const [, time] = line.match(/showinfo.* pts_time:\s*([\d.]+)/) ?? []; if (time) times.push(Number(time)); }
+    });
+    const gap = [...times, asset.duration].reduce((widest, time, index, all) => Math.max(widest, index ? time - all[index - 1] : 0), 0);
+    if (gap > asset.duration / count * 1.6 && asset.width * asset.height * (asset.fps || 30) * asset.duration < 8e9) await make([], '');
     await fs.rename(temp, file);
     return file;
   } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
@@ -471,5 +484,5 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
   return duration;
 }
 
-module.exports = { extensions, audioExtensions, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
+module.exports = { extensions, audioExtensions, drawnPart, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
   base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, toSdr };

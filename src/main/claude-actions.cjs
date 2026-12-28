@@ -355,7 +355,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     },
     async export_video({ file, size, fps, quality, hevc, from, to, captions, loudness, hide_tracks: hide = [], show_tracks: show = [] }) {
       await newFile(file, ['.mp4', '.wav', '.mp3', '.gif']);
-      const { project: current } = await project();
+      const { project: current } = await project({ whole: true });
       const kind = path.extname(file).toLowerCase().slice(1);
       const { duration } = evaluate(current);
       const range = from === undefined && to === undefined ? undefined : { from: finite(from ?? 0, 'from', 0, duration), to: finite(to ?? duration, 'to', 0, round(duration) + 0.05) };

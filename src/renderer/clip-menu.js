@@ -14,7 +14,7 @@ const looks = [item('copy-look', 'Copy attributes', { command: 'copy-look' }), i
 const lookChoice = [looks[0], item('paste-look', 'Paste attributes', { items: [[item('paste-look', 'All of them', { command: 'paste-look' })], Object.entries(lookParts).map(([part, name]) => item(`paste-look:${part}`, name))] })];
 const remove = item('delete', 'Delete', { command: 'delete' });
 const cutting = [item('split', 'Split at the playhead', { command: 'split' }), item('remove-left', 'Delete left of the playhead', { command: 'remove-left' }), item('remove-right', 'Delete right of the playhead', { command: 'remove-right' })];
-const together = [item('compound', 'Create compound clip', { command: 'compound' }), item('open-compound', 'Open compound clip'), item('undo-compound', 'Take compound clip apart'),
+const together = [item('compound', 'Create compound clip', { command: 'compound' }), item('open-compound', 'Open compound clip'), item('undo-compound', 'Take compound clip apart', { command: 'undo-compound' }),
   item('cameras', 'Create multi-camera clip'), item('switch-cameras', 'Switch cameras…'), item('save-preset', 'Save preset…'),
   item('group', 'Group', { command: 'group' }), item('ungroup', 'Ungroup or unlink', { command: 'ungroup' })];
 const files = [item('relink', 'Link to media…'), item('reveal', 'Open file location')];
@@ -91,7 +91,7 @@ export function hindrance(id, facts) {
     'read-aloud': () => facts.spoken ? free : 'Only for a text.',
     compound: () => free || (facts.missing ? 'Its file is missing.' : ''),
     'open-compound': () => '', 'undo-compound': () => free, 'switch-cameras': () => '',
-    cameras: () => facts.recordings > 1 && facts.pictures > 1 ? free : 'Select two or more videos of the same moment first. Hold Ctrl and click them.',
+    cameras: () => facts.pictures > 1 ? free : 'Select two or more videos of the same moment first. Hold Ctrl and click them.',
     group: () => free || (count > 1 ? '' : several),
     ungroup: () => facts.grouped ? free : 'It is not in a group.',
     trim: () => free || (media && facts.runs ? '' : 'Only a running clip can be trimmed here.'),
