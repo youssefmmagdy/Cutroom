@@ -627,7 +627,10 @@ function renderLooks({ clip, track }, asset) {
   const busy = Boolean(clipWork);
   const cut = Boolean(clip.work?.person);
   $('person-settings').disabled = locked || busy || isFrozen(clip) || Boolean(asset?.id.startsWith('shape-')) || asset?.transparent && !cut;
-  $('person-cut').checked = cut;
+  // The box stays ticked while the background is being removed, so the click is seen to have worked.
+  const cutting = clipWork?.id === clip.id && clipWork.label === cutLabel;
+  $('person-cut').checked = cut || cutting;
+  $('person-progress').hidden = !cutting;
   $('person-behind').hidden = cut;
   $('face-settings').disabled = locked || busy;
   for (const input of $('face-touches').querySelectorAll('input')) slide(input, (clip.face?.[input.dataset.face] ?? 0) * 100);
@@ -1431,7 +1434,10 @@ async function reworkClip(change, label) {
 
 function paintClipWork() {
   $('work-cancel').hidden = !clipWork;
-  if (clipWork) status(`${clipWork.label} ${Math.round(clipWork.part * 100)}%`, true);
+  if (!clipWork) return;
+  const progress = `${clipWork.label} ${Math.round(clipWork.part * 100)}%`;
+  status(progress, true);
+  if (clipWork.label === cutLabel) $('person-progress').textContent = `${progress}. Cancel is at the bottom left.`;
 }
 bridge.onWork((part) => { if (clipWork) { clipWork.part = part; paintClipWork(); } });
 

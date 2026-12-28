@@ -22,7 +22,6 @@ export function pictureToGrab(under, selected) {
 export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel, remove, guides }) {
   const overlay = document.getElementById('picture-controls');
   const box = document.getElementById('picture-box');
-  const grip = document.getElementById('picture-move');
   let active;
   let dragging;
 
@@ -40,7 +39,6 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     box.classList.toggle('is-mask', Boolean(mask));
     box.classList.toggle('is-main', active.entry.track.id === mainTrackId);
     box.classList.toggle('is-line', mask?.shape === 'split');
-    grip.title = mask ? 'Drag to move the mask' : 'Drag to move clip';
     box.style.left = `${g.x * 100 / width}%`;
     box.style.top = `${g.y * 100 / height}%`;
     box.style.width = `${g.w * 100 / width}%`;

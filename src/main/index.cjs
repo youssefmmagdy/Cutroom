@@ -733,7 +733,7 @@ function busyCheck() {
 
 async function listen(project, language, controller, advance) {
   busyCheck();
-  const [{ name }] = packs[needExtra(['speech', 'speech-light'], 'Speech recognition')].files;
+  const [{ name }] = packs[needExtra(['speech'], 'Speech recognition')].files;
   captionJob = controller;
   let done;
   captionsDone = new Promise((resolve) => { done = resolve; });

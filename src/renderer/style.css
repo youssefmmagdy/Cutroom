@@ -306,7 +306,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .monitor.pannable, .monitor.pannable canvas { cursor: grab; }
 .monitor.panning, .monitor.panning canvas { cursor: grabbing; }
 /* Clip handles stay the same size on screen at any preview zoom. */
-.monitor-frame .picture-corner, .monitor-frame .picture-move, .monitor-frame .picture-turn, .monitor-frame .picture-remove { scale: calc(1 / var(--preview-zoom, 1)); }
+.monitor-frame .picture-corner, .monitor-frame .picture-turn, .monitor-frame .picture-remove { scale: calc(1 / var(--preview-zoom, 1)); }
 .monitor-frame .picture-box { border-width: calc(1px / var(--preview-zoom, 1)); box-shadow: 0 0 0 calc(1px / var(--preview-zoom, 1)) #1a2319a0; }
 /* Text is laid out at the full canvas size and scaled down, so lines break exactly where the export breaks them. */
 .monitor .text-stage { position: absolute; z-index: 1; left: 0; top: 0; pointer-events: none; transform-origin: 0 0; transform: scale(var(--text-scale, 1)); }
@@ -320,7 +320,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .picture-box.is-mask { pointer-events: auto; touch-action: none; cursor: move; }
 .picture-box.is-line::before { content: ''; position: absolute; inset: -8px 0; }
 .monitor .grabbable canvas { cursor: move; }
-.picture-corner, .picture-move { position: absolute; pointer-events: auto; touch-action: none; width: 11px; height: 11px; border: 1px solid #26351b; border-radius: 2px; background: var(--lime); }
+.picture-corner { position: absolute; pointer-events: auto; touch-action: none; width: 11px; height: 11px; border: 1px solid #26351b; border-radius: 2px; background: var(--lime); }
 .picture-corner.top-left { left: -5px; top: -5px; cursor: nwse-resize; }
 .picture-corner.top-right { right: -5px; top: -5px; cursor: nesw-resize; }
 .picture-corner.bottom-left { left: -5px; bottom: -5px; cursor: nesw-resize; }
@@ -337,7 +337,6 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .remove-inside .picture-remove { left: 9px; top: 9px; transform-origin: -9px -9px; }
 .remove-center .picture-remove { left: calc(50% - 35px); top: calc(50% - 11px); transform-origin: 35px 50%; }
 .is-main.turn-center .picture-turn, .is-mask .picture-turn, .is-mask .picture-remove, .is-main .picture-remove { display: none; }
-.picture-move { left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 50%; cursor: move; }
 .sticker-search { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #151813; color: var(--text); }
 .sticker-jumps { position: sticky; top: -14px; z-index: 2; display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0 12px; padding: 4px 0; background: var(--panel); }
 .sticker-jumps button { width: 27px; height: 27px; padding: 0; border-radius: 5px; background: none; color: var(--text); font-size: 14px; overflow: hidden; white-space: nowrap; }
