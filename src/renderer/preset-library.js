@@ -171,6 +171,8 @@ export const effectPresets = Object.freeze({
   fadeIn: { name: 'Fade in', group: 'Intro and outro', detail: 'From black to the picture', adjustable: false, length: 1 },
   fadeOut: { name: 'Fade out', group: 'Intro and outro', detail: 'From the picture to black', adjustable: false, length: 1 },
   blurIn: { name: 'Blur in', group: 'Intro and outro', detail: 'Starts soft, gets sharp', adjustable: true, length: 1 },
+  blackout: { name: 'Black', group: 'Intro and outro', detail: 'Nothing but black, all at once', adjustable: false, length: 1 },
+  progress: { name: 'Progress bar', group: 'Screen', detail: 'Fills up along the edge, so people see how much is left', adjustable: true, whole: true },
   bars: { name: 'Cinema bars', group: 'Intro and outro', detail: 'Black bars at the top and bottom', adjustable: true },
   open: { name: 'Curtain opens', group: 'Intro and outro', detail: 'Black slides away to both sides', adjustable: false, length: 1 },
   close: { name: 'Curtain closes', group: 'Intro and outro', detail: 'Black closes from both sides', adjustable: false, length: 1 },

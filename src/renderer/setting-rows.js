@@ -3,6 +3,10 @@ export function fillRange(field) {
   field.style.setProperty('--fill', `${(field.value - field.min) / (field.max - field.min) * 100}%`);
 }
 
+// For texts that are painted on every picture while the video plays. A new text makes the browser style the whole page again,
+// even when it says the same as before.
+export function say(element, text) { if (element.textContent !== text) element.textContent = text; }
+
 const bound = (value, low, high) => Math.min(high, Math.max(low, value));
 const tell = (field, ...types) => { for (const type of types) field.dispatchEvent(new Event(type, { bubbles: true })); };
 

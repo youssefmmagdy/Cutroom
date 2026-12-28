@@ -1,6 +1,8 @@
 // The Model Context Protocol over newline-separated JSON: what Claude may call, and how answers are packed.
 // https://modelcontextprotocol.io/specification/2025-11-25
 const { catalog, editNames } = require('../renderer/claude-edits.js');
+const { captionLooks } = require('../renderer/caption-looks.js');
+const { skills } = require('../renderer/skills.js');
 const { guide, editHelp } = require('./claude-guide.cjs');
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
@@ -35,9 +37,21 @@ const tools = [
   { name: 'analyze', title: 'Measure speech and cuts', annotations: reads,
     description: 'Measures where people speak (start and end of each run of speech) and where the picture cuts, plus loudness. Times are on the finished timeline, or in the file when asset is given. Use it to place captions, zooms and sounds on exact moments. You cannot hear: say so when you report about sound.',
     inputSchema: object({ asset: text('Measure this media file and not the timeline.'), from: amount('Start of the part you need.'), to: amount('End of the part you need.') }) },
+  { name: 'check_video', title: 'Check the whole video', annotations: reads,
+    description: 'Looks over the whole timeline for what is broken or could be better: black pictures, flickers, voices that jump in loudness, music that is too loud, text that is too fast, too small or under the buttons of the apps, sample words that were left in, long shots without a change. The user sees the same list under Check. Call it before you say that you are done, and before an export.',
+    inputSchema: object({}) },
   { name: 'transcribe', title: 'Get a rough transcript', annotations: reads,
-    description: 'Runs the offline speech recognition on the timeline and returns lines with word times. It takes a while: if it answers "running", call check_job. It mishears names, dialect and laughter, so show the wording to the user before you add captions from it.',
-    inputSchema: object({ language: { type: 'string', enum: ['auto', 'ar', 'en', 'de'], description: 'The spoken language.' } }) },
+    description: 'Runs the offline speech recognition on the timeline and returns lines with word times. It takes a while: if it answers "running", call check_job. It mishears names, dialect and laughter, so show the wording to the user before you add captions from it. could_be_cut lists long pauses, filler words and earlier tries of a sentence, as pieces of time that fit the cut_out edit.',
+    inputSchema: object({ language: { type: 'string', enum: ['auto', 'ar', 'en', 'de'], description: 'The spoken language.' }, from: amount('Only lines that end after this second.'), to: amount('Only lines that start before this second.') }) },
+  { name: 'make_shorts', title: 'Make shorts from a long video', annotations: writes,
+    description: 'Makes parts of the open video into projects of their own, ready for phones: upright, filling the screen, with word captions. The open video stays as it is. Call transcribe first, choose parts that stand alone, and tell the user which ones you chose and why. Only when the user asked for shorts or clips.',
+    inputSchema: object({ revision: amount('The revision from your last get_project or edit_project.'),
+      parts: list({ type: 'object', properties: { from: amount('Second on the timeline where the short starts, just before the first word.'), to: amount('Second where it ends, just after the last word.'),
+        name: text('Name of the new project, in the language of the video.'),
+        edits: list({ type: 'object', properties: { do: { type: 'string', enum: editNames } }, required: ['do'], additionalProperties: true }, 'Edits for this short, as in edit_project, such as a first line with add_text, zooms and sounds. Their times start at 0 where the short starts.') },
+      required: ['from', 'to', 'name'], additionalProperties: false }, 'The parts, each 2 seconds or longer. 20 to 60 seconds work best.'),
+      captions: { type: 'string', enum: [...Object.keys(captionLooks), 'keep', 'none'], description: 'A look from caption_looks, keep for the captions as they are, or none. Without it, captions that are there stay, and otherwise they are written from the transcript in the look "punch".' },
+      shape: { type: 'string', enum: ['upright', 'same'], description: 'upright (9:16) is the default. same keeps the shape of the long video.' } }, ['revision', 'parts']) },
   { name: 'import_media', title: 'Import files', annotations: writes,
     description: 'Adds video, audio or image files from this computer to the project library.',
     inputSchema: object({ files: list({ type: 'string' }, 'Full file paths.') }, ['files']) },
@@ -83,8 +97,8 @@ const tools = [
     inputSchema: object({ name: text('A short name for the library.'), svg: text('A complete <svg> element with a viewBox.'),
       width: amount('Width in pixels, up to 4096.'), height: amount('Height in pixels, up to 4096.') }, ['name', 'svg', 'width', 'height']) },
   { name: 'export_video', title: 'Export a video', annotations: { ...writes, idempotentHint: false },
-    description: 'Exports the project, or a part of it, to a new MP4 file. With a .wav or .mp3 name it exports only the sound. It never replaces a file. It takes a while: if it answers "running", call check_job. Show the user still frames and get their yes before a full export.',
-    inputSchema: object({ file: text('Full path of the new .mp4, .wav or .mp3 file.'), size: { type: 'string', enum: ['source', '2160', '1080', '720'], description: 'The default is source, the canvas size. 2160 is 4K: use it only when the footage is that large.' },
+    description: 'Exports the project, or a part of it, to a new MP4 file. With a .wav or .mp3 name it exports only the sound, with a .gif name a silent GIF that repeats, of 60 seconds at most: quality then also sets its size. It never replaces a file. It takes a while: if it answers "running", call check_job. Show the user still frames and get their yes before a full export.',
+    inputSchema: object({ file: text('Full path of the new .mp4, .gif, .wav or .mp3 file.'), size: { type: 'string', enum: ['source', '2160', '1080', '720'], description: 'The default is source, the canvas size. 2160 is 4K: use it only when the footage is that large.' },
       hevc: flag('A smaller file that newer phones and computers play. The default is false.'), from: amount('Second on the timeline where the export starts. The default is the beginning.'), to: amount('Second where it ends. The default is the end.'),
       fps: { type: 'number', enum: [24, 25, 30, 50, 60] }, quality: { type: 'string', enum: ['high', 'standard', 'small'] },
       captions: flag('Burn the captions in. The default is true.'), loudness: flag('Bring the sound to -14 LUFS for social media. The default is true.'),
@@ -129,10 +143,16 @@ function createServer({ call, send, version, started }) {
       case 'initialize':
         started?.(String(params?.clientInfo?.title ?? params?.clientInfo?.name ?? 'Claude').slice(0, 60));
         return reply(id, { protocolVersion: versions.includes(params?.protocolVersion) ? params.protocolVersion : versions[0],
-          capabilities: { tools: {} }, serverInfo: { name: 'cutroom', title: 'Cutroom', version }, instructions });
+          capabilities: { tools: {}, prompts: {} }, serverInfo: { name: 'cutroom', title: 'Cutroom', version }, instructions });
       case 'ping': return reply(id, {});
       case 'tools/list': return reply(id, { tools });
       case 'tools/call': return runTool(id, params);
+      // The ready requests of the chat in Cutroom are there in other apps too.
+      case 'prompts/list': return reply(id, { prompts: skills.map(({ id: name, name: title, detail }) => ({ name, title, description: detail })) });
+      case 'prompts/get': {
+        const skill = skills.find((item) => item.id === params?.name);
+        return skill ? reply(id, { description: skill.detail, messages: [{ role: 'user', content: { type: 'text', text: skill.text } }] }) : refuse(id, -32602, `Unknown prompt: ${params?.name}`);
+      }
       default: return refuse(id, -32601, `Unknown method: ${method}`);
     }
   };

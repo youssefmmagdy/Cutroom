@@ -7,6 +7,7 @@ const { pathToFileURL } = require('node:url');
 const { closePages, renderMovie, renderStill, serveRender } = require('../src/main/render.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'cutroom', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.on('window-all-closed', () => {});
 app.whenReady().then(async () => {
   const pages = path.join(__dirname, '../src/renderer');

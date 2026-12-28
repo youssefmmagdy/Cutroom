@@ -6,7 +6,7 @@ import { icon } from './icons.js';
 const mostStops = 40;
 const captionRow = 'captions';
 const kinds = { video: 'clip', title: 'text', audio: 'sound', filter: 'filter', effect: 'effect' };
-const settings = { text: 'words', in: 'length', out: 'length', end: 'length', reveal: 'timing', volume: 'volume', muted: 'sound', tone: 'tone', transform: 'place and size',
+const settings = { text: 'words', count: 'counting number', assetId: 'file', in: 'length', out: 'length', end: 'length', reveal: 'timing', volume: 'volume', muted: 'sound', tone: 'tone', transform: 'place and size',
   appearance: 'look', preset: 'look', color: 'color', grade: 'color', mask: 'mask', speed: 'speed', curve: 'speed', keys: 'movement', enter: 'animation', leave: 'animation', repeat: 'animation',
   follow: 'following', face: 'faces', intensity: 'strength', zoom: 'zoom', blend: 'blending', cutout: 'background', fadeIn: 'fades', fadeOut: 'fades', group: 'group' };
 

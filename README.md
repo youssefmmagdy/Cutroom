@@ -4,8 +4,8 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.18.0-x64.exe**, then open Cutroom from the Start menu.
-- The installer has only the app. Speech recognition for captions (1.1 GB, or 574 MB for a lighter one) and the tools for people and faces (26 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
+- Install **Cutroom-Setup-1.30.0-x64.exe**, then open Cutroom from the Start menu.
+- The installer has only the app. Speech recognition for captions (1.1 GB) and the tools for people and faces (26 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -19,8 +19,9 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 5. Cutroom saves projects automatically. Use **Ctrl+S** for an immediate save, **Save as** for a copy, or **All projects** in the project menu to return home. New projects are stored in Cutroom’s app data. Edited projects from earlier releases are saved as upgraded copies. Use **Locate file** if a source moves.
 6. Click **Export video**, choose the settings, then save the file. Export composites the visible picture tracks in order and mixes the enabled audio.
    - **Made for** fills in the settings for Instagram Reels, TikTok, YouTube Shorts or YouTube.
-   - **Format**: H.264 plays everywhere, HEVC makes a smaller file, and WAV or MP3 saves only the sound.
+   - **Format**: H.264 plays everywhere, HEVC makes a smaller file, GIF makes a short loop without sound for chats and websites, and WAV or MP3 saves only the sound. A GIF can be 60 seconds long at most, and its file grows quickly.
    - **Resolution** goes up to 4K, and 4K footage keeps its full detail. The window tells you when your footage is smaller than the size you chose.
+   - The window tells you when something in the project is broken, and **Show me** opens the list. When your markers have names, **Copy them** copies the chapters for YouTube.
    - **Part** exports the whole video, the selected clips, the part between two markers, or a time range that you type.
    - You can keep editing, or open another project, while files are being made. The button at the top shows the progress, the time left and the files that wait. Each file shows the project as it was when you exported it.
 
@@ -40,6 +41,36 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 
 - **Templates** in the library turns your videos and photos into a finished video: cuts in a steady rhythm, slow zooms, transitions, a look and text. Mark some media first to use only those, or it takes everything in the library. Choose another template right after to swap it. Everything it adds is a normal clip.
 - **Text** has text templates: titles, names, prices, lists, chats and endings. Click one to add it at the playhead, or drag it to the timeline, then change the words.
+
+## Cut a talk like a text
+
+**Speech** in the library writes down what people say. Then you cut the video by its words.
+
+- Press **Write down what is said**, once for each video. It takes one to two times as long as the video, and everything stays on this computer. After that the words are there at once, in other projects too.
+- Select words and press **Delete** or **Cut**. Picture, sound, captions and texts stay together, and the cut goes into the quiet between two words. **Keep only this** cuts everything before and after. A click on a word goes to its place, and the words light up while the video plays.
+- **Pauses**, **Filler words**, **Repeats** and **Other sounds** mark what the talk can do without: silence, “um” and “امم”, earlier tries of a sentence that is said again, and short sounds without a word. What would go is red, in the text and on the timeline. Nothing goes before you press **Cut all marked**. The two numbers below set from which length a pause counts and how much of it stays, so nobody sounds rushed.
+- **Find words** goes to every place where something is said.
+- **New video** opens the selected words as a project of their own. **Short 9:16** does the same as an upright video that fills the screen, with word captions. The long video stays as it is.
+- With more than one recording, **Who is talking** chooses whose words and pauses count.
+
+## Moves
+
+**Moves** in the library has 20 finished moves that good editors use, made of normal clips, keyframes, texts and sounds. Put the playhead at the right moment and click a card. Every part can be moved, changed or deleted, and **Ctrl+Z** takes the whole move back.
+
+- **Camera:** Crash zoom, Punch-in, Slow push, Pull back, Hit, Second camera and Whip with a whoosh. **Second camera** brings every second shot of a talking video a little closer, so jump cuts look intended.
+- **Story:** Meet the character, Record scratch, Flashback, Silence before the hit, Build-up and Smash to black.
+- **Talking:** 3-second hook, Count the points, Look here, and the two sound cuts **Hear it first** (J-cut) and **Let it finish** (L-cut), where the sound of one clip runs under the picture of the other.
+- **Ending:** Soft ending and Endless loop.
+
+## Check the video before you share it
+
+**Check** in the library looks through the whole project. On top is what is broken: black gaps, missing files, flickers of a few frames, cuts through a word, clips that are much louder than the others, music that covers a voice, a logo that stops too early, sample words that are still there, and texts that are gone too soon or lie under the buttons of the apps. Below are ideas, such as silence at the start, black bars, or a shot that stays for a long time.
+
+Click a place in the list to go there. Many findings have a button that repairs them, and **Ctrl+Z** takes that back. The list stays up to date while you work.
+
+## Brand kit
+
+**Brand kit…** in the project menu keeps your colors, one font and your logo for every project, on this computer. New texts start with the font, and every color field offers the colors. **Use on all texts** gives the font and the first color to the texts and captions of the open project. **Put the logo on this video** adds it in the corner you chose, from start to end.
 
 ## Rows
 
@@ -91,6 +122,9 @@ The **Adjustment** filter is a layer without a look of its own. It has the same 
 - **Ctrl+G** groups the selected items, so a click on one selects all. **Alt**+click chooses one item alone. **Ctrl+Shift+G** ungroups them. Captions move with a selection but do not stay in groups.
 - **Detach audio** links the sound to its picture. Moving, cutting, trimming, freezing or changing the speed keeps them in step, also when something before them changes. To make the sound start earlier or later than the picture, use **Alt**+drag on its edge.
 - **Shift**+drag inside a clip shows an earlier or later part of it in the same place. **Shift**+drag on an edge moves the cut between two neighbours, and nothing else moves.
+- **Split at shot changes**, with a right-click on a video, finds the cuts in a finished video and splits it there. A cut between two nearly black shots can be missed.
+- **Replace with another file…**, with a right-click on a clip, puts another file in its place. The length, the place and the look stay.
+- **Line up by sound**, with a right-click on two selected recordings of the same moment, compares their sound and puts them in step, for example a camera and a separate microphone.
 - **A** selects everything after the playhead and **Ctrl+A** everything. To close a gap, right-click it, or put the playhead in it and press **Shift+Delete**.
 
 ## Frames, guides and scopes
@@ -111,6 +145,8 @@ Claude or GPT can work on the project that is open in Cutroom: read it, look at 
 2. Choose **Claude** or **OpenAI**, paste your own API key from that company and click **Turn on the chat**. **Get a key** opens the page where you create one.
 3. Type what you want, for example "Add a soft zoom on my face at second 4". **Enter** sends, **Shift+Enter** starts a new line, and **Stop** ends the work.
 
+- **Skills**, below the message box, has 21 ready requests: finish the video, a stronger start, captions word by word, shorts from a long video, or the style of known editors, from MrBeast to a calm documentary. A click only writes the request into the message box, so you can change it before you send it. **Save my message as a request** keeps your own there. Apps that show the prompts of their tools, such as the Claude app, offer the same requests.
+- The AI can also cut a talk like a text, make shorts as projects of their own, use the moves, caption looks, counting numbers and your brand kit, and look for problems with the same check. It cuts your footage only when you ask for that.
 - The chat shows each step and the frames the AI looked at. Click a frame to go to that moment, or **Undo** next to an edit to take it back.
 - Choose the model below the message box: **Opus 5.6** or **Sonnet 5.6** from Claude, **GPT-6.2 Sol**, **GPT-6.3 Astra** or **GPT-6.1 Terra** from OpenAI. Add the second company's key in the chat settings to have all of them. You can change the model in the middle of a chat. Between companies, the next model gets the text of what was said and reads the project again.
 - The company charges your API account for what you use. The chat shows an estimate. Start a **New chat** for a new topic, because long chats cost more per message.
@@ -160,18 +196,18 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 
 ## Text, transitions, and adjustments
 
-- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**.
+- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**. **Counting number** makes a number in a text count up or down: write “10,000 people” or “0:30” and tick the box. A 0 at the end makes a countdown.
 - **Stickers** has over 700 stickers in groups with a search: moving ones, drawn arrows, circles and speech bubbles in six colors, emoji, words in English and Arabic, and symbols. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
 - **Transitions** has 35 kinds with moving pictures. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
 - The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
 - Drag the line between two sections to make the library, the settings, the chat or the timeline bigger or smaller. The preview takes the rest. Double-click the line for the usual size. Cutroom remembers the sizes.
-- Drag a picture, video or graphic from any place on it in the preview to move it. A click selects it. Drag a corner to resize it. When the preview is magnified, dragging the main video moves the view instead: use the dot in its middle to move the video itself.
+- Drag a picture, video or graphic from any place on it in the preview to move it. A click selects it. Drag a corner to resize it. When the preview is magnified, dragging the main video moves the view instead. Click the percentage above the preview to see all of it again, then drag the video.
 - Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
 - The **Reverse** button plays a clip backwards. Press it again to turn the clip back. Clips can be up to 10 minutes long.
-- Press **M** to add or remove a marker at the playhead. Clips snap to markers. With music selected, **Mark the beats** puts a small marker on every beat.
+- Press **M** to add or remove a marker at the playhead. Clips snap to markers. Double-click a marker to give it a name. The names are the chapters of your video, and **Copy chapters for YouTube** in the same card copies them for the description. YouTube needs at least three, the first at 0:00 and each at least 10 seconds long, and Cutroom tells you what is missing. With music selected, **Mark the beats** puts a small marker on every beat, and **Cuts to the beat** moves the cuts of the main video to the nearest beat. The video keeps its length.
 - Press **R** or the microphone button to record your voice while the video plays. Press it again to stop. The recording lands on an audio row.
 - The **Zoom** effect moves in on a point you drag in the preview. At its end it zooms back out the same way. Set how strong it is and how long each way takes. **Zoom back** at 0 keeps the zoom until the end.
-- **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part.
+- **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part, and **Progress bar** fills up along the edge, so people see how much is left.
 - **Voice changer** changes a voice: deep, high, robot, telephone, echo, and more. Search for one, star the ones you use, or tick **Apply to all** to give every clip the same voice. **Even volume** and **Clearer speech** help quiet recordings.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background** fills the free space with a color or a blurred copy.
@@ -184,7 +220,9 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 
 ## Automatic captions
 
-Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. The first time, Cutroom asks you to download speech recognition. Then it transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane.
+Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. The first time, Cutroom asks you to download speech recognition. Then it transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane. Every word gets its own time from the speech engine, so the marks sit on the voice. This takes longer than in earlier versions, one to two times as long as the video.
+
+**Ready-made looks** change all captions with one click: **Punch**, **Word box**, **Bounce**, **Karaoke**, **One word**, **Typed**, **Marker**, **Neon**, **Film** and **Easy to read**. **Show at once** chooses how much is on screen: whole lines, short lines, two or three words, or one word.
 
 Select a caption in the list or timeline. Text and valid timing changes appear as you type, and Cutroom saves them automatically. To turn one caption into two, place the text cursor between the parts and choose **Split at cursor**. Cutroom estimates the split time from the text.
 
@@ -192,7 +230,7 @@ On the timeline, drag a caption to move it, or drag either edge to change when i
 
 Open **Appearance** to change the selected caption's alignment, scale, font, color, and style. Use the **Horizontal** and **Vertical** sliders for fine positioning, or drag the caption in the preview while the Captions panel is open. Tick **Apply to all captions** and each change goes to every caption: style, font, color, size, position, animation and presets. Only the setting you change is copied, so captions keep the rest of their own look. **Copy look to all** gives every caption exactly the look of the selected one. Use **Edit track defaults** to change the appearance inherited by captions without their own settings.
 
-Enable **Highlight spoken words** in **Appearance** and save the look as a named preset to reuse it in other projects. Use **Find** and **Replace all** in **Text & timing** to correct repeated text. Regenerate captions when you want fresh word timings.
+**Spoken word** in **Appearance** chooses how the word that is said stands out: another color, a box behind it, larger, or filled from the left like karaoke. **Key words** always have the highlight color, and **Find key words** suggests them: numbers, strong words and what the video is about. Save the look as a named preset to reuse it in other projects. Use **Find** and **Replace all** in **Text & timing** to correct repeated text. Regenerate captions when you want fresh word timings.
 
 Use **Regenerate** after changing cuts that affect speech timing. **Burn captions into the video** preserves each caption's appearance in the exported MP4. **Load SRT or VTT** replaces the captions with the ones from a file, also from older Arabic files. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
 

@@ -94,6 +94,8 @@ export function createGuides({ aspect }) {
 
   return {
     paint,
+    // The app whose buttons are shown, and what it leaves free.
+    get free() { const area = safeArea(choice.area, aspect()); return area ? { area, app: safeAreas[choice.area].name } : {}; },
     // The text of a block in parts of the picture.
     boxOf(block, frame) {
       const [ink, all] = [block.querySelector('.caption-ink') ?? block, frame].map((item) => item.getBoundingClientRect());

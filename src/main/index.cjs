@@ -7,6 +7,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
+const { createBrand, logoTypes } = require('./brand.cjs');
 const { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createExports } = require('./exports.cjs');
 const { createLog } = require('./log.cjs');
@@ -21,13 +22,16 @@ const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
+const { createTranscripts } = require('./transcripts.cjs');
+const { cuesOf } = require('../renderer/caption-rhythm.js');
+const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/transcript.js');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
-const { audioStems, exportSizes, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows, projectRate } = require('../renderer/project-model.js');
+const { audioStems, canvasSize, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, transitionWindows, projectRate } = require('../renderer/project-model.js');
 const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
-const { findSpeech } = require('./analyze.cjs');
+const { findShots, findSpeech } = require('./analyze.cjs');
 const { isSoundVariant } = require('../renderer/voice-effects.js');
 const { trackMotion } = require('./track-motion.cjs');
 const { closePeople, faceFolder, findFaces, followPerson, useModels } = require('./people.cjs');
@@ -43,7 +47,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'mixer.js', 'arrange.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -72,6 +76,9 @@ process.on('uncaughtExceptionMonitor', (error) => log.write('main', error));
 process.on('unhandledRejection', (error) => log.write('promise', error));
 // Two windows with the same project would overwrite each other's work, so a second start only shows the first window.
 if (!app.requestSingleInstanceLock()) app.exit(0);
+// Windows starts every new page at the lowest priority. While another program keeps the whole processor busy, the window and each
+// export would then wait for half a minute.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 asked = projectIn(process.argv) && { file: projectIn(process.argv) };
 app.on('second-instance', (_event, values) => {
   if (!window || window.isDestroyed()) return;
@@ -274,6 +281,20 @@ async function trackSpot(id, options, controller = new AbortController(), advanc
   } finally { clipJob = null; }
 }
 
+// Where the picture changes to another shot in a part of a video.
+async function shotsOf(id, from, to, controller = new AbortController(), advance = () => {}) {
+  const asset = assets.get(id);
+  if (!asset || asset.missing || asset.kind !== 'video') throw new Error('Only a video has shots.');
+  if (![from, to].every(Number.isFinite) || from < 0 || to <= from) throw new Error('Invalid request.');
+  if (clipJob) throw new Error('Another clip is being worked on. Wait for it to finish.');
+  clipJob = controller;
+  try {
+    let shown = 0;
+    return await findShots(asset, { from, to: Math.min(to, asset.duration), signal: controller.signal,
+      advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); tell('media:work', part); } } });
+  } finally { clipJob = null; }
+}
+
 // Finds the faces of a clip, or the way of a part of the person in it.
 async function findPeople(id, { from, to, part } = {}, controller = new AbortController(), advance = () => {}) {
   const asset = assets.get(id);
@@ -292,6 +313,31 @@ async function findPeople(id, { from, to, part } = {}, controller = new AbortCon
     if (!key) throw new Error('No face was found in this clip.');
     return { key };
   } finally { clipJob = null; }
+}
+
+// The brand kit: colors, font and logo for every project.
+let brandStore;
+const brand = () => {
+  const folder = app.getPath('userData');
+  brandStore ??= createBrand({ file: path.join(folder, 'brand.json'), folder: path.join(folder, 'graphics', 'brand'), write: writeText, draw: renderGraphic });
+  return brandStore;
+};
+async function readPicture(file) {
+  const { imported: [asset], errors } = await importPaths([file]);
+  if (!asset) throw new Error(errors[0] ?? 'This picture cannot be read.');
+  return asset;
+}
+async function brandLogo() {
+  const file = await brand().logoPath();
+  if (!file) throw new Error('There is no logo in the brand kit.');
+  return readPicture(file);
+}
+async function chooseLogo() {
+  const { canceled, filePaths: [file] } = await dialog.showOpenDialog(window, { title: 'Choose your logo', filters: [{ name: 'Pictures', extensions: logoTypes }], properties: ['openFile'] });
+  if (canceled || !file) return null;
+  const logo = await brand().keep(file);
+  const asset = await readPicture(brand().place(logo));
+  return { brand: await brand().save({ logo }), asset };
 }
 
 // Drawn stickers are kept as pictures. A missing one is simply drawn again.
@@ -486,6 +532,16 @@ async function createProject(data = { name: 'Untitled', items: [], clips: [], au
   const { content } = await writeProject(project, file, registry, time);
   await remember(file, project.name, Date.now(), true);
   return setActiveProject(project, registry, file, projectVersion, content, time);
+}
+
+// A new project beside the open one.
+async function keepProject(data) {
+  const registry = new Map(assets);
+  const project = validatedProject(data, registry);
+  const file = managedPath();
+  await writeProject(project, file, registry, 0);
+  await remember(file, project.name, Date.now(), true);
+  return { project: recent.find((entry) => samePath(entry.file, file)).id, name: project.name };
 }
 
 async function saveProject(projectData, token, saveAs, position) {
@@ -742,18 +798,57 @@ async function listen(project, language, controller, advance) {
   } finally { captionJob = null; done(); }
 }
 
-const exportFormats = { mp4: ['MP4 video', 'mp4'], hevc: ['MP4 video', 'mp4'], wav: ['WAV sound', 'wav'], mp3: ['MP3 sound', 'mp3'] };
+// What people say in the files, kept for each file and speech model.
+let transcriptStore;
+const transcripts = () => { transcriptStore ??= createTranscripts(path.join(app.getPath('userData'), 'transcripts')); return transcriptStore; };
+// Where somebody speaks in a file. It is measured once.
+const speechRuns = new Map();
+function speechOf(asset) {
+  const key = asset.fingerprint;
+  if (!speechRuns.has(key)) speechRuns.set(key, findSpeech(asset).catch((error) => { speechRuns.delete(key); throw error; }));
+  return speechRuns.get(key);
+}
+const speechModel = 'best';
+const wordsOf = (id, language) => transcripts().read(assets.get(id), language, speechModel);
+const hearFiles = (parts, language, controller, advance) => transcripts().hear(parts, assets, { language, model: speechModel }, (project) => listen(project, language, controller, advance));
+
+// Captions for what is heard on the timeline. When only videos talk, their words are kept for each file, and captions after a cut
+// need no second wait. With other sound files the whole mix is heard, because nobody knows which of them is a song.
+async function captionTimeline(project, language, controller, advance) {
+  const { entries, duration } = evaluate(project);
+  const files = audible(entries, assets).filter(({ clip }) => !assets.get(clip.assetId).soundKey);
+  if (files.length && captionEngine.languages.has(language) && files.every(({ clip }) => assets.get(clip.assetId).kind === 'video')) {
+    const known = new Map();
+    for (const id of new Set(files.map(({ clip }) => clip.assetId))) {
+      const found = await wordsOf(id, language);
+      if (found) known.set(id, found);
+    }
+    const parts = unheard(files, known, assets);
+    const [used, wanted] = [files.reduce((sum, { start, end }) => sum + end - start, 0), parts.reduce((sum, { from, to }) => sum + to - from, 0)];
+    // A little of a long file is quicker to hear on the timeline.
+    if (wanted <= used * 1.3 + 30) {
+      if (parts.length) for (const [id, transcript] of await hearFiles(parts, language, controller, advance)) known.set(id, transcript);
+      return cuesOf(timelineWords(files, known), 'lines', duration);
+    }
+  }
+  const { captions } = await listen(project, language, controller, advance);
+  return cuesOf(captions.flatMap(wordsOfCue), 'lines', duration);
+}
+
+const exportFormats = { mp4: ['MP4 video', 'mp4'], hevc: ['MP4 video', 'mp4'], gif: ['Animated GIF', 'gif'], wav: ['WAV sound', 'wav'], mp3: ['MP3 sound', 'mp3'] };
 
 async function writeMovie({ project, used, options, file: destination, signal, advance }) {
   const { duration } = evaluate(project);
   const { from, to } = options?.range ?? {};
   if (options?.range && !(from >= 0 && to > from && from < duration)) throw new Error('Choose a part inside the timeline.');
+  const gif = options?.format === 'gif' && gifShape(options.quality, canvasSize(project, used));
+  if (gif && Math.min(to ?? duration, duration) - (from ?? 0) > longestGif + 0.01) throw new Error(`A GIF can be ${longestGif} seconds long at most. Export a part of the video, or an MP4.`);
   await renderMovie({
     ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal,
-    size: exportSizes.includes(options?.size) ? options.size : 'source',
+    size: gif ? gif.size : exportSizes.includes(options?.size) ? options.size : 'source',
     format: Object.hasOwn(exportFormats, options?.format ?? '') ? options.format : 'mp4',
     range: options?.range && { from, to },
-    fps: [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : projectRate(project, used),
+    fps: gif ? gif.fps : [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : projectRate(project, used),
     quality: options?.quality, loudnessTarget: options?.loudness === false ? undefined : -14, advance
   });
   recentOutputs.add(destination);
@@ -853,9 +948,9 @@ function connectClaude() {
     const project = validatedProject((await ask('project', {})).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ speak: speakText, voices, ask, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, recentProjects: listRecent,
+  const call = createActions({ speak: speakText, voices, ask, keepProject, brand: { read: () => brand().read(), logo: brandLogo }, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, speechOf, wordsOf, wavesOf: (asset) => media.waveform(asset, cache), recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
-    transcribe: (project, language, advance, controller) => listen(project, language, controller, ({ fraction }) => advance(fraction)),
+    transcribe: (project, language, advance, controller) => captionTimeline(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
       await exportsList.add(file, { project, used: await checkedSources(project), options }, { controller, advance }).work;
     } });
@@ -909,6 +1004,8 @@ function connect() {
   }
   projectAction('sample:load', loadSample);
   projectAction('project:new', () => createProject());
+  // A part of the open project becomes a project of its own.
+  projectAction('project:part', (data) => createProject(data, new Map(assets)));
   projectAction('project:recent', listRecent);
   projectAction('project:remove', async (id) => {
     const entry = recentEntry(id);
@@ -965,6 +1062,10 @@ function connect() {
     return ownSounds().list();
   });
   handle('media:shape', shapeAsset);
+  handle('brand:get', () => brand().read());
+  handle('brand:save', (change) => brand().save(change));
+  handle('brand:logo', chooseLogo);
+  handle('brand:asset', brandLogo);
   handle('fonts:list', installedFonts);
   handle('media:relink', async (id, minimumDuration) => {
     const original = assets.get(id);
@@ -1023,6 +1124,7 @@ function connect() {
   });
   handle('media:work', (id, from, to, work) => workMedia(id, from, to, work));
   handle('media:track', (id, options) => trackSpot(id, options));
+  handle('media:shots', (id, from, to) => shotsOf(id, from, to));
   useModels((name) => extras().find(name), () => needExtra(['people'], 'This tool'));
   handle('extras:list', () => extras().status());
   handle('extras:get', (id) => extras().download(id, (news) => tell('extras:progress', news)));
@@ -1051,13 +1153,9 @@ function connect() {
     if (!isSoundVariant(variant)) throw new Error('This voice effect does not exist.');
     return media.voicePreview(asset, variant);
   });
-  const speechOf = new Map();
   handle('media:speech', async (id) => {
     const asset = assets.get(id);
-    if (!asset || asset.missing || !asset.hasAudio) return [];
-    const key = asset.fingerprint;
-    if (!speechOf.has(key)) speechOf.set(key, findSpeech(asset).catch((error) => { speechOf.delete(key); throw error; }));
-    return speechOf.get(key);
+    return !asset || asset.missing || !asset.hasAudio ? [] : speechOf(asset);
   });
   // Only the newest wish counts. An older one stops.
   let measuring;
@@ -1074,7 +1172,7 @@ function connect() {
   handle('captions:run', async (projectData, language) => {
     const controller = new AbortController();
     try {
-      const captions = await listen(validatedProject(projectData, assets), language, controller, (progress) => tell('captions:progress', progress));
+      const captions = await captionTimeline(validatedProject(projectData, assets), language, controller, (progress) => tell('captions:progress', progress));
       return controller.signal.aborted ? { canceled: true } : { captions };
     } catch (error) {
       if (controller.signal.aborted) return { canceled: true };
@@ -1082,6 +1180,28 @@ function connect() {
     }
   });
   handle('captions:cancel', () => captionJob?.abort());
+  handle('speech:words', async (ids, language) => {
+    if (!Array.isArray(ids) || !captionEngine.languages.has(language)) throw new Error('Invalid request.');
+    const found = [];
+    for (const id of new Set(ids)) {
+      const asset = assets.get(id);
+      const transcript = asset?.hasAudio && !asset.missing && await wordsOf(id, language);
+      if (transcript) found.push([id, transcript]);
+    }
+    return found;
+  });
+  handle('speech:hear', async (parts, language) => {
+    if (!Array.isArray(parts) || !parts.length || !captionEngine.languages.has(language) || new Set(parts.map((part) => part?.id)).size !== parts.length || parts.some(({ id, from, to }) => {
+      const asset = assets.get(id);
+      return !asset?.hasAudio || !(from >= 0) || !(to > from) || to > asset.duration + 0.01;
+    })) throw new Error('Invalid request.');
+    const controller = new AbortController();
+    try { return { heard: [...await hearFiles(parts.map(({ id, from, to }) => ({ id, from, to })), language, controller, (progress) => tell('speech:progress', progress))] }; }
+    catch (error) {
+      if (controller.signal.aborted) return { canceled: true };
+      throw error;
+    }
+  });
   handle('captions:presets', captionPresets);
   handle('captions:read', async () => {
     const result = await dialog.showOpenDialog(window, { title: 'Load captions', filters: [{ name: 'Subtitle files', extensions: ['srt', 'vtt'] }], properties: ['openFile'] });

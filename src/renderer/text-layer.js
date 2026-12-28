@@ -1,4 +1,4 @@
-import { captionFonts, captionHighlight, captionPlacement, captionStyles, installedFonts, isSticker, letterCases, textBubbles, textMotion, textRuns, textState } from './caption-styles.js';
+import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState } from './caption-styles.js';
 import { textAt } from './keyframes.js';
 
 // The font lists: the ones that suit captions first, then everything else on this computer.
@@ -27,7 +27,10 @@ export function paintStyle(element, appearance) {
   set('accent', appearance.accent ?? appearance.color);
   set('accent-weight', appearance.bold ? style.accentWeight ?? style.weight ?? 700 : 400);
   set('accent-size', `${(appearance.accentScale ?? 100) / 100}em`);
-  set('highlight', captionHighlight(appearance.color));
+  const light = appearance.highlightColor ?? captionHighlight(appearance.color);
+  set('highlight', light);
+  set('highlight-ink', inkOn(light));
+  element.classList.toggle('mark-box', appearance.highlightKind === 'box');
   set('font', `"${appearance.font}"`);
   set('font-style', appearance.italic ? 'italic' : 'normal');
   set('line', style.lineHeight ?? 1.2);
@@ -148,12 +151,22 @@ export function createTextBlock() {
       ink.style.padding = shape ? `${high}em ${wide}em` : '';
       drawn = undefined;
     }
-    const key = `${item.text}\u0000${state.shown}:${state.accentFrom}:${state.lit?.from}`;
+    // A number that counts is part of the state. Digits of one width keep the text from trembling.
+    const words = state.text ?? item.text;
+    ink.classList.toggle('caption-counts', Boolean(item.count));
+    const key = `${words}\u0000${textKey(state)}`;
     if (drawn !== key) {
       drawn = key;
-      ink.replaceChildren(...(bubble ? [bubble] : []), ...textRuns(item.text, state).map((run) => {
+      ink.replaceChildren(...(bubble ? [bubble] : []), ...textRuns(words, state, appearance.keywords).map((run) => {
         const span = document.createElement('span');
-        span.textContent = directed(item.text, run.from, run.to);
+        const letters = directed(words, run.from, run.to);
+        // A word that grows is drawn again above its place, so the words beside it stay where they are.
+        if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
+        else span.textContent = letters;
+        if (run.lit && state.swell) span.lastChild.style.scale = 1 + state.swell * Math.max(0.08, Math.min(0.2, 0.7 / letters.length));
+        span.classList.toggle('caption-deep', run.lit && rightToLeft.test(letters));
+        span.classList.toggle('caption-key', run.key);
+        span.classList.toggle('caption-grown', Boolean(run.lit && state.swell));
         span.classList.toggle('caption-accent', run.accent);
         span.classList.toggle('caption-word', run.lit);
         span.classList.toggle('caption-unseen', run.hidden);

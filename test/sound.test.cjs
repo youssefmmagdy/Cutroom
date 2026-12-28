@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { test } = require('node:test');
 const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
-const { findSpeech } = require('../src/main/analyze.cjs');
+const { findSpeech, speechRuns } = require('../src/main/analyze.cjs');
 const { voicePreview, voiceFile, waveform } = require('../src/main/media.cjs');
 const { measureSound } = require('../src/main/render.cjs');
 const { validatedProject } = require('../src/main/project-check.cjs');
@@ -132,4 +132,13 @@ test('waves have a hundred values a second, and speech is found', async (t) => {
   const runs = await findSpeech(asset);
   assert.equal(runs.length, 2);
   for (const [index, [from, to]] of [[1, 1.5], [3, 3.8]].entries()) { near(runs[index].start, from, 0.03); near(runs[index].end, to, 0.03); }
+});
+
+test('speech is found in recordings of hours', () => {
+  // Two hours: every ten seconds somebody talks for four.
+  const runs = speechRuns(Array.from({ length: 2 * 60 * 60 * 100 }, (_, index) => index % 1000 >= 300 && index % 1000 < 700 ? -20 : -70));
+  assert.equal(runs.length, 720);
+  assert.deepEqual(runs[719], { start: 7193, end: 7197, level: -20 });
+  // One long speech without any pause.
+  assert.deepEqual(speechRuns(Array.from({ length: 2 * 60 * 60 * 100 }, () => -20)), [{ start: 0, end: 7200, level: -20 }]);
 });

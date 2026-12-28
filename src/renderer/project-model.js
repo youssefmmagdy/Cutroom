@@ -425,7 +425,7 @@ function plainLook({ track, start, end }, clip, time) {
       color: scaledColor({ brightness: 1.02, contrast: 0.92, saturation: 0.68, warmth: 0.5 }, intensity) } : null;
     case 'camcorder': return { camcorder: true, elapsed: time - start };
     // The rest is drawn by picture-effects.js.
-    default: return intensity && Object.hasOwn(effectPresets, clip.preset) ? { paint: clip.preset, force: intensity, elapsed, length: end - start } : null;
+    default: return intensity && Object.hasOwn(effectPresets, clip.preset) ? { paint: clip.preset, force: intensity, elapsed, length: end - start, ...(clip.ink && { ink: clip.ink }), ...(clip.edge && { edge: clip.edge }) } : null;
   }
 }
 
@@ -578,7 +578,7 @@ export function evaluate(project) {
   const visuals = entries.filter(({ track }) => (track.kind === 'video' || isLayerKind(track.kind)) && !track.hidden);
   const titles = entries.filter(({ track }) => track.kind === 'title' && !track.hidden).reverse()
     .map(({ clip, start, end, row }) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, row, layer: (tracks.length - row) * 2,
-      ...(clip.keys && { keys: clip.keys, in: clip.in }),       ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }) }));
+      ...(clip.keys && { keys: clip.keys, in: clip.in }), ...(clip.count && { count: clip.count, in: clip.in }), ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }) }));
   const duration = entries.reduce((end, entry) => Math.max(end, entry.end), 0);
   return { tracks, entries, pictures, visuals, titles, duration };
 }
@@ -592,7 +592,7 @@ export function pictureGroups(visible, titles) {
     visible: rows.length ? visible.filter((entry) => isLayerKind(entry.track.kind) || entry.row < top && entry.row > (rows[index] ?? -1)) : visible }));
 }
 
-// Marks on the ruler: moments of the timeline, in order, none twice.
+// Marks on the ruler: moments of the timeline, in order, none twice. A mark with a name starts a chapter.
 export const markerLimit = 5000;
 export function cleanMarkers(markers) {
   if (!Array.isArray(markers)) return [];
@@ -600,7 +600,8 @@ export function cleanMarkers(markers) {
   for (const mark of markers.slice(0, markerLimit)) {
     if (!Number.isFinite(mark?.time) || mark.time < 0 || mark.time > 1e6) continue;
     const time = Math.round(mark.time * 1000) / 1000;
-    if (!times.has(time) || times.get(time).beat) times.set(time, { time, ...(mark.beat === true && { beat: true }) });
+    const name = !mark.beat && typeof mark.name === 'string' ? mark.name.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
+    if (!times.has(time) || times.get(time).beat) times.set(time, { time, ...(mark.beat === true && { beat: true }), ...(name && { name }) });
   }
   return [...times.values()].sort((a, b) => a.time - b.time);
 }
@@ -687,8 +688,15 @@ export function exportSize([canvasWidth, canvasHeight], size) {
 const bitDensity = { high: 0.24, standard: 0.13, small: 0.055 };
 export const videoBitrate = ({ width, height, fps, quality, format }) =>
   Math.round(width * height * fps * (bitDensity[quality] ?? bitDensity.standard) * (format === 'hevc' ? 0.62 : 1));
+// A GIF hardly compresses, so it is small and has fewer frames. The size is that of its longer side.
+export const longestGif = 60;
+export function gifShape(quality, canvas) {
+  const [size, fps] = { high: [720, 20], small: [360, 10] }[quality] ?? [540, 15];
+  return { size: Math.min(size, Math.max(...canvas)), fps };
+}
 // How large a finished file is, roughly, in bytes.
 export function exportBytes({ width, height, fps, quality, format, seconds }) {
+  if (format === 'gif') return seconds * width * height * fps * 0.6;
   const sound = { wav: 48000 * 2 * 24, mp3: 320000 }[format];
   return seconds * (sound ?? videoBitrate({ width, height, fps, quality, format }) + 192000) / 8;
 }
@@ -707,7 +715,7 @@ export function pictureGeometry(transform, sw, sh, width, height) {
 const captionMinimum = 0.1;
 
 // Keeps the word timings that still fall inside the caption after its start moves by `shift` seconds.
-function shiftedWords(words, shift, length, offset = 0) {
+export function shiftedWords(words, shift, length, offset = 0) {
   return words.map((word) => ({ from: word.from - offset, to: word.to - offset,
     start: roundTime(Math.max(0, word.start - shift)), end: roundTime(Math.min(length, word.end - shift)) }))
     .filter((word) => word.end > word.start);
@@ -912,6 +920,8 @@ export function splitClip(project, entry, asset, time, rate) {
   const cutTime = start + elapsedAt(clip, source);
   const right = { ...clip, id: crypto.randomUUID(), in: source, ...(clip.fadeIn && { fadeIn: 0 }) };
   delete right.motionIn;
+  // A clock runs on over the cut. Any other counting number has arrived before it.
+  if (right.count && !right.count.even) delete right.count;
   if (right.start !== undefined) right.start = roundTime(cutTime);
   const left = { ...clip, out: source, ...(clip.fadeOut && { fadeOut: 0 }) };
   delete left.motionOut;

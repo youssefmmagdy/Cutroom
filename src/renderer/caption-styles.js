@@ -1,5 +1,7 @@
 import { clipLoops } from './preset-library.js';
 import { cleanLoop, clipMotion, landing } from './project-model.js';
+import { countedText } from './counting.js';
+import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
 
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
@@ -83,6 +85,8 @@ export const captionAnimations = Object.freeze({
 export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Shrink', slide: 'Slide down', down: 'Slide up', left: 'To the left', right: 'To the right',
   zoom: 'Zoom', drop: 'Fly up', spin: 'Spin', blur: 'Blur', flicker: 'Flicker',
   grow: 'Shrink away', rise: 'Sink softly', flip: 'Flip', stretch: 'Stretch', squeeze: 'Squeeze', roll: 'Roll out', whip: 'Whip', shake: 'Shake' });
+// How the word that is said right now stands out. With `karaoke` everything said so far keeps the color.
+export const wordMarks = Object.freeze({ color: 'Color', box: 'Box behind it', grow: 'Grows', karaoke: 'Karaoke' });
 // Movements that go on while a text is shown. Everything a clip can do except what bends the letters.
 export const captionLoops = Object.freeze(Object.fromEntries(Object.entries(clipLoops).map(([id, [name]]) => [id, name])));
 // How the letters are written, whatever was typed.
@@ -149,6 +153,9 @@ export function normalizeCaptionAppearance(appearance) {
   const opacity = bounded(appearance?.opacity, 0.05, 1);
   const spacing = bounded(appearance?.spacing, ...spacingLimits);
   const loop = cleanLoop(appearance?.loop);
+  const mark = appearance?.highlight === true && appearance.highlightKind !== 'color' && Object.hasOwn(wordMarks, appearance.highlightKind ?? '') && appearance.highlightKind;
+  const markColor = hexColor(appearance?.highlightColor);
+  const keywords = cleanKeyWords(appearance?.keywords);
   const shape = appearance?.bubble?.shape ?? '';
   const bubble = Object.hasOwn(textBubbles, shape) && { shape, color: hexColor(appearance.bubble.color) ?? textBubbles[shape].color };
   return { style, layout: normalizeCaptionLayout(appearance?.layout),
@@ -163,7 +170,8 @@ export function normalizeCaptionAppearance(appearance) {
     ...(accentScale !== undefined && accentScale !== 100 && { accentScale: Math.round(accentScale) }),
     ...(opacity !== undefined && opacity !== 1 && { opacity }), ...(spacing && { spacing }), ...(loop && { loop }),
     ...(appearance?.underline === true && { underline: true }), ...(Object.hasOwn(letterCases, appearance?.letters ?? '') && { letters: appearance.letters }),
-    ...(bubble && { bubble }), ...(appearance?.highlight === true && { highlight: true }) };
+    ...(bubble && { bubble }), ...(appearance?.highlight === true && { highlight: true }), ...(mark && { highlightKind: mark }),
+    ...(markColor && { highlightColor: markColor }), ...(keywords.length && { keywords }) };
 }
 
 // Roughly the part of the picture a caption covers, in percent. `aspect` is the canvas width over its height.
@@ -175,6 +183,16 @@ function captionBox(text, appearance, aspect) {
   const height = lines * size * aspect * (captionStyles[appearance.style].lineHeight ?? 1.2);
   const top = appearance.layout.y - { top: 0, middle: height / 2, bottom: height }[vertical];
   return { left, right: 100 - right, top, bottom: top + height };
+}
+
+// The same as wide as its longest line, and the height of its letters in percent of the short side.
+export function textArea(text, appearance, aspect) {
+  const { left, right, top, bottom } = captionBox(text, appearance, aspect);
+  const size = captionStyles[appearance.style].size * appearance.layout.scale;
+  const wide = Math.min(right - left, Math.max(...text.split('\n').map((line) => line.length)) * size * Math.min(1, 1 / aspect) * 0.5);
+  const { horizontal } = captionPlacement(appearance.layout);
+  const from = horizontal === 'left' ? left : horizontal === 'right' ? right - wide : (left + right - wide) / 2;
+  return { left: from, right: from + wide, top, bottom, size };
 }
 
 const boxesTouch = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -209,7 +227,7 @@ export function clearCaption(cue, captions, defaults, aspect) {
 export function styleEveryCaption(project, previous, next, aspect, keep) {
   const whole = !previous || previous.style !== next.style;
   const keys = [...new Set([...Object.keys(previous ?? {}), ...Object.keys(next)])]
-    .filter((key) => key !== 'layout' && (whole || previous[key] !== next[key]));
+    .filter((key) => key !== 'layout' && (whole || JSON.stringify(previous[key]) !== JSON.stringify(next[key])));
   const places = [...new Set([...Object.keys(previous?.layout ?? {}), ...Object.keys(next.layout)])].filter((key) => !previous || previous.layout[key] !== next.layout[key]);
   const change = (look) => normalizeCaptionAppearance({ ...(whole ? {} : look), ...Object.fromEntries(keys.map((key) => [key, next[key]])),
     layout: { ...look.layout, ...Object.fromEntries(places.map((key) => [key, next.layout[key]])) } });
@@ -241,9 +259,30 @@ const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const typingSpeed = 18;
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
 
+// Nobody knows when the words of a typed text are said, so they share the time that it is shown.
+const shared = new WeakMap();
+function sharedWords(item) {
+  if (!shared.has(item)) shared.set(item, shareTime(placesOf(item.text), 0, item.end - item.start));
+  return shared.get(item);
+}
+
+// The word that is said now. It stays lit through the short gap before the next one, so nothing flickers.
+function spokenNow(words, elapsed, kind) {
+  let index = -1;
+  while (index + 1 < words.length && words[index + 1].start <= elapsed + 0.000001) index++;
+  if (index < 0) return {};
+  const [word, next] = [words[index], words[index + 1]];
+  if (kind === 'karaoke') return { lit: { from: 0, to: word.to } };
+  if (elapsed >= (next && next.start - word.end < 0.35 ? next.start : word.end)) return {};
+  return { lit: word, ...(kind === 'grow' && { swell: elapsed - word.start < 0.04 ? 0.5 : 1 }) };
+}
+
 // Where a caption or title stands `elapsed` seconds after it starts. The preview draws this and the export
 // draws this, so equal states always give the same picture.
 export function textState(item, appearance, elapsed) {
+  // A number that is still counting makes another text at every moment.
+  const now = item.count ? countedText(item, elapsed) : item.text;
+  if (now !== item.text) return { ...textState({ ...item, count: undefined, text: now }, appearance, elapsed), text: now };
   const { text, words = [] } = item;
   const { animation } = appearance;
   const accentFrom = text.indexOf('\n') < 0 ? text.length : text.indexOf('\n') + 1;
@@ -264,13 +303,13 @@ export function textState(item, appearance, elapsed) {
     const next = parts[Math.floor(elapsed * speed + 0.0001) + 1];
     shown = Math.min(shown, next ? next.index : text.length);
   }
-  const lit = appearance.highlight ? words.find(({ start, end }) => elapsed >= start && elapsed < end) : undefined;
+  const mark = appearance.highlight ? spokenNow(words.length ? words : sharedWords(item), elapsed, appearance.highlightKind) : {};
   // One frame of head start, so the first frame of a caption is never empty.
   const length = item.end - item.start;
   const part = (kind, time, short) => movingTimes[kind] ? Math.min(1, Math.max(0, time / Math.min(movingTimes[kind], length * 0.45))) : easeOut(time / short);
   const entering = ['pop', 'fade', 'slide'].includes(animation) || movingTimes[animation] ? part(animation, elapsed + 1 / 30, textEntrance) : 1;
   const leaving = appearance.exit ? part(appearance.exit, length - elapsed, textLeave) : 1;
-  const state = leaving < Math.min(1, entering) ? { shown, accentFrom, lit, entering: leaving, animation: appearance.exit } : { shown, accentFrom, lit, entering, animation };
+  const state = leaving < Math.min(1, entering) ? { shown, accentFrom, ...mark, entering: leaving, animation: appearance.exit } : { shown, accentFrom, ...mark, entering, animation };
   return appearance.loop ? { ...state, turn: clipMotion({ motionLoop: appearance.loop }, elapsed, 0) } : state;
 }
 
@@ -315,15 +354,28 @@ export function textMotion({ animation, entering, turn }) {
   return motion;
 }
 
-// The text cut where its look changes: accent line, highlighted word, or still hidden.
-export function textRuns(text, { shown, accentFrom, lit }) {
-  const cuts = [...new Set([0, text.length, shown, accentFrom, ...(lit ? [lit.from, lit.to] : [])])]
+// States with the same key are the same picture. Only the movement of the whole text can differ.
+export const textKey = ({ shown, accentFrom, lit, swell, text = '' }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}:${text}`;
+
+// The text cut where its look changes: accent line, highlighted word, key word, or still hidden.
+export function textRuns(text, { shown, accentFrom, lit }, keywords) {
+  const keys = keyRanges(text, keywords);
+  const cuts = [...new Set([0, text.length, shown, accentFrom, ...(lit ? [lit.from, lit.to] : []), ...keys.flatMap(({ from, to }) => [from, to])])]
     .filter((cut) => cut >= 0 && cut <= text.length).sort((a, b) => a - b);
   return cuts.slice(0, -1).map((from, index) => ({ from, to: cuts[index + 1],
-    hidden: from >= shown, accent: from >= accentFrom, lit: Boolean(lit && from >= lit.from && from < lit.to) }));
+    hidden: from >= shown, accent: from >= accentFrom, lit: Boolean(lit && from >= lit.from && from < lit.to), key: keys.some((range) => from >= range.from && from < range.to) }));
 }
 
-export const captionHighlight = (color) => color === '#ffd866' ? '#ffffff' : '#ffd866';
+// A color that is seen beside the color of the text: yellow, white beside yellow letters, and red beside dark ones.
+const parts = (color) => [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16));
+const brightness = (color) => { const [red, green, blue] = parts(color); return (red * 299 + green * 587 + blue * 114) / 1000; };
+export function captionHighlight(color) {
+  const [red, green, blue] = parts(color);
+  if (brightness(color) < 110) return '#e8364f';
+  return red > 215 && green > 165 && blue < 150 ? '#ffffff' : '#ffd866';
+}
+// Letters that can be read on a box of this color.
+export const inkOn = (color) => brightness(color) > 140 ? '#15171a' : '#ffffff';
 
 export function captionWords(cue) {
   if (!Array.isArray(cue.words) || cue.words.length > cue.text.length) return [];

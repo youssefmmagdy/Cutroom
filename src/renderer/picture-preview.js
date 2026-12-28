@@ -207,6 +207,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       element.playsInline = true;
       element.preload = 'auto';
       element.addEventListener('loadedmetadata', seekReady);
+      // The first frame can be presented a moment before it may be drawn. Without this the preview stays black until the next move.
+      element.addEventListener('loadeddata', () => { if (valid() && !moving) draw(); });
       // A frame can be drawn only once the browser presents it, a moment after `seeked`.
       const presented = () => {
         if (!valid()) return;

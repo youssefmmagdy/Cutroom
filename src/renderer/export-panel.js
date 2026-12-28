@@ -1,6 +1,7 @@
 // The export window, and the list of exports that run while the editing goes on.
 import { icon } from './icons.js';
-import { audioStems, canvasSize, evaluate, exportBytes, exportSize, projectRate } from './project-model.js';
+import { chaptersOf } from './chapters.js';
+import { audioStems, canvasSize, evaluate, exportBytes, exportSize, gifShape, longestGif, projectRate } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
 const upright = { size: '1080', quality: 'high', format: 'mp4', loudness: true };
@@ -23,6 +24,7 @@ const timeLeft = (seconds) => seconds < 60 ? 'less than a minute left' : `about 
 export function createExportPanel({ bridge, message, flash, chime, current }) {
   let scene;
   let sending = false;
+  let chapters;
   let list = [];
   const field = (name) => $(`export-${name}`);
   const soundOnly = () => ['wav', 'mp3'].includes(field('format').value);
@@ -51,24 +53,31 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     field('caption-row').hidden = sound || !project.captions.some((cue) => cue.start < total);
     field('times').hidden = field('part').value === 'all';
     const canvas = canvasSize(project, assets);
-    const [width, height] = exportSize(canvas, field('size').value);
-    const part = field('part').value === 'all' ? { from: 0, to: total } : typedRange();
     const format = field('format').value;
-    const details = { width, height, fps: Number(field('fps').value), quality: field('quality').value, format };
+    const gif = format === 'gif' && gifShape(field('quality').value, canvas);
+    for (const name of ['size', 'fps', 'loudness']) if (gif || name === 'loudness') field(name).closest('label').hidden = Boolean(gif);
+    const [width, height] = exportSize(canvas, gif ? gif.size : field('size').value);
+    const part = field('part').value === 'all' ? { from: 0, to: total } : typedRange();
+    const long = gif && part && part.to - part.from > longestGif + 0.01;
+    const details = { width, height, fps: gif ? gif.fps : Number(field('fps').value), quality: field('quality').value, format };
     field('summary').textContent = part ? `${clock(part.to - part.from)} · ${sound ? 'sound only' : `${width} × ${height}`} · about ${inWords(exportBytes({ ...details, seconds: part.to - part.from }))}`
       : `Type two times, such as 0:05 and 0:12.5. The video is ${clock(total)} long.`;
-    field('submit').disabled = sending || !part;
-    field('submit-label').textContent = { wav: 'Save WAV', mp3: 'Save MP3' }[format] ?? 'Save MP4';
+    field('submit').disabled = sending || !part || Boolean(long);
+    field('submit-label').textContent = { wav: 'Save WAV', mp3: 'Save MP3', gif: 'Save GIF' }[format] ?? 'Save MP4';
     const footage = entries.map(({ clip }) => assets.get(clip.assetId)).filter((asset) => asset?.width && !asset.missing);
     const largest = footage.reduce((best, asset) => asset.width * asset.height > (best?.width ?? 0) * (best?.height ?? 0) ? asset : best, null);
     const preset = presets[field('preset').value];
     const tall = canvas[1] / canvas[0] > 1.7;
     const notes = [];
+    if (gif) notes.push(long ? `A GIF can be ${longestGif} seconds long at most. Choose a part of the video.` : 'A GIF has no sound and only 256 colors. It plays by itself and starts over. Keep it short, because the file grows quickly.');
     if (!sound && largest && width * height > largest.width * largest.height * 1.2) notes.push(`Your largest picture is ${largest.width} × ${largest.height}. This size makes the file bigger, not sharper.`);
     if (!sound && preset && preset !== presets.youtube && !tall) notes.push(`${preset.name} shows upright 9:16 videos. Yours is ${canvas[0]} × ${canvas[1]}. You can change the canvas under the preview.`);
     if (format === 'hevc') notes.push('HEVC files are smaller. Some older computers and websites do not play them.');
     field('note').textContent = notes.join(' ');
     field('note').hidden = !notes.length;
+    chapters = sound || gif || !part ? undefined : chaptersOf(project.markers ?? [], part.to, part.from);
+    field('chapters').hidden = !chapters?.list.length;
+    if (chapters?.list.length) field('chapters').firstElementChild.textContent = chapters.problems[0] ?? `${chapters.list.length} chapters for the description on YouTube.`;
   }
 
   function open() {
@@ -95,6 +104,14 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     field('captions').checked = true;
     paint();
     $('export-dialog').showModal();
+    // What the check finds comes a moment later. It never stands in the way of an export.
+    field('check').hidden = true;
+    const opened = scene;
+    opened.check().then(({ problems, tips }) => {
+      if (scene !== opened || !problems && !tips) return;
+      field('check').firstElementChild.textContent = `The check found ${[problems && `${problems} ${problems === 1 ? 'problem' : 'problems'}`, tips && `${tips} ${tips === 1 ? 'idea' : 'ideas'}`].filter(Boolean).join(' and ')}.`;
+      field('check').hidden = false;
+    }, () => {});
   }
 
   function choose(event) {
@@ -115,6 +132,13 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     if (target === field('from') || target === field('to')) field('part').value = 'typed';
     paint();
   }
+
+  field('check').querySelector('button').addEventListener('click', () => { $('export-dialog').close(); scene.showCheck(); });
+
+  field('chapters').querySelector('button').addEventListener('click', async ({ currentTarget }) => {
+    try { await navigator.clipboard.writeText(chapters.text); currentTarget.textContent = 'Copied'; } catch { flash('The chapters could not be copied.', true); }
+    setTimeout(() => { currentTarget.textContent = 'Copy them'; }, 1500);
+  });
 
   async function send(event) {
     event.preventDefault();

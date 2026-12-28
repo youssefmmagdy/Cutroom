@@ -3,6 +3,7 @@
 import { cleanEase, clipAt, dropKeys, easeAt, easeHandles, easeKeys, easeOf, eases, keyLimits, keyTimes, keysAt, putKeys, sameMoment, stillKeys, valueNow } from './keyframes.js';
 import { captionPlacement } from './caption-styles.js';
 import { elapsedAt } from './project-model.js';
+import { say } from './setting-rows.js';
 
 const $ = (id) => document.getElementById(id);
 const [width, height, edge] = [260, 140, 12];
@@ -110,7 +111,12 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     }
   }
 
+  let drawnEase;
   function paintGraph(ease, part) {
+    // While it plays, only the line that shows the time moves.
+    const curve = JSON.stringify(ease);
+    if (curve === drawnEase) { for (const side of ['x1', 'x2']) $('ease-now').setAttribute(side, across(part)); return; }
+    drawnEase = curve;
     const handles = easeHandles(ease);
     const line = Array.from({ length: 61 }, (_, step) => `${step ? 'L' : 'M'}${across(step / 60).toFixed(1)} ${down(easeAt(ease === 'even' ? undefined : ease, step / 60)).toFixed(1)}`).join('');
     const [x1, y1, x2, y2] = handles ?? [0, 0, 1, 1];
@@ -136,9 +142,9 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     $('keyframe-previous').disabled = !times.some((time) => time < source - 0.004);
     $('keyframe-next').disabled = !times.some((time) => time > source + 0.004);
     $('keyframe-add').disabled = !inside;
-    $('keyframe-add').textContent = here && inside ? 'Remove' : 'Add';
+    say($('keyframe-add'), here && inside ? 'Remove' : 'Add');
     $('keyframe-add').title = here && inside ? 'Removes every keyframe at the playhead' : clip.keys ? 'Adds a keyframe at the playhead for everything that moves' : 'Adds a keyframe at the playhead';
-    $('keyframe-count').textContent = times.length ? `${times.length} ${times.length === 1 ? 'moment' : 'moments'} with keyframes` : 'Press a diamond beside a setting, move the playhead and change the setting.';
+    say($('keyframe-count'), times.length ? `${times.length} ${times.length === 1 ? 'moment' : 'moments'} with keyframes` : 'Press a diamond beside a setting, move the playhead and change the setting.');
     $('keyframe-more').hidden = !clip.keys;
     if (!clip.keys) { shownFor = undefined; return; }
     if (shownFor !== clip) {
@@ -151,7 +157,7 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     const ways = inside ? easeOf(clip, source, chosen(clip)) : [];
     choice.disabled = !ways.length;
     graph.classList.toggle('is-off', !ways.length);
-    $('ease-hint').textContent = ways.length ? 'How it goes to the next keyframe. Drag the two points for your own curve.' : 'Put the playhead between two keyframes to choose how it goes from one to the other.';
+    say($('ease-hint'), ways.length ? 'How it goes to the next keyframe. Drag the two points for your own curve.' : 'Put the playhead between two keyframes to choose how it goes from one to the other.');
     const [first] = ways;
     const alike = ways.every(({ ease }) => JSON.stringify(ease) === JSON.stringify(first.ease));
     choice.value = !first || !alike ? '' : Array.isArray(first.ease) ? 'own' : first.ease;
@@ -159,6 +165,7 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
   }
 
   // Where the middle of a picture, or the place of a text, goes on the canvas.
+  let drawnPath;
   function paintPath(entry) {
     const path = $('motion-path');
     const scene = entry && show.scene(entry);
@@ -181,8 +188,9 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     path.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
     const unit = Math.max(scene.width, scene.height) / 640;
     const source = sourceOf(entry);
-    path.innerHTML = `<polyline points="${way.map((point) => point.map((value) => value.toFixed(1)).join()).join(' ')}"/>${way.map(([x, y]) => `<circle class="step" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(1.6 * unit).toFixed(1)}"/>`).join('')}${
+    const drawing = `<polyline points="${way.map((point) => point.map((value) => value.toFixed(1)).join()).join(' ')}"/>${way.map(([x, y]) => `<circle class="step" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(1.6 * unit).toFixed(1)}"/>`).join('')}${
       points.length <= 60 ? points.map((time) => { const [x, y] = place(time); const size = 5 * unit; return `<rect data-time="${time}" class="${sameMoment(time, source) ? 'is-here' : ''}" x="${x - size}" y="${y - size}" width="${2 * size}" height="${2 * size}" transform="rotate(45 ${x} ${y})"><title>Go to this keyframe</title></rect>`; }).join('') : ''}`;
+    if (drawing !== drawnPath) { drawnPath = drawing; path.innerHTML = drawing; }
   }
   $('motion-path').addEventListener('pointerdown', (event) => {
     const { time } = event.target.dataset;

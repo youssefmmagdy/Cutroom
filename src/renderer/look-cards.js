@@ -2,12 +2,15 @@
 import { createPainter } from './picture-painter.js';
 import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
 import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, transitionWindows, withClips } from './project-model.js';
+import { addMove, moves } from './moves.js';
 import { shapes } from './shape-library.js';
-import { addTextTemplate, addVideoTemplate, textTemplates, videoTemplates } from './templates.js';
+import { addTextTemplate, addVideoTemplate, text, textTemplates, videoTemplates } from './templates.js';
 import { createTextBlock } from './text-layer.js';
 
 const [width, height] = [224, 140];
-const tables = { transitions: transitionKinds, effects: effectPresets, filters: filterPresets, texts: textTemplates, templates: videoTemplates };
+const tables = { transitions: transitionKinds, effects: effectPresets, filters: filterPresets, texts: textTemplates, templates: videoTemplates, moves };
+// These are shown as a small project of their own, others as one look on a picture.
+const inProjects = new Set(['texts', 'templates', 'moves']);
 const searchNames = { texts: 'text templates' };
 const favoritesKey = 'favorite-looks';
 const track = (kind) => ({ id: kind, kind });
@@ -78,13 +81,20 @@ export function createLookCards({ apply, drag, sample }) {
   // A template is shown as a small project of its own, made of the same clips it adds to the timeline.
   const samples = new Map();
   const shapeAsset = (key) => ({ id: `shape-${key}`, kind: 'image', width: shapes[key].width, height: shapes[key].height });
+  // A move on two shots of two seconds, put at the moment it is made for.
+  function moveSample(empty, id) {
+    const { same, at = 0.6, note, from, to } = moves[id].card ?? {};
+    const shots = withClips(empty, mainTrackId, ['0', same ? '0' : '1'].map((assetId, index) => ({ id: `shot${index}`, assetId, in: 10 + index * 10, out: 12 + index * 10, volume: 1, muted: false })));
+    const { project, best } = addMove(shots, id, { assets: videos, time: at, shape: shapeAsset });
+    return { best, project: note ? addTextTemplate(project, { length: to - from, parts: [text(note, 84, 105, { style: 'boxed', exit: 'none' })] }, at + from, shapeAsset, videos).project : project };
+  }
   function sampleOf(type, id) {
     if (samples.has(id)) return samples.get(id);
     const media = [...assets.values()];
     const empty = { items: [], tracks: legacyTracks(), canvas: { ...defaultCanvas, mode: 'custom', width, height }, captions: [], transitions: [] };
-    const project = type === 'templates' ? addVideoTemplate(empty, id, { media, assets, shapeAsset }).project
-      : addTextTemplate(withClips(empty, mainTrackId, [{ id: '0', assetId: '0', in: 0, out: textTemplates[id].length, transform: { fit: 'fill' } }]), id, 0, shapeAsset, assets).project;
-    const sample = { ...evaluate(project), transitions: transitionWindows(project, assets), blocks: new Map() };
+    const { project, best } = type === 'moves' ? moveSample(empty, id) : { project: type === 'templates' ? addVideoTemplate(empty, id, { media, assets, shapeAsset }).project
+      : addTextTemplate(withClips(empty, mainTrackId, [{ id: '0', assetId: '0', in: 0, out: textTemplates[id].length, transform: { fit: 'fill' } }]), id, 0, shapeAsset, assets).project };
+    const sample = { best, ...evaluate(project), transitions: transitionWindows(project, assets), blocks: new Map() };
     samples.set(id, sample);
     return sample;
   }
@@ -123,7 +133,7 @@ export function createLookCards({ apply, drag, sample }) {
     if (stage.children.length !== shown.size || [...stage.children].some((element) => !shown.has(element))) stage.replaceChildren(...shown);
   }
 
-  const lengthOf = (type, id) => type === 'templates' ? sampleOf(type, id).duration : type === 'transitions' ? 2 : tables[type][id].length ?? 3;
+  const lengthOf = (type, id) => type === 'templates' || type === 'moves' ? sampleOf(type, id).duration : type === 'transitions' ? 2 : tables[type][id].length ?? 3;
 
   // The first picture is the project's own, cut to the shape of a card.
   function prepare() {
@@ -143,10 +153,11 @@ export function createLookCards({ apply, drag, sample }) {
   }
 
   const assets = new Map(['0', '1'].map((id) => [id, { id, kind: 'image', width: 2 * width, height: 2 * height }]));
+  const videos = new Map([...assets].map(([id, asset]) => [id, { ...asset, kind: 'video', duration: 60, fps: 30, hasAudio: true }]));
   const picture = (id, start, end) => ({ track: track('video'), clip: { id, assetId: id, in: 0, out: end - start }, start, end });
 
   function draw(target, type, id, time) {
-    if (type === 'texts' || type === 'templates') drawSample(target, type, id, time);
+    if (inProjects.has(type)) drawSample(target, type, id, time);
     else drawLook(type, id, time);
     target.getContext('2d').drawImage(shared, 0, 0);
   }
@@ -164,7 +175,7 @@ export function createLookCards({ apply, drag, sample }) {
   }
 
   // The moment that shows a look best while nothing moves.
-  const still = (type, id) => type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : (tables.effects[id].length ?? 3) * 0.42;
+  const still = (type, id) => type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : (tables.effects[id].length ?? 3) * 0.42;
 
   function play(target, type, id) {
     const turn = ++moving;
@@ -247,7 +258,7 @@ export function createLookCards({ apply, drag, sample }) {
       watcher.observe(art);
       const label = document.createElement('strong');
       label.textContent = name;
-      const holdsText = type === 'texts' || type === 'templates';
+      const holdsText = inProjects.has(type);
       const stage = document.createElement('div');
       stage.className = 'text-stage card-stage';
       const frame = document.createElement('div');
@@ -255,7 +266,7 @@ export function createLookCards({ apply, drag, sample }) {
       frame.append(art, stage);
       button.append(holdsText ? frame : art, label);
       button.addEventListener('click', () => apply(type, id));
-      button.draggable = type !== 'templates';
+      button.draggable = type !== 'templates' && type !== 'moves';
       button.addEventListener('dragstart', (event) => drag(type, id, event.dataTransfer));
       if (type !== 'filters') {
         for (const start of ['pointerenter', 'focus']) button.addEventListener(start, () => play(art, type, id));

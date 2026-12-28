@@ -211,16 +211,33 @@ export function createTimeline(callbacks) {
   }
 
   function renderMarks() {
-    $('ruler-marks').replaceChildren(...state.markers.map(({ time, beat }) => {
+    $('ruler-marks').replaceChildren(...state.markers.flatMap(({ time, beat, name }, index) => {
       const flag = node('button', beat ? 'ruler-mark beat' : 'ruler-mark');
       flag.type = 'button';
       flag.tabIndex = -1;
       flag.style.left = `${xAt(time)}px`;
-      flag.title = beat ? 'Beat' : 'Marker. Double-click removes it';
+      flag.title = beat ? 'Beat. Double-click removes it' : `${name ? `${name}. ` : ''}Double-click for its name`;
       flag.addEventListener('pointerdown', (event) => event.stopPropagation());
       flag.addEventListener('click', () => callbacks.seek(clamp(time, 0, duration)));
-      flag.addEventListener('dblclick', () => callbacks.removeMarker(time));
-      return flag;
+      flag.addEventListener('dblclick', () => beat ? callbacks.removeMarker(time) : callbacks.openMarker(time, flag.getBoundingClientRect()));
+      if (!name) return [flag];
+      const label = node('span', 'ruler-name');
+      label.textContent = name;
+      label.dir = 'auto';
+      // As wide as there is room before the next name.
+      const next = state.markers.slice(index + 1).find((mark) => mark.name)?.time ?? Infinity;
+      Object.assign(label.style, { left: `${xAt(time) + 7}px`, maxWidth: `${Math.max(0, Math.min(150, (next - time) * pixels - 12))}px` });
+      return [flag, label];
+    }));
+  }
+
+  // The pieces that are marked in the Speech tab, over all rows.
+  let shaded = [];
+  function renderShades() {
+    $('cut-shades').replaceChildren(...shaded.map(({ start, end }) => {
+      const shade = node('div');
+      Object.assign(shade.style, { left: `${xAt(start)}px`, width: `${Math.max(1, (end - start) * pixels)}px` });
+      return shade;
     }));
   }
 
@@ -406,6 +423,7 @@ export function createTimeline(callbacks) {
     content.style.width = `${sheetWidth}px`;
     renderRuler();
     renderMarks();
+    renderShades();
     waves = [];
     lanes.replaceChildren(...evaluated.map(({ track, items }) => {
       const lane = node('div', `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`);
@@ -1152,5 +1170,6 @@ export function createTimeline(callbacks) {
 
   setZoom(fitZoom, true);
   // A drag in progress draws the timeline itself and shows the latest state when it ends.
-  return { render: (next) => { if (!held) render(next); }, renderCaptions, updateTime, fit: () => setZoom(fitZoom, true) };
+  return { render: (next) => { if (!held) render(next); }, renderCaptions, updateTime, fit: () => setZoom(fitZoom, true),
+    shade(pieces) { if (!shaded.length && !pieces.length) return; shaded = pieces; renderShades(); } };
 }

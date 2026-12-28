@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const { test } = require('node:test');
 const { encode, fixtures, probe } = require('../scripts/test-fixtures.cjs');
 const { makePreview } = require('../src/main/media.cjs');
-const { exportBytes, exportSize } = require('../src/renderer/project-model.js');
+const { exportBytes, exportSize, gifShape } = require('../src/renderer/project-model.js');
 
 const main = (clips) => [{ id: 'main', kind: 'video', clips }];
 const clip = (id, inPoint, out) => ({ id, assetId: id, in: inPoint, out, volume: 1 });
@@ -96,4 +96,23 @@ test('HEVC exports are smaller files that other programs can read', async (t) =>
   assert.ok(small < large, `${small} against ${large}`);
   const [one, other] = await Promise.all(files.map((file) => raw(file, 0.5, 'gray')));
   assert.ok(one.reduce((sum, value, index) => sum + Math.abs(value - other[index]), 0) / one.length < 4);
+});
+
+test('a GIF repeats, has no sound, and keeps the colors of the picture', async (t) => {
+  assert.deepEqual([gifShape('high', [1080, 1920]), gifShape(undefined, [1080, 1920]), gifShape('small', [160, 96])], [{ size: 720, fps: 20 }, { size: 540, fps: 15 }, { size: 160, fps: 10 }]);
+  const f = await fixtures(t);
+  await f.create('film', 'mp4', ['-f', 'lavfi', '-i', 'color=0x2255cc:s=320x192:r=24:d=2[a];color=0xcc7733:s=320x192:r=24:d=2[b];[a][b]hstack', '-f', 'lavfi', '-i', 'sine=d=2',
+    '-c:v', 'libx264', '-crf', '10', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac']);
+  const job = { canvas: { mode: 'custom', width: 640, height: 192 }, size: 320, tracks: main([clip('film', 0, 2)]) };
+  const [movie, gif] = await f.exports([{ ...job, fps: 24 }, { ...job, format: 'gif', fps: 15, range: { from: 0.4, to: 1.6 } }]);
+  const { streams, format } = await probe(gif);
+  const frames = (await encode(['-i', gif, '-f', 'framehash', 'pipe:1'])).toString().split('\n').filter((line) => /^0,/.test(line)).length;
+  assert.deepEqual([streams.map(({ codec_name }) => codec_name), streams[0].width, streams[0].height, frames], [['gif'], 320, 96, 18]);
+  assert.ok(Math.abs(Number(format.duration) - 1.2) < 0.03, format.duration);
+  assert.ok((await fs.readFile(gif)).subarray(0, 900).includes('NETSCAPE2.0'));
+  const [before, after] = await Promise.all([raw(movie, 1), raw(gif, 0.6)]);
+  for (const x of [80, 240]) for (let part = 0; part < 3; part++) {
+    const at = (48 * 320 + x) * 3 + part;
+    assert.ok(Math.abs(before[at] - after[at]) <= 8, `${x}: ${before[at]} and ${after[at]}`);
+  }
 });

@@ -1,5 +1,10 @@
 import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, captionPositions, captionStyles,
-  normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption } from './caption-styles.js';
+  captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
+import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
+import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
+import { shiftedWords } from './project-model.js';
+import { rewordCaption } from './transcript.js';
+import { findKeyWords } from './words.js';
 import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +32,9 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   const bold = $('caption-bold');
   const italic = $('caption-italic');
   const highlight = $('caption-highlight');
+  const highlightColor = $('caption-highlight-color');
+  const keywords = $('caption-keywords');
+  const rhythmButtons = $('caption-rhythm').querySelector('.segments');
   const accentOn = $('caption-accent-on');
   const accent = $('caption-accent');
   const accentScale = $('caption-accent-scale');
@@ -58,6 +66,10 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
   for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
   for (const { label, alignment } of captionPositions) positionPicker.add(new Option(label, alignment));
+  highlight.add(new Option('Like the others', ''));
+  for (const [id, label] of Object.entries(wordMarks)) highlight.add(new Option(label, id));
+  rhythmButtons.append(...Object.entries(rhythms).map(([id, { name, detail }]) => Object.assign(document.createElement('button'), { type: 'button', value: id, textContent: name, title: detail })));
+  $('caption-looks').append(...Object.entries(captionLooks).map(([id, look]) => lookCard(id, look)));
   const originalDefaults = normalizeCaptionAppearance();
   let cues;
   let selection = null;
@@ -74,6 +86,53 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   const visibleCues = new Map();
   let presets = [];
   let writingPreset = false;
+
+  // A card that shows its look on a few words, and plays them while the pointer is on it.
+  function lookCard(id, { name, detail, sample }) {
+    const card = Object.assign(document.createElement('button'), { type: 'button', title: detail, value: id });
+    const stage = Object.assign(document.createElement('span'), { className: 'text-stage' });
+    const block = createTextBlock();
+    const pieces = [...sample.matchAll(/\S+/g)];
+    const length = 0.4 + pieces.length * 0.45;
+    const item = { text: sample, start: 0, end: length, words: pieces.map((piece, index) => ({ from: piece.index, to: piece.index + piece[0].length, start: 0.1 + index * 0.45, end: 0.5 + index * 0.45 })) };
+    const look = captionLook(id, 1);
+    const appearance = normalizeCaptionAppearance({ ...look, layout: { scale: look.layout.scale * (sample.length > 6 ? 2.5 : 1.9), x: 50, y: 50, alignment: 5 } });
+    // The second word is the one that is said on the still picture.
+    const still = look.animation === 'words' ? length - 0.3 : 0.1 + 0.45 * Math.min(1, pieces.length - 1) + 0.2;
+    let turn = 0;
+    block.paint(item, appearance, still);
+    stage.append(block.element);
+    card.append(stage, Object.assign(document.createElement('small'), { textContent: name }));
+    const stop = () => { turn++; block.paint(item, appearance, still); };
+    const play = () => {
+      const mine = ++turn;
+      const from = performance.now();
+      const step = (now) => {
+        if (mine !== turn) return;
+        if (!card.isConnected) { stop(); return; }
+        block.paint(item, appearance, Math.max(0, now - from) / 1000 % length);
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    };
+    for (const start of ['pointerenter', 'focus']) card.addEventListener(start, play);
+    for (const end of ['pointerleave', 'blur']) card.addEventListener(end, stop);
+    card.addEventListener('click', () => {
+      if (busy) return;
+      const current = project();
+      const next = applyCaptionLook(current, id, { aspect: aspect(), duration: duration() });
+      if (next.captions.length > 20000) { flash('That would be more than 20,000 captions. Choose a look with more words at once.', true); return; }
+      draft = undefined;
+      selection = null;
+      commit(next);
+      // Somebody who chooses a look wants to see it.
+      const [first] = next.captions;
+      const shown = next.captions.find(({ start, end }) => previewTime >= start && previewTime < end);
+      if (first && (!shown || previewTime < shown.start + 0.4)) { const { start, end } = shown ?? first; seek(Math.min(end - 0.05, start + 0.45)); }
+      flash(current.captions.length ? `${name}: every caption has this look now. Ctrl+Z brings the old one back.` : `${name}: your next captions get this look.`);
+    });
+    return card;
+  }
 
   function feedback(text, error = false) {
     $('caption-message').textContent = text;
@@ -128,7 +187,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     generateButton.textContent = current.captions.length ? 'Regenerate' : 'Generate';
     language.disabled = busy;
     list.hidden = !current.captions.length;
-    $('caption-search').hidden = list.hidden;
+    $('caption-search').hidden = $('caption-rhythm').hidden = list.hidden;
     find.disabled = $('caption-replace').disabled = busy;
     $('caption-actions').hidden = $('caption-translate').hidden = list.hidden;
     $('caption-srt').disabled = busy || !current.captions.some((cue) => cue.start < duration());
@@ -137,6 +196,15 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       if (!busy) feedback(cues.length ? `${cues.length} ${cues.length === 1 ? 'caption' : 'captions'}`
         : canGenerate() ? 'Generate captions from the enabled timeline audio.' : 'Add spoken audio to the timeline.');
       paintList();
+      const rhythm = rhythmOf(cues);
+      for (const button of rhythmButtons.children) button.setAttribute('aria-pressed', String(button.value === rhythm));
+      $('caption-keywords-find').disabled = !cues.length;
+    }
+    for (const button of rhythmButtons.children) button.disabled = busy;
+    const chosen = JSON.stringify(defaults);
+    for (const card of $('caption-looks').children) {
+      card.disabled = busy;
+      card.setAttribute('aria-pressed', String(JSON.stringify(captionLook(card.value, aspect(), defaults)) === chosen));
     }
     const currentCue = cues.find((cue) => cue.id === selection);
     if (!currentCue) selection = null;
@@ -196,7 +264,10 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     colorPicker.value = color;
     bold.checked = appearance.bold;
     italic.checked = appearance.italic;
-    highlight.checked = Boolean(appearance.highlight);
+    highlight.value = appearance.highlight ? appearance.highlightKind ?? 'color' : '';
+    highlightColor.value = appearance.highlightColor ?? captionHighlight(color);
+    highlightColor.disabled = !appearance.highlight && !appearance.keywords;
+    if (keywords !== document.activeElement) keywords.value = (appearance.keywords ?? []).join(', ');
     accentOn.checked = Boolean(appearance.accent);
     accent.disabled = accentScale.disabled = !appearance.accent;
     if (appearance.accent) accent.value = appearance.accent;
@@ -215,6 +286,9 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     resetAppearance.textContent = editingCue ? 'Use track defaults' : 'Reset track defaults';
     resetAppearance.disabled = editingCue ? !editingCue.appearance : JSON.stringify(appearance) === JSON.stringify(originalDefaults);
   }
+
+  // A whole look. What the old one had besides it goes away.
+  const instead = (look) => ({ ...Object.fromEntries(Object.keys(editingCue?.appearance ?? defaults).map((key) => [key, undefined])), ...look });
 
   function previewAppearance(change) {
     draft = normalizeCaptionAppearance({ ...(draft ?? editingCue?.appearance ?? defaults), ...change });
@@ -264,7 +338,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     input.addEventListener('change', () => saveAppearance(change()));
   }
   resetAppearance.addEventListener('click', () => {
-    if (!editingCue) { saveAppearance({ accentScale: undefined, stroke: undefined, outline: undefined, box: undefined, exit: undefined, loop: undefined, spacing: undefined, opacity: undefined, ...originalDefaults, highlight: false }); return; }
+    if (!editingCue) { saveAppearance(instead(originalDefaults)); return; }
     const cue = { ...editingCue };
     delete cue.appearance;
     replaceCue(cue);
@@ -344,10 +418,13 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
         return;
       }
       if (!result.captions.length) { feedback('No speech was detected in the enabled audio.'); return; }
-      selection = result.captions[0].id;
-      commit({ ...current, captions: result.captions, captionLanguage: selectedLanguage });
+      // New captions keep the rhythm that the old ones had.
+      const rhythm = rhythmOf(current.captions) ?? 'lines';
+      const captions = rhythm === 'lines' ? result.captions : inRhythm(result.captions, rhythm, duration());
+      selection = captions[0].id;
+      commit({ ...current, captions, captionLanguage: selectedLanguage });
       if (!panel.hidden) select(selection, true);
-      feedback(`${result.captions.length} ${result.captions.length === 1 ? 'caption' : 'captions'} generated.`);
+      feedback(`${captions.length} ${captions.length === 1 ? 'caption' : 'captions'} generated.`);
       flash('Captions generated.');
     } catch (error) { feedback(message(error), true); }
     finally {
@@ -382,7 +459,27 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   colorPicker.addEventListener('change', () => saveAppearance({ color: colorPicker.value }));
   bold.addEventListener('change', () => saveAppearance({ bold: bold.checked }));
   italic.addEventListener('change', () => saveAppearance({ italic: italic.checked }));
-  highlight.addEventListener('change', () => saveAppearance({ highlight: highlight.checked }));
+  highlight.addEventListener('change', () => saveAppearance({ highlight: Boolean(highlight.value), highlightKind: highlight.value || undefined }));
+  highlightColor.addEventListener('input', () => previewAppearance({ highlightColor: highlightColor.value }));
+  highlightColor.addEventListener('change', () => saveAppearance({ highlightColor: highlightColor.value }));
+  keywords.addEventListener('change', () => saveAppearance({ keywords: [keywords.value] }));
+  $('caption-keywords-find').addEventListener('click', () => {
+    const found = findKeyWords((editingCue ? [editingCue] : cues).map(({ text }) => text));
+    if (!found.length) { flash('No word stands out here. Type the ones you want to see in color.'); return; }
+    saveAppearance({ keywords: [...((draft ?? editingCue?.appearance ?? defaults).keywords ?? []), ...found] });
+    flash(`${found.length} key ${found.length === 1 ? 'word' : 'words'} added. Change the list as you like.`);
+  });
+  rhythmButtons.addEventListener('click', (event) => {
+    const wanted = event.target.closest('button')?.value;
+    if (!wanted || busy) return;
+    const current = project();
+    if (rhythmOf(current.captions) === wanted) return;
+    const captions = inRhythm(current.captions, wanted, duration());
+    if (captions.length > 20000) { flash('That would be more than 20,000 captions. Choose more words at once.', true); return; }
+    selection = captions.find(({ end }) => end > previewTime)?.id ?? null;
+    commit({ ...current, captions });
+    flash(`${rhythms[wanted].name}: ${captions.length} ${captions.length === 1 ? 'caption' : 'captions'}. Ctrl+Z brings the old ones back.`);
+  });
   animation.addEventListener('change', () => saveAppearance({ animation: animation.value }));
   exit.addEventListener('change', () => saveAppearance({ exit: exit.value }));
   loop.addEventListener('change', () => saveAppearance({ loop: { kind: loop.value } }));
@@ -434,8 +531,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       const text = cue.text.split(find.value).join(replacement).trim();
       if (text === cue.text) return cue;
       count++;
-      const { words, ...rest } = cue;
-      return { ...rest, text };
+      return rewordCaption(cue, text);
     });
     if (captions.some((cue) => !cue.text || cue.text.length > 1000)) {
       feedback('Each caption must contain 1 to 1,000 characters after replacement.', true);
@@ -489,7 +585,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   $('caption-preset-apply').addEventListener('click', () => {
     const preset = presets.find(({ name }) => name === presetPicker.value);
     if (!preset) return;
-    saveAppearance({ ...preset.appearance, highlight: Boolean(preset.appearance.highlight) }, true);
+    saveAppearance(instead(preset.appearance), true);
     $('caption-preset-status').textContent = applyAll.checked ? 'Preset applied to all captions.' : 'Preset applied.';
   });
   paintPresetButtons();
@@ -539,9 +635,10 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       showInputError(endInput);
       if (cue.start === change.start && cue.end === change.end) return;
     }
-    if (inputSession?.field !== field) inputSession = { field };
-    const next = { ...cue, ...change };
-    delete next.words;
+    if (inputSession?.field !== field) inputSession = { field, cue };
+    // The words keep the times they had before the typing started.
+    const next = change.text !== undefined ? rewordCaption({ ...inputSession.cue, start: cue.start, end: cue.end }, change.text)
+      : { ...cue, ...change, ...(cue.words && { words: shiftedWords(cue.words, change.start - cue.start, change.end - change.start) }) };
     const wasVisible = previewTime >= cue.start && previewTime < cue.end;
     replaceCue(next, undefined, inputSession);
     if (wasVisible && (previewTime < next.start || previewTime >= next.end)) seek(next.start);
@@ -591,13 +688,18 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const first = textInput.value.slice(0, cursor).trim();
     const second = textInput.value.slice(cursor).trim();
     if (!first || !second) { feedback('Place the text cursor between the parts you want to split.', true); return; }
-    const estimate = cue.start + (cue.end - cue.start) * first.length / (first.length + second.length);
+    // The second part starts with its first word, when that is known.
+    const place = cue.text.length - second.length;
+    const spoken = cue.words?.find(({ to }) => to > place);
+    const estimate = cue.start + (spoken ? spoken.start : (cue.end - cue.start) * first.length / (first.length + second.length));
     const rounded = Math.round(estimate * 100) / 100;
     const boundary = rounded > cue.start && rounded < cue.end ? rounded : estimate;
     if (boundary <= cue.start || boundary >= cue.end) { feedback('Extend the caption before splitting it.', true); return; }
     const following = { ...cue, id: crypto.randomUUID(), start: boundary, text: second };
-    delete cue.words;
-    delete following.words;
+    if (cue.words) {
+      following.words = shiftedWords(cue.words.filter(({ from }) => from >= place), boundary - cue.start, cue.end - boundary, place);
+      cue.words = shiftedWords(cue.words.filter(({ to }) => to <= first.length), 0, boundary - cue.start);
+    }
     selection = following.id;
     replaceCue({ ...cue, end: boundary, text: first }, following);
     select(following.id, true);

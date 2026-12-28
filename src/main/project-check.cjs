@@ -1,6 +1,7 @@
 // Checks every value of a project before it is saved or opened, and saves what it can of a damaged one.
 const captionEngine = require('./captions.cjs');
 const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
+const { cleanCount } = require('../renderer/counting.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
 const { cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
   mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
@@ -65,6 +66,7 @@ function validatedProject(project, registry) {
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset, ...animated(clip),
         intensity: bounded(clip.intensity, 0, 1, 1), ...(clip.opacity !== undefined && { opacity: bounded(clip.opacity, 0, 1, 1) }),
         ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1) }), ...(mask.shape && { mask }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
+        ...(clip.preset === 'progress' && { ...(/^#[a-f\d]{6}$/i.test(clip.ink) && { ink: clip.ink }), ...(clip.edge === 'bottom' && { edge: 'bottom' }) }),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
           .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
     }
@@ -77,7 +79,7 @@ function validatedProject(project, registry) {
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text, ...animated(clip),
         preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
-        ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }),
+        ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }), ...(cleanCount(clip.count) && { count: cleanCount(clip.count) }),
         appearance: normalizeCaptionAppearance(clip.appearance) };
     }
     const asset = registry.get(clip?.assetId);
