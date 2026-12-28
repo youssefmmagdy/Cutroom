@@ -76,6 +76,9 @@ process.on('uncaughtExceptionMonitor', (error) => log.write('main', error));
 process.on('unhandledRejection', (error) => log.write('promise', error));
 // Two windows with the same project would overwrite each other's work, so a second start only shows the first window.
 if (!app.requestSingleInstanceLock()) app.exit(0);
+// Windows starts every new page at the lowest priority. While another program keeps the whole processor busy, the window and each
+// export would then wait for half a minute.
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
 asked = projectIn(process.argv) && { file: projectIn(process.argv) };
 app.on('second-instance', (_event, values) => {
   if (!window || window.isDestroyed()) return;
