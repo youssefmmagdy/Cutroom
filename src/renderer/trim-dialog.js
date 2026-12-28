@@ -149,12 +149,16 @@ export function createTrimDialog({ artOf, proxy, parseTime, formatTime, pause, a
     look(at - (at - from) * factor, at + (to - at) * factor);
   }, { passive: false });
 
-  for (const [id, edge] of [['trim-from', 'in'], ['trim-to', 'out']]) $(id).addEventListener('change', ({ target }) => {
-    const value = parseTime(target.value.replace(',', '.'));
-    if (Number.isFinite(value)) move(edge, value);
-    target.value = formatTime(edge === 'in' ? scene.from : scene.to);
-    show(edge === 'in' ? scene.from : scene.to - scene.step);
-  });
+  for (const [id, edge] of [['trim-from', 'in'], ['trim-to', 'out']]) {
+    $(id).addEventListener('change', ({ target }) => {
+      const value = parseTime(target.value.replace(',', '.'));
+      if (Number.isFinite(value)) move(edge, value);
+      target.value = formatTime(edge === 'in' ? scene.from : scene.to);
+      show(edge === 'in' ? scene.from : scene.to - scene.step);
+    });
+    // A press on a time marks all of it, so a new one can be typed at once. A second press sets the cursor.
+    $(id).addEventListener('pointerdown', ({ target }) => { if (document.activeElement !== target) target.addEventListener('click', () => target.select(), { once: true }); });
+  }
   $('trim-play').addEventListener('click', toggle);
   $('trim-whole').addEventListener('click', () => { scene.from = 0; scene.to = scene.end; look(0, scene.end); });
   for (const type of ['play', 'pause']) player.addEventListener(type, () => { $('trim-play').classList.toggle('is-playing', !player.paused); $('trim-play').setAttribute('aria-label', player.paused ? 'Play this part' : 'Pause'); run(); });

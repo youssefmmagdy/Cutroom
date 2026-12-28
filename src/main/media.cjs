@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { retimeAudio } = require('./retime-audio.cjs');
+const { logColor } = require('../renderer/camera-logs.js');
 const { valueAt } = require('../renderer/keyframes.js');
 const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = require('../renderer/project-model.js');
 const { isToneCode, toneFilters } = require('../renderer/sound-mix.js');
@@ -249,13 +250,15 @@ async function smallPicture(asset, time) {
 }
 
 // What a frame looks like in a few numbers: how light its middle is, how far dark and light lie apart, how colorful it is,
-// and whether it leans to red (above 0) or blue.
-async function measure(asset, time) {
+// and whether it leans to red (above 0) or blue. `log` names the curve of a camera: then the normal colors count.
+async function measure(asset, time, log) {
   const data = await smallPicture(asset, time);
+  const normal = log && logColor(log);
   const levels = [];
   let [red, blue, colorful] = [0, 0, 0];
   for (let index = 0; index + 2 < data.length; index += 3) {
-    const [r, g, b] = [data[index] / 255, data[index + 1] / 255, data[index + 2] / 255];
+    const point = [data[index] / 255, data[index + 1] / 255, data[index + 2] / 255];
+    const [r, g, b] = normal ? normal(point) : point;
     levels.push(0.213 * r + 0.715 * g + 0.072 * b);
     const top = Math.max(r, g, b);
     colorful += top ? (top - Math.min(r, g, b)) / top : 0;

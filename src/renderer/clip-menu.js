@@ -80,7 +80,7 @@ export function hindrance(id, facts) {
     mirror: () => free, turn: () => free, crop: () => free, fill: () => free,
     'ai-edit': () => '',
     'ai-tools': () => free,
-    tool: () => free || (facts.missing ? 'Its file is missing.' : part === 'match' || part === 'cutout' ? '' : ['improve', 'smooth'].includes(part) && !facts.video ? 'Only for a running video.' :
+    tool: () => free || (facts.missing ? 'Its file is missing.' : part === 'match' ? facts.others ? '' : 'There is no other video or photo whose color it could take.' : part === 'cutout' ? '' : ['improve', 'smooth'].includes(part) && !facts.video ? 'Only for a running video.' :
       part === 'keep' && !facts.video ? 'Only for a running video.' : part === 'follow' && facts.onMain ? 'For a picture, a sticker or a text on a row above the main video.' : ''),
     shots: () => free || (facts.shots ? '' : 'Only a running video has scenes.'),
     transcript: () => media && facts.sound ? facts.talks ? '' : 'Nobody speaks in a library sound.' : 'It has no sound.',

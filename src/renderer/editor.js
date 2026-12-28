@@ -2943,6 +2943,7 @@ function menuFacts(clipId, captionId) {
     onMain: track.id === mainTrackId, compound: Boolean(compoundOf(project, clip.assetId)), cameras: Boolean(clip.cams), locked: Boolean(track.locked), inside: availableSplit(entry), shots: cutMenu.offers('shots', clipId),
     look: copiedLook && { fits: lookFits(track, clip), parts: Object.keys(partKeys).filter((part) => partKeys[part].some((key) => copiedLook.values[key] !== undefined)) },
     recordings: files(there.filter((item) => assets.get(item.clip.assetId).hasAudio)), pictures: files(there.filter((item) => item.track.kind === 'video' && assets.get(item.clip.assetId).kind === 'video')),
+    others: allEntries.some((other) => other.track.kind === 'video' && other.clip.id !== clipId && !assets.get(other.clip.assetId)?.missing && !other.clip.assetId.startsWith('shape-')),
     grouped: chosen.some((item) => item.clip.group), spoken: track.kind === 'title' && !stickerEntry(entry) };
 }
 
@@ -2987,7 +2988,7 @@ function showSetting(tab, part, place) {
   (target.matches('input,select,button') ? target : target.querySelector('input:not(:disabled),select:not(:disabled),button:not(:disabled)'))?.focus({ preventScroll: true });
 }
 const toolPlaces = { cutout: ['Video', 'Remove BG', '#person-cut'], retouch: ['Video', 'Retouch', '#face-touches'], hide: ['Video', 'Retouch', '#face-cover'], follow: ['Tracking', undefined, '#tracking-cards'],
-  keep: ['Video', 'Basic', '#keep-person'], improve: ['Video', 'Basic', '#improve-settings'], match: ['Adjust', undefined, '#match-choice'], smooth: ['Speed', undefined, '#smooth-slow'] };
+  keep: ['Video', 'Basic', '#keep-person'], improve: ['Video', 'Basic', '[data-fold=improve-settings]'], match: ['Adjust', undefined, '#match-choice'], smooth: ['Speed', undefined, '#smooth-slow'] };
 
 // What is selected, in words for the AI: names and places on the timeline.
 function chosenInWords() {
@@ -4399,7 +4400,7 @@ $('color-auto').addEventListener('click', async () => {
   if (!entry) return;
   const { id, assetId } = entry.clip;
   try {
-    const color = balancedColor(await bridge.measure(assetId, mediaTime(entry, clamp(time, entry.start, entry.end - 0.05))));
+    const color = balancedColor(await bridge.measure(assetId, mediaTime(entry, clamp(time, entry.start, entry.end - 0.05)), entry.clip.grade?.log));
     const now = findEntry(id);
     if (now && !now.track.locked) replaceClip(now.clip, { ...keysWithout(now.clip, ['color']), color });
   } catch (error) { flash(message(error), true); }

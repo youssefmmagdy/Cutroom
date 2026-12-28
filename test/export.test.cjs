@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { test } = require('node:test');
 const { encode, fixtures, probe } = require('../scripts/test-fixtures.cjs');
-const { makePreview } = require('../src/main/media.cjs');
+const { makePreview, measure } = require('../src/main/media.cjs');
+const { logColor } = require('../src/renderer/camera-logs.js');
 const { exportBytes, exportSize, gifShape } = require('../src/renderer/project-model.js');
 
 const main = (clips) => [{ id: 'main', kind: 'video', clips }];
@@ -47,6 +48,27 @@ test('an HDR clip keeps its colors in light copies and exports', async (t) => {
   // The left half is still blue and the right half still orange.
   assert.ok(after[(48 * 160 + 40) * 3 + 2] > after[(48 * 160 + 40) * 3] + 60);
   assert.ok(after[(48 * 160 + 120) * 3] > after[(48 * 160 + 120) * 3 + 2] + 60);
+});
+
+test('log footage gets normal colors in the picture and where a picture is measured', async (t) => {
+  const f = await fixtures(t);
+  // 24 fields of 40 by 40 points, each with its own color.
+  const color = (column, row) => [40 + 36 * column, 50 + 45 * row, 60 + 30 * ((column + 2 * row) % 6)];
+  await f.create('fields', 'png', ['-f', 'lavfi', '-i', "nullsrc=s=240x160:r=24:d=1,format=gbrp,geq=r='40+36*floor(X/40)':g='50+45*floor(Y/40)':b='60+30*mod(floor(X/40)+2*floor(Y/40),6)'", '-frames:v', '1', '-pix_fmt', 'rgb24']);
+  // The right half lies on a row of its own and comes from another camera.
+  const above = { ...clip('fields', 0, 1), id: 'above', start: 0, grade: { log: 'apple' }, transform: { x: 0.25, y: 0, scale: 1, angle: 0, opacity: 1, left: 0.5 } };
+  const [still] = await f.exports([{ still: true, time: 0.5, canvas: { mode: 'custom', width: 240, height: 160 }, tracks: [{ id: 'above', kind: 'video', clips: [above] }, ...main([{ ...clip('fields', 0, 1), grade: { log: 'slog3' } }])] }]);
+  const seen = await encode(['-i', still, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+  for (let row = 0; row < 4; row++) for (let column = 0; column < 6; column++) {
+    const at = ((row * 40 + 20) * 240 + column * 40 + 20) * 3;
+    const wanted = logColor(column < 3 ? 'slog3' : 'apple')(color(column, row).map((value) => value / 255)).map((value) => Math.round(value * 255));
+    assert.ok(wanted.every((value, index) => Math.abs(value - seen[at + index]) <= 3), `field ${column} ${row}: ${[...seen.subarray(at, at + 3)]} and not ${wanted}`);
+  }
+  // “Auto” judges the light by the normal picture, not by the flat one.
+  const light = (change) => { let sum = 0; for (let field = 0; field < 24; field++) { const [r, g, b] = change(color(field % 6, Math.floor(field / 6)).map((value) => value / 255)); sum += 0.213 * r + 0.715 * g + 0.072 * b; } return sum / 24; };
+  const file = f.assets.get('fields');
+  assert.ok(Math.abs((await measure(file, 0)).mid - light((point) => point)) < 0.01);
+  assert.ok(Math.abs((await measure(file, 0, 'slog3')).mid - light(logColor('slog3'))) < 0.02, `${(await measure(file, 0, 'slog3')).mid} and not ${light(logColor('slog3'))}`);
 });
 
 test('fine 4K detail survives an export in 4K', async (t) => {

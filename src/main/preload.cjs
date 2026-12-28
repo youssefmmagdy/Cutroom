@@ -39,7 +39,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   beats: (id) => ipcRenderer.invoke('media:beats', id),
   shots: (id, from, to) => ipcRenderer.invoke('media:shots', id, from, to),
   record: (data, skip) => ipcRenderer.invoke('media:record', data, skip),
-  measure: (id, time) => ipcRenderer.invoke('media:measure', id, time),
+  measure: (id, time, log) => ipcRenderer.invoke('media:measure', id, time, log),
   pixels: (id, time) => ipcRenderer.invoke('media:pixels', id, time),
   chooseLut: () => ipcRenderer.invoke('lut:choose'),
   listLuts: () => ipcRenderer.invoke('lut:list'),

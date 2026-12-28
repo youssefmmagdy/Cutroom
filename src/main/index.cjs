@@ -28,6 +28,7 @@ const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/tra
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
 const { audioStems, canvasSize, drawnTransitions, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, projectRate } = require('../renderer/project-model.js');
+const { logs } = require('../renderer/camera-logs.js');
 const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
@@ -1141,10 +1142,10 @@ function connect() {
     if (!asset || asset.missing) throw new Error('Source media unavailable.');
     return media.makePreview(asset);
   });
-  handle('media:measure', async (id, time) => {
+  handle('media:measure', async (id, time, log) => {
     const asset = assets.get(id);
     if (!asset || asset.missing || asset.kind === 'audio' || !Number.isFinite(time) || time < 0) throw new Error('This clip has no picture to look at.');
-    return media.measure(asset, time);
+    return media.measure(asset, time, Object.hasOwn(logs, log ?? '') ? log : undefined);
   });
   handle('media:pixels', async (id, time) => {
     const asset = assets.get(id);
