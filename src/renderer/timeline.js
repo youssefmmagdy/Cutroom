@@ -31,6 +31,17 @@ export function timecode(seconds, fps = 30) {
   return fields.map((value) => String(value).padStart(2, '0')).join(':');
 }
 
+// The moment that somebody typed. "12.5" is in seconds and "1:30" in minutes, "00:07:10" ends with frames like the display,
+// and a plus or a minus in front counts from `now`.
+export function timeFrom(text, fps = 30, now = 0) {
+  const [, sign, rest] = text.trim().replace(',', '.').match(/^([+-]?)\s*(\d+(?::\d+){0,3}|\d+(?::\d+)?\.\d*)$/) ?? [];
+  if (!rest) return undefined;
+  const parts = rest.split(':').map(Number);
+  const frames = parts.length > 2 ? parts.pop() / fps : 0;
+  const seconds = parts.reduce((sum, part) => sum * 60 + part, 0) + frames;
+  return Math.max(0, sign ? now + (sign === '-' ? -seconds : seconds) : seconds);
+}
+
 function rulerLabel(value, step) {
   const floor = Math.floor(value);
   const minutes = Math.floor(floor / 60);
@@ -101,10 +112,14 @@ function speedLine(clip, width, height) {
   return `<path class="normal" d="M0 ${up(1)}H${width.toFixed(1)}"/><path class="speed" d="M${points.join('L')}"/>`;
 }
 
+// How high the frames of a clip are: its sound lies in a band under them.
+const framesHeight = (clip, asset) => asset?.hasAudio && !isFrozen(clip) ? 44 : 64;
+
 // Fills a clip with small frames from the part of the source it shows.
 function drawFilmstrip(canvas, { image, count }, clip, asset, width) {
   const pixels = Math.min(3200, Math.round(width * devicePixelRatio));
-  const height = Math.round(44 * devicePixelRatio);
+  const tall = framesHeight(clip, asset);
+  const height = Math.round(tall * devicePixelRatio);
   if (pixels < 1 || !image.naturalWidth) return;
   canvas.width = pixels;
   canvas.height = height;
@@ -112,7 +127,7 @@ function drawFilmstrip(canvas, { image, count }, clip, asset, width) {
   const frame = image.naturalWidth / count;
   const across = pixels / width;
   const length = clipLength(clip);
-  const tile = 44 * frame / image.naturalHeight * across;
+  const tile = tall * frame / image.naturalHeight * across;
   for (let x = 0; x < pixels; x += tile) {
     const time = clip.freeze ?? sourceAfter(clip, (x + tile / 2) / pixels * length);
     const index = Math.min(count - 1, Math.max(0, Math.floor(time / asset.duration * count)));
@@ -356,7 +371,7 @@ export function createTimeline(callbacks) {
       }
     }
     if (state.speedLines && clip.curve) {
-      const [line, height] = [document.createElementNS('http://www.w3.org/2000/svg', 'svg'), independent ? 28 : 44];
+      const [line, height] = [document.createElementNS('http://www.w3.org/2000/svg', 'svg'), independent ? 28 : framesHeight(clip, asset)];
       line.classList.add('speed-line');
       line.setAttribute('viewBox', `0 0 ${width} ${height}`);
       line.style.height = `${height}px`;
@@ -714,8 +729,7 @@ export function createTimeline(callbacks) {
   function selectionViewport() {
     const bounds = scroller.getBoundingClientRect();
     return { left: bounds.left + $('tracks').offsetWidth, right: bounds.left + scroller.clientWidth,
-      top: bounds.top + (scroller.scrollTop < ruler.offsetHeight ? ruler.offsetHeight - scroller.scrollTop : 0),
-      bottom: bounds.top + scroller.clientHeight };
+      top: bounds.top + ruler.offsetHeight, bottom: bounds.top + scroller.clientHeight };
   }
 
   function paintRectangle(gesture) {
@@ -809,7 +823,7 @@ export function createTimeline(callbacks) {
       // The item goes along with the pointer, while the rows already show how it will be after the drop.
       dragging.floating ??= lift(lanes.querySelector(`[data-clip="${dragging.clip.id}"]`));
       const { item, top } = dragging.floating;
-      const down = clamp(event.clientY - dragging.clientY + scroller.scrollTop - dragging.scrollTop, ruler.offsetHeight - top, Math.max(0, content.offsetHeight - top - item.offsetHeight));
+      const down = clamp(event.clientY - dragging.clientY + scroller.scrollTop - dragging.scrollTop, Math.min(0, scroller.scrollTop + ruler.offsetHeight - top), Math.max(0, content.offsetHeight - top - item.offsetHeight));
       item.style.transform = `translate(${delta}px, ${down}px)`;
       const { clip, position } = dragging;
       if (preview(position, () => callbacks.moveClip(clip.id, position), clip.id)) clearDrop();

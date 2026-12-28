@@ -19,6 +19,8 @@ export const commands = {
   'previous-key': ['Marks', 'Previous keyframe', '['], 'next-key': ['Marks', 'Next keyframe', ']'], marker: ['Marks', 'Add or remove a marker', 'M'], record: ['Marks', 'Record your voice / stop', 'R'],
   'range-start': ['Range', 'Start the range at the playhead', 'Shift+I'], 'range-end': ['Range', 'End the range at the playhead', 'Shift+O'], 'range-around': ['Range', 'Range around what is selected', 'Shift+X'], 'range-clear': ['Range', 'Remove the range', 'Alt+X'],
   guides: ['View', 'Show or hide the guides', 'G'], scopes: ['View', 'Show or hide the color scopes', 'Shift+V'], cameras: ['View', 'Show or hide the cameras of a multi-camera clip', 'Shift+C'],
+  'zoom-in': ['View', 'Zoom in on the timeline', 'Ctrl+Plus', 'Ctrl+='], 'zoom-out': ['View', 'Zoom out of the timeline', 'Ctrl+-'], 'zoom-fit': ['View', 'Show the whole timeline', 'Shift+Z'],
+  snap: ['View', 'Snapping on or off', 'N'], fullscreen: ['View', 'Full screen preview', 'Ctrl+Shift+F'],
   undo: ['Project', 'Undo', 'Ctrl+Z'], redo: ['Project', 'Redo', 'Ctrl+Shift+Z', 'Ctrl+Y'], import: ['Project', 'Import media', 'Ctrl+I'], save: ['Project', 'Save', 'Ctrl+S'], 'save-as': ['Project', 'Save as', 'Ctrl+Alt+S'],
   new: ['Project', 'New project', 'Ctrl+N'], open: ['Project', 'Open a project', 'Ctrl+O'], shortcuts: ['Project', 'Show this window', '?']
 };
@@ -36,10 +38,10 @@ export function keyName({ key, code = '', ctrlKey, metaKey, altKey, shiftKey }) 
   name = names[name.toLowerCase()] ?? (/^F\d{1,2}$/.test(name) ? name : name.length === 1 ? name.toUpperCase() : '');
   if (!name) return '';
   // Signs such as ? already need Shift on many keyboards.
-  const shifted = shiftKey && (name.length > 1 || /[A-Z]/.test(name));
+  const shifted = shiftKey && name !== 'Plus' && (name.length > 1 || /[A-Z]/.test(name));
   return `${ctrlKey || metaKey ? 'Ctrl+' : ''}${altKey ? 'Alt+' : ''}${shifted ? 'Shift+' : ''}${name}`;
 }
-const shown = (key) => key.replaceAll('+', ' ').replace(/\bLeft$/, '←').replace(/\bRight$/, '→').replace(/\bUp$/, '↑').replace(/\bDown$/, '↓');
+const shown = (key) => key.replaceAll('+', ' ').replace(/\bLeft$/, '←').replace(/\bRight$/, '→').replace(/\bUp$/, '↑').replace(/\bDown$/, '↓').replace(/\bPlus$/, '+');
 
 // Only real choices of the user are kept: a list of keys for a command that differs from the usual one.
 export function cleanChoices(value) {
@@ -73,7 +75,7 @@ export function createShortcuts() {
     for (const item of document.querySelectorAll('[data-command]')) {
       const text = label(item.dataset.command);
       const kbd = item.querySelector('kbd');
-      if (kbd) kbd.textContent = shown(keysOf(item.dataset.command)[0] ?? '');
+      if (kbd) { kbd.textContent = shown(keysOf(item.dataset.command)[0] ?? ''); kbd.hidden = !text; }
       else item.title = `${item.title.replace(/ \(.*\)$/, '')}${text ? ` (${text})` : ''}`;
     }
   }

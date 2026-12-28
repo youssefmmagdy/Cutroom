@@ -1,5 +1,39 @@
-import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState } from './caption-styles.js';
+import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState, validFont } from './caption-styles.js';
 import { textAt } from './keyframes.js';
+
+// Windows lists some fonts by a name that the page does not know, such as “Eras Bold ITC”. Their full name leads to them.
+const reached = new Map(captionFonts.map((name) => [name, true]));
+const samples = ['Handgloves 123', 'مرحبا بكم'].flatMap((text) => ['monospace', 'serif'].map((other) => ({ text, other })));
+let ruler;
+function widthOf(name, { text, other }) {
+  ruler ??= document.createElement('canvas').getContext('2d');
+  ruler.font = `40px "${name}", ${other}`;
+  return ruler.measureText(text).width;
+}
+// The letters are as wide as without the font when it is not found.
+const draws = (name) => samples.some((sample) => widthOf(name, sample) !== (sample.bare ??= widthOf('no such font', sample)));
+async function findFace(name) {
+  // A face that is bold by itself takes every weight. Otherwise the page would make it bold a second time.
+  const face = new FontFace(name, `local("${name}"), local("${name} Bold")`, /bold|demi|black|heavy/i.test(name) ? { weight: '400 900' } : {});
+  try { await face.load(); } catch { return false; }
+  document.fonts.add(face);
+  return true;
+}
+// Makes a font ready to be drawn with. False when the page cannot find it at all.
+export function reachFont(name) {
+  if (!reached.has(name)) reached.set(name, validFont(name) && (draws(name) || findFace(name)));
+  return reached.get(name);
+}
+// The fonts that can be drawn with. Each one is a file to open, so a few at a time are looked at while the page has nothing to do.
+export async function reachableFonts(names) {
+  const found = [];
+  let since = -Infinity;
+  for (const name of names) {
+    if (performance.now() - since > 10) { await new Promise(requestIdleCallback); since = performance.now(); }
+    if (await reachFont(name)) found.push(name);
+  }
+  return found;
+}
 
 // The font lists: the ones that suit captions first, then everything else on this computer.
 export function fillFonts(select, chosen = select.value) {
@@ -31,6 +65,7 @@ export function paintStyle(element, appearance) {
   set('highlight', light);
   set('highlight-ink', inkOn(light));
   element.classList.toggle('mark-box', appearance.highlightKind === 'box');
+  reachFont(appearance.font);
   set('font', `"${appearance.font}"`);
   set('font-style', appearance.italic ? 'italic' : 'normal');
   set('line', style.lineHeight ?? 1.2);

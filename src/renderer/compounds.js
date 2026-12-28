@@ -26,6 +26,13 @@ export function carried(project, tracks = project.tracks) {
   return { items, compounds: (project.compounds ?? []).filter((entry) => found.has(entry)) };
 }
 
+// The project without some files of its list. What a clip or a compound clip shows stays: `gone` holds the ones that went.
+export function withoutFiles(project, ids) {
+  const { items, compounds } = carried(project);
+  const gone = new Set(ids.filter((id) => project.items.includes(id) && !items.has(id)));
+  return { next: gone.size ? { ...project, items: project.items.filter((id) => !gone.has(id)), ...(project.compounds && { compounds }) } : project, gone };
+}
+
 export function nextName(project) {
   const names = new Set((project.compounds ?? []).map(({ name }) => name));
   let number = 1;

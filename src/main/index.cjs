@@ -578,6 +578,9 @@ async function saveProject(projectData, token, saveAs, position) {
     if (result.canceled || !result.filePath) return null;
     file = withExtension(result.filePath, '.cutroom');
     if (upgrade && samePath(file, active.file)) throw new Error('Choose a different filename for the upgraded project.');
+    // A copy with a file name of its own is called like that, so the two can be told apart.
+    const name = path.basename(file, path.extname(file)).trim().slice(0, 100);
+    if (name && name !== nameForFile(project.name)) project.name = name;
   }
   const same = samePath(file, active.file);
   let written;
@@ -598,7 +601,7 @@ async function saveProject(projectData, token, saveAs, position) {
   await remember(file, project.name, Date.now(), !same, upgrade && !saveAs ? active.file : undefined);
   Object.assign(active, { file, version: projectVersion, print: printOf(written.content) });
   await versions().keep(file, written.data, saveAs || upgrade).catch((error) => log.write('versions', error));
-  return { file };
+  return { file, name: project.name };
 }
 
 async function chooseProject() {
@@ -885,6 +888,12 @@ async function writeMovie({ project, used, options, file: destination, signal, a
   if (options?.range && !(from >= 0 && to > from && from < duration)) throw new Error('Choose a part inside the timeline.');
   const gif = options?.format === 'gif' && gifShape(options.quality, canvasSize(project, used));
   if (gif && Math.min(to ?? duration, duration) - (from ?? 0) > longestGif + 0.01) throw new Error(`A GIF can be ${longestGif} seconds long at most. Export a part of the video, or an MP4.`);
+  // The file gets into its folder at the very end. A folder that takes no file is told before the work.
+  const trial = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.tmp`);
+  try { await fs.writeFile(trial, ''); } catch (error) {
+    if (error.code === 'ENOSPC') throw error;
+    throw new Error(`Cutroom cannot write into the folder “${path.basename(path.dirname(destination)) || path.dirname(destination)}”. Choose another one and export again.`);
+  } finally { await fs.rm(trial, { force: true }).catch(() => {}); }
   await renderMovie({
     ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal,
     size: gif ? gif.size : exportSizes.includes(options?.size) ? options.size : 'source',

@@ -122,6 +122,20 @@ export function menuFor(facts, { restore = [] } = {}) {
   return menus[facts.kind].map((section) => section.flatMap(ready)).filter((section) => section.length);
 }
 
+// The menu of the files that are selected in the library.
+const libraryMenu = [
+  [item('media-add', 'Add at the playhead')],
+  [item('media-relink', 'Link to media…'), item('media-reveal', 'Open file location')],
+  [item('media-remove', 'Remove from the project', { command: 'delete' })]
+];
+const libraryRules = {
+  'media-add': ({ missing }) => missing ? 'Its file is missing. Use “Link to media” first.' : '',
+  'media-relink': ({ count, missing }) => count > 1 ? 'Select only one file.' : missing ? '' : 'Its file is where it belongs.',
+  'media-reveal': ({ count, missing, file }) => count > 1 ? 'Select only one file.' : missing ? 'Its file is missing. Use “Link to media” first.' : file ? '' : 'It comes with Cutroom and has no file of its own.',
+  'media-remove': ({ inside, free }) => inside ? 'Go back to the whole video first.' : free ? '' : 'The timeline shows it. Delete its clips first.'
+};
+export const libraryMenuFor = (facts) => libraryMenu.map((section) => section.map((entry) => ({ ...entry, why: libraryRules[entry.id](facts) })));
+
 const $ = (id) => document.getElementById(id);
 
 // `keyOf(command)` is the key that is shown beside an entry. `run(id)` does what it says.
@@ -191,10 +205,10 @@ export function createClipMenu({ keyOf, run }) {
     entries = new Map();
   }
 
-  function open({ x, y, facts, restore }) {
+  function open({ x, y, facts, restore, sections = menuFor(facts, { restore }) }) {
     closeMore();
     entries = new Map();
-    fill(root, menuFor(facts, { restore }));
+    fill(root, sections);
     place(root, x, y);
     root.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
   }

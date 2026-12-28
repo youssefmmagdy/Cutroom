@@ -1,5 +1,5 @@
 import { isSticker } from './caption-styles.js';
-import { createTextBlock } from './text-layer.js';
+import { createTextBlock, reachFont } from './text-layer.js';
 
 const stage = document.getElementById('stage');
 
@@ -7,6 +7,7 @@ const stage = document.getElementById('stage');
 window.drawText = async ({ width, height, item, appearance, state }) => {
   stage.style.width = `${width}px`;
   stage.style.height = `${height}px`;
+  await reachFont(appearance.font);
   await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load(`700 20px "${font}"`, item.text).catch(() => {})));
   // A sticker is drawn in the middle of the page and put in its place afterwards. At the edge a part of it would be
   // missing when it moves into the picture.

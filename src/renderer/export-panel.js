@@ -217,9 +217,11 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
     $('export-clear').hidden = active.length === list.length;
     // The rows stay while only a number changes, so a button is never replaced under the pointer.
     const rows = $('export-items');
-    const shape = list.map(({ id, state }) => id + state).join();
-    if (rows.dataset.shape !== shape) { rows.dataset.shape = shape; rows.replaceChildren(...list.map(row)); return; }
-    list.forEach((item, index) => {
+    // What is still to do comes first, then the newest file.
+    const shown = [...active, ...list.filter((item) => !active.includes(item)).reverse()];
+    const shape = shown.map(({ id, state }) => id + state).join();
+    if (rows.dataset.shape !== shape) { rows.dataset.shape = shape; rows.replaceChildren(...shown.map(row)); return; }
+    shown.forEach((item, index) => {
       if (item.state !== 'running') return;
       const fresh = row(item);
       rows.children[index].querySelector('span').textContent = fresh.querySelector('span').textContent;

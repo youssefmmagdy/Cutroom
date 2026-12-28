@@ -26,10 +26,10 @@
       </button>
       <div class="popup" id="project-menu" role="menu" hidden>
         <button role="menuitem" data-project="home"><i data-icon="library"></i>All projects</button>
-        <button role="menuitem" data-project="new"><i data-icon="file-plus"></i>New project<kbd>Ctrl N</kbd></button>
-        <button role="menuitem" data-project="open"><i data-icon="folder"></i>Open project…<kbd>Ctrl O</kbd></button>
-        <button role="menuitem" data-project="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
-        <button role="menuitem" data-project="save-as"><i data-icon="copy"></i>Save as…<kbd>Ctrl Shift S</kbd></button>
+        <button role="menuitem" data-project="new" data-command="new"><i data-icon="file-plus"></i>New project<kbd>Ctrl N</kbd></button>
+        <button role="menuitem" data-project="open" data-command="open"><i data-icon="folder"></i>Open project…<kbd>Ctrl O</kbd></button>
+        <button role="menuitem" data-project="save" data-command="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
+        <button role="menuitem" data-project="save-as" data-command="save-as"><i data-icon="copy"></i>Save as…<kbd>Ctrl Alt S</kbd></button>
         <button role="menuitem" data-project="rename"><i data-icon="edit"></i>Rename project…</button>
         <button role="menuitem" data-project="versions"><i data-icon="undo"></i>Earlier versions…</button>
         <hr>
@@ -105,7 +105,7 @@
       <div class="media-body" role="tabpanel" id="library-panel" aria-labelledby="library-media" tabindex="0">
         <div id="library-sources">
         <div class="missing-files" id="missing-files" hidden><span id="missing-files-text"></span><button type="button" class="button secondary" id="find-missing">Find them…</button></div>
-        <button id="import" class="import-button">
+        <button id="import" class="import-button" data-command="import">
           <span class="import-icon"><i data-icon="plus"></i></span>
           <span><strong id="library-import-label">Import media</strong><small>or drop files here</small></span>
           <kbd>Ctrl I</kbd>
@@ -150,7 +150,7 @@
           <button class="button secondary" id="add-selected-media" type="button" hidden><i data-icon="plus"></i>Add to timeline</button>
         </div>
         <div class="media-grid" id="media-grid"></div>
-        <p class="media-tip" id="media-tip" hidden><i data-icon="info"></i><span>Click + to add at the playhead, or drag a card onto a track. Ctrl-click to select multiple sources.</span></p>
+        <p class="media-tip" id="media-tip" hidden><i data-icon="info"></i><span>Click + to add at the playhead, or drag a card onto a track. Ctrl-click to select several. Delete takes a file out of the project.</span></p>
         </div>
         <div id="library-tools" hidden></div>
         <section class="caption-looks" id="caption-looks-tools" aria-labelledby="caption-looks-title" hidden>
@@ -306,7 +306,7 @@
       </div>
       <div class="transport">
         <div class="monitor-time" aria-label="Playhead time and project duration">
-          <span id="current-time">00:00:00</span><span class="time-slash">/</span><span id="total-time">00:00:00</span><b id="pace" aria-live="polite"></b>
+          <button type="button" id="current-time" title="Click to type a time: 12.5, 1:30, 00:07:10, or +2 and -2 from here">00:00:00</button><span class="time-slash">/</span><span id="total-time">00:00:00</span><b id="pace" aria-live="polite"></b>
         </div>
         <div class="transport-buttons">
           <button class="icon-button" id="previous-cut" data-command="previous-cut" aria-label="Previous edit" title="Previous edit (Home / Up)"><i data-icon="skip-back"></i></button>
@@ -344,7 +344,7 @@
           </div>
           <button class="icon-button" id="preview-audio" aria-label="Mute preview" title="Mute preview"><i data-icon="volume"></i></button>
           <button class="icon-button" id="save-cover" aria-label="Save this frame as an image" title="Save this frame as a cover image"><i data-icon="image"></i></button>
-          <button class="icon-button" id="fullscreen" aria-label="Full screen preview" title="Full screen preview"><i data-icon="expand"></i></button>
+          <button class="icon-button" id="fullscreen" data-command="fullscreen" aria-label="Full screen preview" title="Full screen preview"><i data-icon="expand"></i></button>
         </div>
       </div>
     </section>
@@ -908,12 +908,12 @@
       </div>
       <nav class="level-bar" id="level-bar" aria-label="Open compound clips" hidden></nav>
       <div class="timeline-options">
-        <button class="icon-button is-on" id="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
+        <button class="icon-button is-on" id="snap" data-command="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
         <span class="action-divider"></span>
-        <button class="icon-button" id="zoom-out" title="Zoom out from playhead (Ctrl + wheel down)" aria-label="Timeline zoom out"><i data-icon="minus"></i></button>
+        <button class="icon-button" id="zoom-out" data-command="zoom-out" title="Zoom out from playhead, also Ctrl and mouse wheel" aria-label="Timeline zoom out"><i data-icon="minus"></i></button>
         <input type="range" id="zoom" min="0" max="100" step="0.1" value="34" aria-label="Timeline zoom">
-        <button class="icon-button" id="zoom-in" title="Zoom in at playhead (Ctrl + wheel up)" aria-label="Timeline zoom in"><i data-icon="plus"></i></button>
-        <button class="button toolbar-button fit-button" id="zoom-fit" title="Fit timeline"><i data-icon="fit"></i>Fit</button>
+        <button class="icon-button" id="zoom-in" data-command="zoom-in" title="Zoom in at playhead, also Ctrl and mouse wheel" aria-label="Timeline zoom in"><i data-icon="plus"></i></button>
+        <button class="button toolbar-button fit-button" id="zoom-fit" data-command="zoom-fit" title="Fit timeline"><i data-icon="fit"></i>Fit</button>
       </div>
     </div>
     <div class="timeline-body">
@@ -925,9 +925,11 @@
             <div class="track caption-track" id="caption-track" hidden><i data-icon="captions"></i><span>Captions</span></div>
           </div>
           <div class="timeline-content" id="timeline-content">
-            <div class="ruler" id="ruler" aria-label="Timeline scrubber"></div>
-            <div class="ruler-range" id="ruler-range" hidden><span class="range-edge" data-range="start" title="Start of the range. Drag it"></span><span class="range-edge" data-range="end" title="End of the range. Drag it"></span></div>
-            <div class="ruler-marks" id="ruler-marks"></div>
+            <div class="ruler-row">
+              <div class="ruler" id="ruler" aria-label="Timeline scrubber"></div>
+              <div class="ruler-range" id="ruler-range" hidden><span class="range-edge" data-range="start" title="Start of the range. Drag it"></span><span class="range-edge" data-range="end" title="End of the range. Drag it"></span></div>
+              <div class="ruler-marks" id="ruler-marks"></div>
+            </div>
             <div id="media-lanes"></div>
             <div class="clip-lane caption-lane" id="caption-lane" aria-label="Captions track" hidden></div>
             <div class="cut-shades" id="cut-shades" aria-hidden="true"></div>

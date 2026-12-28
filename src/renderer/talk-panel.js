@@ -294,7 +294,10 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     if (!chosen) return;
     const { first, last } = chosen;
     const count = tokens.slice(first, last + 1).filter(({ sound }) => !sound).length;
-    $('talk-chosen-text').textContent = `${many(count, 'word')} · ${inSeconds(tokens[last].end - tokens[first].start)}`;
+    // A cut also takes the quiet beside the words, up to a breath.
+    const piece = pieceOf(chosen);
+    const [spoken, whole] = [tokens[last].end - tokens[first].start, piece.end - piece.start].map(inSeconds);
+    $('talk-chosen-text').textContent = `${many(count, 'word')} · ${spoken}${piece.end - piece.start > tokens[last].end - tokens[first].start + 0.15 && spoken !== whole ? `, ${whole} with the pause` : ''}`;
   }
 
   const pieceOf = ({ first, last }) => pieceAround(tokens, first, last, { loud: loudnessOf(entries, peaksOf), regions, duration: now().total, keep: settings.keep });
