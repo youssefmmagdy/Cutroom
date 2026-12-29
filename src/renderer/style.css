@@ -1364,7 +1364,7 @@ input.hue-slider { background: var(--turn); }
 .bubble-cards [aria-pressed=true] > span { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
 .own-preset { position: relative; min-width: 0; }
 .own-preset > button:first-child { width: 100%; }
-.text-styles .preset-gone { position: absolute; top: 3px; right: 3px; width: 19px; height: 19px; border-radius: 50%; background: #11130fcc; color: var(--text); font-size: 14px; line-height: 18px; opacity: 0; }
+:is(.text-styles, #caption-looks) .preset-gone { position: absolute; top: 3px; right: 3px; width: 19px; height: 19px; border-radius: 50%; background: #11130fcc; color: var(--text); font-size: 14px; line-height: 18px; opacity: 0; }
 .own-preset:hover .preset-gone, .preset-gone:focus-visible { opacity: 1; }
 
 /* The Speech tab: what is said as a text, with marks for what will be cut. */
@@ -1441,12 +1441,14 @@ input.hue-slider { background: var(--turn); }
 .caption-looks p { margin: 0 0 12px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .caption-looks[hidden] { display: none; }
 #caption-looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 11px 10px; }
-#caption-looks > button { min-width: 0; padding: 0; color: var(--muted); text-align: center; }
+.caption-look-card { min-width: 0; padding: 0; color: var(--muted); text-align: center; }
 #caption-looks .text-stage { position: relative; display: block; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 8px; background: linear-gradient(150deg, #4b5a66, #1f252a 72%); }
-#caption-looks > button:hover .text-stage, #caption-looks > button:focus-visible .text-stage { border-color: #596d45; }
-#caption-looks > [aria-pressed=true] { color: var(--lime); }
-#caption-looks > [aria-pressed=true] .text-stage { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
+.caption-look-card:hover .text-stage, .caption-look-card:focus-visible .text-stage { border-color: #596d45; }
+.caption-look-card[aria-pressed=true] { color: var(--lime); }
+.caption-look-card[aria-pressed=true] .text-stage { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
 #caption-looks small { display: block; margin-top: 5px; font-size: 12px; line-height: 1.25; }
+.own-look-form { display: grid; grid-template-columns: 1fr auto; gap: 7px; margin: 10px 0 12px; }
+.own-look-form .sticker-search { margin: 0; }
 .caption-rhythm { margin: 4px 14px 14px; color: var(--muted); font-size: 12px; }
 .caption-rhythm .segments { display: grid; grid-template-columns: 1fr 1fr; margin: 6px 0 0; }
 .caption-rhythm [aria-pressed=true] { color: var(--lime); }

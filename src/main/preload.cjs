@@ -73,7 +73,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   onHearing: (callback) => listen('speech:progress', callback),
   readSubtitles: () => ipcRenderer.invoke('captions:read'),
   saveSubtitles: (project, show) => ipcRenderer.invoke('captions:save', project, show),
-  captionPresets: (action, name, appearance) => ipcRenderer.invoke('captions:presets', action, name, appearance),
+  captionPresets: (action, name, appearance, rhythm) => ipcRenderer.invoke('captions:presets', action, name, appearance, rhythm),
   translate: (action, request) => ipcRenderer.invoke(`translate:${['ways', 'run', 'stop'].includes(action) ? action : 'none'}`, request),
   onTranslate: (callback) => listen('translate:progress', callback),
   onCaptionProgress: (callback) => listen('captions:progress', callback),

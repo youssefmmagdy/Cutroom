@@ -27,7 +27,7 @@ const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { createTranscripts } = require('./transcripts.cjs');
-const { cuesOf } = require('../renderer/caption-rhythm.js');
+const { cuesOf, rhythms } = require('../renderer/caption-rhythm.js');
 const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/transcript.js');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
@@ -441,14 +441,14 @@ async function readCaptionPresets() {
     const presets = JSON.parse(await fs.readFile(captionPresetFile, 'utf8'));
     if (Array.isArray(presets)) return presets.slice(0, 100)
       .filter((entry) => typeof entry?.name === 'string' && entry.name.trim() && entry.name.length <= 40)
-      .map(({ name, appearance }) => ({ name, appearance: normalizeCaptionAppearance(appearance) }));
+      .map(({ name, appearance, rhythm }) => ({ name, appearance: normalizeCaptionAppearance(appearance), ...(Object.hasOwn(rhythms, rhythm ?? '') && { rhythm }) }));
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
   }
   return [];
 }
 
-function captionPresets(action, name, appearance) {
+function captionPresets(action, name, appearance, rhythm) {
   if (action === 'list') return captionPresetQueue.then(readCaptionPresets);
   const label = typeof name === 'string' ? name.trim() : '';
   if (!label || label.length > 40 || !['save', 'remove'].includes(action)) throw new Error('Enter a preset name of up to 40 characters.');
@@ -456,7 +456,7 @@ function captionPresets(action, name, appearance) {
     const presets = (await readCaptionPresets()).filter((preset) => preset.name !== label);
     if (action === 'save') {
       if (presets.length >= 100) throw new Error('Delete a caption preset before saving another.');
-      presets.push({ name: label, appearance: normalizeCaptionAppearance(appearance) });
+      presets.push({ name: label, appearance: normalizeCaptionAppearance(appearance), ...(Object.hasOwn(rhythms, rhythm ?? '') && { rhythm }) });
     }
     presets.sort((a, b) => a.name.localeCompare(b.name));
     await writeText(captionPresetFile, JSON.stringify(presets));

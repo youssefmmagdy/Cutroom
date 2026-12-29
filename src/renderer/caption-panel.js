@@ -1,8 +1,8 @@
 import { styleGroups } from './text-effects.js';
-import { cardFilter, drawWhenSeen, groupedOptions } from './style-cards.js';
+import { groupedOptions } from './style-cards.js';
 import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, moveGroups, captionPositions, captionStyles,
   captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
-import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
+import { createCaptionCards } from './caption-cards.js';
 import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
 import { shiftedWords } from './project-model.js';
 import { rewordCaption } from './transcript.js';
@@ -76,9 +76,6 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   highlight.add(new Option('Like the others', ''));
   for (const [id, label] of Object.entries(wordMarks)) highlight.add(new Option(label, id));
   rhythmButtons.append(...Object.entries(rhythms).map(([id, { name, detail }]) => Object.assign(document.createElement('button'), { type: 'button', value: id, textContent: name, title: detail })));
-  const lookCards = Object.entries(captionLooks).map(([id, look]) => ({ element: lookCard(id, look), group: look.group, words: `${look.name} ${look.detail} ${look.group}` }));
-  $('caption-looks').append(...lookCards.map(({ element }) => element));
-  $('caption-looks').before(cardFilter(lookCards, { what: 'looks', groups: ['Loud', 'Spoken word', 'Calm', 'Cards', 'Playful', 'Glow', 'Arabic'] }));
   const originalDefaults = normalizeCaptionAppearance();
   let cues;
   let selection = null;
@@ -113,57 +110,14 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
 
   const languages = createCaptionLanguages({ project, commit, flash, cue: () => editingCue, look: () => draft ?? editingCue?.appearance ?? defaults, busy: () => busy,
     replace: (cue, group) => replaceCue(cue, undefined, group), draft: (change) => previewAppearance(change), save: (change) => saveAppearance(change, 'change'), choose: (id) => select(id, false) });
+  const cards = createCaptionCards({ project, commit, aspect, duration, seek, flash, message, busy: () => busy, playhead: () => previewTime,
+    chosen() { draft = undefined; selection = null; },
+    presets: { save: (name, look, rhythm) => changePresets('save', name, look, rhythm), remove: (name) => changePresets('remove', name) } });
+  loadPresets();
   const translation = createCaptionTranslation({ bridge, project, commit, flash, message, duration, connect, canHear: canGenerate,
     busy: () => busy, setBusy(value) { busy = value; stopping = false; render(); } });
   languageOptions(secondLanguage, { none: 'None', chosen: localStorage.getItem('caption-second-language') ?? '' });
   secondLanguage.addEventListener('change', () => localStorage.setItem('caption-second-language', secondLanguage.value));
-
-  // A card that shows its look on a few words, and plays them while the pointer is on it.
-  function lookCard(id, { name, detail, sample }) {
-    const card = Object.assign(document.createElement('button'), { type: 'button', title: detail, value: id });
-    const stage = Object.assign(document.createElement('span'), { className: 'text-stage' });
-    const block = createTextBlock();
-    const pieces = [...sample.matchAll(/\S+/g)];
-    const length = 0.4 + pieces.length * 0.45;
-    const item = { text: sample, start: 0, end: length, words: pieces.map((piece, index) => ({ from: piece.index, to: piece.index + piece[0].length, start: 0.1 + index * 0.45, end: 0.5 + index * 0.45 })) };
-    const look = captionLook(id, 1);
-    const appearance = normalizeCaptionAppearance({ ...look, layout: { scale: look.layout.scale * (sample.length > 6 ? 2.5 : 1.9), x: 50, y: 50, alignment: 5 } });
-    // The second word is the one that is said on the still picture.
-    const still = look.animation === 'words' ? length - 0.3 : 0.1 + 0.45 * Math.min(1, pieces.length - 1) + 0.2;
-    let turn = 0;
-    stage.append(block.element);
-    drawWhenSeen(stage, () => block.paint(item, appearance, still));
-    card.append(stage, Object.assign(document.createElement('small'), { textContent: name }));
-    const stop = () => { turn++; block.paint(item, appearance, still); };
-    const play = () => {
-      const mine = ++turn;
-      const from = performance.now();
-      const step = (now) => {
-        if (mine !== turn) return;
-        if (!card.isConnected) { stop(); return; }
-        block.paint(item, appearance, Math.max(0, now - from) / 1000 % length);
-        requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    };
-    for (const start of ['pointerenter', 'focus']) card.addEventListener(start, play);
-    for (const end of ['pointerleave', 'blur']) card.addEventListener(end, stop);
-    card.addEventListener('click', () => {
-      if (busy) return;
-      const current = project();
-      const next = applyCaptionLook(current, id, { aspect: aspect(), duration: duration() });
-      if (next.captions.length > 20000) { flash('That would be more than 20,000 captions. Choose a look with more words at once.', true); return; }
-      draft = undefined;
-      selection = null;
-      commit(next);
-      // Somebody who chooses a look wants to see it.
-      const [first] = next.captions;
-      const shown = next.captions.find(({ start, end }) => previewTime >= start && previewTime < end);
-      if (first && (!shown || previewTime < shown.start + 0.4)) { const { start, end } = shown ?? first; seek(Math.min(end - 0.05, start + 0.45)); }
-      flash(current.captions.length ? `${name}: every caption has this look now. Ctrl+Z brings the old one back.` : `${name}: your next captions get this look.`);
-    });
-    return card;
-  }
 
   function feedback(text, error = false) {
     $('caption-message').textContent = text;
@@ -233,11 +187,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       $('caption-keywords-find').disabled = !cues.length;
     }
     for (const button of rhythmButtons.children) button.disabled = busy;
-    const chosen = JSON.stringify(defaults);
-    for (const card of $('caption-looks').children) {
-      card.disabled = busy;
-      card.setAttribute('aria-pressed', String(JSON.stringify(captionLook(card.value, aspect(), defaults)) === chosen));
-    }
+    cards.render();
     const currentCue = cues.find((cue) => cue.id === selection);
     if (!currentCue) selection = null;
     editor.hidden = !currentCue || busy;
@@ -615,8 +565,15 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       const result = await bridge.captionPresets('list');
       if (writingPreset) return;
       presets = result;
+      cards.showOwn(presets);
       paintPresets(presetPicker.value);
     } catch (error) { $('caption-preset-status').textContent = message(error); }
+  }
+
+  async function changePresets(...change) {
+    presets = await bridge.captionPresets(...change);
+    cards.showOwn(presets);
+    paintPresets(presetPicker.value);
   }
 
   async function writePreset(action) {
@@ -626,7 +583,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     writingPreset = true;
     paintPresetButtons();
     try {
-      presets = await bridge.captionPresets(action, name, editingCue?.appearance ?? defaults);
+      await changePresets(action, name, editingCue?.appearance ?? defaults, rhythmOf(project().captions));
       paintPresets(action === 'save' ? name : '');
       $('caption-preset-status').textContent = action === 'save' ? 'Preset saved.' : 'Preset deleted.';
     } catch (error) { $('caption-preset-status').textContent = message(error); }
