@@ -147,6 +147,18 @@ test('beats follow the tempo of the music', () => {
   assert.deepEqual(beatsOf(Array(3000).fill(0)), []);
 });
 
+test('no voice effect starts with uncleared memory', () => {
+  // A click at full volume, or a value the encoder refuses: only now and then, so the way it is built is checked too.
+  for (const [name, [, filters]] of Object.entries(voiceEffects)) assert.ok(!filters.includes('vibrato') || /adelay=\d+S:all=1,vibrato=[^,]+,atrim=start_sample=\d+/.test(filters), name);
+  const silent = ['-v', 'error', '-f', 'lavfi', '-i', 'aevalsrc=0.4*sin(2*PI*330*t)*gt(t\\,0.5):s=48000:d=1'];
+  for (const name of ['underwater', 'tremble']) {
+    const runs = Array.from({ length: 4 }, () => spawnSync(media.ffmpeg, [...silent, '-af', voiceEffects[name][1], '-ac', '1', '-f', 's16le', 'pipe:1']).stdout);
+    assert.equal(runs[0].length, 96000, `${name} keeps its length`);
+    assert.ok(runs[0].subarray(0, 40000).every((value) => value === 0), `${name} starts silent`);
+    assert.ok(runs.every((run) => run.equals(runs[0])), `${name} always sounds the same`);
+  }
+});
+
 test('sound effects, reversed clips, recordings and beats work on real files', async (t) => {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-looks-'));
   t.after(() => fs.rm(folder, { recursive: true, force: true }));

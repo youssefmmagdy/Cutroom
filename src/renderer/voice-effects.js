@@ -2,6 +2,13 @@ import { isToneCode, toneCode } from './sound-mix.js';
 
 // What can be done to the sound of a clip: a name for the list and the FFmpeg filters that do it.
 // The preview and the export play the same finished file.
+// FFmpeg's wobble starts with uncleared memory: a loud click, or a value that no encoder takes. So one wobble of silence goes
+// in before the sound and is cut off right behind it. The wobble itself stands where it stood.
+function wobble(times, depth) {
+  const one = Math.round(48000 / times);
+  return `adelay=${one}S:all=1,vibrato=f=${times}:d=${depth},atrim=start_sample=${one},asetpts=PTS-STARTPTS`;
+}
+
 export const voiceEffects = Object.freeze({
   even: ['Even volume', 'loudnorm=I=-16:TP=-1.5:LRA=7,aresample=48000'],
   clear: ['Clearer speech', 'highpass=f=90,equalizer=f=280:t=q:w=1:g=-3,equalizer=f=3200:t=q:w=1:g=5,acompressor=threshold=0.1:ratio=3:attack=8:release=160:makeup=1.6,alimiter=limit=0.94'],
@@ -19,8 +26,8 @@ export const voiceEffects = Object.freeze({
   echo: ['Echo', 'aecho=0.85:0.8:280|560|840:0.38|0.2|0.1,alimiter=limit=0.94'],
   hall: ['Big hall', 'aecho=0.8:0.75:37|61|97|151|223|311:0.34|0.29|0.24|0.19|0.14|0.1,alimiter=limit=0.94'],
   room: ['Small room', 'aecho=0.85:0.8:11|19|31|47:0.3|0.24|0.17|0.11,alimiter=limit=0.94'],
-  underwater: ['Underwater', 'lowpass=f=520,lowpass=f=700,vibrato=f=3.2:d=0.35,volume=1.9,alimiter=limit=0.94'],
-  tremble: ['Trembling', 'vibrato=f=7:d=0.6'],
+  underwater: ['Underwater', `lowpass=f=520,lowpass=f=700,${wobble(3.2, 0.35)},volume=1.9,alimiter=limit=0.94`],
+  tremble: ['Trembling', wobble(7, 0.6)],
   choir: ['Several voices', 'chorus=0.6:0.9:45|60|75:0.4|0.36|0.3:0.25|0.4|0.3:2|2.3|1.6,alimiter=limit=0.94']
 });
 
