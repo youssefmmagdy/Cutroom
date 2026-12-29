@@ -30,3 +30,29 @@
 .bubble-tail.at-left { left: .75em; }
 .bubble-tail.at-right { right: .75em; }
 .bubble-tail.at-middle { left: calc(50% - .275em); }
+/* Texts with a shadow, glow or gradient of their own, on a bent line, or with parts that move alone. Copies of the whole line lie
+   exactly on it, and each of them shows only its part. */
+.caption-aligned { line-height: 0; }
+.caption-aligned > .caption-motion { display: inline-block; vertical-align: top; max-width: 100%; line-height: var(--caption-line, 1.2); text-align: var(--caption-lines); }
+.caption-lined > .caption-motion { text-align: var(--caption-lines); }
+:is(.caption-aligned, .caption-lined):is(.caption-whole, .has-bubble) .caption-ink { text-align: var(--caption-lines); }
+.caption-layered > .caption-motion { position: relative; }
+.caption-layered .caption-ink { text-shadow: none; }
+.caption-sheet, .caption-piece, .caption-pieces, .caption-strip { position: absolute; display: block; left: 0; top: 0; width: 100%; }
+.caption-pieces, .caption-piece { height: 100%; }
+.caption-piece { transform-origin: 0 0; }
+.caption-sheet { unicode-bidi: plaintext; }
+.caption-base { visibility: hidden; }
+.caption-base * { visibility: hidden !important; }
+.caption-bounds { position: absolute; display: block; }
+.caption-bounds > .caption-bubble { z-index: 0; }
+.caption-layered .caption-bare { background-color: transparent; }
+.caption-solid .caption-ink { background-color: var(--caption-box-solid); }
+/* The letters under a gradient have the color of their outline, so no other color shines through at the edge. */
+.caption-under { color: var(--caption-outline); }
+.caption-under .caption-accent { color: inherit; }
+.caption-tint { background-image: var(--caption-fill); background-clip: text; box-decoration-break: clone; -webkit-text-fill-color: transparent; }
+.caption-over { -webkit-text-stroke: 0; }
+/* Being a little see-through makes the page finish a strip before it is cut. Otherwise its soft edge shows the outline through the letters. */
+.caption-cut { display: block; opacity: .999; }
+.caption-straight { white-space: pre; }

@@ -46,6 +46,11 @@ function drawText(request, call = 'drawText') {
     }
     const box = await ask(page.window, call, request);
     if (!box) return { box };
+    // The parts of a text that move alone lie beside each other, which can need more room than the picture has.
+    if (box.pieces && (box.width > width || box.height > height)) {
+      page.size = '';
+      await tools.sendCommand('Emulation.setDeviceMetricsOverride', { width: Math.max(width, box.width), height: Math.max(height, box.height), deviceScaleFactor: 1, mobile: false });
+    }
     const clip = { x: box.x, y: box.y, width: box.width, height: box.height, scale: 1 };
     const { data } = await tools.sendCommand('Page.captureScreenshot', { format: 'png', optimizeForSpeed: true, clip });
     if (box.by) { box.x += box.by.x; box.y += box.by.y; box.centerX += box.by.x; box.centerY += box.by.y; }
@@ -140,7 +145,7 @@ async function serveRender(request) {
     }
     if (action === 'text' && request.method === 'POST') {
       const { box, png } = await drawText(await request.json());
-      return new Response(png ?? null, { headers: { 'x-text-box': JSON.stringify(box) } });
+      return new Response(png ?? null, { headers: { 'x-text-box': JSON.stringify(box, (_, value) => typeof value === 'number' ? Math.round(value * 1e5) / 1e5 : value) } });
     }
     const asset = job.assets.get(name ?? searchParams.get('asset'));
     if (!asset) return new Response(null, { status: 404 });

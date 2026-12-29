@@ -1,0 +1,39 @@
+// Draws the texts and shapes of a project the way the preview does, on a page nobody sees, so a test can compare them with an export.
+const { BrowserWindow } = require('electron');
+const fs = require('node:fs');
+const { evaluate } = require('../src/renderer/project-model.js');
+
+let page;
+async function drawPreview({ tracks, captions = [], canvas, time, back = '#3c78a0', destination }) {
+  const { width, height } = canvas;
+  if (!page) {
+    page = new BrowserWindow({ show: false, width: 800, height: 600, frame: false, webPreferences: { offscreen: { deviceScaleFactor: 1 }, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
+    await page.loadURL('cutroom://editor/text-page.html');
+    page.webContents.debugger.attach('1.3');
+  }
+  const { titles } = evaluate({ tracks, captions, width, height });
+  const tools = page.webContents.debugger;
+  await tools.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await page.webContents.executeJavaScript(`(async () => {
+    const { createTextBlock, reachFont } = await import('./text-layer.js');
+    const { normalizeCaptionAppearance } = await import('./caption-styles.js');
+    const stage = document.getElementById('stage');
+    Object.assign(stage.style, { width: '${width}px', height: '${height}px', willChange: 'transform' });
+    document.body.style.background = '${back}';
+    stage.replaceChildren();
+    for (const item of ${JSON.stringify([...titles, ...captions.map((cue) => ({ ...cue, layer: 999 }))])}) {
+      if (${time} < item.start || ${time} >= item.end) continue;
+      const appearance = normalizeCaptionAppearance(item.appearance);
+      await reachFont(appearance.font);
+      await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load('700 20px "' + font + '"', item.text || 'a').catch(() => {})));
+      const block = createTextBlock();
+      block.element.style.zIndex = item.layer;
+      stage.append(block.element);
+      block.paint(item, appearance, ${time} - item.start);
+    }
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  })()`);
+  const { data } = await tools.sendCommand('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width, height, scale: 1 } });
+  fs.writeFileSync(destination, Buffer.from(data, 'base64'));
+}
+module.exports = { drawPreview };

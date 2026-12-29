@@ -4,6 +4,7 @@ import { readCube } from './color-grade.js';
 import { faceReach, loadFaces, loadLut, useFaces, useLuts } from './picture-chip.js';
 import { captionPlacement, normalizeCaptionAppearance, projectCaptionAppearance, textKey, textMotion, textState } from './caption-styles.js';
 import { keyTimes, textAt } from './keyframes.js';
+import { createComposer } from './text-pieces.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
@@ -56,6 +57,7 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
   canvas.height = height;
   const paint = createPainter(canvas, { smoothing: 'high', clear });
   const context = canvas.getContext('2d', { alpha: clear });
+  const compose = createComposer();
   let cover;
   let paintCover;
   const pictures = new Map();
@@ -152,7 +154,8 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
     const key = `${index}:${textKey(state)}`;
     if (!drawings.has(key)) {
       const { item, appearance } = text;
-      const detail = detailOf(item, appearance);
+      // Parts that move alone rarely stand exactly on the pixels, so they are drawn finer than a small video needs.
+      const detail = Math.max(detailOf(item, appearance), state.split ? Math.max(1, Math.min(2, 2160 / Math.min(width, height))) : 1);
       const work = fetch(`render/${job}/text`, { method: 'POST', body: JSON.stringify({ width: Math.round(width * detail), height: Math.round(height * detail), item, appearance: textAt({ ...item, appearance }, 0).appearance, state }) }).then(check)
         .then(async (response) => {
           const box = JSON.parse(response.headers.get('x-text-box') || 'null');
@@ -230,9 +233,17 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
       context.translate(motion.x * em, motion.y * em);
       context.rotate(lean + motion.angle);
       context.scale(motion.scale * motion.wide, motion.scale);
-      context.rotate(-drawnLean);
-      context.scale(1 / box.detail, 1 / box.detail);
-      context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
+      if (box.pieces) {
+        // Letters, words or lines that move on their own.
+        const { canvas: parts, x, y } = compose(box, appearance, state);
+        context.globalAlpha *= item.keys?.opacity ? 1 : box.opacity;
+        context.scale(1 / box.detail, 1 / box.detail);
+        context.drawImage(parts, x, y);
+      } else {
+        context.rotate(-drawnLean);
+        context.scale(1 / box.detail, 1 / box.detail);
+        context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
+      }
       context.restore();
     }
     coverUntil(-1);

@@ -1,5 +1,7 @@
 import { isSticker } from './caption-styles.js';
 import { createTextBlock, reachFont } from './text-layer.js';
+import { shadeReach } from './text-looks.js';
+import { layOutSheet } from './text-pieces.js';
 
 const stage = document.getElementById('stage');
 
@@ -15,15 +17,17 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   const middle = isSticker(item.text) && layout.alignment === 5;
   const by = middle ? { x: (layout.x - 50) * width / 100, y: (layout.y - 50) * height / 100 } : undefined;
   const block = createTextBlock();
-  block.paintState(item, middle ? { ...appearance, layout: { ...layout, x: 50, y: 50 } } : appearance, { ...state, entering: 1, turn: undefined });
+  stage.style.overflow = '';
   stage.replaceChildren(block.element);
-  const { ink, motion } = block;
-  const boxes = [...ink.getClientRects(), ...[...ink.children].flatMap((run) => [...run.getClientRects()])]
+  block.paintState(item, middle ? { ...appearance, layout: { ...layout, x: 50, y: 50 } } : appearance, { ...state, entering: 1, turn: undefined });
+  if (state.split && block.layers?.pieces) return layOutSheet(block, stage, appearance);
+  const { ink, motion, layers, bounds } = block;
+  const boxes = [...bounds.getClientRects(), ...bounds === ink ? [...ink.children].flatMap((run) => [...run.getClientRects()]) : []]
     .filter((box) => box.width && box.height);
   if (!boxes.length) return null;
   const em = parseFloat(getComputedStyle(motion).fontSize);
   // Leave room for outlines, shadows and letters that reach outside their line.
-  const margin = Math.ceil(parseFloat(getComputedStyle(ink).fontSize) * 0.9);
+  const margin = Math.ceil(parseFloat(getComputedStyle(ink).fontSize) * (0.9 + shadeReach(layers?.shades ?? [])));
   const x = Math.max(0, Math.floor(Math.min(...boxes.map((box) => box.left)) - margin));
   const y = Math.max(0, Math.floor(Math.min(...boxes.map((box) => box.top)) - margin));
   const right = Math.min(width, Math.ceil(Math.max(...boxes.map((box) => box.right)) + margin));

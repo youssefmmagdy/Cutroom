@@ -226,8 +226,8 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
         blocks.set(cue.id, block);
       }
       block.element.style.zIndex = cue.layer;
-      block.paint(cue, cue.appearance, position - cue.start, cue.follow && shiftOf(cue, position));
       if (!block.element.isConnected) overlay.append(block.element);
+      block.paint(cue, cue.appearance, position - cue.start, cue.follow && shiftOf(cue, position));
     }
     for (const [id, block] of blocks) {
       if (!active.has(id)) { block.element.remove(); blocks.delete(id); }
@@ -240,11 +240,11 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const block = framed && blocks.get(framed.clip.id);
     controls.hidden = !block?.element.isConnected;
     if (controls.hidden) return;
-    const { element, motion, ink } = block;
+    const { element, motion, bounds } = block;
     const [rotate, transform] = [element.style.rotate, motion.style.transform];
     element.style.rotate = '0deg';
     motion.style.transform = 'none';
-    const [all, whole, text] = [overlay, element, ink].map((item) => item.getBoundingClientRect());
+    const [all, whole, text] = [overlay, element, bounds].map((item) => item.getBoundingClientRect());
     const origin = getComputedStyle(element).transformOrigin.split(' ').map(parseFloat);
     const [wide, high] = [element.offsetWidth, element.offsetHeight];
     element.style.rotate = rotate;

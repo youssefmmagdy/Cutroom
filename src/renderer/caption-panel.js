@@ -357,7 +357,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     select(target.closest('[data-cue]').dataset.cue, false);
     seek(previewTime);
     const anchor = (editingCue?.appearance ?? defaults).layout;
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor, box: guides.boxOf(target, frame) };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor, box: guides.boxOf(target.closest('[data-cue]'), frame) };
     frame.setPointerCapture(event.pointerId);
     overlay.classList.add('dragging');
   });

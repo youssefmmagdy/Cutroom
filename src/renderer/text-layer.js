@@ -1,5 +1,7 @@
 import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState, validFont } from './caption-styles.js';
 import { textAt } from './keyframes.js';
+import { createLayers } from './text-layers.js';
+import { isLayered } from './text-looks.js';
 
 // Windows lists some fonts by a name that the page does not know, such as “Eras Bold ITC”. Their full name leads to them.
 const reached = new Map(captionFonts.map((name) => [name, true]));
@@ -68,7 +70,7 @@ export function paintStyle(element, appearance) {
   reachFont(appearance.font);
   set('font', `"${appearance.font}"`);
   set('font-style', appearance.italic ? 'italic' : 'normal');
-  set('line', style.lineHeight ?? 1.2);
+  set('line', appearance.line ?? style.lineHeight ?? 1.2);
   set('outline', style.hollow ? appearance.color : appearance.outline ?? style.outline);
   set('weight', appearance.bold ? style.weight ?? 700 : 400);
   set('stroke', `${(appearance.stroke ?? style.stroke) * 2}em`);
@@ -76,18 +78,25 @@ export function paintStyle(element, appearance) {
   set('shade', style.hollow ? 'none' : style.glow ? [0.04, 0.12, 0.3, 0.6].map((blur) => `0 0 ${blur}em ${outline}`).join(', ')
     : style.layers ? style.layers.map(([x, y, blur, color]) => `${x}em ${y}em ${blur}em ${color === 'outline' ? outline : color}`).join(', ')
       : `0 ${style.shadow}em ${style.blur ?? style.shadow}em #0f1214b8`);
-  const gradient = style.gradient && appearance.color === style.color;
+  const layered = isLayered(appearance);
+  element.classList.toggle('caption-layered', layered);
+  // The text stays around its place, only its lines go to one side. A bent text takes its place from its own size.
+  element.classList.toggle('caption-aligned', Boolean(appearance.align && !appearance.curve));
+  element.classList.toggle('caption-lined', Boolean(appearance.align && appearance.curve));
+  if (appearance.align) set('lines', appearance.align);
+  const gradient = !layered && style.gradient && appearance.color === style.color;
   set('gradient', gradient ? `linear-gradient(${style.gradient})` : 'none');
   set('underline', appearance.underline ? 'underline' : 'none');
   set('letters', letterCases[appearance.letters] ?? 'none');
   set('spacing', appearance.spacing ? `${appearance.spacing}em` : 'normal');
   properties.opacity = appearance.opacity ?? '';
   element.classList.toggle('caption-gradient', Boolean(gradient));
-  element.classList.toggle('caption-hollow', Boolean(style.hollow));
+  element.classList.toggle('caption-hollow', Boolean(style.hollow && !appearance.gradient));
   set('padding', `${style.box?.padding ?? 0}em`);
   set('radius', `${style.box?.radius ?? 0}em`);
   const alpha = style.box ? Math.round(255 * style.box.opacity).toString(16).padStart(2, '0') : '';
   set('box', style.box ? (appearance.box ?? style.box.color) + alpha : 'transparent');
+  if (layered && style.box) set('box-solid', appearance.box ?? style.box.color);
   set('scale', style.size * appearance.layout.scale);
   element.classList.toggle('caption-whole', Boolean(style.box?.whole));
 }
@@ -144,6 +153,28 @@ function directed(text, from, to) {
   return result;
 }
 
+// The page elements of these runs. Each one knows its place in the text, and where it got a mark for the direction.
+function drawRuns(words, runs, state) {
+  return runs.map((run) => {
+    const span = document.createElement('span');
+    const letters = directed(words, run.from, run.to);
+    // A word that grows is drawn again above its place, so the words beside it stay where they are.
+    if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
+    else span.textContent = letters;
+    if (run.lit && state.swell) span.lastChild.style.scale = 1 + state.swell * Math.max(0.08, Math.min(0.2, 0.7 / letters.length));
+    span.classList.toggle('caption-deep', run.lit && rightToLeft.test(letters));
+    span.classList.toggle('caption-key', run.key);
+    span.classList.toggle('caption-grown', Boolean(run.lit && state.swell));
+    span.classList.toggle('caption-accent', run.accent);
+    span.classList.toggle('caption-word', run.lit);
+    span.classList.toggle('caption-unseen', run.hidden);
+    const marks = [];
+    for (let index = run.from; index < run.to; index++) if (letters[index - run.from + marks.length] === '\u200f' && words[index] !== '\u200f') marks.push(index);
+    span.place = { from: run.from, to: run.to, marks };
+    return span;
+  });
+}
+
 // One caption or title on the text stage. `paint` draws it as it looks `elapsed` seconds after its start.
 export function createTextBlock() {
   const element = document.createElement('div');
@@ -158,6 +189,25 @@ export function createTextBlock() {
   let lone;
   let drawn;
   let bubble;
+  let layers;
+  let last;
+  let room = '';
+  // A font that arrives late makes the letters wider, and then the copies have to be made again.
+  let watcher;
+  let width;
+  function watch(on) {
+    if (!on) { watcher?.disconnect(); watcher = undefined; return; }
+    const measure = () => ink.offsetWidth / parseFloat(getComputedStyle(ink).fontSize);
+    width = measure();
+    if (watcher) return;
+    watcher = new ResizeObserver(() => {
+      if (!element.isConnected || Math.abs(measure() - width) < 0.02) return;
+      drawn = undefined;
+      paintState(...last);
+    });
+    watcher.observe(motion);
+    watcher.observe(ink);
+  }
 
   // `shift` is how far the text is from its place, in parts of the canvas, because of what it follows.
   function paint(item, appearance, elapsed, shift) {
@@ -183,7 +233,8 @@ export function createTextBlock() {
       bubble = shape && drawBubble(shape);
       element.classList.toggle('has-bubble', Boolean(shape));
       const [high, wide] = shape ? textBubbles[shape.shape].room : [0, 0];
-      ink.style.padding = shape ? `${high}em ${wide}em` : '';
+      room = shape ? `${high}em ${wide}em` : '';
+      ink.style.padding = room;
       drawn = undefined;
     }
     // A number that counts is part of the state. Digits of one width keep the text from trembling.
@@ -192,22 +243,19 @@ export function createTextBlock() {
     const key = `${words}\u0000${textKey(state)}`;
     if (drawn !== key) {
       drawn = key;
-      ink.replaceChildren(...(bubble ? [bubble] : []), ...textRuns(words, state, appearance.keywords).map((run) => {
-        const span = document.createElement('span');
-        const letters = directed(words, run.from, run.to);
-        // A word that grows is drawn again above its place, so the words beside it stay where they are.
-        if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
-        else span.textContent = letters;
-        if (run.lit && state.swell) span.lastChild.style.scale = 1 + state.swell * Math.max(0.08, Math.min(0.2, 0.7 / letters.length));
-        span.classList.toggle('caption-deep', run.lit && rightToLeft.test(letters));
-        span.classList.toggle('caption-key', run.key);
-        span.classList.toggle('caption-grown', Boolean(run.lit && state.swell));
-        span.classList.toggle('caption-accent', run.accent);
-        span.classList.toggle('caption-word', run.lit);
-        span.classList.toggle('caption-unseen', run.hidden);
-        return span;
-      }));
-    }
+      if (isLayered(appearance)) {
+        layers ??= createLayers({ element, motion, ink, drawRuns });
+        ink.style.padding = room;
+        // What bends or moves in parts has to be measured first, and a text that is not in the page yet has no size.
+        if (!layers.build(item, words, appearance, state, bubble)) drawn = undefined;
+        watch(appearance.curve || state.split);
+      } else {
+        layers?.clear();
+        watch(false);
+        ink.replaceChildren(...(bubble ? [bubble] : []), ...drawRuns(words, textRuns(words, state, appearance.keywords), state));
+      }
+    } else if (state.split) layers.move(state);
+    last = [item, appearance, state, move];
     if (state.entering === 1 && !state.turn) {
       motion.style.opacity = motion.style.transform = motion.style.filter = '';
       return;
@@ -220,5 +268,8 @@ export function createTextBlock() {
     motion.style.transform = `translate(${x * Math.cos(lean) + y * Math.sin(lean)}em, ${y * Math.cos(lean) - x * Math.sin(lean)}em) rotate(${angle}rad) scale(${scale * wide}, ${scale})`;
   }
 
-  return { element, motion, ink, paint, paintState };
+  return { element, motion, ink, paint, paintState,
+    get layers() { return layers; },
+    // What the text covers, for the box around it.
+    get bounds() { return motion.querySelector('.caption-bounds') ?? ink; } };
 }

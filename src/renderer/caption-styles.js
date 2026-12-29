@@ -2,6 +2,7 @@ import { clipLoops } from './preset-library.js';
 import { cleanLoop, clipMotion, landing } from './project-model.js';
 import { countedText } from './counting.js';
 import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
+import { cleanTextLooks, partKinds, wrapLimits } from './text-looks.js';
 
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
@@ -133,6 +134,8 @@ export function normalizeCaptionLayout(layout) {
     if (Number.isFinite(value)) result[key] = Math.round(Math.max(min, Math.min(max, value)));
   }
   if (Number.isFinite(layout?.angle) && Math.round(layout.angle) % 360) result.angle = Math.round(Math.max(-180, Math.min(180, layout.angle)));
+  // How wide the lines may get, in percent of the picture.
+  if (Number.isFinite(layout?.width)) result.width = Math.round(Math.max(wrapLimits[0], Math.min(wrapLimits[1], layout.width)));
   if (Number.isInteger(layout?.alignment) && layout.alignment >= 1 && layout.alignment <= 9) result.alignment = layout.alignment;
   return result;
 }
@@ -171,7 +174,7 @@ export function normalizeCaptionAppearance(appearance) {
     ...(opacity !== undefined && opacity !== 1 && { opacity }), ...(spacing && { spacing }), ...(loop && { loop }),
     ...(appearance?.underline === true && { underline: true }), ...(Object.hasOwn(letterCases, appearance?.letters ?? '') && { letters: appearance.letters }),
     ...(bubble && { bubble }), ...(appearance?.highlight === true && { highlight: true }), ...(mark && { highlightKind: mark }),
-    ...(markColor && { highlightColor: markColor }), ...(keywords.length && { keywords }) };
+    ...(markColor && { highlightColor: markColor }), ...(keywords.length && { keywords }), ...cleanTextLooks(appearance) };
 }
 
 // Roughly the part of the picture a caption covers, in percent. `aspect` is the canvas width over its height.
@@ -180,7 +183,7 @@ function captionBox(text, appearance, aspect) {
   const size = captionStyles[appearance.style].size * appearance.layout.scale * Math.min(1, 1 / aspect);
   const letters = Math.max(1, (100 - left - right) / (size * 0.5));
   const lines = text.split('\n').reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / letters)), 0);
-  const height = lines * size * aspect * (captionStyles[appearance.style].lineHeight ?? 1.2);
+  const height = lines * size * aspect * (appearance.line ?? captionStyles[appearance.style].lineHeight ?? 1.2);
   const top = appearance.layout.y - { top: 0, middle: height / 2, bottom: height }[vertical];
   return { left, right: 100 - right, top, bottom: top + height };
 }
@@ -257,7 +260,19 @@ const movingTimes = Object.freeze({ down: 0.3, left: 0.35, right: 0.35, zoom: 0.
   grow: 0.4, rise: 0.7, flip: 0.5, stretch: 0.4, squeeze: 0.4, roll: 0.6, whip: 0.35, shake: 0.5, elastic: 0.8 });
 const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const typingSpeed = 18;
+const comes = (kind) => ['pop', 'fade', 'slide'].includes(kind) || Boolean(movingTimes[kind]);
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
+
+// How far a movement is after this part of its time. The short ones slow down at the end by themselves.
+export const settled = (kind, progress) => movingTimes[kind] ? progress : easeOut(progress);
+export const canSplit = (kind) => comes(kind);
+
+// How long a text comes and goes when the user chose it. Both together fit into the time that it is shown.
+function chosenTimes({ animation, exit, inParts, outParts }, length) {
+  const [come, go] = [animation === 'none' ? 0 : inParts?.time ?? 0, exit ? outParts?.time ?? 0 : 0];
+  const fit = Math.min(1, length / Math.max(0.001, come + go));
+  return [come * fit, go * fit];
+}
 
 // Nobody knows when the words of a typed text are said, so they share the time that it is shown.
 const shared = new WeakMap();
@@ -284,13 +299,14 @@ export function textState(item, appearance, elapsed) {
   const now = item.count ? countedText(item, elapsed) : item.text;
   if (now !== item.text) return { ...textState({ ...item, count: undefined, text: now }, appearance, elapsed), text: now };
   const { text, words = [] } = item;
-  const { animation } = appearance;
+  const { animation, inParts, outParts, loopParts } = appearance;
+  const [inTime, outTime] = chosenTimes(appearance, item.end - item.start);
   const accentFrom = text.indexOf('\n') < 0 ? text.length : text.indexOf('\n') + 1;
   let shown = text.length;
   if (item.reveal && elapsed < item.reveal - 0.000001) shown = accentFrom;
   if (animation === 'words') {
     const spoken = [...text.matchAll(/\S+/g)];
-    const spread = Math.min(0.28, (item.end - item.start) * 0.7 / Math.max(1, spoken.length));
+    const spread = inTime ? inTime / Math.max(1, spoken.length) : Math.min(0.28, (item.end - item.start) * 0.7 / Math.max(1, spoken.length));
     const visible = spoken.filter((match, index) => {
       const timed = words.find(({ from, to }) => from < match.index + match[0].length && to > match.index);
       return elapsed >= (timed ? timed.start : index * spread) - 0.000001;
@@ -299,18 +315,24 @@ export function textState(item, appearance, elapsed) {
   }
   if (animation === 'type') {
     const parts = [...letters.segment(text)];
-    const speed = Math.max(typingSpeed, parts.length / Math.max(0.1, (item.end - item.start) * 0.7));
+    const speed = inTime ? parts.length / inTime : Math.max(typingSpeed, parts.length / Math.max(0.1, (item.end - item.start) * 0.7));
     const next = parts[Math.floor(elapsed * speed + 0.0001) + 1];
     shown = Math.min(shown, next ? next.index : text.length);
   }
   const mark = appearance.highlight ? spokenNow(words.length ? words : sharedWords(item), elapsed, appearance.highlightKind) : {};
   // One frame of head start, so the first frame of a caption is never empty.
   const length = item.end - item.start;
-  const part = (kind, time, short) => movingTimes[kind] ? Math.min(1, Math.max(0, time / Math.min(movingTimes[kind], length * 0.45))) : easeOut(time / short);
-  const entering = ['pop', 'fade', 'slide'].includes(animation) || movingTimes[animation] ? part(animation, elapsed + 1 / 30, textEntrance) : 1;
-  const leaving = appearance.exit ? part(appearance.exit, length - elapsed, textLeave) : 1;
+  const part = (kind, time, short, own) => movingTimes[kind] ? Math.min(1, Math.max(0, time / (own || Math.min(movingTimes[kind], length * 0.45)))) : easeOut(time / (own || short));
+  const [splitIn, splitOut, splitLoop] = [comes(animation) && inParts?.by, appearance.exit && outParts?.by, appearance.loop && loopParts?.by];
+  const entering = comes(animation) && !splitIn ? part(animation, elapsed + 1 / 30, textEntrance, inTime) : 1;
+  const leaving = appearance.exit && !splitOut ? part(appearance.exit, length - elapsed, textLeave, outTime) : 1;
   const state = leaving < Math.min(1, entering) ? { shown, accentFrom, ...mark, entering: leaving, animation: appearance.exit } : { shown, accentFrom, ...mark, entering, animation };
-  return appearance.loop ? { ...state, turn: clipMotion({ motionLoop: appearance.loop }, elapsed, 0) } : state;
+  // Letters, words or lines that move on their own. In between them the text is one picture again.
+  const parted = [splitIn && elapsed < inTime && splitIn, splitOut && elapsed > length - outTime && splitOut, splitLoop];
+  if (parted.some(Boolean)) {
+    state.split = { level: Object.keys(partKinds).find((level) => parted.includes(level)), elapsed, length, ...(parted[0] && { in: inTime }), ...(parted[1] && { out: outTime }) };
+  }
+  return appearance.loop && !splitLoop ? { ...state, turn: clipMotion({ motionLoop: appearance.loop }, elapsed, 0) } : state;
 }
 
 // How far a text is from its resting place: `scale` around its middle, `x` and `y` in font sizes, `angle` in radians.
@@ -355,7 +377,7 @@ export function textMotion({ animation, entering, turn }) {
 }
 
 // States with the same key are the same picture. Only the movement of the whole text can differ.
-export const textKey = ({ shown, accentFrom, lit, swell, text = '' }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}:${text}`;
+export const textKey = ({ shown, accentFrom, lit, swell, text = '', split }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}:${text}${split ? `:${split.level}` : ''}`;
 
 // The text cut where its look changes: accent line, highlighted word, key word, or still hidden.
 export function textRuns(text, { shown, accentFrom, lit }, keywords) {
@@ -402,9 +424,13 @@ export function projectCaptionAppearance(project) {
 const single = /^(?:\p{RGI_Emoji}|\p{Extended_Pictographic}\ufe0f?|.\ufe0e)$/v;
 export const isSticker = (text) => single.test(text.trim());
 
-export function captionPlacement({ x, alignment }) {
+export function captionPlacement({ x, alignment, width }) {
   const horizontal = ['left', 'center', 'right'][(alignment - 1) % 3];
   const vertical = ['bottom', 'middle', 'top'][Math.floor((alignment - 1) / 3)];
+  if (width) {
+    const left = horizontal === 'left' ? x : horizontal === 'right' ? x - width : x - width / 2;
+    return { left, right: 100 - left - width, horizontal, vertical };
+  }
   const halfWidth = Math.max(4, Math.min(42, x - 4, 96 - x));
   const left = horizontal === 'left' ? x : horizontal === 'right' ? Math.max(4, x - 84) : x - halfWidth;
   const right = horizontal === 'right' ? 100 - x : horizontal === 'left' ? 100 - Math.min(96, x + 84) : 100 - x - halfWidth;
