@@ -162,7 +162,7 @@ Film one moment with several cameras, select the videos, and choose **Create mul
 - A project has one frame rate, for cuts, steps, the time display and the export. It follows your first video. The button with the format under the preview changes it. The last number of the time counts frames.
 - **J**, **K** and **L** play backwards, stop and play. Press **J** or **L** again for 2× and 4×. Backwards there is no sound.
 - The grid button above the preview shows what the buttons of Instagram Reels, TikTok and YouTube Shorts cover, thirds and the center. The apps do not publish exact numbers, so the areas are approximate. Pictures and texts you drag hold on to the edges, the center and these lines. Hold **Ctrl** to move freely. Guides are never in the export.
-- The button beside it shows **color scopes** for the finished picture under the playhead. **Brightness** goes from black at 0 to white at 100, from left to right as in the picture. **RGB** shows the three colors side by side. **Color** shows which colors there are and how strong, and skin of every shade lies along the line.
+- The button beside it shows **color scopes** for the finished picture under the playhead. **Brightness** goes from black at 0 to white at 100, from left to right as in the picture. **RGB** shows the three colors side by side. **Color** shows which colors there are and how strong. The line named **Skin** is where skin of every shade belongs, from very light to very dark, and the soft band beside it is how much people differ. When there is skin in the picture, the scope says whether it is on the line or leans to red or to yellow.
 - **Shortcuts**, at the bottom right, lists every key. Click a key to change it.
 
 ## Edit with AI
@@ -223,6 +223,21 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - **Enhance voice** lowers hum and hiss and evens the level. Use it for speech, not for music.
 - The waves on the timeline show a hundred moments of every second. Zoom in to cut between two words.
 - In the export, a sound that starts or stops at a cut gets a fade of four thousandths of a second, so it does not click.
+
+## Color
+
+Select a clip and open **Adjust** at the top right. An adjustment layer (under **Filters**) has the same tools for everything beneath it. Nothing here changes a picture until you use it.
+
+- **Before and after** (**Shift+D**, or the button above the preview) shows the picture without its color settings, LUTs, filters and adjustment layers. Masks, cutouts and positions stay. The arrow beside it puts both pictures side by side with a line you can drag. This is only for looking: exports, covers and the pictures for the AI always have their color.
+- **Pick something white or gray** corrects a color cast. Click a white wall, paper or a gray shirt in the preview, and **Warmth** and **Tint** are set so that it has no color any more. Choose something that is not burnt out. If the light was so colored that the sliders end first, Cutroom goes as far as it can and says so.
+- **Vibrance** makes weak colors stronger and leaves strong ones and skin nearly as they are. It is the gentle way to more color with people in the picture.
+- **Change only one color** works on one color and nothing else. Click **Pick a color** and then the thing in the picture, or press **Skin**. Change its hue, saturation, brightness and warmth. **Show what it reaches** turns the rest gray while you look, and the ranges and **Soft edges** make it reach more or less. A clip can have four such colors.
+- **Curves** has more kinds in its list: **Hue to hue**, **Hue to saturation** and **Hue to brightness** bend one range of colors, and **Brightness to saturation** makes dark or bright parts more or less colorful. **Pick from the picture** puts a point where the color you click lies. Gray stays gray.
+- **Color that follows**: give a filter, an effect or an adjustment layer a **Mask**, put it on a face or a thing and press **Follow what is inside**. It stays there when you move, trim, zoom or speed up the clip beneath it. It belongs to that recording: where another picture is on screen, the layer rests, and the mask settings say so.
+- **Brighten the face**, under **Video**, **Retouch**, does this with one click: it finds the largest face and puts a soft light on a layer of its own that follows it. Change the light under **Adjust** and the oval under **Mask**.
+- **Reference pictures**: the arrow beside **Before and after** has **Keep this picture as a reference**. It keeps the picture at the playhead without texts, with a name, on this computer and for every project. Choose it under **Compare with** to see it beside your picture. **Match the color to it** gives the selected clip its light and color. The same pictures are in **LUTs and color match**.
+
+The AI can do all of this too, for example "make only the red shirt a little darker" or "the wall behind me should be white".
 
 ## Text, transitions, and adjustments
 
