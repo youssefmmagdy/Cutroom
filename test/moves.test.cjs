@@ -4,6 +4,7 @@ const { validatedProject } = require('../src/main/project-check.cjs');
 const { keepTogether } = require('../src/renderer/arrange.js');
 const { normalizeCaptionAppearance } = require('../src/renderer/caption-styles.js');
 const { clipAt } = require('../src/renderer/keyframes.js');
+const { findLooks } = require('../src/renderer/look-search.js');
 const { MoveProblem, addMove, moves, shapesOf, soundsIn } = require('../src/renderer/moves.js');
 const { evaluate, mainTrackId, sourceAt, transitionWindows } = require('../src/renderer/project-model.js');
 const { shapes } = require('../src/renderer/shape-library.js');
@@ -123,7 +124,7 @@ test('jump cuts alternate, numbers count on, and the end of a loop leads to its 
 });
 
 test('the AI adds the same moves with its own words', () => {
-  const { applyEdits, catalog } = require('../src/renderer/claude-edits.js');
+  const { applyEdits } = require('../src/renderer/claude-edits.js');
   const before = usual();
   const known = new Set(before.tracks.flatMap(({ clips }) => clips.map((item) => item.id)));
   const { project, created } = applyEdits(before, assets, [{ do: 'add_move', move: 'crashZoom', start: 2 }, { do: 'add_move', move: 'character', start: 8, texts: ['SARA', 'the baker'] }]);
@@ -132,7 +133,7 @@ test('the AI adds the same moves with its own words', () => {
   assert.ok(created.flat().length >= 10 && created.flat().every((key) => all.find((item) => item.id === key).by === 'claude'));
   // The user's own clips stay theirs, also the second half of a clip that was held in the middle.
   assert.ok(all.filter(({ by }) => by === 'claude').every((item) => created.flat().includes(item.id) && !known.has(item.id)));
-  assert.match(catalog().moves.character, /Texts: "THE NAME", "and who this is"/);
+  assert.match(findLooks({ kind: 'moves', words: 'name' }).looks.moves.character, /Texts: "THE NAME", "and who this is"/);
   for (const [edit, words] of [[{ move: 'nope', start: 1 }, /Unknown move/], [{ move: 'crashZoom', start: 1, texts: ['A'] }, /no texts/], [{ move: 'scratch', start: 1, texts: ['A', 'B'] }, /one text/], [{ move: 'hook' }, /start/], [{ move: 'soundFirst', start: 1, where: 2 }, /no field/]])
     assert.throws(() => applyEdits(usual(), assets, [{ do: 'add_move', ...edit }]), words);
 });

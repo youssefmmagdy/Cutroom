@@ -8,6 +8,7 @@ const { spareTime } = require('../src/main/spare-time.cjs');
 const { applyEdits, catalog, describeProject, editNames } = require('../src/renderer/claude-edits.js');
 const { normalizeCaptionAppearance, projectCaptionAppearance } = require('../src/renderer/caption-styles.js');
 const { canvasSize, evaluate, mainTrackId } = require('../src/renderer/project-model.js');
+const { findLooks } = require('../src/renderer/look-search.js');
 const { partOf, shortOf } = require('../src/renderer/shorts.js');
 const { dropSkill, keepSkill, ownSkills, skillGroups, skills } = require('../src/renderer/skills.js');
 
@@ -35,7 +36,9 @@ const mainOf = ({ tracks }) => tracks.find((track) => track.id === mainTrackId).
 test('the AI is told about every edit, look and move that it can use', () => {
   for (const name of editNames) if (!['work', 'separate', 'fill_room_tone', 'fit_music', 'ungroup'].includes(name)) assert.match(editHelp, new RegExp(`^- ${name}:`, 'm'), name);
   const list = catalog();
-  assert.ok(list.caption_looks.punch && list.caption_rhythms.few && list.word_highlights.box && list.moves.hook);
+  assert.ok(list.caption_looks.punch && list.caption_rhythms.few && list.word_highlights.box);
+  // Long lists come in groups with a few examples, and the search finds every single one.
+  assert.ok(Object.keys(list.moves).length && findLooks({ kind: 'moves', words: 'hook' }).looks.moves.hook);
   for (const tool of ['check_video', 'make_shorts']) assert.ok(guide.includes(tool) && tools.some(({ name }) => name === tool), tool);
 });
 
