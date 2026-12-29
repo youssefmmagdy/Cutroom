@@ -55,12 +55,14 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 
 ## Moves
 
-**Moves** in the library has 20 finished moves that good editors use, made of normal clips, keyframes, texts and sounds. Put the playhead at the right moment and click a card. Every part can be moved, changed or deleted, and **Ctrl+Z** takes the whole move back.
+**Moves** in the library has 62 finished moves that good editors use, with groups and a search. They are made of normal clips, keyframes, texts and sounds. Put the playhead at the right moment and click a card. Every part can be moved, changed or deleted, and **Ctrl+Z** takes the whole move back.
 
-- **Camera:** Crash zoom, Punch-in, Slow push, Pull back, Hit, Second camera and Whip with a whoosh. **Second camera** brings every second shot of a talking video a little closer, so jump cuts look intended.
-- **Story:** Meet the character, Record scratch, Flashback, Silence before the hit, Build-up and Smash to black.
-- **Talking:** 3-second hook, Count the points, Look here, and the two sound cuts **Hear it first** (J-cut) and **Let it finish** (L-cut), where the sound of one clip runs under the picture of the other.
-- **Ending:** Soft ending and Endless loop.
+- **Camera:** Crash zoom, Punch-in, Slow push, Pull back, Hit, Focus pull, Snapshot, Photo burst, Stuck, Ghost trail, Picture on a stage, Three windows, and cuts with their sound, such as Whip, Glitch cut, Warp cut and Turn the page. **Second camera** brings every second shot of a talking video a little closer, so jump cuts look intended.
+- **Story:** Meet the character, Record scratch, Flashback, Silence before the hit, Build-up, Smash to black, Where and when, Film moment, Long, long ago, Daydream, Nerves, Awkward silence, Color comes back, Lightning, Caught on camera and more.
+- **Talking:** 3-second hook, Count the points, Look here, One big word, Words on black, 3, 2, 1, Wrong!, Right!, Bleep a word, This or that, A message arrives, Ask the viewer, Price drop, Celebrate, and the two sound cuts **Hear it first** (J-cut) and **Let it finish** (L-cut), where the sound of one clip runs under the picture of the other.
+- **Ending:** Soft ending, Endless loop, To be continued, The end, Switched off, Follow for more and Next time.
+
+A move never cuts your footage away. What looks like a second picture is a copy that lies above the video.
 
 ## Check the video before you share it
 
@@ -99,9 +101,9 @@ Every slider has a number box: click the number to type, or use its arrows. The 
 - **Effects and filters** have a strength, an opacity and, when they move, a speed. Their **Mask** makes them work in one part of the picture only.
 - **Blend** (in Basic) sets how a picture mixes with the rows below it, and its opacity. Its check mark switches both off and on again.
 - Click a sticker, a text or a picture on the preview to get a box around it. Drag a **corner** to change its size, the round arrow to turn it and the × to remove it. It holds on to every eighth of a turn, and Ctrl turns freely.
-- **Animation** has cards for how an item comes in (**In**), goes out (**Out**) and moves while it is shown (**Loop**). Rest the mouse on a card to see its movement. Choosing one plays it once on the preview.
+- **Animation** has cards for how an item comes in (**In**), goes out (**Out**) and moves while it is shown (**Loop**): 91 ways to come in and go out and 46 loops for clips. The buttons above the cards show one group, such as openings, pieces, in space, liquid, light, glitch or slow camera, and the search finds a name. A slow camera goes once over the whole clip; a shorter **One round** makes it go farther. Rest the mouse on a card to see its movement. Choosing one plays it once on the preview.
 - **Adjust** has sliders for light, contrast, highlights, shadows, color, tint, fade, sharpness, vignette and grain. **Auto adjust** measures the picture and sets them. Double-click a slider to reset it. Below them are color curves, wheels for dark, middle and bright tones, sliders for single colors, and LUTs. You can open your own .cube files, or **match** the colors of another clip.
-- **Speed** can change inside a clip. Choose a ready curve or draw your own. **Smooth slow motion** makes new frames for slow clips. It takes about ten seconds for each second of Full HD video.
+- **Speed** can change inside a clip. Choose one of 23 ready curves or draw your own. **Smooth slow motion** makes new frames for slow clips. It takes about ten seconds for each second of Full HD video.
 - **Improve picture** (in Basic) steadies a shaking camera and calms grain and flicker. Cutroom works on a copy, and your file stays as it is.
 - **Reframe** (in Basic) keeps something in the middle, for example to turn a wide video into a tall one. **Keep the person in the middle** finds the person by itself. For anything else, click on it, and the picture moves with it.
 - **Tracking** ties a text, a sticker or a clip on an upper row to a moving thing. Choose **Motion tracking** and click on the thing in the preview. It works best on something with edges or a pattern. **Head**, **Left hand**, **Right hand** and **Body** find a person without a click.
@@ -254,7 +256,7 @@ The AI can do all of this too, for example "make only the red shirt a little dar
 
 - Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**. **Counting number** makes a number in a text count up or down: write “10,000 people” or “0:30” and tick the box. A 0 at the end makes a countdown.
 - **Stickers** has over 700 stickers in groups with a search: moving ones, drawn arrows, circles and speech bubbles in six colors, emoji, words in English and Arabic, and symbols. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
-- **Transitions** has 35 kinds with moving pictures. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
+- **Transitions** has 150 kinds with moving pictures, in groups: basic, camera, 3D, shapes, patterns, blur, liquid, light, glitch, color panels, and phone and photo. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
 - The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
 - Drag the line between two sections to make the library, the settings, the chat or the timeline bigger or smaller. The preview takes the rest. Double-click the line for the usual size. Cutroom remembers the sizes.
 - Drag a picture, video or graphic from any place on it in the preview to move it. A click selects it. Drag a corner to resize it. When the preview is magnified, dragging the main video moves the view instead. Click the percentage above the preview to see all of it again, then drag the video.

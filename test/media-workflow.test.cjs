@@ -351,7 +351,7 @@ test('masks, cutouts, blend modes and clip animations come out in the export', a
     over('red', mask('circle')), over('red', mask('circle', { invert: true })), over('red', mask('box', { x: 0.25 })), over('red', mask('split')), over('red', mask('split', { angle: 90 })),
     over('red', mask('box', { feather: 1 })), over('screen', { key: { color: 'green', strength: 0.4 } }), over('grey', { blend: 'screen' }), over('grey', { blend: 'multiply' }),
     over('red', { ...mask('box'), blend: 'lighter', transform: { x: -0.25 } }),
-    over('red', { motionIn: { kind: 'left', duration: 0.5 }, motionOut: { kind: 'fade', duration: 1 } }, false)]);
+    over('red', { motionIn: { kind: 'left', duration: 0.5 }, motionOut: { kind: 'fade', duration: 1 } }, false), over('red', { motionIn: { kind: 'circleOpen', duration: 1 } }, false)]);
   const data = await Promise.all(files.slice(0, 10).map((file) => frame(file, 0)));
   const near = (actual, wanted, why, room = 14) => assert.ok(actual.every((value, index) => Math.abs(value - wanted[index]) <= room), `${why}: ${actual} instead of ${wanted}`);
   const [red, blue] = [[255, 0, 0], [0, 0, 255]];
@@ -364,6 +364,8 @@ test('masks, cutouts, blend modes and clip animations come out in the export', a
   near(pixel(data[6], 80, 48), [255, 255, 0], 'yellow stays when green goes'); near(pixel(data[6], 10, 10), blue, 'the green screen is gone');
   near(pixel(data[7], 5, 5), [128, 128, 255], 'screen'); near(pixel(data[8], 5, 5), [0, 0, 128], 'multiply');
   near(pixel(data[9], 40, 48), [255, 0, 255], 'a mask moves with its picture and still blends'); near(pixel(data[9], 100, 48), blue, 'outside it');
+  const [opening, opened] = await Promise.all([0.4, 1.5].map((at) => frame(files[11], at)));
+  near(pixel(opening, 80, 48), red, 'the circle opens from the middle', 30); near(pixel(opening, 4, 4), blue, 'and is not at the corners yet', 30); near(pixel(opened, 4, 4), red, 'the whole clip is there', 30);
   const [early, middle, late] = await Promise.all([0.05, 1, 1.75].map((at) => frame(files[10], at)));
   near(pixel(early, 150, 48), blue, 'it slides in from the left', 30); near(pixel(early, 5, 48), red, 'its first part is there', 30);
   near(pixel(middle, 80, 48), red, 'then it rests', 30);
