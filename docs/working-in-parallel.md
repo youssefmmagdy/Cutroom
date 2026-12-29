@@ -30,7 +30,7 @@ Start Electron only through `scripts/look.cjs` and the tests, never directly: an
 - **Preview and export agree.** The picture has one painter for both (`picture-painter.js`). Sound is played with Web Audio and exported with FFmpeg, so compare the two in a test.
 - **Every edit is one step of undo** and goes through `commit()` in `editor.js`.
 - **The AI can use it too:** the edit in `claude-edits.js`, its description in `claude-guide.cjs`, a new tool in `claude-protocol.cjs`. The AI never cuts footage by itself.
-- **The app stays small.** It will be published, and the installer has to stay small (196 MB in 1.32.0, 144 MB in 1.33.0, at most 150 MB: `scripts/check-size.cjs`). Draw with code. No new pictures, videos, sounds, fonts or programs inside the app. Anything big becomes an optional download in the app (`packs` in `src/main/extras.cjs`), and only after the user's yes.
+- **The app stays small.** It will be published, and the installer has to stay small (196 MB in 1.32.0, 144 MB in 1.33.0, 147 MB in 1.34.0, at most 150 MB: `scripts/check-size.cjs`). Draw with code. No new pictures, videos, sounds, fonts or programs inside the app. Anything big becomes an optional download in the app (`packs` in `src/main/extras.cjs`), and only after the user's yes.
 - **Looks for the graphics chip** (warps, page turns, liquid, paint) use `shade()` in `src/renderer/picture-shader.js`: one piece of GLSL each, the same in the preview, the cards and the export.
 - **It stays fast.** Nothing heavy runs on every frame or on every edit.
 - **A test** that measures a result, not only that something was called.
