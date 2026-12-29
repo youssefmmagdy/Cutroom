@@ -19,7 +19,9 @@ const { findBeats, saveRecording, workedCopy } = require('./clip-tools.cjs');
 const { useSeparator } = require('./separate.cjs');
 const { installedFonts } = require('./fonts.cjs');
 const { createActions } = require('./claude-actions.cjs');
-const { companies, createChat } = require('./claude-chat.cjs');
+const { companies, createAsker, createChat } = require('./claude-chat.cjs');
+const { connectTranslator } = require('./translate.cjs');
+const { createOfflineTranslator } = require('./offline-translator.cjs');
 const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
@@ -848,14 +850,14 @@ function busyCheck() {
   if (exportsList.busy) throw new Error('Wait for the export to finish, then generate captions.');
 }
 
-async function listen(project, language, controller, advance) {
+async function listen(project, language, controller, advance, english) {
   busyCheck();
   const [{ name }] = packs[needExtra(['speech'], 'Speech recognition')].files;
   captionJob = controller;
   let done;
   captionsDone = new Promise((resolve) => { done = resolve; });
   try {
-    return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, model: extras().find(name), signal: controller.signal, advance });
+    return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, model: extras().find(name), signal: controller.signal, advance, english });
   } finally { captionJob = null; done(); }
 }
 
@@ -1008,7 +1010,12 @@ function connectChat(call) {
     const pages = { 'openai-keys': 'https://platform.openai.com/api-keys', 'claude-keys': 'https://platform.claude.com/keys/api-keys', credits: 'https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers' };
     if (Object.hasOwn(pages, page ?? '')) return shell.openExternal(pages[page]);
   });
-  window.webContents.on('did-start-loading', () => chat.fresh());
+  // Captions are translated with the same key, without the chat.
+  const working = async () => Object.entries(await status()).flatMap(([, { models, ending }]) => ending ? models : []);
+  const hear = async (project, controller, advance) => (await listen(validatedProject(project, assets), 'auto', controller, ({ fraction }) => advance(fraction), true)).captions;
+  const translator = connectTranslator({ handle, tell, ai: { ways: working, ask: createAsker({ fetch: net.fetch, urls, key }) }, hear: Object.assign(hear, { ready: () => extras().has('speech') }), inUse: busyCheck,
+    offline: createOfflineTranslator({ extras }) });
+  window.webContents.on('did-start-loading', () => { chat.fresh(); translator.stop(); });
 }
 
 // Everything Claude and Codex can reach. It is off until the user presses Connect.

@@ -147,7 +147,8 @@ function namedLanguage(report) {
 }
 
 // The answer is what was said, and in which language as far as that is known.
-async function generate({ project, assets, language, model, signal, advance }) {
+// With `english` the engine writes down in English what was said in any language. Only the large model has learned that.
+async function generate({ project, assets, language, model, signal, advance, english = false }) {
   if (!languages.has(language)) throw new Error('Choose a supported caption language.');
   try {
     await Promise.all([fs.access(executable), fs.access(model), fs.access(detector)]);
@@ -173,7 +174,7 @@ async function generate({ project, assets, language, model, signal, advance }) {
     const transcribe = async (more) => {
       diagnostics = whisperDiagnostics((part) => advance({ fraction: 0.18 + part * 0.8, phase: 'speech' }));
       await run(executable, ['-m', model, '-f', 'timeline.wav', '-l', spoken, '-ng', '-t', threads,
-        ...speech, ...(hints[spoken] ? ['--prompt', hints[spoken]] : []), '-ml', '70', '-sow', '-pp', '-ojf', ...more, '-of', 'captions'], {
+        ...speech, ...(english ? ['-tr'] : hints[spoken] ? ['--prompt', hints[spoken]] : []), '-ml', '70', '-sow', '-pp', '-ojf', ...more, '-of', 'captions'], {
         cwd: staging, signal, onOutput: () => {},
         onDiagnostic: diagnostics.read
       });

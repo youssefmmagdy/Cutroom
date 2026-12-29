@@ -7,7 +7,8 @@ import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
 import { shiftedWords } from './project-model.js';
 import { rewordCaption } from './transcript.js';
 import { drawnCaption, splitSecond } from './caption-second.js';
-import { createCaptionLanguages } from './caption-languages.js';
+import { createCaptionLanguages, hasSecond, languageOptions } from './caption-languages.js';
+import { createCaptionTranslation } from './caption-translate.js';
 import { findKeyWords } from './words.js';
 import { createLookSections, createPartRows } from './text-look-panel.js';
 import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
@@ -15,12 +16,13 @@ import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer
 const $ = (id) => document.getElementById(id);
 
 export function createCaptionPanel({ bridge, project, commit, commitCaptionInput, seek, flash, message, duration, canGenerate,
-  parseTime, formatTime, updateInspector, updateTrack, aspect, guides }) {
+  parseTime, formatTime, updateInspector, updateTrack, aspect, guides, connect }) {
   const panel = $('caption-panel');
   const list = $('caption-list');
   const editor = $('caption-edit');
   const generateButton = $('caption-generate');
   const language = $('caption-language');
+  const secondLanguage = $('caption-second-language');
   const progressBar = $('caption-progress');
   const overlay = $('caption-overlay');
   const frame = $('monitor-frame');
@@ -111,6 +113,10 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
 
   const languages = createCaptionLanguages({ project, commit, flash, cue: () => editingCue, look: () => draft ?? editingCue?.appearance ?? defaults, busy: () => busy,
     replace: (cue, group) => replaceCue(cue, undefined, group), draft: (change) => previewAppearance(change), save: (change) => saveAppearance(change, 'change'), choose: (id) => select(id, false) });
+  const translation = createCaptionTranslation({ bridge, project, commit, flash, message, duration, connect, canHear: canGenerate,
+    busy: () => busy, setBusy(value) { busy = value; stopping = false; render(); } });
+  languageOptions(secondLanguage, { none: 'None', chosen: localStorage.getItem('caption-second-language') ?? '' });
+  secondLanguage.addEventListener('change', () => localStorage.setItem('caption-second-language', secondLanguage.value));
 
   // A card that shows its look on a few words, and plays them while the pointer is on it.
   function lookCard(id, { name, detail, sample }) {
@@ -210,7 +216,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     available = enabled;
     generateButton.disabled = busy || !enabled;
     generateButton.textContent = current.captions.length ? 'Regenerate' : 'Generate';
-    language.disabled = busy;
+    language.disabled = secondLanguage.disabled = busy;
+    translation.paint();
     list.hidden = !current.captions.length;
     $('caption-search').hidden = $('caption-rhythm').hidden = list.hidden;
     find.disabled = $('caption-replace').disabled = busy;
@@ -434,6 +441,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     if (busy || !canGenerate()) return;
     const original = project();
     const selectedLanguage = language.value;
+    const into = secondLanguage.value;
     busy = true;
     stopping = false;
     $('caption-progress-row').hidden = false;
@@ -442,21 +450,34 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     render();
     feedback('Preparing timeline audio…');
     try {
+      // Whether somebody can translate is known before the long work begins.
+      const missing = into && await translation.ready(into);
+      if (missing) { feedback(missing, true); return; }
+      if (stopping) { feedback('Caption generation stopped.'); return; }
       const result = await bridge.generateCaptions(original, selectedLanguage);
       if (result.canceled) { feedback('Caption generation stopped.'); return; }
+      if (!result.captions.length) { feedback('No speech was detected in the enabled audio.'); return; }
+      // New captions keep the rhythm that the old ones had. Two languages need at least a short line.
+      let rhythm = rhythmOf(project().captions) ?? 'lines';
+      if (into && rhythms[rhythm]?.words) rhythm = 'short';
+      let captions = rhythm === 'lines' ? result.captions : inRhythm(result.captions, rhythm, duration());
+      let translated;
+      if (into) {
+        progressBar.value = 0;
+        feedback('Translating…');
+        translated = await translation.add(captions, into, (part) => { progressBar.value = part; if (!stopping) feedback(`Translating… ${Math.floor(part * 100)}%`); });
+        ({ captions } = translated);
+      }
       const current = project();
       if (current.tracks !== original.tracks) {
         feedback('The timeline changed. Generate again to caption the current edit.', true);
         return;
       }
-      if (!result.captions.length) { feedback('No speech was detected in the enabled audio.'); return; }
-      // New captions keep the rhythm that the old ones had.
-      const rhythm = rhythmOf(current.captions) ?? 'lines';
-      const captions = rhythm === 'lines' ? result.captions : inRhythm(result.captions, rhythm, duration());
       selection = captions[0].id;
-      commit({ ...current, captions, captionLanguage: selectedLanguage });
+      const { captionShow, captionSecond, ...rest } = current;
+      commit({ ...rest, captions, captionLanguage: selectedLanguage, ...(hasSecond(captions) && { captionSecond: into, ...(captionShow === 'second' && { captionShow }) }) });
       if (!panel.hidden) select(selection, true);
-      feedback(`${captions.length} ${captions.length === 1 ? 'caption' : 'captions'} generated.`);
+      feedback(`${captions.length} ${captions.length === 1 ? 'caption' : 'captions'} generated.${translated ? ` ${translated.told}` : ''}`, Boolean(translated?.problem));
       flash('Captions generated.');
     } catch (error) { feedback(message(error), true); }
     finally {
@@ -471,12 +492,13 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     if (!busy || stopping) return;
     stopping = true;
     $('caption-cancel').disabled = true;
+    if (translation.working) { translation.stop(); return; }
     feedback('Stopping caption generation…');
     bridge.cancelCaptions().catch((error) => feedback(message(error), true));
   }
 
   function setProgress({ fraction, phase }) {
-    if (!busy || stopping) return;
+    if (!busy || stopping || translation.working) return;
     progressBar.value = Math.max(progressBar.value, fraction);
     feedback(phase === 'audio' ? 'Preparing timeline audio…' : `Transcribing speech… ${Math.floor(progressBar.value * 100)}%`);
   }

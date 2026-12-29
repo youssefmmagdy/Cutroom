@@ -33,7 +33,7 @@ function costOf({ input_tokens: all = 0, output_tokens: written = 0, input_token
   return (((all - known - saved) * read + saved * read * 1.25 + known * again) * more + written * write * longer) / 1e6;
 }
 
-function createOpenAI({ fetch, url = 'https://api.openai.com', key, tell, tools, system }) {
+function createOpenAI({ fetch, url = 'https://api.openai.com', key, tell, tools, system, effort = 'medium' }) {
   const headers = (value) => ({ authorization: `Bearer ${value}` });
   // The instructions go first in the conversation. In their own field, newer models charge the full price for them every time.
   const opening = { role: 'developer', content: [{ type: 'input_text', text: system }] };
@@ -71,7 +71,7 @@ function createOpenAI({ fetch, url = 'https://api.openai.com', key, tell, tools,
     return converse({ fetch, name, url: `${url}/v1/responses`, signal, refused,
       options: { headers: { ...headers(value), 'content-type': 'application/json' },
         body: JSON.stringify({ model, stream: true, store: false, include: ['reasoning.encrypted_content'], max_output_tokens: 64000,
-          reasoning: { effort: 'medium' }, tools: functions, input: [opening, ...list] }) },
+          reasoning: { effort }, ...(functions.length && { tools: functions }), input: [opening, ...list] }) },
       take(event) {
         const { type, item, response } = event;
         if (type === 'response.output_item.added') {

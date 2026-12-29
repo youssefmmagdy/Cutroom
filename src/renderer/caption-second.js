@@ -118,3 +118,9 @@ export function subtitleText({ text, second }, show = 'both', above = false) {
   if (show === 'second') return second;
   return above ? `${second}\n${text}` : `${text}\n${second}`;
 }
+
+// How much of a text is written in Arabic letters, from 0 to 1.
+export function arabicShare(text) {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  return letters.length ? letters.filter((letter) => /\p{Script=Arabic}/u.test(letter)).length / letters.length : 0;
+}

@@ -828,14 +828,10 @@
           </div>
           <details class="caption-translate" id="caption-translate" hidden>
             <summary>Translate</summary>
-            <div class="clip-fields">
-              <label>Into <select id="translate-language"></select></label>
-              <label>Result <select id="translate-place"><option value="add">A second line of text below</option><option value="replace">Replace the captions</option></select></label>
-            </div>
-            <button type="button" class="button secondary" id="translate-go">Translate in the AI chat</button>
-            <p class="layer-hint">The AI chat does this with your own API key.</p>
           </details>
           <div class="caption-controls">
+            <label for="caption-second-language">Translate new captions into</label>
+            <select id="caption-second-language" title="Translates new captions right away and shows both languages"></select>
             <label for="caption-language">Spoken language</label>
             <div class="caption-generate-row">
               <select id="caption-language" aria-label="Spoken language">
