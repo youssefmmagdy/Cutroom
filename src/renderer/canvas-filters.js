@@ -66,10 +66,12 @@ function toneFilterUrl({ highlights, shadows, fade }) {
 }
 
 // Adds what a soft copy of the picture lacks. The radius follows the canvas, so every export size looks the same.
-function sharpenFilterUrl(amount, height) {
-  const radius = Math.max(0.5, height * 0.0014).toFixed(2);
-  const force = 1.6 * amount;
-  return svgFilter(`sharpen ${amount} ${radius}`, (node) => {
+// A preview that is drawn smaller for a while, `part` of its size, would need a radius too small to blur. It takes the smallest one with less force.
+function sharpenFilterUrl(amount, height, part) {
+  const wanted = Math.max(0.5, height / part * 0.0014) * part;
+  const radius = Math.max(0.5, wanted).toFixed(2);
+  const force = 1.6 * amount * Math.min(1, (wanted / 0.5) ** 2);
+  return svgFilter(`sharpen ${amount} ${radius} ${force}`, (node) => {
     const group = document.createDocumentFragment();
     group.append(node('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: radius, result: 'soft' }),
       node('feComposite', { in: 'SourceGraphic', in2: 'soft', operator: 'arithmetic', k1: 0, k2: 1 + force, k3: -force, k4: 0, result: 'sharp' }),
@@ -79,11 +81,11 @@ function sharpenFilterUrl(amount, height) {
 }
 
 // One color pass as CSS filter functions. `light` lifts or lowers the middle tones and leaves black and white alone.
-export function colorFilterCss(color, height = 1080) {
+export function colorFilterCss(color, height = 1080, part = 1) {
   const { brightness, contrast, saturation, warmth, light = 1, matrix, tint = 0, highlights = 0, shadows = 0, fade = 0, sharpen = 0 } = color;
   const mix = warmth !== 0 || tint !== 0 || matrix ? colorFilterUrl(color) : saturation !== 1 ? `saturate(${saturation})` : '';
   return [mix, `contrast(${contrast}) brightness(${brightness})`, light === 1 ? '' : lightFilterUrl(light),
-    highlights || shadows || fade ? toneFilterUrl({ highlights, shadows, fade }) : '', sharpen ? sharpenFilterUrl(sharpen, height) : ''].filter(Boolean).join(' ');
+    highlights || shadows || fade ? toneFilterUrl({ highlights, shadows, fade }) : '', sharpen ? sharpenFilterUrl(sharpen, height, part) : ''].filter(Boolean).join(' ');
 }
 
 export const channelOnly = (row) => svgFilter(`channel ${row}`, (node) => node('feColorMatrix', { type: 'matrix',

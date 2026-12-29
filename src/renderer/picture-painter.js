@@ -142,7 +142,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     alternateContext.drawImage(canvas, 0, 0);
   }
 
-  return function paint({ visible, backdrop = visible, position, transition, assets, width, height, background = '#000000', pictureOf, sourceTime }) {
+  return function paint({ visible, backdrop = visible, position, transition, assets, width, height, background = '#000000', pictureOf, sourceTime, part = 1 }) {
     const looks = new Map(visible.filter(({ track }) => isLayerKind(track.kind)).map((entry) => [entry, layerLook(entry, position)]));
     // A zoom above plain pictures is applied while drawing them, which keeps all the detail the source has.
     const views = new Map();
@@ -268,7 +268,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       function draw(onto) {
         onto.scale(g.flipX ? -1 : 1, g.flipY ? -1 : 1);
         onto.imageSmoothingQuality = smoothing;
-        const filters = [...(clip.key ? [screenFilterUrl(clip.key)] : []), ...stages.map((color) => colorFilterCss(color, canvas.height)),
+        const filters = [...(clip.key ? [screenFilterUrl(clip.key)] : []), ...stages.map((color) => colorFilterCss(color, canvas.height, part)),
           ...(motion.blur > 0.001 ? [`blur(${(motion.blur * 0.06 * canvas.height).toFixed(2)}px)`] : [])];
         if (filters.length) onto.filter = filters.join(' ');
         onto.drawImage(picture.image, g.sx * scale.x, g.sy * scale.y, g.cw * scale.x, g.ch * scale.y, -g.w / 2, -g.h / 2, g.w, g.h);
@@ -490,7 +490,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         context.restore();
         return;
       }
-      if (look.color) context.filter = colorFilterCss(look.color, h);
+      if (look.color) context.filter = colorFilterCss(look.color, h, part);
       if (look.blur) context.filter = `blur(${blurSigma(look, canvas.height)}px)`;
       if (look.zoom || look.mirror) {
         const zoom = look.zoom ?? 1;

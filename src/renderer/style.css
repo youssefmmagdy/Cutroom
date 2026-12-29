@@ -488,6 +488,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .viewer.narrow .transport-right { gap: 0; }
 .viewer.narrow .transport .icon-button:not(.play-button) { width: 23px; }
 .viewer.narrow #preview-size { display: none; }
+#preview-size { white-space: nowrap; }
 .play-button { width: 35px; height: 35px; border: 1px solid #596d45; color: var(--lime); background: #2c3922; }
 .play-button:enabled:hover { background: #38492b; color: var(--lime-bright); }
 .play-button i { width: 18px; height: 18px; }
@@ -1160,6 +1161,8 @@ body.with-chat.with-chat:not(.at-home) #toast { right: calc(var(--chat) + 14px);
 .popup.guides-menu { inset: calc(100% + 7px) 0 auto auto; z-index: 7; width: 262px; padding: 11px 12px; font: 11px var(--sans, system-ui); color: var(--text); }
 .popup.guides-menu[hidden], .scopes[hidden] { display: none; }
 .guides-menu > label:first-child { white-space: nowrap; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preview-quality { width: auto; min-height: 24px; padding: 2px; border: 1px solid transparent; border-radius: 4px; background: var(--panel); color: var(--subtle); font: inherit; cursor: pointer; }
+.preview-quality:hover { border-color: var(--line); color: var(--text); }
 .guides-menu select { min-width: 0; padding: 4px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--stage); color: var(--text); }
 .guides-menu .check-setting { display: flex; margin-top: 9px; }
 .guides-menu .setting-note { margin: 7px 0 0; line-height: 1.45; }

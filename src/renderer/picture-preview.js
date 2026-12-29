@@ -127,6 +127,22 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
   };
 }
 
+// How finely the preview is drawn while it plays. When it stops, the picture is always shown in full.
+export const previewQualities = { full: 1, half: 0.5, quarter: 0.25 };
+// The choice belongs to this computer and not to the project.
+export function createQualityChoice(select, preview) {
+  const kept = localStorage.getItem('preview-quality');
+  select.value = Object.hasOwn(previewQualities, kept ?? '') ? kept : 'full';
+  const use = () => preview.setQuality(previewQualities[select.value]);
+  select.addEventListener('change', () => {
+    localStorage.setItem('preview-quality', select.value);
+    use();
+    // Otherwise the next key would choose from the list again instead of playing or cutting.
+    select.blur();
+  });
+  use();
+}
+
 // Bigger pictures than this play and scrub from a light copy. So do HDR videos: their copy has the colors of the export.
 const heavy = (asset) => asset.kind === 'video' && (asset.hdr || asset.width * asset.height > 2000 * 1200);
 
@@ -148,6 +164,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   let background;
   let copying = false;
   let pace = 1;
+  let quality = 1;
+  let full = {};
   // Videos of the Cameras panel, by file. One that is in time already is shown at once when the preview switches to it.
   let guests = () => undefined;
 
@@ -284,6 +302,13 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     return !override && transitions.find(({ start, end }) => time >= start && time < end);
   }
 
+  const partNow = () => moving ? quality : 1;
+  // Setting the size empties the canvas, so this comes right before something is drawn.
+  function fitCanvas() {
+    const [w, h] = [full.width, full.height].map((side) => Math.max(1, Math.round(side * partNow())));
+    if (canvas.width !== w || canvas.height !== h) Object.assign(canvas, { width: w, height: h });
+  }
+
   function draw(visible = activeEntries()) {
     let issue = '';
     let waiting = false;
@@ -306,7 +331,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     notice(issue);
     // Hold the last picture for the moment a new one needs, instead of blinking to black.
     if (waiting) return;
-    const scene = { backdrop: visible, position, transition, assets, width, height, background, pictureOf: ({ clip }) => pictures.get(clip.id),
+    fitCanvas();
+    const scene = { part: partNow(), backdrop: visible, position, transition, assets, width, height, background, pictureOf: ({ clip }) => pictures.get(clip.id),
       sourceTime: (entry) => override?.entry.clip.id === entry.clip.id ? override.sourceTime : sourceAt(entry, position) };
     const [lowest, ...higher] = pictureGroups(visible, titles.filter(({ start, end }) => position >= start && position < end));
     paint({ ...scene, visible: lowest.visible });
@@ -390,6 +416,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   return {
     solidAt,
     setPace(value) { pace = value; },
+    setQuality(value) { quality = value; if (moving) draw(); },
     // Whether a picture that was asked for is not on screen yet.
     get waiting() { return [...players.values()].some((player) => player.waiting && !player.failed); },
     setTimeline(next, registry, w, h, end, edits = [], fill = undefined, texts = []) {
@@ -404,7 +431,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       const factor = Math.min(1, 1600 / Math.max(w, h));
       // Setting the size empties the canvas, and the last picture should stay until the next one is there.
       const size = { width: Math.max(1, Math.round(w * factor)), height: Math.max(1, Math.round(h * factor)) };
-      if (canvas.width !== size.width || canvas.height !== size.height) Object.assign(canvas, size);
+      if (full.width !== size.width || full.height !== size.height) { full = size; fitCanvas(); }
       // A clip can also show another file now, because it was replaced, reworked or drawn again.
       const files = new Map(next.map(({ clip }) => [clip.id, clip.assetId]));
       for (const [id, player] of players) if (registry.get(player.asset.id) !== player.asset || (files.get(id) ?? player.asset.id) !== player.asset.id) release(id);
@@ -425,6 +452,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     pause() {
       moving = false;
       for (const { element } of players.values()) if (element instanceof HTMLVideoElement) element.pause();
+      if (full.width && (canvas.width !== full.width || canvas.height !== full.height)) draw();
     }
   };
 }

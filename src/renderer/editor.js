@@ -22,7 +22,7 @@ import { createCameraPanel } from './camera-panel.js';
 import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
 import { sounds, startingVolume } from './sound-library.js';
-import { createPictureControls, createPicturePreview, pictureToGrab, spotInPicture } from './picture-preview.js';
+import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
 import { createKeyframePanel } from './keyframe-panel.js';
 import { clipPose, createMotionCards } from './motion-cards.js';
@@ -131,6 +131,7 @@ const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy
   (name) => flash(`Unable to preview audio from ${name}.`, true));
 const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id) => bridge.proxy(id), notice,
   (name) => { if (!importBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
+createQualityChoice($('preview-quality'), picturePreview);
 createPreviewZoom();
 createPanelSizes();
 const guides = createGuides({ aspect: canvasAspect });
