@@ -26,6 +26,10 @@ float noise(vec2 at) { vec2 i = floor(at), f = fract(at); f = f * f * (3. - 2. *
 float clouds(vec2 at) { float sum = 0., part = .5; for (int i = 0; i < 5; i++) { sum += part * noise(at); at = at * 2.03 + 17.; part *= .5; } return sum / .96875; }
 `;
 
+// The chip takes up to a second to get ready for a complicated look. With `patient` that happens beside the drawing: shade() gives
+// false until then and sets `waiting`. The cards of the library use it, so that they never hold up the window.
+export const patience = { patient: false, waiting: false };
+
 let chip;
 function start() {
   const canvas = new OffscreenCanvas(16, 16);
@@ -46,27 +50,34 @@ function start() {
     return picture;
   });
   canvas.addEventListener('webglcontextlost', () => { chip = undefined; });
-  return { canvas, gl, pictures, programs: new Map() };
+  return { canvas, gl, pictures, programs: new Map(), later: gl.getExtension('KHR_parallel_shader_compile') };
 }
 
 function programFor(name, code, values) {
-  const { gl, programs } = chip;
+  const { gl, programs, later } = chip;
   if (!programs.has(name)) {
     const kinds = Object.entries(values).map(([key, value]) => `uniform ${Array.isArray(value) ? `vec${value.length}` : 'float'} ${key};`).join(' ');
     const program = gl.createProgram();
+    const shaders = [];
     for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, `${head}${kinds}\n${code}\nvoid main() { color = look(place); }`]]) {
       const shader = gl.createShader(kind);
       gl.shaderSource(shader, text);
       gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(`${name}: ${gl.getShaderInfoLog(shader)}`);
       gl.attachShader(program, shader);
+      shaders.push(shader);
     }
     gl.bindAttribLocation(program, 0, 'spot');
     gl.linkProgram(program);
     const places = new Map();
-    programs.set(name, { program, at: (key) => { if (!places.has(key)) places.set(key, gl.getUniformLocation(program, key)); return places.get(key); } });
+    programs.set(name, { program, shaders, at: (key) => { if (!places.has(key)) places.set(key, gl.getUniformLocation(program, key)); return places.get(key); } });
   }
   const found = programs.get(name);
+  if (found.shaders) {
+    if (patience.patient && later && !gl.getProgramParameter(found.program, later.COMPLETION_STATUS_KHR)) { patience.waiting = true; return null; }
+    const wrong = found.shaders.find((shader) => !gl.getShaderParameter(shader, gl.COMPILE_STATUS));
+    if (wrong && !gl.isContextLost()) { programs.delete(name); throw new Error(`${name}: ${gl.getShaderInfoLog(wrong)}`); }
+    found.shaders = null;
+  }
   gl.useProgram(found.program);
   return found;
 }
@@ -77,10 +88,12 @@ export function shade(context, name, code, pictures, values = {}) {
   chip ??= start();
   if (!chip) return false;
   const { canvas, gl } = chip;
+  const found = programFor(name, code, values);
+  if (!found) return false;
+  const { at } = found;
   const { width, height } = context.canvas;
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
   gl.viewport(0, 0, width, height);
-  const { at } = programFor(name, code, values);
   pictures.forEach((picture, index) => {
     gl.activeTexture(gl.TEXTURE0 + index);
     gl.bindTexture(gl.TEXTURE_2D, chip.pictures[index]);

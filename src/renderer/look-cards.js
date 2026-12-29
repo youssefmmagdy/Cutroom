@@ -1,6 +1,10 @@
 // The library of transitions, effects and filters: cards with a picture of each look, which moves under the mouse.
+import { closerEffects, effectMoments, transitionMoments } from './card-moments.js';
+import { createCardPictures } from './card-pictures.js';
+import { playWhile } from './card-play.js';
 import { createCardQueue } from './card-queue.js';
 import { createPainter } from './picture-painter.js';
+import { patience } from './picture-shader.js';
 import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
 import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, drawnTransitions, withClips } from './project-model.js';
 import { addMove, moves } from './moves.js';
@@ -27,59 +31,28 @@ function canvas(w = width, h = height) {
   return element;
 }
 
-// Two small landscapes, for projects without a picture and for the second side of a transition.
-function scene(evening) {
-  const [w, h] = [448, 280];
-  const picture = canvas(w, h);
-  const context = picture.getContext('2d');
-  const down = (from, to, colors) => {
-    const fall = context.createLinearGradient(0, from, 0, to);
-    colors.forEach((color, index) => fall.addColorStop(index / (colors.length - 1), color));
-    return fall;
-  };
-  const hill = (base, tall, stretch, shift, fill) => {
-    context.beginPath();
-    context.moveTo(0, h);
-    for (let x = 0; x <= w; x += 8) context.lineTo(x, base - tall * (0.5 + 0.5 * Math.sin(x / stretch + shift)));
-    context.lineTo(w, h);
-    context.fillStyle = fill;
-    context.fill();
-  };
-  context.fillStyle = evening ? down(0, 200, ['#2b2a6b', '#b14f8f', '#ffb072']) : down(0, 200, ['#3f9be8', '#a9d9f7', '#fdf0d8']);
-  context.fillRect(0, 0, w, h);
-  context.fillStyle = evening ? '#fff1c9' : '#fff7dc';
-  context.beginPath();
-  context.arc(evening ? 110 : 340, evening ? 120 : 70, 26, 0, 7);
-  context.fill();
-  hill(190, 70, 60, evening ? 2 : 0.4, evening ? '#5a3f82' : '#7fa7c4');
-  hill(215, 46, 42, evening ? 0 : 2.2, evening ? '#37295f' : '#5f9d6a');
-  hill(258, 34, 90, 1, evening ? '#1f1b44' : '#8cc152');
-  if (!evening) {
-    context.fillStyle = '#e8503a';
-    context.beginPath();
-    context.arc(150, 92, 34, 0, 7);
-    context.fill();
-    context.fillStyle = '#ffd34d';
-    context.beginPath();
-    context.ellipse(150, 92, 12, 34, 0, 0, 7);
-    context.fill();
-    context.fillStyle = '#6b4a2f';
-    context.fillRect(143, 136, 14, 11);
-  } else for (let star = 0; star < 24; star++) {
-    context.fillStyle = 'rgba(255,255,255,.8)';
-    context.fillRect((star * 97) % w, (star * 41) % 90, 2, 2);
-  }
-  return picture;
-}
+// What lies under a look: green cliffs with sea and golden light, and dark blue surf as the other side of a cut. These groups of
+// filters live from strong shapes and a big sky.
+const usual = ['headland', 'surf'];
+const underGroups = { 'Black and white': 'basalt', Night: 'basalt' };
+// Seconds around a transition, before the way back begins.
+const pause = 0.5;
+// An effect fades from its end into its beginning, and what is over in a moment waits before that.
+const fade = 0.35;
+const wait = 0.5;
+const wipe = 0.9;
 
-export function createLookCards({ apply, drag, sample }) {
+// `busy` tells whether the preview plays.
+export function createLookCards({ apply, drag, sample, busy = () => false }) {
   const favorites = readFavorites();
   // Twice as many points as the card shows, so that fine dots and lines stay clear.
   const shared = canvas(2 * width, 2 * height);
   const paint = createPainter(shared, { smoothing: 'medium' });
-  let scenes;
-  let pictures;
+  const pictures = createCardPictures({ width: 2 * width, height: 2 * height, sample });
   let moving = 0;
+  let playing;
+  // The width of the pictures on the page. Asking each card would lay out the whole list again for every one of them.
+  let shownWidth = width;
 
   // A template is shown as a small project of its own, made of the same clips it adds to the timeline.
   const samples = new Map();
@@ -102,13 +75,13 @@ export function createLookCards({ apply, drag, sample }) {
     return sample;
   }
 
-  function drawSample(target, type, id, time) {
+  function drawSample(target, type, id, time, sea) {
     const { visuals, titles, transitions, blocks } = sampleOf(type, id);
     const transition = transitions.find(({ start, end }) => time >= start && time < end);
     const crossing = transition && transitionKinds[transition.kind].overlap ? transition : undefined;
     const now = visuals.filter(({ start, end }) => time >= start && time < end);
     const drawn = ({ clip }) => clip.assetId?.startsWith('shape-');
-    paint({ assets, width, height, position: time, transition, sourceTime: ({ clip, start }) => clip.in + time - start, pictureOf: ({ clip }) => pictures.get(clip.assetId),
+    paint({ assets, width, height, position: time, transition, sourceTime: ({ clip, start }) => clip.in + time - start, pictureOf: ({ clip }) => pictureAt(clip.assetId, usual, sea),
       visible: [...now.filter((entry) => !drawn(entry) && (isLayerKind(entry.track.kind) || entry.track.id !== crossing?.left.track.id)), ...(crossing ? [crossing.left, crossing.right] : [])] });
     const stage = target.nextElementSibling.shadowRoot?.firstChild ?? closedStage(target.nextElementSibling);
     const shown = new Set();
@@ -139,65 +112,143 @@ export function createLookCards({ apply, drag, sample }) {
     if (stage.children.length !== order.length || order.some((element, index) => stage.children[index] !== element)) stage.replaceChildren(...order);
   }
 
-  const lengthOf = (type, id) => type === 'templates' || type === 'moves' ? sampleOf(type, id).duration : type === 'transitions' ? 2 : tables[type][id].length ?? 3;
+  const lengthOf = (type, id) => type === 'texts' ? textTemplates[id].length : sampleOf(type, id).duration;
 
-  // The first picture is the project's own, cut to the shape of a card.
-  function prepare() {
-    scenes ??= [scene(false), scene(true)];
-    const own = sample();
-    const fitted = [own, ...scenes].filter(Boolean).slice(0, 2).map((source) => {
-      const picture = canvas(2 * width, 2 * height);
-      const [w, h] = [source.naturalWidth || source.width, source.naturalHeight || source.height];
-      const factor = Math.max(picture.width / w, picture.height / h);
-      const context = picture.getContext('2d');
-      context.imageSmoothingQuality = 'high';
-      context.drawImage(source, (picture.width - w * factor) / 2, (picture.height - h * factor) * 0.4, w * factor, h * factor);
-      return picture;
-    });
-    samples.clear();
-    pictures = new Map(fitted.map((image, index) => [String(index), { image, width: image.width, height: image.height }]));
+  // A resting card. Gives false while the graphics chip gets ready for its look.
+  function drawAtRest(target, type, id) {
+    Object.assign(patience, { patient: true, waiting: false });
+    try { draw(target, type, id, still(type, id)); } finally { patience.patient = false; }
+    const ready = !patience.waiting;
+    patience.waiting = false;
+    return ready;
   }
 
+  const pictureAt = (id, names, sea) => pictures.picture(names[id], sea, id === '0');
   const assets = new Map(['0', '1'].map((id) => [id, { id, kind: 'image', width: 2 * width, height: 2 * height }]));
   const videos = new Map([...assets].map(([id, asset]) => [id, { ...asset, kind: 'video', duration: 60, fps: 30, hasAudio: true }]));
   const picture = (id, start, end) => ({ track: track('video'), clip: { id, assetId: id, in: 0, out: end - start }, start, end });
 
-  function draw(target, type, id, time) {
-    if (inProjects.has(type)) drawSample(target, type, id, time);
-    else drawLook(type, id, time);
-    target.getContext('2d').drawImage(shared, 0, 0);
+  // `sea` is the time of the moving sea, and nothing while a card rests.
+  function draw(target, type, id, time, sea) {
+    if (inProjects.has(type)) drawSample(target, type, id, time, sea);
+    else if (type === 'transitions') drawTransition(id, time, sea);
+    else if (type === 'filters') drawLayer('filter', id, 0, 1, sea);
+    else return drawEffect(target, id, time, sea);
+    put(target);
   }
 
-  function drawLook(type, id, time) {
-    const scene = { assets, width, height, pictureOf: ({ clip }) => pictures.get(clip.id), sourceTime: () => 0 };
-    if (type === 'transitions') {
-      const [left, right] = [picture('0', 0, 1), picture('1', 1, 2)];
-      paint({ ...scene, position: time, visible: [time < 1 ? left : right], transition: { kind: id, left, right, start: 0.5, end: 1.5, duration: 1 } });
-    } else {
-      const length = tables[type][id].length ?? 3;
-      const look = { track: track(type === 'filters' ? 'filter' : 'effect'), clip: { id: 'look', preset: id, intensity: 1, in: 0, out: length }, start: 0, end: length };
-      paint({ ...scene, position: time, visible: [look, picture('0', 0, length)] });
+  // As many points as the screen shows. More would only fill the memory.
+  function put(target, share = 1, [closer = 1, x = 0.5, y = 0.5] = []) {
+    if (patience.waiting) return;
+    const context = target.getContext('2d');
+    if (share === 1) {
+      const wide = Math.min(2 * width, Math.max(1, Math.round(shownWidth * devicePixelRatio)));
+      const high = Math.round(wide * height / width);
+      if (target.width !== wide || target.height !== high) Object.assign(target, { width: wide, height: high });
+      context.imageSmoothingQuality = 'high';
     }
+    context.globalAlpha = share;
+    const [w, h] = [shared.width / closer, shared.height / closer];
+    context.drawImage(shared, (shared.width - w) * x, (shared.height - h) * y, w, h, 0, 0, target.width, target.height);
+    context.globalAlpha = 1;
+  }
+
+  const looksOf = (names, sea) => ({ assets, width, height, pictureOf: ({ clip }) => pictureAt(clip.id, names, sea), sourceTime: () => 0 });
+
+  // There and back again: the second half goes from the second picture to the first, so nothing jumps when it starts anew.
+  function drawTransition(id, time, sea) {
+    const round = 1 + 2 * pause;
+    const back = Math.floor(time / round) % 2 === 1;
+    const at = time % round;
+    const half = round / 2;
+    const [left, right] = [picture(back ? '1' : '0', 0, half), picture(back ? '0' : '1', half, round)];
+    paint({ ...looksOf(usual, sea), position: at, visible: [at < half ? left : right], transition: at >= pause && at < pause + 1 ? { kind: id, left, right, start: pause, end: pause + 1, duration: 1 } : undefined });
+  }
+
+  function drawLayer(kind, id, time, length, sea) {
+    const under = kind === 'filter' ? [underGroups[filterPresets[id].group] ?? usual[0]] : usual;
+    const look = { track: track(kind), clip: { id: 'look', preset: id, intensity: 1, in: 0, out: length }, start: 0, end: length };
+    paint({ ...looksOf(under, sea), position: time, visible: [look, picture('0', 0, length)] });
+  }
+
+  function drawEffect(target, id, time, sea) {
+    const { length } = effectPresets[id];
+    const all = length ?? 3;
+    // Long effects go on while they fade, short ones stand at their end.
+    const round = length ? length + wait : all - fade;
+    const at = time % round;
+    const show = (moment, share) => { drawLayer('effect', id, Math.min(moment, all - 0.001), all, sea); put(target, share, closerEffects[id]); };
+    if (time < round || at >= fade) return show(at);
+    show(round + at);
+    show(at, at / fade);
   }
 
   // The moment that shows a look best while nothing moves.
-  const still = (type, id) => type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : tables.effects[id].best ?? (tables.effects[id].length ?? 3) * 0.42;
+  function still(type, id) {
+    if (type === 'moves') return sampleOf(type, id).best;
+    if (type === 'texts') return textTemplates[id].length * 0.7;
+    if (type === 'templates') return Math.min(2.2, lengthOf(type, id) / 2);
+    if (type === 'transitions') return pause + (transitionMoments[id] ?? 0.5);
+    if (type === 'filters') return 0;
+    const { best, length = 3 } = effectPresets[id];
+    return best ?? length * (effectMoments[id] ?? 0.42);
+  }
 
-  function play(target, type, id) {
+  function animate(target, step) {
     const turn = ++moving;
     const from = performance.now();
-    const length = lengthOf(type, id);
-    const step = (now) => {
+    let rested = false;
+    const next = (now) => {
       if (turn !== moving || !target.isConnected) return;
-      draw(target, type, id, Math.max(0, now - from) / 1000 % length);
-      requestAnimationFrame(step);
+      // The card itself is not drawn yet.
+      if (!target.width) return requestAnimationFrame(next);
+      // The preview comes first: beside it a card takes only every second picture.
+      rested = !rested && busy();
+      if (rested || step(Math.max(0, now - from) / 1000) !== false) requestAnimationFrame(next);
     };
-    requestAnimationFrame(step);
+    requestAnimationFrame(next);
+  }
+
+  function play(target, type, id) {
+    if (playing === target) return;
+    playing = target;
+    if (type === 'filters') return uncover(target, id);
+    // Looks go on from the moment the card shows. What tells a little story starts at its beginning.
+    const first = inProjects.has(type) ? 0 : still(type, id);
+    const length = inProjects.has(type) ? lengthOf(type, id) : Infinity;
+    animate(target, (seconds) => draw(target, type, id, (first + seconds) % length, seconds));
+  }
+
+  // The filter comes over the plain picture once, from the left to the right.
+  function uncover(target, id) {
+    let after;
+    const before = pictureAt('0', [underGroups[filterPresets[id].group] ?? usual[0]]);
+    animate(target, (seconds) => {
+      if (!after) {
+        drawLayer('filter', id, 0, 1);
+        after = canvas(target.width, target.height);
+        after.getContext('2d').drawImage(shared, 0, 0, after.width, after.height);
+      }
+      const done = Math.min(1, seconds / wipe);
+      const edge = target.width * done * done * (3 - 2 * done);
+      const context = target.getContext('2d');
+      if (before) context.drawImage(before.image, 0, 0, target.width, target.height);
+      if (edge > 0) context.drawImage(after, 0, 0, edge, target.height, 0, 0, edge, target.height);
+      if (done === 1) return false;
+      context.fillStyle = '#fff';
+      context.fillRect(edge - 1, 0, 2, target.height);
+    });
   }
 
   function rest(target, type, id) {
+    if (playing !== target) return;
+    stop();
+    if (target.width) draw(target, type, id, still(type, id));
+  }
+
+  function stop() {
     moving++;
-    draw(target, type, id, still(type, id));
+    playing = undefined;
   }
 
   function star(type, id, holder, changed) {
@@ -225,7 +276,8 @@ export function createLookCards({ apply, drag, sample }) {
 
   // Everything inside one library tab.
   function show(type) {
-    prepare();
+    samples.clear();
+    const ready = pictures.prepare();
     const table = tables[type];
     const groups = [...new Set(Object.values(table).map(({ group }) => group))];
     const search = document.createElement('input');
@@ -249,10 +301,9 @@ export function createLookCards({ apply, drag, sample }) {
       button.type = 'button';
       button.className = 'library-card';
       button.title = detail;
-      const art = canvas(2 * width, 2 * height);
+      const art = canvas(0, 0);
       art.className = 'look-art';
       art.setAttribute('aria-hidden', 'true');
-      whenSeen(art, () => draw(art, type, id, still(type, id)));
       const label = document.createElement('strong');
       label.textContent = name;
       const holdsText = inProjects.has(type);
@@ -265,12 +316,9 @@ export function createLookCards({ apply, drag, sample }) {
       button.addEventListener('click', () => apply(type, id));
       button.draggable = type !== 'templates' && type !== 'moves';
       button.addEventListener('dragstart', (event) => drag(type, id, event.dataTransfer));
-      if (type !== 'filters') {
-        for (const start of ['pointerenter', 'focus']) button.addEventListener(start, () => play(art, type, id));
-        for (const stop of ['pointerleave', 'blur', 'dragend']) button.addEventListener(stop, () => rest(art, type, id));
-      }
+      playWhile(button, () => play(art, type, id), () => rest(art, type, id));
       holder.append(button, star(type, id, holder, filter));
-      return { holder, id, group, words: `${name} ${group} ${detail}`.toLowerCase() };
+      return { holder, art, id, group, words: `${name} ${group} ${detail}`.toLowerCase() };
     });
 
     function filter() {
@@ -296,9 +344,57 @@ export function createLookCards({ apply, drag, sample }) {
     search.addEventListener('input', filter);
     grid.append(...cards.map(({ holder }) => holder));
     filter();
-    return [search, jumps, nothing, grid];
+
+    const begin = () => {
+      shownWidth = cards.find(({ holder }) => !holder.hidden)?.art.clientWidth || width;
+      for (const { holder, art, id } of cards) whenSeen(holder, () => drawAtRest(art, type, id), () => { if (playing === art) stop(); art.width = art.height = 0; });
+    };
+    // The frames of the sea are read once the first cards are there, so that the first one under the pointer moves at once.
+    ready.then(begin).then(() => { if (type !== 'filters') pictures.warm(...usual.slice(0, type === 'effects' || type === 'texts' ? 1 : 2)); });
+    const again = () => whenSeen.again(cards.map(({ holder }) => holder));
+    // Wider cards need more points.
+    let drawnFor;
+    new ResizeObserver(() => {
+      const now = cards.find(({ holder }) => !holder.hidden)?.art.clientWidth;
+      if (!now) return;
+      shownWidth = now;
+      if (drawnFor && now > drawnFor * 1.1) again();
+      drawnFor = Math.max(drawnFor ?? 0, now);
+    }).observe(grid);
+
+    const body = document.createElement('div');
+    body.className = 'look-body';
+    const list = document.createElement('div');
+    list.className = 'look-list';
+    list.append(nothing, grid);
+    body.append(jumps, list);
+    const head = document.createElement('div');
+    head.className = 'look-head';
+    head.append(search, choice(() => { stop(); pictures.prepare().then(again); }));
+    return [head, body];
   }
 
-  return { show, stop: () => { moving++; } };
+  // What the cards show under their looks.
+  function choice(changed) {
+    const row = document.createElement('div');
+    row.className = 'look-under';
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Picture on the cards');
+    row.append(...[['sea', 'Sea', 'Show every look on the sea'], ['mine', 'My video', 'Show every look on a frame of your own video']].map(([value, name, title]) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: name, title });
+      button.dataset.under = value;
+      button.setAttribute('aria-pressed', String(pictures.choice === value));
+      button.addEventListener('click', () => {
+        if (pictures.choice === value) return;
+        pictures.choose(value);
+        for (const other of row.children) other.setAttribute('aria-pressed', String(other === button));
+        changed();
+      });
+      return button;
+    }));
+    return row;
+  }
+
+  return { show, stop: () => { stop(); pictures.letGo(); } };
 }
 

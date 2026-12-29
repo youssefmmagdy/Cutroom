@@ -1,4 +1,5 @@
 // Small pictures of text styles, in groups with a search. Each one is drawn the first time it is seen, the way the preview draws it.
+import { playWhile } from './card-play.js';
 import { captionStyles, normalizeCaptionAppearance } from './caption-styles.js';
 import { createTextBlock } from './text-layer.js';
 
@@ -38,13 +39,34 @@ export function styleCard(appearance, label, words = 'Text') {
   sample.setAttribute('aria-hidden', 'true');
   button.append(sample, Object.assign(document.createElement('small'), { textContent: label }));
   const { size, box } = captionStyles[appearance.style] ?? captionStyles.classic;
-  drawWhenSeen(sample, () => {
+  const [item, still, round] = [{ text: words, start: 0, end: 9 }, 5, 1.4];
+  let paint;
+  let turn = 0;
+  const draw = () => {
+    if (paint) return;
     const block = createTextBlock();
     sample.append(block.element);
     // Every style is shown at the same size, whatever size it has in a video.
     const scale = (box || appearance.bubble ? 34 : 42) / size * (words.length > 4 ? 4 / words.length : 1);
-    block.paint({ text: words, start: 0, end: 9 }, normalizeCaptionAppearance({ ...appearance, animation: 'none', exit: undefined, loop: undefined, layout: { scale, x: 50, y: 50, alignment: 5, width: 100 } }), 5);
-  });
+    const look = (more) => normalizeCaptionAppearance({ ...appearance, exit: undefined, ...more, layout: { scale, x: 50, y: 50, alignment: 5, width: 100 } });
+    // A style does not move by itself. Under the pointer its letters come in one by one, or as a kept look has it.
+    const own = appearance.loop || appearance.animation && appearance.animation !== 'none';
+    const [resting, playing] = [look({ animation: 'none', loop: undefined }), look(own ? {} : { animation: 'pop', inParts: { by: 'letters' } })];
+    paint = (time) => block.paint(item, time === undefined ? resting : playing, time ?? still);
+    paint();
+  };
+  drawWhenSeen(sample, draw);
+  playWhile(button, () => {
+    draw();
+    const mine = ++turn;
+    const from = performance.now();
+    const step = (now) => {
+      if (mine !== turn || !button.isConnected) return;
+      paint(Math.max(0, now - from) / 1000 % round);
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, () => { turn++; paint?.(); });
   return button;
 }
 

@@ -394,6 +394,7 @@ const editingLibrary = createEditingLibrary({
     const inView = allEntries.filter(({ track, clip }) => track.kind === 'video' && !clip.assetId.startsWith('shape-')).sort((a, b) => rank(b) - rank(a));
     return inView.map(({ clip }) => artwork.get(clip.assetId)?.picture).find((image) => image?.naturalWidth);
   },
+  busy: () => playing,
   drag(type, id, data) {
     const shape = type === 'stickers' && stickers[id].shape;
     const kind = shape ? 'video' : { filters: 'filter', effects: 'effect', sounds: 'audio', transitions: 'transition', emoji: 'video' }[type] ?? 'title';
