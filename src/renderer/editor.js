@@ -71,6 +71,7 @@ import { createBrandPanel } from './brand-panel.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
+import { createEmojiCards } from './emoji-cards.js';
 import { stickers } from './sticker-library.js';
 import { cleanShape, titleName, wholeShape } from './shape-items.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
@@ -347,7 +348,9 @@ const trimDialog = createTrimDialog({ artOf: (id) => artwork.get(id), proxy: (id
     flash('It is longer than the room on its row, so it has another row now.');
   } });
 
+const emojiCards = createEmojiCards({ bridge, flash, message, add: (code) => addEmoji(code), drag: (code, data) => editingLibrary.drag('emoji', code, data) });
 const editingLibrary = createEditingLibrary({
+  shown: { stickers: (tools) => emojiCards.show(tools) },
   extra: { templates: () => ownPresets.section() },
   change(type) {
     audioLibrary = type === 'audio';
@@ -390,7 +393,7 @@ const editingLibrary = createEditingLibrary({
   },
   drag(type, id, data) {
     const shape = type === 'stickers' && stickers[id].shape;
-    const kind = shape ? 'video' : { filters: 'filter', effects: 'effect', sounds: 'audio', transitions: 'transition' }[type] ?? 'title';
+    const kind = shape ? 'video' : { filters: 'filter', effects: 'effect', sounds: 'audio', transitions: 'transition', emoji: 'video' }[type] ?? 'title';
     const length = kind === 'audio' ? assets.get(soundAssets.get(id))?.duration ?? 1 : kind === 'transition' ? 0 : (type === 'texts' ? textTemplates : layerPresets[kind])?.[id]?.length ?? 3;
     data.setData(mediaDragType, '');
     data.effectAllowed = 'copy';
@@ -1556,6 +1559,7 @@ function applyLibraryItem(type, id, position) {
     if (id === 'custom') { canvasMenu(true); $('canvas-width').focus(); }
     return;
   }
+  if (type === 'emoji') { addEmoji(id, position).catch((error) => flash(message(error), true)); return; }
   if (type === 'filters' || type === 'effects') {
     addLayer(type === 'filters' ? 'filter' : 'effect', id, position);
     return;
@@ -1619,7 +1623,7 @@ async function applyTextTemplate(id, position) {
 let lastTemplate;
 async function applyVideoTemplate(id) {
   const usable = () => [...new Set(selectedSources.size ? selectedSources : project.items)].map((item) => assets.get(item))
-    .filter((asset) => asset && !asset.missing && !asset.made && asset.kind !== 'audio' && !asset.id.startsWith('shape-'));
+    .filter((asset) => asset && !asset.missing && !asset.made && asset.kind !== 'audio' && !asset.emoji && !asset.id.startsWith('shape-'));
   if (!usable().length) await performImport(() => bridge.import(false));
   const media = usable();
   if (!media.length) { flash('Import your videos or photos first, then choose a template.', true); return; }
@@ -1638,12 +1642,25 @@ async function applyVideoTemplate(id) {
   flash(`${name} is on the timeline. Press Space to watch it, or choose another template to swap it.`);
 }
 
+function placeSticker(asset, position) {
+  const clip = { ...newClip(asset), start: cleanTime(position?.time ?? time), transform: { ...defaultTransform, scale: 0.4 } };
+  const { next, track } = rowFor('video', [clip], position, { ...project, items: [...new Set([...project.items, asset.id])] });
+  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
+}
+// An animated emoji is a file like any other. It is loaded first if it is not on this computer yet.
+async function addEmoji(code, position) {
+  const currentGeneration = generation;
+  const { imported: [asset], errors } = await bridge.emoji('add', code);
+  if (!asset) throw new Error(errors[0] ?? 'This emoji could not be added.');
+  if (generation !== currentGeneration) return false;
+  if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
+  loadArt(assets.get(asset.id));
+  captionPanel.close();
+  placeSticker(assets.get(asset.id), position);
+  return true;
+}
 async function addShape(key, position) {
-  const place = (asset) => {
-    const clip = { ...newClip(asset), start: cleanTime(position?.time ?? time), transform: { ...defaultTransform, scale: 0.4 } };
-    const { next, track } = rowFor('video', [clip], position, { ...project, items: [...new Set([...project.items, asset.id])] });
-    commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
-  };
+  const place = (asset) => placeSticker(asset, position);
   const known = assets.get(`shape-${key}`);
   if (trial) { if (known) place(known); return; }
   const currentGeneration = generation;

@@ -10,6 +10,7 @@ const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = 
 const { blendFilters } = require('../renderer/sound-blend.js');
 const { isToneCode, toneFilters } = require('../renderer/sound-mix.js');
 const { blockLength, blockRate } = require('../renderer/scrub-sound.js');
+const { isEmojiFile, shownName } = require('./animated-emoji.cjs');
 const { movingSizes, readMoving } = require('../renderer/moving-pictures.js');
 const { sideFilter } = require('../renderer/sound-sides.js');
 const { levelFilter, soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
@@ -154,7 +155,7 @@ async function inspect(file, sample, cache) {
   // Copies of HDR videos from versions that did not know HDR are not used again.
   const fingerprint = createHash('sha256').update(`${id}:${stat.size}:${stat.mtimeMs}${hdr ? ':sdr' : ''}`).digest('hex').slice(0, 24);
   const publicInfo = {
-    id, name: path.basename(file), duration, kind: image ? 'image' : video ? 'video' : 'audio',
+    id, name: shownName(path.basename(file)), duration, kind: image ? 'image' : video ? 'video' : 'audio',
     width: rotated ? height : width, height: rotated ? width : height,
     fps: video && !image ? rate(video.avg_frame_rate) || rate(video.r_frame_rate) || 30 : 0,
     sampleRate: Number(audio?.sample_rate) || 0,
@@ -182,7 +183,7 @@ const drawnPart = (asset) => /[\\/]graphics[\\/]compounds[\\/]/.test(asset.file 
 
 function publicAsset(asset) {
   const { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing } = asset;
-  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.moving && { moving: asset.moving }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/](?:clips|compounds)[\\/]/.test(asset.file) && { made: true }), ...(drawnPart(asset) && { compound: true }), ...(asset.file && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && { own: true }),
+  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.moving && { moving: asset.moving }), ...(asset.file && isEmojiFile(asset.file) && { emoji: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/](?:clips|compounds)[\\/]/.test(asset.file) && { made: true }), ...(drawnPart(asset) && { compound: true }), ...(asset.file && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && { own: true }),
     preview: missing ? null : url(asset, 'original') };
 }
 

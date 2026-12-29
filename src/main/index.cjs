@@ -45,6 +45,7 @@ const mySounds = require('./my-sounds.cjs');
 const { busyPart, createOwnPresets } = require('./own-presets.cjs');
 const { createReferences } = require('./references.cjs');
 const { drawPart, tidyParts } = require('./compounds.cjs');
+const { createEmoji, isEmojiFile } = require('./animated-emoji.cjs');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
 const { shapes } = require('../renderer/shape-library.js');
@@ -161,6 +162,7 @@ async function serve(request) {
     }
     if (hostname === 'presets') return await streamFile(ownPresets().pictureOf(pathname.slice(1)), request, 'image/jpeg');
     if (hostname === 'references') return await streamFile(references().pictureOf(pathname.slice(1)), request, 'image/jpeg');
+    if (hostname === 'emoji') return await streamFile(await emoji().find(pathname.slice(1)), request, 'image/webp');
     if (hostname === 'projects') return await streamFile(await coverOf(pathname.slice(1)), request, 'image/jpeg');
     if (hostname === 'media') {
       const [, id, kind] = pathname.split('/');
@@ -633,7 +635,7 @@ async function sourcesOf(data, directory, look = true) {
     const relative = typeof source.relative === 'string' && !path.isAbsolute(source.relative) ? path.resolve(directory, source.relative) : null;
     const fallback = typeof source.file === 'string' && path.isAbsolute(source.file) ? source.file : null;
     const candidates = !look ? [] : sampleKey ? [path.join(sampleDir, sampleFiles[sampleKey])]
-      : soundKey ? [path.join(soundDir, soundFile(soundKey))] : shapeKey ? [await shapeFile(shapeKey).catch(() => null)] : [relative, fallback];
+      : soundKey ? [path.join(soundDir, soundFile(soundKey))] : shapeKey ? [await shapeFile(shapeKey).catch(() => null)] : [relative, fallback, fallback && isEmojiFile(fallback) && path.join(app.getPath('userData'), 'animated-emoji', path.basename(fallback))];
     let asset;
     for (const candidate of candidates.filter(Boolean)) {
       try {
@@ -831,6 +833,10 @@ let extraStore;
 const extras = () => { extraStore ??= createExtras({ folder: path.join(app.getPath('userData'), 'downloads'), fetch: net.fetch,
   included: app.isPackaged ? [] : process.env.CUTROOM_EXTRAS_URL ? [] : [path.join(__dirname, '../../vendor/whisper'), path.join(__dirname, '../../vendor/vision')],
   url: app.isPackaged ? undefined : process.env.CUTROOM_EXTRAS_URL }); return extraStore; };
+// Animated emoji and fonts are loaded one by one, when they are wanted.
+const onlineSource = (name) => app.isPackaged || !process.env.CUTROOM_ONLINE_URL ? undefined : `${process.env.CUTROOM_ONLINE_URL}${name}/`;
+let emojiStore;
+const emoji = () => { emojiStore ??= createEmoji({ folder: path.join(app.getPath('userData'), 'animated-emoji'), fetch: net.fetch, url: onlineSource('emoji') }); return emojiStore; };
 // Any one of these parts is enough. Without one the window with the downloads opens.
 function needExtra(ids, what) {
   const ready = ids.find((id) => extras().has(id));
@@ -1157,6 +1163,9 @@ function connect() {
   handle('brand:save', (change) => brand().save(change));
   handle('brand:logo', chooseLogo);
   handle('brand:asset', brandLogo);
+  handle('emoji:list', () => emoji().codes());
+  handle('emoji:get', async (code) => { await emoji().get(code); return true; });
+  handle('emoji:add', async (code) => importPaths([await emoji().get(code)]));
   handle('fonts:list', installedFonts);
   handle('media:relink', async (id, minimumDuration) => {
     const original = assets.get(id);
