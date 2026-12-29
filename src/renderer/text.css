@@ -58,7 +58,7 @@
 .caption-straight { white-space: pre; }
 /* A shape stands around the middle of its item, with its words in the middle too. One --shape-unit is a hundredth of the short side. */
 .caption-shaped > .caption-motion { display: flex; position: relative; justify-content: center; }
-.shape-holder { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.shape-holder { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .shape-picture { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
 .shape-picture path { stroke-linecap: round; stroke-linejoin: round; }
 .shape-hit { fill: transparent; pointer-events: all; }

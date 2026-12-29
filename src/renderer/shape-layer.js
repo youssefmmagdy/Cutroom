@@ -53,7 +53,11 @@ export function createShapeLayer({ element, motion, ink }) {
     const shape = wholeShape(item.shape);
     const part = drawnPart(shape, elapsed, item.end - item.start);
     const em = wordSize(appearance);
-    const pixels = parseFloat(getComputedStyle(motion).fontSize) || 1;
+    const box = getComputedStyle(motion);
+    const pixels = parseFloat(box.fontSize) || 1;
+    // The middle often falls between two pixels. A place in the layout would be rounded there, a transform is not.
+    const middle = [box.width, box.height].map((size) => `${(parseFloat(size) || 0) / pixels / 2}em`).join(', ');
+    if (holder.style.transform !== `translate(${middle})`) holder.style.transform = `translate(${middle})`;
     const words = { w: ink.offsetWidth / pixels * em, h: ink.offsetHeight / pixels * em };
     const { scale } = appearance.layout;
     const key = JSON.stringify([item.shape, part, words, em, scale, pixels, appearance.gradient, appearance.shadow, appearance.glow, item.text]);
