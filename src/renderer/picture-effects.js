@@ -7,7 +7,7 @@ import { chance } from './project-model.js';
 
 const { sin, cos, PI, min, max, abs, floor, round, hypot } = Math;
 export const progressInk = '#ffd83d';
-const clamp = (value) => min(1, max(0, value));
+export const clamp = (value) => min(1, max(0, value));
 export const smooth = (value) => { const at = clamp(value); return at * at * (3 - 2 * at); };
 
 const sheets = [];
@@ -62,7 +62,7 @@ export function starPath(context, x, y, size, points = 5, inner = 0.42) {
   context.closePath();
 }
 
-function shade(context, w, h, color, strength, inner = 0.35, x = 0.5, y = 0.5, outer = 0.5) {
+export function shade(context, w, h, color, strength, inner = 0.35, x = 0.5, y = 0.5, outer = 0.5) {
   const fall = context.createRadialGradient(w * x, h * y, min(w, h) * inner, w * x, h * y, hypot(w, h) * outer);
   fall.addColorStop(0, `rgba(${color},0)`);
   fall.addColorStop(1, `rgba(${color},${strength})`);
@@ -70,7 +70,7 @@ function shade(context, w, h, color, strength, inner = 0.35, x = 0.5, y = 0.5, o
   context.fillRect(0, 0, w, h);
 }
 
-function glow(context, x, y, radius, color, alpha) {
+export function glow(context, x, y, radius, color, alpha) {
   const light = context.createRadialGradient(x, y, 0, x, y, radius);
   light.addColorStop(0, `rgba(${color},${alpha})`);
   light.addColorStop(1, `rgba(${color},0)`);
@@ -78,7 +78,7 @@ function glow(context, x, y, radius, color, alpha) {
   context.fillRect(x - radius, y - radius, 2 * radius, 2 * radius);
 }
 
-function black(context, w, h, amount) {
+export function black(context, w, h, amount) {
   context.fillStyle = `rgba(0,0,0,${clamp(amount)})`;
   context.fillRect(0, 0, w, h);
 }
@@ -156,13 +156,13 @@ export function speckle(context, w, h, beat, alpha, mode = 'overlay', coarse = 5
   context.restore();
 }
 
-function lines(context, w, h, gap, alpha) {
+export function lines(context, w, h, gap, alpha) {
   context.fillStyle = `rgba(0,0,0,${alpha})`;
   for (let y = 0; y < h; y += gap) context.fillRect(0, y, w, gap / 2);
 }
 
 // The middle of the picture in every cell of a grid.
-function cells(context, source, w, h, columns, rows, mirror = false) {
+export function cells(context, source, w, h, columns, rows, mirror = false) {
   const [cw, ch] = [w / columns, h / rows];
   const fit = min(w / cw, h / ch);
   const [sw, sh] = [cw * fit, ch * fit];
@@ -176,7 +176,7 @@ function cells(context, source, w, h, columns, rows, mirror = false) {
 }
 
 // Small things that keep falling or rising. `draw(x, y, size, item, turn)` gets a place in pixels.
-function drift(w, h, elapsed, count, { seed = 0, speed = 0.12, up = false, swing = 0.02, small = 0.006, large = 0.014 }, draw) {
+export function drift(w, h, elapsed, count, { seed = 0, speed = 0.12, up = false, swing = 0.02, small = 0.006, large = 0.014 }, draw) {
   for (let item = 0; item < count; item++) {
     const [a, b, c, d] = [0, 0.21, 0.43, 0.67].map((part) => chance(seed + item * 1.37 + part));
     const pace = speed * (0.6 + 0.8 * c);
@@ -187,8 +187,8 @@ function drift(w, h, elapsed, count, { seed = 0, speed = 0.12, up = false, swing
   }
 }
 
-const quick = (elapsed) => floor(elapsed * 14 + 0.0001);
-const coverFor = (angle, w, h) => cos(angle) + max(w / h, h / w) * abs(sin(angle));
+export const quick = (elapsed) => floor(elapsed * 14 + 0.0001);
+export const coverFor = (angle, w, h) => cos(angle) + max(w / h, h / w) * abs(sin(angle));
 
 // Effects that move the whole picture, so what lies under a picture in a row above has to move along with it.
 export const movingEffects = new Set(['beat', 'handheld', 'sway', 'hop', 'jelly', 'turn', 'zoomBlur', 'motionBlur', 'pixels', 'two', 'three', 'four', 'nine', 'halves', 'kaleidoscope', 'slices', 'fisheye', 'waves', 'edgeBlur', 'blurIn']);
@@ -689,7 +689,7 @@ function iris(context, w, h, open) {
   context.fill('evenodd');
 }
 
-function corners(context, x, y, w, h, arm, color, wide) {
+export function corners(context, x, y, w, h, arm, color, wide) {
   context.strokeStyle = color;
   context.lineWidth = wide;
   context.beginPath();
@@ -702,7 +702,7 @@ function corners(context, x, y, w, h, arm, color, wide) {
 }
 
 // Hairs, spots and thin vertical scratches.
-function marks(context, w, h, force, beat) {
+export function marks(context, w, h, force, beat) {
   const unit = min(w, h) / 100;
   context.save();
   for (let spot = 0; spot < 9 * force; spot++) {

@@ -1,6 +1,7 @@
 // Draws one moment of the timeline. The editor preview and the export both use this, so they always agree.
 import { colorFilterCss, svgFilter } from './canvas-filters.js';
-import { effectPainters, jumpStrips, movingEffects, speckle, splitChannels } from './picture-effects.js';
+import { jumpStrips, speckle, splitChannels } from './picture-effects.js';
+import { effectPainters, movingEffects } from './effect-painters.js';
 import { logColor } from './camera-logs.js';
 import { developPicture, gradePicture, loadLut, touchFaces } from './picture-chip.js';
 import { gradeWorks } from './color-tools.js';

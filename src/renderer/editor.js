@@ -2669,7 +2669,8 @@ function renderLayerSettings(entry) {
   slide($('layer-opacity'), (clip.opacity ?? 1) * 100);
   $('layer-pace-row').hidden = track.kind !== 'effect' || !pacedEffects.has(clip.preset);
   paintPace((clip.pace ?? 1) * 100);
-  $('layer-ink-row').hidden = $('layer-edge-row').hidden = clip.preset !== 'progress';
+  $('layer-ink-row').hidden = !presets[clip.preset].whole;
+  $('layer-edge-row').hidden = clip.preset !== 'progress';
   $('layer-ink').value = clip.ink ?? progressInk;
   $('layer-edge').value = clip.edge ?? 'top';
   $('layer-settings').disabled = track.locked;

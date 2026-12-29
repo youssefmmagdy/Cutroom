@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { clipLoops, clipMotions, effectPresets, filterPresets, speedCurves, transitionKinds } = require('../src/renderer/preset-library.js');
-const { effectPainters } = require('../src/renderer/picture-effects.js');
+const { effectPainters } = require('../src/renderer/effect-painters.js');
 const { transitionPainters } = require('../src/renderer/picture-transitions.js');
 const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textMotion, textState, validFont } = require('../src/renderer/caption-styles.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
@@ -20,7 +20,7 @@ const numbers = (object) => Object.values(object).flatMap((value) => typeof valu
 const ff = (...args) => { const { status, stderr } = spawnSync(media.ffmpeg, ['-v', 'error', '-y', ...args], { encoding: 'utf8', timeout: 30000 }); assert.equal(status, 0, stderr); };
 
 test('every transition, effect and filter has a name, a group and something that draws it', () => {
-  assert.ok(Object.keys(transitionKinds).length >= 35 && Object.keys(effectPresets).length >= 70 && Object.keys(filterPresets).length >= 50);
+  assert.ok(Object.keys(transitionKinds).length >= 35 && Object.keys(effectPresets).length >= 200 && Object.keys(filterPresets).length >= 50);
   for (const presets of [transitionKinds, effectPresets, filterPresets]) for (const [id, { name, detail, group }] of Object.entries(presets)) assert.ok(name && detail && group, id);
   const plain = { x: 0, y: 0 };
   for (const [id] of Object.entries(effectPresets)) {
