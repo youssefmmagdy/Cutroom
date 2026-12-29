@@ -243,7 +243,7 @@ export function createTextBlock() {
       bubble = shape && drawBubble(shape);
       element.classList.toggle('has-bubble', Boolean(shape));
       element.classList.toggle('caption-shaped', Boolean(item.shape));
-      if (item.shape) element.style.setProperty('--shape-room', `${appearance.layout.width ?? 60}cqw`);
+      if (item.shape) element.style.setProperty('--shape-room', `${appearance.layout.width ?? 70}cqw`);
       const [high, wide] = shape ? textBubbles[shape.shape].room : [0, 0];
       room = shape ? `${high}em ${wide}em` : '';
       ink.style.padding = room;

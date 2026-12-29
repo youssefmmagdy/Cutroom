@@ -233,7 +233,8 @@ export function shapeParts(item, { from = 0, to = 1, turn = 0 } = {}, { words, e
     const disc = Math.min(high, em * 1.9) / 2;
     const side = rightward ? 1 : -1;
     const middle = -side * (w / 2 - disc);
-    const whole = box(wide, high, shape.round);
+    // With several lines of words the corners stay as round as with one.
+    const whole = box(wide, high, Math.min(shape.round, em * 250 / Math.min(wide, high)));
     const more = w > disc * 2 + 0.01;
     const back = shape.back && more && late ? [{ d: trace(whole.map(([x, y]) => [side > 0 ? Math.min(x, -wide / 2 + high + (wide - high) * late) : Math.max(x, wide / 2 - high - (wide - high) * late), y]), true), fill: shape.back, own: true, ...(shape.line && { stroke: shape.line, width: shape.width }) }] : [];
     const circle = arc(middle, 0, disc, disc, 0, Math.PI * 2).slice(0, -1);

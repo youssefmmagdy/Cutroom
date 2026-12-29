@@ -116,3 +116,30 @@ test('a magnifier enlarges the picture under it, and only there', async (t) => {
   assert.deepEqual(at(words, ...middle), at(enlarged, ...middle));
   assert.ok(words.equals(enlarged) || difference(words, enlarged) < 0.01);
 });
+
+test('the AI adds and changes shapes and the new looks of texts', () => {
+  const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
+  const assets = new Map([['film', { id: 'film', name: 'film.mp4', kind: 'video', width: 1080, height: 1920, fps: 30, duration: 10, hasAudio: true }]]);
+  const start = { name: 'Test', items: ['film'], captions: [], captionLanguage: 'ar', transitions: [], rippleOthers: false, canvas: { mode: 'custom', width: 1080, height: 1920 },
+    tracks: [{ id: 'main', kind: 'video', name: 'Main video', clips: [{ id: 'shot', assetId: 'film', in: 0, out: 10, volume: 1, muted: false }] }] };
+  const { project: after, created } = applyEdits(start, assets, [
+    { do: 'add_text', shape: { kind: 'arrow', start_at: { x: 20, y: 20 }, point_at: { x: 60, y: 40 }, line: '#00ff88' }, start: 1, end: 3 },
+    { do: 'add_text', shape: { ready: 'step-arabic', number: 2 }, text: 'اضغط هنا', start: 1, end: 3 },
+    { do: 'add_text', text: 'Sale', start: 4, end: 6, look: { shadow: { color: '#ff0000' }, gradient: { colors: ['#ff0000', '#00ff00'] }, curve: 40, wrap_width: 50, animation: 'pop', in_parts: { by: 'letter', seconds: 1, order: 'middle' } } }]);
+  const [[arrow], [step], [sale]] = created;
+  const clip = (project, wanted) => project.tracks.flatMap(({ clips }) => clips).find((item) => item.id === wanted);
+  const placed = clip(after, arrow);
+  // The tip is where it was asked for: from the middle of the item, in hundredths of the short side.
+  const { x, y } = placed.appearance.layout;
+  const { to, from } = wholeShape(placed.shape);
+  assert.deepEqual([x + to.x, y + to.y * 1080 / 1920, x + from.x].map(Math.round), [60, 40, 20]);
+  assert.deepEqual([clip(after, step).shape.number, clip(after, step).text], [2, 'اضغط هنا']);
+  const { appearance } = clip(after, sale);
+  assert.deepEqual([appearance.curve, appearance.layout.width, appearance.inParts], [40, 50, { by: 'letter', time: 1, overlap: 0.6, order: 'middle' }]);
+  const told = JSON.stringify(describeProject(after, assets, {}));
+  for (const part of ['"wrap_width":50', '"in_parts"', '"kind":"arrow"', '"curve":40']) assert.ok(told.includes(part), part);
+  const { project: changed } = applyEdits(after, assets, [{ do: 'change', id: arrow, shape: { bend: 30 } }, { do: 'change', id: sale, look: { curve: null, shadow: { distance: 0.2 } } }]);
+  assert.deepEqual([clip(changed, arrow).shape.bend, clip(changed, arrow).shape.line, clip(changed, sale).appearance.curve, clip(changed, sale).appearance.shadow.color], [30, '#00ff88', undefined, '#ff0000']);
+  for (const [edit, why] of [[{ do: 'add_text', shape: { kind: 'heart' }, start: 1 }, /shape\.kind must be one of/], [{ do: 'add_text', shape: { kind: 'box', bend: 4 }, start: 1 }, /no field "bend"/], [{ do: 'add_text', text: 'a', start: 1, look: { curve: 300 } }, /look\.curve must be/], [{ do: 'change', id: sale, shape: { kind: 'box' } }, /not a shape/]])
+    assert.throws(() => applyEdits(after, assets, [edit]), why);
+});

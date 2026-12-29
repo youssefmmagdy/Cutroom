@@ -1,5 +1,8 @@
 // What Claude sees of a project, and the edits it can make. Every edit becomes ordinary timeline items.
 // All times here are seconds on the finished timeline.
+import { lookMore, readMore, readShape, readWidth, readyShape, shapeCatalog, writeMore, writtenByMore } from './look-edits.js';
+import { hasWords } from './shape-items.js';
+import { readyShapes } from './shape-ready.js';
 import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, letterCases, normalizeCaptionAppearance, textBubbles,
   projectCaptionAppearance, titlePresets, wordMarks } from './caption-styles.js';
 import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers, cleanRange, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
@@ -30,7 +33,7 @@ import { withSeparated } from './separate.js';
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
 const anchorName = (alignment) => Object.keys(anchors).find((name) => anchors[name] === alignment);
-const lookFields = ['style', 'color', 'line2_color', 'animation', 'exit', 'size', 'x', 'y', 'anchor', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight', 'highlight_kind', 'highlight_color', 'keywords', 'rotation', 'spacing', 'opacity', 'repeat', 'underline', 'letters', 'bubble'];
+const lookFields = ['style', 'color', 'line2_color', 'animation', 'exit', 'size', 'x', 'y', 'anchor', 'font', 'bold', 'italic', 'stroke', 'outline', 'box', 'line2_size', 'highlight', 'highlight_kind', 'highlight_color', 'keywords', 'rotation', 'spacing', 'opacity', 'repeat', 'underline', 'letters', 'bubble', ...lookMore];
 // The names that a look has inside a project, where they differ.
 const lookNames = { line2_color: 'accent', line2_size: 'accentScale', repeat: 'loop', highlight_kind: 'highlightKind', highlight_color: 'highlightColor' };
 
@@ -40,6 +43,7 @@ export const catalog = () => ({
   word_highlights: wordMarks,
   text_styles: Object.fromEntries(Object.entries(captionStyles).map(([id, { label }]) => [id, label])),
   text_animations: Object.keys(captionAnimations), text_exits: Object.keys(captionExits), text_repeats: Object.keys(captionLoops), voice_effects: Object.fromEntries(Object.entries(voiceEffects).map(([id, [name]]) => [id, name])),
+  drawn_shapes: shapeCatalog(),
   drawn_stickers: { asset: 'shape-<name>-<color>', names: shapeNames, colors: Object.keys(shapeInks) },
   mask_shapes: Object.keys(maskShapes), blend_modes: ['normal', ...Object.keys(blendModes).slice(1)], clip_animations: Object.keys(clipMotions), clip_repeats: Object.keys(clipLoops), speed_curves: Object.keys(speedCurves).filter((key) => key !== 'custom'), fonts: captionFonts, anchors: Object.keys(anchors), title_presets: Object.keys(titlePresets),
   filters: Object.fromEntries(Object.entries(layerPresets.filter).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
@@ -94,7 +98,7 @@ function readLook(look, base) {
     .filter((key) => look[key] !== undefined).map((key) => [lookNames[key] ?? key, look[key]]));
   // Naming how the spoken word is marked turns the marking on.
   if (look.highlight_kind && look.highlight === undefined) direct.highlight = true;
-  return normalizeCaptionAppearance({ ...start, ...direct, layout: { ...layout,
+  return normalizeCaptionAppearance({ ...start, ...direct, ...readMore(look, start), layout: { ...layout, ...readWidth(look),
     ...(look.size !== undefined && { scale: look.size }), ...(look.x !== undefined && { x: look.x }), ...(look.y !== undefined && { y: look.y }),
     ...(look.rotation !== undefined && { angle: look.rotation }), ...(look.anchor !== undefined && { alignment: anchors[look.anchor] }) } });
 }
@@ -103,10 +107,10 @@ function writeLook(appearance) {
   const plain = normalizeCaptionAppearance({ style: appearance.style });
   const { style, layout, accent, accentScale, loop, highlightKind, highlightColor, ...rest } = appearance;
   const { scale, x, y, alignment, angle } = layout;
-  const extra = Object.fromEntries(Object.entries(rest).filter(([key, value]) => value !== plain[key]));
+  const extra = Object.fromEntries(Object.entries(rest).filter(([key, value]) => value !== plain[key] && !writtenByMore.includes(key)));
   return { style, size: scale, x, y, anchor: anchorName(alignment), ...(angle && { rotation: angle }), ...(loop && { repeat: loop }), ...extra,
     ...(accent !== plain.accent && { line2_color: accent }), ...(accentScale && { line2_size: accentScale }),
-    ...(highlightKind && { highlight_kind: highlightKind }), ...(highlightColor && { highlight_color: highlightColor }) };
+    ...(highlightKind && { highlight_kind: highlightKind }), ...(highlightColor && { highlight_color: highlightColor }), ...writeMore(appearance) };
 }
 
 // A number in a text that counts up or down until it is there. `true` is what the app would choose for it.
@@ -146,7 +150,7 @@ const shorten = (object) => Object.fromEntries(Object.entries(object).filter(([,
 
 function describeClip({ clip, track, start, end }, assets, compounds) {
   const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip), ...(clip.off && { off: true }), ...(clip.group && { group: clip.group.slice(0, 8) }), ...(clip.keys && { animate: describeKeys(clip, start) }) };
-  if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.reveal && { line2_at: round(start + clip.reveal) }), ...(clip.count && { count: describeCount(clip.count) }), ...(clip.follow && { follows_something: true }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
+  if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.shape && { shape: clip.shape }), ...(clip.reveal && { line2_at: round(start + clip.reveal) }), ...(clip.count && { count: describeCount(clip.count) }), ...(clip.follow && { follows_something: true }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
   if (isLayerKind(track.kind)) return { ...item, preset: clip.preset, ...((clip.intensity ?? 1) !== 1 && { intensity: clip.intensity }),
     ...(clip.preset === 'zoom' && { zoom: layerZoom(clip) }), ...(clip.color && { color: clip.color }), ...(clip.grade && { grade: clip.grade }) };
   const asset = assets.get(clip.assetId);
@@ -212,7 +216,7 @@ const clipFields = ['volume', 'tone', 'muted', 'speed', 'speed_curve', 'preserve
 const editFields = {
   caption_speech: ['from', 'to', 'rhythm'],
   add_captions: ['captions'],
-  add_text: ['text', 'start', 'end', 'line2_at', 'count', 'preset', 'look', 'animate', 'track'],
+  add_text: ['text', 'shape', 'start', 'end', 'line2_at', 'count', 'preset', 'look', 'animate', 'track'],
   add_text_template: ['template', 'start', 'end', 'texts'],
   add_video_template: ['template', 'assets'],
   add_move: ['move', 'start', 'texts'],
@@ -222,7 +226,7 @@ const editFields = {
   add_clip: ['asset', 'start', 'end', 'source_in', 'track', 'before', 'move_others', ...clipFields],
   add_logo: ['corner', 'size', 'opacity', 'asset'],
   use_brand: ['font', 'colors'],
-  change: ['id', 'off', 'text', 'start', 'end', 'line2_at', 'count', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
+  change: ['id', 'off', 'text', 'shape', 'start', 'end', 'line2_at', 'count', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
   freeze: ['at', 'length', 'id'],
@@ -308,6 +312,23 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
     return { reveal: roundTime(at - start) };
   }
 
+  // A drawn shape, with the look that the ready one of its kind has.
+  function addShape(edit, start, length) {
+    if (edit.count != null || edit.line2_at != null || edit.preset !== undefined) fail('count, line2_at and preset are not for shapes.');
+    const wish = edit.shape ?? {};
+    const model = readyShape(wish.ready ?? '') ?? readyShapes.find(({ figure }) => figure.kind === wish.kind);
+    const [start_at, point_at] = [wish.start_at, wish.point_at];
+    // A line or an arrow between two places stands in the middle between them, unless it is told where.
+    const middle = start_at && point_at && { x: (start_at.x + point_at.x) / 2, y: (start_at.y + point_at.y) / 2 };
+    const appearance = readLook(edit.look, normalizeCaptionAppearance({ animation: 'none', ...model?.look, layout: { scale: 100, x: 50, y: 50, ...middle, alignment: 5 } }));
+    appearance.layout.alignment = 5;
+    const shape = readShape(wish, { layout: appearance.layout, canvas: canvasSize(project, assets) });
+    const words = hasWords(shape) ? edit.text ?? model?.text ?? '' : '';
+    if (!hasWords(shape) && edit.text) fail(`A ${shape.kind} has no words. Use the kinds step or callout, or add the text beside it.`);
+    const clip = { id: id(), start, in: 0, out: length, text: words ? text(words) : '', preset: 'hook', by: 'claude', shape, appearance };
+    placeOnTrack('title', animate(clip, edit.animate, start), edit.track);
+    return [clip.id];
+  }
   function text(value) {
     if (typeof value !== 'string' || !value.trim() || value.length > 1000) fail('text must have 1 to 1000 characters.');
     return value;
@@ -518,6 +539,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
     add_text(edit) {
       const { start, length } = span(edit, 3);
       if (edit.preset !== undefined && !Object.hasOwn(titlePresets, edit.preset)) fail(`Unknown preset "${edit.preset}". Use ${Object.keys(titlePresets).join(', ')}.`);
+      if (edit.shape !== undefined) return addShape(edit, start, length);
       const base = normalizeCaptionAppearance(titlePresets[edit.preset ?? 'reel'].appearance);
       const clip = { id: id(), start, in: 0, out: length, text: text(edit.text), preset: edit.preset ?? 'reel', by: 'claude',
         ...line2(edit.line2_at, start, start + length, edit.text), ...readCount(edit.count, text(edit.text), length), appearance: readLook(edit.look, base) };
@@ -690,15 +712,19 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
         }
         if (track.kind === 'title') {
           refuse(['preset', 'intensity', 'zoom'], 'is not for text.');
-          if (edit.text !== undefined) next.text = text(edit.text);
+          if (edit.text !== undefined) next.text = clip.shape && edit.text === '' ? '' : text(edit.text);
           const line2At = edit.line2_at === undefined ? clip.reveal && next.text.includes('\n') ? next.start + clip.reveal : null : edit.line2_at;
           delete next.reveal;
           Object.assign(next, line2(line2At, next.start, next.start + clipLength(next), next.text));
           if (edit.count !== undefined) { delete next.count; Object.assign(next, readCount(edit.count, next.text, clipLength(next))); }
           next = stillKeys(next, Object.keys(edit.look ?? {}).map((name) => keyNames[name] ?? name));
           next.appearance = readLook(edit.look, normalizeCaptionAppearance(clip.appearance));
+          if (edit.shape !== undefined) {
+            if (!clip.shape) fail('This text is not a shape. Add a new one with add_text and shape.');
+            next.shape = readShape(edit.shape, { before: clip.shape, layout: next.appearance.layout, canvas: canvasSize(project, assets) });
+          }
         } else {
-          refuse(['text', 'line2_at', 'look', 'count'], 'is only for text.');
+          refuse(['text', 'shape', 'line2_at', 'look', 'count'], 'is only for text.');
           if (edit.preset !== undefined && edit.preset !== clip.preset) next = stillKeys({ ...next, preset: preset(track.kind, edit.preset) }, ['zoom', 'color']);
           if (edit.intensity !== undefined) next = { ...stillKeys(next, ['intensity']), intensity: number(edit.intensity, 'intensity', 0, 1) };
           if (adjusts) paintOver(next, edit);
@@ -707,7 +733,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
         }
         next = animate(next, edit.animate, next.start);
       } else {
-        refuse(['text', 'line2_at', 'look', 'count', 'preset', 'intensity', 'zoom'], 'is not for clips.');
+        refuse(['text', 'shape', 'line2_at', 'look', 'count', 'preset', 'intensity', 'zoom'], 'is not for clips.');
         const asset = assets.get(clip.assetId);
         next = dress(next, edit, asset, track.kind);
         const limit = sourceLimit(clip, asset);
