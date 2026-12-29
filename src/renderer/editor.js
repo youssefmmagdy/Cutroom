@@ -1231,7 +1231,8 @@ function refresh() {
   allEntries = evaluated.entries;
   total = evaluated.duration;
   time = clamp(time, 0, total);
-  selectedClips = new Set([...selectedClips].filter((id) => findEntry(id)));
+  const there = new Set(allEntries.map(({ clip }) => clip.id));
+  selectedClips = new Set([...selectedClips].filter((id) => there.has(id)));
   if (selected && !selectedClips.has(selected)) selected = [...selectedClips].at(-1) ?? null;
   if (selectedCaptions.size) {
     const visibleCaptions = new Set(project.captions.filter(({ start }) => start < total).map(({ id }) => id));
@@ -1292,8 +1293,12 @@ const levels = [];
 // The project as it is saved: with the open inside put back into it.
 const wholeProject = () => levels.reduceRight((inner, level) => inner === level.open ? level.project : withInside(level.project, level.id, inner), project);
 
+// The project as text, written once for each version of it: an edit asks several times whether it is saved.
+let written = {};
 function dirty() {
-  return JSON.stringify(wholeProject()) !== saved;
+  const whole = wholeProject();
+  if (written.whole !== whole) written = { whole, text: JSON.stringify(whole) };
+  return written.text !== saved;
 }
 
 function snapshot() {

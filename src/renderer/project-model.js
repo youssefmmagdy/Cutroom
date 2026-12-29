@@ -692,11 +692,15 @@ const soundGoesOn = (before, after) => {
 
 export function audioStems(all, assets) {
   const entries = all.filter(({ clip }) => !clip.off);
+  // Only what stops or starts at the same moment can go on. Looking there and not at every clip keeps long projects fast.
+  const moment = (time) => Math.round(time * 100);
+  const [starts, ends] = ['start', 'end'].map((edge) => Map.groupBy(entries, (entry) => moment(entry[edge])));
+  const around = (edges, time) => [-1, 0, 1].flatMap((by) => edges.get(moment(time) + by) ?? []);
   return entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && highestValue(clip, 'volume') > 0 &&
     trackVolume(track) > 0 && assets.get(clip.assetId)?.hasAudio).map((entry) => ({ ...entry.clip, start: entry.start, ...(trackVolume(entry.track) !== 1 && { loud: trackVolume(entry.track) }),
       trackId: entry.track.id,
       // Where a sound goes straight on in the next clip, nothing needs to be smoothed.
-      smooth: { in: !entries.some((other) => soundGoesOn(other, entry)), out: !entries.some((other) => soundGoesOn(entry, other)) } }));
+      smooth: { in: !around(ends, entry.start).some((other) => soundGoesOn(other, entry)), out: !around(starts, entry.end).some((other) => soundGoesOn(entry, other)) } }));
 }
 
 export function canvasSize(project, assets) {
