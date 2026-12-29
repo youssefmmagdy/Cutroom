@@ -1,4 +1,4 @@
-// Stickers, drawn marks, sounds and voices from their lists into a project and back: node scripts/look.cjs scripts/check-library.cjs
+// Stickers, drawn marks and sounds from their lists into a project and back: node scripts/look.cjs scripts/check-library.cjs
 // With shots=<folder> it also takes a picture of every group.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

@@ -30,7 +30,7 @@ import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys
 import { createKeyframePanel } from './keyframe-panel.js';
 import { clipPose, createMotionCards } from './motion-cards.js';
 import { createTitleEditor } from './title-editor.js';
-import { soundVariant, voiceEffects } from './voice-effects.js';
+import { soundVariant, voiceChoices } from './voice-effects.js';
 import { bandLimit, cleanTone, heightOf, lowerUnder, speechOnTimeline, toneBands, toneTools, volumeAt } from './sound-mix.js';
 import { createMixer } from './mixer.js';
 import { movedBlend } from './sound-blend.js';
@@ -955,7 +955,7 @@ function renderInspector() {
   $('level-row').hidden = $('mark-beats').hidden = $('cuts-to-beats').hidden = !asset?.hasAudio;
   $('level-sound').checked = Boolean(clip.level);
   $('level-sound').disabled = $('voice-settings').disabled = $('clean-voice').disabled;
-  voiceCards.render({ items: [['', 'Original'], ...Object.entries(voiceEffects).map(([id, [name]]) => [id, name])], group: 'voices', value: clip.voiceEffect ?? '' });
+  voiceCards.render({ items: [['', 'Original'], ...voiceChoices], group: 'voices', value: clip.voiceEffect ?? '' });
   $('tone-settings').parentElement.hidden = $('lower-row').hidden = !asset?.hasAudio;
   $('tone-settings').disabled = $('clean-voice').disabled;
   if (!$('tone-sliders').querySelector(':active')) paintTone(clip.tone ?? {});
