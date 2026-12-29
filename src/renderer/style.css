@@ -603,6 +603,8 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .timeline-scroll { height: 100%; overflow: auto; scroll-padding-top: var(--ruler-height); scrollbar-gutter: stable; overscroll-behavior-x: contain; }
 /* The ruler with its marks and the head of the playhead stay in view while the rows scroll. */
 .ruler-row { position: sticky; z-index: 7; top: 0; height: var(--ruler-height); }
+/* Only the background here reads it. Without this, a zoom step would restyle everything on the timeline. */
+@property --grid-px { syntax: '<length>'; inherits: false; initial-value: 100px; }
 .timeline-content { position: relative; isolation: isolate; min-height: calc(var(--ruler-height) + var(--video-height) + var(--audio-height)); background-image: repeating-linear-gradient(to right, #30372a 0 1px, transparent 1px var(--grid-px, 100px)); background-position-x: 12px; }
 /* The part of the timeline that can be exported alone. */
 .ruler-range { position: absolute; z-index: 2; top: 0; height: var(--ruler-height); border-inline: 2px solid #b59dff; background: #9a7dff47; pointer-events: none; }
@@ -652,7 +654,7 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .filmstrip { position: relative; flex: 1; min-height: 0; background-color: #283426; background-size: auto 100%; background-position: left center; background-repeat: repeat-x; opacity: .9; }
 .filmstrip.has-frames { overflow: hidden; }
 .filmstrip.has-frames::after { display: none; }
-.filmstrip canvas { display: block; width: 100%; height: 100%; }
+.filmstrip canvas { position: absolute; top: 0; height: 100%; }
 .filmstrip::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 76px, #162016 77px 78px); }
 .trim-handle { position: absolute; z-index: 2; top: 20px; bottom: 0; width: 10px; cursor: ew-resize; touch-action: none; display: grid; place-items: center; }
 .trim-handle::after { content: ''; width: 2px; height: 13px; border-radius: 3px; background: #202818; }
@@ -740,7 +742,8 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .audio-lane-empty { display: flex; align-items: center; position: absolute; inset: 5px 12px; padding-left: 10px; border: 1px dashed #344843; border-radius: 5px; color: #899e96; pointer-events: none; font-size: 11px; }
 .drag-over .audio-lane-empty { border-color: var(--lime); }
 .playhead, .drop-marker { position: absolute; z-index: 2; top: 0; bottom: 0; width: 1px; background: var(--lime); pointer-events: none; }
-.playhead { z-index: 7; box-shadow: 0 0 5px #d7ff8f36; }
+/* A layer of its own: it moves without painting the clips again. */
+.playhead { z-index: 7; left: 0; will-change: transform; box-shadow: 0 0 5px #d7ff8f36; }
 .playhead span { position: sticky; display: block; top: 0; width: 11px; margin-left: -5px; height: 13px; background: var(--lime); clip-path: polygon(0 0, 100% 0, 100% 64%, 50% 100%, 0 64%); }
 .drop-marker { z-index: 3; width: 3px; background: #eaffc0; }
 .selection-rectangle { position: absolute; z-index: 3; pointer-events: none; border: 1px solid #d5f8a5; background: #b6e77c27; }
