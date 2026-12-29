@@ -14,6 +14,8 @@ Each session has its own worktree and branch. One session merges everything, tes
 
 The person at this computer must not see or hear anything. Never touch the installed Cutroom, its folder `%APPDATA%\Cutroom`, other worktrees or the main folder. The `mcp__cutroom__*` tools act on the real app, so do not use them.
 
+Start Electron only through `scripts/look.cjs` and the tests, never directly: an error there opens a window on that person's screen. It has happened once.
+
 ## Keep merging easy
 
 - New code goes into new files. In files that everyone needs (`editor.js`, `index.html`, `style.css`, `index.cjs`, `preload.cjs`, `project-model.js`, `project-check.cjs`, `claude-edits.js`) make small additions next to related code. Do not move or reformat anything.
