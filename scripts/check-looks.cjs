@@ -6,7 +6,8 @@ module.exports = async ({ js, options: { type = 'effects', ids, part = '0,1', ac
   const answer = await js(`
     const { createPainter } = await import('./picture-painter.js');
     const { effectPresets, filterPresets } = await import('./preset-library.js');
-    const { backgrounds } = await import('./background-library.js').catch(() => ({ backgrounds: {} }));
+    const { backgrounds } = await import('./background-library.js');
+    const { moreEffects } = await import('./effect-library.js'); const { moreFilters } = await import('./filter-library.js'); const { movingEffects } = await import('./effect-painters.js');
     const type = ${JSON.stringify(type)};
     const table = { effects: effectPresets, filters: filterPresets, backgrounds }[type];
     const wanted = ${JSON.stringify(ids?.split(',') ?? null)} ?? Object.keys(table).filter((id) => id !== 'adjust');
@@ -43,10 +44,12 @@ module.exports = async ({ js, options: { type = 'effects', ids, part = '0,1', ac
     // The same for the points that differ most, three in a hundred, because snow or a small sign changes only a few.
     const clearly = (a, b) => { const most = []; for (let at = 0; at < a.length; at += 4) most.push(Math.max(Math.abs(a[at] - b[at]), Math.abs(a[at + 1] - b[at + 1]), Math.abs(a[at + 2] - b[at + 2]))); most.sort((one, other) => other - one); const count = Math.round(most.length * 0.03); return most.slice(0, count).reduce((sum, value) => sum + value, 0) / count; };
     draw(solid, stage, null); const plain = read(stage);
+    // The looks from before this library was filled stay as they are, so only pairs with a newer one count.
+    const isNew = (id) => type === 'backgrounds' ? id !== 'blur' : Object.hasOwn(type === 'filters' ? moreFilters : moreEffects, id);
     const results = {}; const shots = {}; const took = {}; let from = performance.now(); const passed = (name) => { took[name] = Math.round(performance.now() - from); from = performance.now(); };
     const moments = (id) => table[id].length ? [0.2, 0.45, 0.8].map((part) => part * table[id].length) : type === 'filters' ? [1] : [0.35, 1.3, 2.6];
     for (const id of mine) {
-      const result = results[id] = { group: table[id].group };
+      const result = results[id] = { group: table[id].group, fresh: isNew(id), ...(movingEffects.has(id) && { moves: true }) };
       try {
         shots[id] = moments(id).map((time) => { draw(solid, stage, id, { time }); return read(stage); });
         result.changes = Math.max(...shots[id].map((shot) => clearly(shot, plain)));
@@ -65,14 +68,14 @@ module.exports = async ({ js, options: { type = 'effects', ids, part = '0,1', ac
     const big = {};
     for (const size of [[1080, 1920], [2160, 3840]]) for (const id of mine) { draw(solid, stage, id, { size, time: moments(id)[1] ?? 1 }); const shot = read(stage); if (big[id]) results[id].sizes = apart(big[id], shot); else big[id] = shot; }
     passed('sizes');
-    // How long one picture takes, the shortest of a few turns.
+    // How long one picture takes, the shortest of a few turns. Color grids and still backgrounds are worked out once and kept.
     // Asking the canvas itself for its points would make the browser draw it without the graphics chip from then on.
     const point = (canvas) => { small.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1); small.getImageData(0, 0, 1, 1); };
-    for (let turn = 0; turn < 3; turn++) for (const id of mine) { if (type === 'filters') draw(solid, stage, id, { size: [1080, 1920] }); const start = performance.now(); draw(solid, stage, id, { size: [1080, 1920], time: 1 + turn * 0.033 }); point(stage); results[id].time = Math.min(results[id].time ?? 1e9, performance.now() - start); }
+    for (let turn = 0; turn < 3; turn++) for (const id of mine) { if (type !== 'effects') { draw(solid, stage, id, { size: [1080, 1920] }); point(stage); } const start = performance.now(); draw(solid, stage, id, { size: [1080, 1920], time: 1 + turn * 0.033 }); point(stage); results[id].time = Math.min(results[id].time ?? 1e9, performance.now() - start); }
     passed('speed');
     // The two most alike of each group.
     const close = [];
-    for (const [index, one] of mine.entries()) for (const other of mine.slice(index + 1)) if ((${JSON.stringify(across)} || results[one].group === results[other].group) && shots[one] && shots[other]) close.push([Math.max(...shots[one].map((shot, at) => clearly(shot, shots[other][at] ?? shots[other][0]))), one, other]);
+    for (const [index, one] of mine.entries()) for (const other of mine.slice(index + 1)) if ((${JSON.stringify(across)} || results[one].group === results[other].group) && (isNew(one) || isNew(other)) && shots[one] && shots[other]) close.push([Math.max(...shots[one].map((shot, at) => clearly(shot, shots[other][at] ?? shots[other][0]))), one, other]);
     close.sort((a, b) => a[0] - b[0]);
     return JSON.stringify({ took, results, close: close.slice(0, 25) });`);
   console.log(`LOOKS ${answer}`);

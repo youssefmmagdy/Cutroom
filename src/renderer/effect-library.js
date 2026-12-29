@@ -86,7 +86,7 @@ export const moreEffects = Object.fromEntries([
     frost: ['Frost', 'Ice grows in from the edges'],
     lightning: ['Thunderstorm', 'Dark sky and lightning', keeps, { best: 1.43 }],
     sandstorm: ['Sandstorm', 'Orange dust flies past', keeps],
-    rainbow: ['Rainbow', 'A bow across the sky']
+    rainbow: ['Rainbow in the sky', 'A bow across the sky']
   }),
   ...group('Nature', {
     autumn: ['Autumn leaves', 'Red and yellow leaves fall', keeps],
