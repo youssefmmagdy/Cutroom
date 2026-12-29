@@ -37,3 +37,16 @@ Start Electron only through `scripts/look.cjs` and the tests, never directly: an
 - **The manual:** the section about your feature in `README.md`.
 
 No downloads, no new packages and no online services without the user's yes.
+
+## Pieces to build on
+
+- **Timeline:** only what is near the view has an element. Ask the project (`trackEntries`, `selectedClips`), never `querySelectorAll('[data-clip]')`. A clip on the timeline is `.timeline-clip[data-clip="…"]`. If something new changes how a clip looks there, add it to `signOf` in `timeline.js`.
+- **Preview quality:** `paint({ …, part })` gets 1, 0.5 or 0.25. Sizes that follow the canvas need nothing, smallest sizes in points do. New looks go into the list of `scripts/check-quality.cjs`.
+- **Library cards:** `playWhile(card, play, rest)` in `card-play.js` for everything that moves, `createCardQueue()` for drawing only what is seen. If the usual moment of a new look shows little, name a better one in `card-moments.js`. `extra` and `shown` of `editing-library.js` let a file add its own part to a tab.
+- **Stickers:** a new kind in the tab adds its button to `.sticker-kinds` and listens there for "filtered" (`emoji-cards.js`).
+- **Captions:** draw what `drawnCaption(cue, look, show)` gives, never `cue.text`: a caption can carry two languages and lines of different sizes.
+- **Fonts:** `fontPicker.dress(select, none)` puts the font list in front of a `<select>`. `fontsIn(project)` finds every `font` in a project, so an export waits for fonts that still have to be loaded.
+- **Moving pictures:** the media have `moving`, and a clip plays them only with `moving: {}`. Whoever makes a clip from media has to set it.
+- **Optional parts:** every entry of `packs` needs `source` and `license`, and its maker a line in `notices` of `online-sources.js`. Single files come through `online-files.cjs`.
+- **Layouts and templates** are lists of data: `layout-library.js` and `template-library.js`. Their words are explained at the top.
+- **Without internet:** `scripts/stand-in.cjs` and `CUTROOM_ONLINE_URL` for the hidden app. With Mozilla's files in a folder, `CUTROOM_TRANSLATOR=<folder>` tests the real translator.

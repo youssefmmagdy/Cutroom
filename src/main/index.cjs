@@ -62,7 +62,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 // Every file of the window lies in one folder, so a new one needs no entry anywhere.
 const appFiles = new Set(['', 'fonts/'].flatMap((folder) => readdirSync(path.join(__dirname, '../renderer', folder)).map((name) => folder + name)));
-const projectVersion = 12;
+const projectVersion = 13;
 const maxProjectBytes = 32_000_000;
 const sampleFiles = { basalt: 'Basalt coast.mp4', surf: 'Atlantic surf.mp4', headland: 'Golden headland.mp4' };
 const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
