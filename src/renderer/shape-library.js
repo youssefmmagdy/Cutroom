@@ -1,5 +1,7 @@
 // Drawn stickers: marks, arrows, bubbles and plain shapes. Each one becomes a picture with a clear background,
 // so it can be moved, resized, turned, masked and animated like any other picture.
+import { drawingGroups, moreDrawings } from './shape-drawings.js';
+
 const pen = (width, path) => (color) => `<g fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${path}</g>`;
 const solid = (path) => (color) => `<g fill="${color}">${path}</g>`;
 const outlined = (path) => (color) => `<g fill="${color}" stroke="#17131f" stroke-width="14" stroke-linejoin="round">${path}</g>`;
@@ -37,12 +39,17 @@ const drawings = {
   heart: ['Heart', 560, 500, solid('<path d="M280 486C120 366 14 268 14 156 14 72 78 14 150 14c56 0 104 32 130 82 26-50 74-82 130-82 72 0 136 58 136 142 0 112-106 210-266 330Z"/>')],
   star: ['Star', 560, 540, solid('<path d="m280 12 82 172 188 24-138 130 36 188-168-92-168 92 36-188L10 208l188-24Z"/>')],
   frame: ['Rounded frame', 720, 720, (color) => `<rect x="16" y="16" width="688" height="688" rx="60" fill="none" stroke="${color}" stroke-width="28"/>`],
-  focus: ['Focus corners', 640, 640, pen(24, '<path d="M24 170V24h146M470 24h146v146M616 470v146H470M170 616H24V470"/>')]
+  focus: ['Focus corners', 640, 640, pen(24, '<path d="M24 170V24h146M470 24h146v146M616 470v146H470M170 616H24V470"/>')],
+  ...moreDrawings
 };
 const inks = { red: '#ff3b3f', yellow: '#ffd83d', white: '#ffffff', green: '#7be36b', blue: '#3f8cff', black: '#17131f' };
 
+// The drawing is made when it is needed: with every color there are hundreds.
 export const shapes = Object.fromEntries(Object.entries(drawings).flatMap(([id, [name, width, height, draw]]) =>
   Object.entries(inks).map(([ink, color]) => [`${id}-${ink}`, { name: `${name}, ${ink}`, width, height, ink,
-    svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${draw(color)}</svg>` }])));
+    get svg() { return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${draw(color)}</svg>`; } }])));
+// The marks by what they are, those of the first list too.
+const firstOnes = { arrows: ['arrow', 'curve', 'down'], lines: ['ring', 'underline', 'wave', 'sketchBox', 'focus', 'frame'], signs: ['tick', 'cross', 'shine', 'badge'], labels: ['bubble', 'thought', 'tape'], plain: ['disc', 'square', 'bar', 'triangle', 'heart', 'star'] };
+export const shapeGroups = Object.entries(drawingGroups).map(([id, name]) => ({ name, marks: [...firstOnes[id] ?? [], ...Object.keys(moreDrawings).filter((mark) => moreDrawings[mark][4] === name)] }));
 export const shapeNames = Object.fromEntries(Object.entries(drawings).map(([id, [name]]) => [id, name]));
 export const shapeInks = inks;

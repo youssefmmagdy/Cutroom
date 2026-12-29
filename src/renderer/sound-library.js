@@ -1,11 +1,14 @@
 // Sounds and music that ship with Cutroom. All of them are generated.
+import { moreSounds } from './more-sounds.js';
+
 const effect = (group) => (name, detail, level = 0.6) => ({ name, detail, level, group, file: 'flac' });
-const [move, hit, tension, screen, win, fun, machine, place] = ['moves', 'hits', 'tension', 'screen', 'wins', 'fun', 'machines', 'places'].map(effect);
+const [move, hit, tension, screen, win, fun, camera, game, alarm, water, place] = ['moves', 'hits', 'tension', 'screen', 'wins', 'fun', 'camera', 'games', 'alarms', 'water', 'places'].map(effect);
 // Music and melodies with instruments are not offered any more. They stay here so that older projects still play them.
 const old = (sound) => ({ ...sound, old: true });
 const music = (name, detail) => old({ name, detail, level: 0.15, group: 'music', file: 'm4a' });
 
-export const soundGroups = Object.freeze({ moves: 'Moves', hits: 'Hits', tension: 'Tension', screen: 'Phone', wins: 'Wins', fun: 'Fun', machines: 'Machines', places: 'Places' });
+export const soundGroups = Object.freeze({ moves: 'Moves', hits: 'Hits', tension: 'Tension', screen: 'Phone and buttons', wins: 'Wins', fun: 'Fun', things: 'Paper and things', doors: 'Doors and steps',
+  machines: 'Machines', camera: 'Camera and screen', games: 'Games', alarms: 'Clocks and alarms', water: 'Water and weather', places: 'Places' });
 
 export const sounds = Object.freeze({
   zoom: move('Soft zoom', 'For a push in'),
@@ -60,28 +63,29 @@ export const sounds = Object.freeze({
   rimshot: fun('Rimshot', 'For after a joke'),
   'record-scratch': fun('Record scratch', 'For wait, what?'),
   bubble: fun('Bubbles', 'For something light', 0.5),
-  tick: machine('Tick', 'For a count or a step'),
-  clock: machine('Clock', 'For time passing', 0.9),
-  countdown: machine('Countdown', 'Three, two, one, go', 0.25),
-  shutter: machine('Camera shutter', 'For a photo or a freeze', 0.8),
-  'focus-beep': machine('Camera focus', 'For a frame that locks', 0.3),
-  censor: machine('Beep', 'Over a word', 0.25),
-  glitch: machine('Glitch', 'For a broken picture', 0.25),
-  static: machine('Static', 'For a lost signal', 0.35),
-  'tape-stop': old(machine('Tape stop', 'For a sudden halt', 0.5)),
-  rewind: machine('Rewind', 'For going back', 0.4),
-  radar: machine('Radar', 'For a search', 0.4),
-  'power-up': machine('Power up', 'For a start', 0.35),
-  'power-down': machine('Power down', 'For an end', 0.35),
-  laser: machine('Laser', 'For a game', 0.4),
-  rain: place('Rain', 'For a street or a window', 0.3),
-  wind: place('Wind', 'For a hill or a night', 0.3),
-  waves: place('Waves', 'For a beach', 0.35),
-  fire: place('Fire', 'For a camp or a stove', 0.35),
-  thunder: place('Thunder', 'For a storm'),
+  tick: alarm('Tick', 'For a count or a step'),
+  clock: alarm('Clock', 'For time passing', 0.9),
+  countdown: alarm('Countdown', 'Three, two, one, go', 0.25),
+  shutter: camera('Camera shutter', 'For a photo or a freeze', 0.8),
+  'focus-beep': camera('Camera focus', 'For a frame that locks', 0.3),
+  censor: camera('Beep', 'Over a word', 0.25),
+  glitch: camera('Glitch', 'For a broken picture', 0.25),
+  static: camera('Static', 'For a lost signal', 0.35),
+  'tape-stop': old(camera('Tape stop', 'For a sudden halt', 0.5)),
+  rewind: camera('Rewind', 'For going back', 0.4),
+  radar: game('Radar', 'For a search', 0.4),
+  'power-up': game('Power up', 'For a start', 0.35),
+  'power-down': game('Power down', 'For an end', 0.35),
+  laser: game('Laser', 'For a game', 0.4),
+  rain: water('Rain', 'For a street or a window', 0.3),
+  wind: water('Wind', 'For a hill or a night', 0.3),
+  waves: water('Waves', 'For a beach', 0.35),
+  fire: water('Fire', 'For a camp or a stove', 0.35),
+  thunder: water('Thunder', 'For a storm'),
   crickets: place('Crickets', 'For a night or a silence', 0.25),
-  'water-drop': place('Water drop', 'For something small', 0.5),
+  'water-drop': water('Water drop', 'For something small', 0.5),
   vinyl: place('Old record', 'Crackle, for old pictures', 0.5),
+  ...moreSounds,
   'music-upbeat': music('Upbeat', '117 beats a minute'),
   'music-calm': music('Calm', '84 beats a minute'),
   'music-reflective': music('Reflective', '72 beats a minute')
@@ -98,7 +102,7 @@ const lengths = {
   waves: 12, fire: 10, thunder: 6, crickets: 8, 'water-drop': 1.1, vinyl: 10
 };
 // What the library offers, as pairs of an id and a sound.
-export const librarySounds = Object.entries(sounds).filter(([, sound]) => !sound.old).map(([id, sound]) => [id, { ...sound, length: lengths[id] }]);
+export const librarySounds = Object.entries(sounds).filter(([, sound]) => !sound.old).map(([id, sound]) => [id, { length: lengths[id], ...sound }]);
 export const soundFile = (id) => `${id}.${sounds[id].file}`;
 export const soundUrl = (id) => `cutroom://sounds/${id.startsWith('mine-') ? `mine/${id.slice(5)}` : soundFile(id)}`;
 // Library sounds start at a level that sits under a voice.

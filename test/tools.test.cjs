@@ -270,6 +270,8 @@ test('every library sound is there, can be heard and ends softly', async () => {
   assert.equal(new Set(names).size, names.length, 'no two sounds share a name');
   for (const [id, { group, level, length }] of librarySounds) {
     assert.ok(Object.hasOwn(soundGroups, group) && level > 0 && level <= 1, id);
+    // Those of the second set are read in one go in the next test.
+    if (sounds[id].file === 'ogg') continue;
     const { duration } = await media.inspect(path.join(folder, soundFile(id)), null, os.tmpdir());
     assert.ok(Math.abs(duration - length) < 0.11, `${id} says how long it is`);
   }
@@ -280,6 +282,28 @@ test('every library sound is there, can be heard and ends softly', async () => {
     assert.ok(peak > 16000 && peak < 16800, `${name} peaks at ${peak}`);
     assert.ok(Math.abs(stdout.readInt16LE(stdout.length - 2)) < 200, `${name} ends without a click`);
   }
+});
+
+test('the new sounds are small, as loud as their level says, end softly and differ from all others', async () => {
+  const { librarySounds, soundFile, sounds } = require('../src/renderer/sound-library.js');
+  const { apart, measureAll } = require('../scripts/measure-sounds.cjs');
+  const folder = path.join(__dirname, '../assets/sounds');
+  const added = new Set(require('../scripts/generate-sounds.cjs').moreEffects);
+  assert.ok(librarySounds.length >= 155, `${librarySounds.length} sounds`);
+  assert.deepEqual([...added].sort(), Object.keys(sounds).filter((id) => sounds[id].file === 'ogg').sort());
+  let size = 0;
+  for (const id of added) size += (await fs.stat(path.join(folder, soundFile(id)))).size;
+  assert.ok(size < 3e6, `${size} bytes`);
+  const all = measureAll(folder, Object.keys(sounds).filter((id) => sounds[id].group !== 'music').map(soundFile));
+  all.forEach(([id, one], index) => {
+    for (const [other, two] of all.slice(index + 1)) if (added.has(id) || added.has(other)) assert.ok(apart(one, two) > 0.1, `${id} sounds like ${other}`);
+    if (!added.has(id)) return;
+    assert.ok(one.peak > 0.46 && one.peak < 0.54, `${id} peaks at ${one.peak}`);
+    assert.ok(Math.abs(one.seconds - sounds[id].length) < 0.11, `${id} says how long it is`);
+    assert.ok(one.last < 0.02, `${id} ends without a click`);
+    const heard = one.loud + 20 * Math.log10(sounds[id].level);
+    assert.ok(heard > -31 && heard < -18, `${id} is ${heard.toFixed(1)} dB loud`);
+  });
 });
 
 test('your sounds are kept once, under their own name, and stay after removing', async (t) => {

@@ -4,6 +4,7 @@ import { animatedEmoji, emojiCredit, emojiGroups, emojiText, skinTones, withTone
 
 const rest = 300;
 const rows = 24;
+const kindName = 'Animated emoji';
 const make = (tag, className, text) => { const element = document.createElement(tag); if (className) element.className = className; if (text !== undefined) element.textContent = text; return element; };
 const read = (key) => { try { const list = JSON.parse(localStorage.getItem(key)); return Array.isArray(list) ? list.filter((code) => animatedEmoji.has(code)) : []; } catch { return []; } };
 const write = (key, list) => localStorage.setItem(key, JSON.stringify(list));
@@ -28,6 +29,8 @@ export function createEmojiCards({ bridge, add, drag, flash, message }) {
   if (!Object.hasOwn(skinTones, tone)) tone = '';
   let whole = false;
   let wanted = '';
+  // Which kind of sticker is open in the tab.
+  let kind = 'All';
   const favorites = new Set(read('emoji-favorites'));
   let recent = read('emoji-recent');
   let grid;
@@ -116,6 +119,7 @@ export function createEmojiCards({ bridge, add, drag, flash, message }) {
       const terms = wanted.split(/\s+/);
       return all.filter(({ words, code }) => terms.every((term) => words.includes(term)) || emojiText(code).includes(wanted)).map((item) => item.tones ? withTone(item.code, tone) : item.code);
     }
+    if (kind === 'Favorites') return [...favorites];
     if (chosen === 'Recent') return recent;
     if (chosen === 'Favorites') return [...favorites];
     return emojiGroups.find(({ name }) => name === chosen).items.map((item) => item.tones ? withTone(item.code, tone) : item.code);
@@ -123,14 +127,16 @@ export function createEmojiCards({ bridge, add, drag, flash, message }) {
 
   function paint() {
     const list = codes();
+    const open = wanted || kind === 'Favorites' ? list.length > 0 : ['All', kindName].includes(kind);
+    part.hidden = !open;
+    if (!open) { grid.replaceChildren(); return false; }
     const shown = whole ? list : list.slice(0, rows);
     grid.replaceChildren(...shown.map(card));
     more.hidden = shown.length === list.length;
     more.textContent = `Show all ${list.length}`;
-    bar.hidden = Boolean(wanted);
+    bar.hidden = Boolean(wanted) || kind === 'Favorites';
     tones.hidden = !list.some((code) => plainCode.get(code)?.tones);
-    part.hidden = Boolean(wanted) && !list.length;
-    return list.length;
+    return true;
   }
 
   function paintBar() {
@@ -145,7 +151,7 @@ export function createEmojiCards({ bridge, add, drag, flash, message }) {
     }));
   }
 
-  // Puts the group into the Stickers tab, under its search field.
+  // Puts the group into the Stickers tab, as a kind of its own.
   function show(tools) {
     part = make('section', 'emoji-part');
     part.id = 'animated-emoji';
@@ -182,21 +188,20 @@ export function createEmojiCards({ bridge, add, drag, flash, message }) {
     copy.addEventListener('click', async () => { try { await navigator.clipboard.writeText(emojiCredit); flash('Copied. Paste the line into the description of your video.'); } catch { flash('The line could not be copied.', true); } });
     credit.append(copy);
     part.append(heading, bar, tones, grid, more, status, credit);
-    const jumps = tools.querySelector('.sticker-jumps');
-    const nothing = jumps.nextElementSibling;
+    const nothing = tools.querySelector('.sticker-jumps').nextElementSibling;
     nothing.after(part);
-    const jump = make('button', '', '🤩');
-    jump.type = 'button';
-    jump.title = 'Animated emoji';
-    jump.setAttribute('aria-label', jump.title);
-    jump.addEventListener('click', () => part.scrollIntoView({ block: 'start' }));
-    jumps.prepend(jump);
-    const search = tools.querySelector('.sticker-search');
+    const kinds = tools.querySelector('.sticker-kinds');
+    const mine = make('button', '', kindName);
+    mine.type = 'button';
+    mine.setAttribute('aria-pressed', 'false');
+    kinds.children[1].after(mine);
     wanted = '';
+    kind = 'All';
     whole = false;
     chosen = favorites.size ? 'Favorites' : 'Faces';
-    search.addEventListener('input', () => {
-      wanted = search.value.trim().toLowerCase();
+    kinds.addEventListener('filtered', ({ detail }) => {
+      wanted = detail.wanted;
+      kind = detail.chosen;
       whole = false;
       if (paint()) nothing.hidden = true;
     });

@@ -67,6 +67,26 @@ test('the AI finds looks by words, and its guide stays short', () => {
   assert.throws(() => layer('deepSea'), (error) => /deepBlue/.test(error.message) && error.message.length < 300);
 });
 
+test('the AI finds stickers, marks, sounds and voices by words and puts them in', () => {
+  const first = (kind, words) => Object.keys(findLooks({ kind, words }).looks[kind] ?? {}).slice(0, 4);
+  assert.ok(first('stickers', 'fire').includes('moving-🔥'));
+  assert.ok(first('stickers', 'countdown').includes('moving-count-three'));
+  assert.ok(first('drawn_stickers', 'price tag').includes('priceTag'));
+  assert.ok(first('sounds', 'door creak').includes('door-creak'));
+  assert.deepEqual([first('voice_effects', 'church')[0], first('voice_effects', 'octave')[0]], ['church', 'below']);
+  assert.match(findLooks({ kind: 'stickers', words: 'ramadan' }).looks.stickers['moving-🏮'], /Ramadan and Eid/);
+  // The text that the AI reads every time had 22,945 letters of lists in version 1.33.0.
+  assert.ok(JSON.stringify(catalog(), null, 1).length < 22945 + 1000);
+  const added = (edit) => applyEdits(project(), new Map(), [{ do: 'add_text', start: 1, ...edit }]).project.tracks.flatMap(({ clips }) => clips)[0];
+  const count = added({ sticker: 'moving-count-five', look: { x: 20 } });
+  assert.deepEqual([count.text, count.out, count.count.from, count.appearance.layout.x, count.appearance.loop.kind], ['0', 5, 5, 20, 'beatZoom']);
+  const fire = added({ sticker: 'moving-🔥', end: 2 });
+  assert.deepEqual([fire.text, fire.out], ['🔥', 1]);
+  assert.ok(fire.appearance.loop && !fire.count);
+  assert.throws(() => added({ sticker: 'moving-fires' }), /find_looks with kind "stickers"/);
+  assert.throws(() => applyEdits(project(), new Map(), [{ do: 'add_sound', sound: 'creaky-door', start: 0 }]), (error) => /door-creak/.test(error.message) && error.message.length < 300);
+});
+
 // Runs the hidden app twice at the same time, each with its share of the groups.
 async function measured(...jobs) {
   const env = { ...process.env };

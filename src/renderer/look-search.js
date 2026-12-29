@@ -4,7 +4,11 @@ import { captionLooks } from './caption-looks.js';
 import { captionAnimations, captionExits, captionLoops, captionStyles } from './caption-styles.js';
 import { moves } from './moves.js';
 import { clipLoops, clipMotions, effectPresets, filterPresets, transitionKinds } from './preset-library.js';
+import { shapeGroups, shapeNames } from './shape-library.js';
+import { librarySounds, soundGroups } from './sound-library.js';
+import { stickerGroups } from './sticker-library.js';
 import { textTemplates, videoTemplates } from './templates.js';
+import { voiceChoices } from './voice-effects.js';
 
 const quoted = (texts) => texts?.length ? `. Texts: ${texts.map((words) => `"${words.replaceAll('\n', ' / ')}"`).join(', ')}` : '';
 const plain = (table) => Object.fromEntries(Object.entries(table).map(([id, value]) => [id, { name: Array.isArray(value) ? value[0] : value.label ?? value.name ?? value }]));
@@ -14,7 +18,11 @@ const lists = {
   clip_animations: plain(clipMotions), clip_repeats: plain(clipLoops),
   text_styles: plain(captionStyles), text_animations: plain(captionAnimations), text_exits: plain(captionExits), text_repeats: plain(captionLoops), caption_looks: captionLooks,
   text_templates: withTexts(textTemplates, ({ parts }) => parts.filter(({ text }) => text).map(({ text }) => text)),
-  moves: withTexts(moves, ({ texts }) => texts), video_templates: videoTemplates
+  moves: withTexts(moves, ({ texts }) => texts), video_templates: videoTemplates,
+  stickers: Object.fromEntries(stickerGroups.filter(({ kind }) => kind === 'Moving' || kind === 'Words').flatMap(({ name: group, items }) => items.map(({ id, name, text }) => [id, { name, group, detail: text }]))),
+  drawn_stickers: Object.fromEntries(shapeGroups.flatMap(({ name: group, marks }) => marks.map((mark) => [mark, { name: shapeNames[mark], group, more: `, asset shape-${mark}-red or another color` }]))),
+  sounds: Object.fromEntries(librarySounds.map(([id, { name, detail, group, level }]) => [id, { name, detail, group: soundGroups[group], more: ` (starts at volume ${level})` }])),
+  voice_effects: Object.fromEntries(voiceChoices.map(([id, name, group]) => [id, { name, group }]))
 };
 export const lookKinds = Object.freeze(Object.keys(lists));
 const wordsOf = (value) => String(value ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -55,6 +63,13 @@ export function shortList(kind) {
   const groups = {};
   for (const [id, { group = 'All' }] of items) (groups[group] ??= []).push(id);
   return { [`${items.length} in groups; find_looks shows them`]: Object.fromEntries(Object.entries(groups).map(([name, ids]) => [name, ids.length > 3 ? `${ids.slice(0, 3).join(', ')} … ${ids.length}` : ids.join(', ')])) };
+}
+
+// Only the ids by group, where an id says enough.
+export function idList(kind) {
+  const groups = {};
+  for (const [id, { group = 'All' }] of Object.entries(lists[kind])) (groups[group] ??= []).push(id);
+  return Object.fromEntries(Object.entries(groups).map(([name, ids]) => [name, ids.join(', ')]));
 }
 
 // The words for a wrong id: the closest ones and where to look, not a list of hundreds.

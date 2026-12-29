@@ -16,8 +16,8 @@ import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, st
 import { logs } from './camera-logs.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { hueCurves, pickChanges, pickFrom, pickLimit, skinPick } from './color-tools.js';
-import { shapeInks, shapeNames } from './shape-library.js';
-import { librarySounds, sounds, startingVolume } from './sound-library.js';
+import { shapeInks } from './shape-library.js';
+import { sounds, startingVolume } from './sound-library.js';
 import { groupItems, splitTogether, ungroupItems } from './arrange.js';
 import { voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, lowerUnder, toneBands, toneTools } from './sound-mix.js';
@@ -39,7 +39,8 @@ import { cleanBalance, sideKinds } from './sound-sides.js';
 import { cleanLoudness, goalOf, loudnessGoals, peakLimits } from './loudness-goals.js';
 import { roomPlaces, withRoom } from './room-tone.js';
 import { musicWish, noFit, withMusic } from './music-fit.js';
-import { shortList, unknownLook } from './look-search.js';
+import { idList, shortList, unknownLook } from './look-search.js';
+import { stickers } from './sticker-library.js';
 
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
@@ -53,9 +54,9 @@ export const catalog = () => ({
   caption_rhythms: Object.fromEntries(Object.entries(rhythms).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   word_highlights: wordMarks,
   text_styles: shortList('text_styles'),
-  text_animations: Object.keys(captionAnimations), text_exits: Object.keys(captionExits), text_repeats: Object.keys(captionLoops), text_bubbles: Object.keys(textBubbles), voice_effects: Object.fromEntries(Object.entries(voiceEffects).map(([id, [name]]) => [id, name])),
+  text_animations: Object.keys(captionAnimations), text_exits: Object.keys(captionExits), text_repeats: Object.keys(captionLoops), text_bubbles: Object.keys(textBubbles), voice_effects: idList('voice_effects'),
   drawn_shapes: shapeCatalog(),
-  drawn_stickers: { asset: 'shape-<name>-<color>', names: shapeNames, colors: Object.keys(shapeInks) },
+  drawn_stickers: { asset: 'shape-<name>-<color>', names: idList('drawn_stickers'), colors: Object.keys(shapeInks) },
   mask_shapes: Object.keys(maskShapes), blend_modes: ['normal', ...Object.keys(blendModes).slice(1)], clip_animations: Object.keys(clipMotions), clip_repeats: Object.keys(clipLoops), speed_curves: Object.keys(speedCurves).filter((key) => key !== 'custom'), fonts: captionFonts, anchors: Object.keys(anchors), title_presets: Object.keys(titlePresets),
   filters: shortList('filters'),
   effects: shortList('effects'), backgrounds: shortList('backgrounds'),
@@ -65,7 +66,8 @@ export const catalog = () => ({
   moves: shortList('moves'),
   video_templates: shortList('video_templates'),
   mask_effects: Object.keys(maskEffects),
-  sounds: Object.fromEntries(librarySounds.map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
+  stickers: shortList('stickers'),
+  sounds: idList('sounds')
 });
 
 function fail(message) { throw new Error(message); }
@@ -244,7 +246,7 @@ const clipFields = ['volume', 'tone', 'balance', 'sides', 'muted', 'speed', 'spe
 const editFields = {
   caption_speech: ['from', 'to', 'rhythm'],
   add_captions: ['captions'],
-  add_text: ['text', 'shape', 'start', 'end', 'line2_at', 'count', 'preset', 'look', 'animate', 'track'],
+  add_text: ['text', 'sticker', 'shape', 'start', 'end', 'line2_at', 'count', 'preset', 'look', 'animate', 'track'],
   add_text_template: ['template', 'start', 'end', 'texts'],
   add_video_template: ['template', 'assets'],
   add_move: ['move', 'start', 'texts'],
@@ -460,7 +462,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       next.voice = edit.clean_voice ? true : undefined;
     }
     if (edit.voice_effect !== undefined) {
-      if (edit.voice_effect !== null && !Object.hasOwn(voiceEffects, edit.voice_effect)) fail(`Unknown voice_effect "${edit.voice_effect}". Use ${Object.keys(voiceEffects).join(', ')}, or null.`);
+      if (edit.voice_effect !== null && !Object.hasOwn(voiceEffects, edit.voice_effect)) fail(`Unknown voice_effect "${edit.voice_effect}". ${unknownLook('voice_effects', edit.voice_effect)} null removes it.`);
       if (edit.voice_effect && !asset?.hasAudio) fail('voice_effect needs a clip with sound.');
       next.voiceEffect = edit.voice_effect ?? undefined;
     }
@@ -604,12 +606,14 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       return added.map((cue) => cue.id);
     },
     add_text(edit) {
-      const { start, length } = span(edit, 3);
+      const sticker = edit.sticker === undefined ? null : Object.hasOwn(stickers, edit.sticker) && stickers[edit.sticker].look ? stickers[edit.sticker] : fail(`Unknown sticker "${edit.sticker}". ${unknownLook('stickers', edit.sticker)}`);
+      if (sticker) edit = { ...edit, text: edit.text ?? sticker.text };
+      const { start, length } = span(edit, sticker?.length ?? 3);
       if (edit.preset !== undefined && !Object.hasOwn(titlePresets, edit.preset)) fail(`Unknown preset "${edit.preset}". Use ${Object.keys(titlePresets).join(', ')}.`);
       if (edit.shape !== undefined) return addShape(edit, start, length);
-      const base = normalizeCaptionAppearance(titlePresets[edit.preset ?? 'reel'].appearance);
+      const base = normalizeCaptionAppearance(sticker ? { animation: 'none', ...sticker.look, layout: { scale: sticker.scale, x: 50, y: 46, alignment: 5 } } : titlePresets[edit.preset ?? 'reel'].appearance);
       const clip = { id: id(), start, in: 0, out: length, text: text(edit.text), preset: edit.preset ?? 'reel', by: 'claude',
-        ...line2(edit.line2_at, start, start + length, edit.text), ...readCount(edit.count, text(edit.text), length), appearance: readLook(edit.look, base) };
+        ...line2(edit.line2_at, start, start + length, edit.text), ...(sticker?.count && edit.count === undefined ? { count: sticker.count } : readCount(edit.count, text(edit.text), length)), appearance: readLook(edit.look, base) };
       placeOnTrack('title', animate(clip, edit.animate, start), edit.track);
       return [clip.id];
     },
@@ -655,7 +659,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
     add_effect(edit) { return addLayer('effect', edit); },
     add_sound(edit) {
       if (Object.hasOwn(sounds, edit.sound ?? '') && sounds[edit.sound].old) fail(`"${edit.sound}" is music with instruments, which Cutroom does not offer any more. Use another effect, or one of your_sounds marked halal.`);
-      const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". Use a library sound (${librarySounds.map(([id]) => id).join(', ')}) or an asset id with sound.`);
+      const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". ${unknownLook('sounds', edit.sound)} An asset id with sound works too.`);
       if (!asset.hasAudio) fail(`${asset.name} has no sound.`);
       const from = number(edit.source_in ?? 0, 'source_in', 0, asset.duration);
       const { start, length } = span(edit, asset.duration - from);
