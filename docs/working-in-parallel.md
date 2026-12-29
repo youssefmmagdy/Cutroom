@@ -14,6 +14,8 @@ Each session has its own worktree and branch. One session merges everything, tes
 
 The person at this computer must not see or hear anything. Never touch the installed Cutroom, its folder `%APPDATA%\Cutroom`, other worktrees or the main folder. The `mcp__cutroom__*` tools act on the real app, so do not use them.
 
+Start Electron only through `scripts/look.cjs` and the tests, never directly: an error there opens a window on that person's screen. It has happened once.
+
 ## Keep merging easy
 
 - New code goes into new files. In files that everyone needs (`editor.js`, `index.html`, `style.css`, `index.cjs`, `preload.cjs`, `project-model.js`, `project-check.cjs`, `claude-edits.js`) make small additions next to related code. Do not move or reformat anything.
@@ -28,6 +30,8 @@ The person at this computer must not see or hear anything. Never touch the insta
 - **Preview and export agree.** The picture has one painter for both (`picture-painter.js`). Sound is played with Web Audio and exported with FFmpeg, so compare the two in a test.
 - **Every edit is one step of undo** and goes through `commit()` in `editor.js`.
 - **The AI can use it too:** the edit in `claude-edits.js`, its description in `claude-guide.cjs`, a new tool in `claude-protocol.cjs`. The AI never cuts footage by itself.
+- **The app stays small.** It will be published, and the installer has to shrink (196 MB in 1.32.0). Draw with code. No new pictures, videos, sounds, fonts or programs inside the app. Anything big becomes an optional download in the app (`packs` in `src/main/extras.cjs`), and only after the user's yes.
+- **Looks for the graphics chip** (warps, page turns, liquid, paint) use `shade()` in `src/renderer/picture-shader.js`: one piece of GLSL each, the same in the preview, the cards and the export.
 - **It stays fast.** Nothing heavy runs on every frame or on every edit.
 - **A test** that measures a result, not only that something was called.
 - **The manual:** the section about your feature in `README.md`.

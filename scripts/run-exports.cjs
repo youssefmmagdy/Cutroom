@@ -21,13 +21,11 @@ app.whenReady().then(async () => {
   });
   const { jobs, answers } = JSON.parse(process.env.CUTROOM_TEST);
   for (const { still, inside, preview, assets, ...job } of JSON.parse(fs.readFileSync(jobs, 'utf8'))) {
-    const began = Date.now();
     const common = { assets: new Map(assets), advance() {} };
     // The inside of a compound clip chooses its own kind of file.
     if (inside) fs.copyFileSync(await drawPart({ ...common, name: 'Part', project: inside, fps: job.fps, folder: path.dirname(job.destination) }), job.destination);
     else if (preview) await drawPreview(job);
     else await (still ? renderStill : renderMovie)({ ...job, ...common });
-    if (process.env.CUTROOM_TIMES) fs.appendFileSync(process.env.CUTROOM_TIMES, `${preview ? 'preview' : still ? 'still' : 'movie'} ${Date.now() - began}\n`);
   }
   await closePages();
   fs.writeFileSync(answers, 'done');
