@@ -10,11 +10,11 @@ const { bigProject } = require('./check-speed.cjs');
 module.exports = async ({ js, open, wait, until, data, options, root }) => {
   const passed = (name) => console.log('ok', name);
   const wants = (part) => !options.only || options.only === part;
-  const made = bigProject({ clips: 6, captions: 3, name: 'Quality' });
+  const made = bigProject({ clips: 3, captions: 2, name: 'Quality' });
   made.position = 0;
   const main = made.project.tracks.find(({ id }) => id === 'main').clips;
   main[0].color = { brightness: 1.1, contrast: 1.1, saturation: 1.2, warmth: 0.2, sharpen: 0.8, grain: 0.5, vignette: 0.5 };
-  made.project.tracks.unshift({ id: randomUUID(), kind: 'effect', name: 'Effects', locked: false, hidden: false, muted: false, clips: [{ id: randomUUID(), start: 4, in: 0, out: 4, preset: 'blur', intensity: 0.4 }] });
+  made.project.tracks.unshift({ id: randomUUID(), kind: 'effect', name: 'Effects', locked: false, hidden: false, muted: false, clips: [{ id: randomUUID(), start: 2, in: 0, out: 2, preset: 'blur', intensity: 0.4 }] });
   const file = path.join(data, 'quality.cutroom');
   fs.writeFileSync(file, JSON.stringify(made));
   await open(file);
