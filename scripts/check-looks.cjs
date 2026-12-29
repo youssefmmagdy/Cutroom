@@ -1,7 +1,8 @@
 // Measures every effect, filter and background in the hidden app, all in one run, and prints the numbers as one line of JSON.
-// node scripts/look.cjs scripts/check-looks.cjs [type=effects|filters|backgrounds] [ids=a,b] [part=0,2]
+// node scripts/look.cjs scripts/check-looks.cjs [type=effects|filters|backgrounds] [ids=a,b] [part=0,2] [across=1]
+// across=1 compares each item with all others instead of with its group.
 // part=0,2 takes the first half of the groups, so that two runs can share the work.
-module.exports = async ({ js, options: { type = 'effects', ids, part = '0,1' } }) => {
+module.exports = async ({ js, options: { type = 'effects', ids, part = '0,1', across = '' } }) => {
   const answer = await js(`
     const { createPainter } = await import('./picture-painter.js');
     const { effectPresets, filterPresets } = await import('./preset-library.js');
@@ -67,11 +68,11 @@ module.exports = async ({ js, options: { type = 'effects', ids, part = '0,1' } }
     // How long one picture takes, the shortest of a few turns.
     // Asking the canvas itself for its points would make the browser draw it without the graphics chip from then on.
     const point = (canvas) => { small.drawImage(canvas, 0, 0, 1, 1, 0, 0, 1, 1); small.getImageData(0, 0, 1, 1); };
-    for (let turn = 0; turn < 3; turn++) for (const id of mine) { const start = performance.now(); draw(solid, stage, id, { size: [1080, 1920], time: 1 + turn * 0.033 }); point(stage); results[id].time = Math.min(results[id].time ?? 1e9, performance.now() - start); }
+    for (let turn = 0; turn < 3; turn++) for (const id of mine) { if (type === 'filters') draw(solid, stage, id, { size: [1080, 1920] }); const start = performance.now(); draw(solid, stage, id, { size: [1080, 1920], time: 1 + turn * 0.033 }); point(stage); results[id].time = Math.min(results[id].time ?? 1e9, performance.now() - start); }
     passed('speed');
     // The two most alike of each group.
     const close = [];
-    for (const [index, one] of mine.entries()) for (const other of mine.slice(index + 1)) if (results[one].group === results[other].group && shots[one] && shots[other]) close.push([Math.max(...shots[one].map((shot, at) => clearly(shot, shots[other][at] ?? shots[other][0]))), one, other]);
+    for (const [index, one] of mine.entries()) for (const other of mine.slice(index + 1)) if ((${JSON.stringify(across)} || results[one].group === results[other].group) && shots[one] && shots[other]) close.push([Math.max(...shots[one].map((shot, at) => clearly(shot, shots[other][at] ?? shots[other][0]))), one, other]);
     close.sort((a, b) => a[0] - b[0]);
     return JSON.stringify({ took, results, close: close.slice(0, 25) });`);
   console.log(`LOOKS ${answer}`);

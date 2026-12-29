@@ -434,8 +434,9 @@ function plainLook({ track, start, end }, clip, time) {
   if (track.kind === 'filter') {
     // An adjustment layer brings its own color, the others a ready-made one.
     const own = clip.preset === 'adjust';
-    const color = scaledColor((own ? clip.color : filterPresets[clip.preset]?.color) ?? {}, intensity);
-    const look = { ...(!isNeutral(color) && { color }), ...(own && clip.grade && intensity && { grade: clip.grade, amount: intensity }) };
+    const { color: colors, grade } = (own ? clip : filterPresets[clip.preset]) ?? {};
+    const color = scaledColor(colors ?? {}, intensity);
+    const look = { ...(!isNeutral(color) && { color }), ...(grade && intensity && { grade, amount: intensity }) };
     return look.color || look.grade ? look : null;
   }
   const zoom = layerZoom(clip);
