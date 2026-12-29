@@ -1,6 +1,7 @@
 import { cameraOf } from './cameras.js';
+import { createArt, framesHeight } from './timeline-art.js';
 import { icon } from './icons.js';
-import { easeAt, highestValue, keyTimes, sameMoment, valueNow } from './keyframes.js';
+import { easeAt, highestValue, keyTimes, sameMoment } from './keyframes.js';
 import { heightOf, volumeAt } from './sound-mix.js';
 import { captionRows, clipFades, clipLength, clipSpeed, clipStep, elapsedAt, frameEdge, isFrozen, isLayerKind, layerPresets, mainTrackId, onFrame, retimeCaption, roomFor, sourceAfter, sourceLimit, speedAt, trackEntries, trimRoom } from './project-model.js';
 
@@ -56,35 +57,26 @@ function node(tag, classes) {
   return element;
 }
 
-// The loudest moment of a source, once for each list of peaks.
-const loudest = new WeakMap();
-// Draws the part of a wave between `from` and `to`, in pixels of the clip. There are a hundred values for each second.
-function drawWave({ canvas, peaks, clip, asset, width, selected, independent }, from, to) {
-  const pixels = Math.round((to - from) * devicePixelRatio);
-  canvas.style.left = `${from}px`;
-  canvas.style.width = `${to - from}px`;
-  if (!peaks.length || width < 2 || pixels < 1) return;
-  if (!loudest.has(peaks)) loudest.set(peaks, peaks.reduce((max, value) => Math.max(max, value), 8));
-  canvas.width = pixels;
-  canvas.height = Math.round((independent ? 28 : 19) * devicePixelRatio);
-  const ctx = canvas.getContext('2d');
-  const { height } = canvas;
-  const step = Math.max(1, Math.round(2 * devicePixelRatio));
-  const length = clipLength(clip);
-  const perSecond = peaks.length / asset.duration;
-  const place = (x) => sourceAfter(clip, Math.min(length, (from + x / devicePixelRatio) / width * length));
-  ctx.fillStyle = independent ? '#7bc5d1' : selected ? '#a9c784' : '#819e71';
-  // Bars start at steps of the clip, so they stay where they are while the timeline scrolls.
-  for (let x = -(Math.round(from * devicePixelRatio) % step), time = place(x); x < pixels; x += step) {
-    const next = place(x + step);
-    let value = 0;
-    const last = Math.min(peaks.length - 1, Math.max(Math.floor(time * perSecond), Math.ceil(next * perSecond) - 1));
-    for (let index = Math.max(0, Math.floor(time * perSecond)); index <= last; index++) value = Math.max(value, peaks[index]);
-    const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.96, value / loudest.get(peaks) * height * 0.8 * Math.sqrt(valueNow(clip, 'volume', time))));
-    ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - Math.max(1, Math.round(devicePixelRatio / 2))), amplitude);
-    time = next;
+// The icon of a name, copied from one that was read before.
+const glyphs = new Map();
+function glyph(name) {
+  if (!glyphs.has(name)) {
+    const holder = node('i', 'dynamic-icon');
+    holder.innerHTML = icon(name);
+    glyphs.set(name, holder);
   }
+  return glyphs.get(name).cloneNode(true);
 }
+
+// Brings the children of an element in line with a list. What is there already keeps its place, and with it the focus.
+function settle(parent, wanted) {
+  const stay = new Set(wanted);
+  for (const child of [...parent.children]) if (!stay.has(child)) child.remove();
+  let next = parent.firstChild;
+  for (const element of wanted) if (element === next) next = next.nextSibling; else parent.insertBefore(element, next);
+}
+const same = (one, other) => one !== undefined && one.length === other.length && one.every((value, index) => Object.is(value, other[index]));
+const noPeaks = [];
 
 // The line for the volume over a clip, with a point for each keyframe. `points` are [seconds of the clip, volume, ease].
 const linePad = 5;
@@ -110,29 +102,6 @@ function speedLine(clip, width, height) {
   const steps = Math.min(300, Math.max(12, Math.round(width / 4)));
   const points = Array.from({ length: steps + 1 }, (_, step) => `${(step / steps * width).toFixed(1)} ${up(speedAt(clip, sourceAfter(clip, step / steps * length)))}`);
   return `<path class="normal" d="M0 ${up(1)}H${width.toFixed(1)}"/><path class="speed" d="M${points.join('L')}"/>`;
-}
-
-// How high the frames of a clip are: its sound lies in a band under them.
-const framesHeight = (clip, asset) => asset?.hasAudio && !isFrozen(clip) ? 44 : 64;
-
-// Fills a clip with small frames from the part of the source it shows.
-function drawFilmstrip(canvas, { image, count }, clip, asset, width) {
-  const pixels = Math.min(3200, Math.round(width * devicePixelRatio));
-  const tall = framesHeight(clip, asset);
-  const height = Math.round(tall * devicePixelRatio);
-  if (pixels < 1 || !image.naturalWidth) return;
-  canvas.width = pixels;
-  canvas.height = height;
-  const context = canvas.getContext('2d');
-  const frame = image.naturalWidth / count;
-  const across = pixels / width;
-  const length = clipLength(clip);
-  const tile = tall * frame / image.naturalHeight * across;
-  for (let x = 0; x < pixels; x += tile) {
-    const time = clip.freeze ?? sourceAfter(clip, (x + tile / 2) / pixels * length);
-    const index = Math.min(count - 1, Math.max(0, Math.floor(time / asset.duration * count)));
-    context.drawImage(image, index * frame, 0, frame, image.naturalHeight, x, 0, tile, height);
-  }
 }
 
 const captionRow = 29;
@@ -167,21 +136,47 @@ export function createTimeline(callbacks) {
   let wheelFrame;
   let wheelZoom = 0;
   let selectionFrame = 0;
-  let waves = [];
   let lastPress;
+  // What is in view. Asking the page for it would make it lay out everything again, in every picture while playing.
+  const view = { left: 0, width: 0, origin: 0 };
+  // Only what lies between these two places of the timeline is in the page: what is in view, and a margin on both sides.
+  let span = [0, 0];
+  let rows = [];
+  let blocks = new Map();
+  let cuts = new Map();
+  let cues = [];
+  let cueBlocks = new Map();
+  let lifted;
+  let landing;
+  let headerSign;
+  let marksSign;
+  let artFrame = 0;
+  // Until this moment pictures that only have to be sharper wait: a zoom goes on, and the ones from before are stretched.
+  let calmAt = 0;
+  let calmTimer;
+  const art = createArt();
 
   const xAt = (time) => origin + time * pixels;
   const timeAt = (clientX) => (clientX - content.getBoundingClientRect().left - origin) / pixels;
   const dropIndex = (time) => (held?.entries ?? entries).filter((entry) => time >= (entry.start + entry.end) / 2).length;
-  const viewportWidth = () => scroller.clientWidth - $('tracks').offsetWidth;
+  function measure() {
+    view.width = scroller.clientWidth - $('tracks').offsetWidth;
+    view.left = scroller.scrollLeft;
+    view.origin = content.getBoundingClientRect().left + view.left;
+  }
+  const viewportWidth = () => { if (view.width <= 0) measure(); return view.width; };
+  const margin = () => Math.max(300, view.width / 2);
 
   function setScrollLeft(left) {
     scroller.scrollLeft = Math.max(0, left);
-    programmaticScroll = scroller.scrollLeft;
+    programmaticScroll = view.left = scroller.scrollLeft;
+    lookAround();
   }
 
   function drawPlayhead(time) {
-    $('playhead').style.left = `${xAt(time)}px`;
+    // It moves as a layer of its own, and that is sharp only on whole pixels of the screen.
+    const onScreen = (x) => Math.round(x * devicePixelRatio);
+    $('playhead').style.transform = `translateX(${(onScreen(view.origin + xAt(time)) - onScreen(view.origin)) / devicePixelRatio}px)`;
   }
 
   function updateTime(time, follow = false) {
@@ -190,27 +185,49 @@ export function createTimeline(callbacks) {
       browsing = false;
     } else if (!browsing) {
       const left = xAt(time);
-      if (left > scroller.scrollLeft + viewportWidth() - 22) setScrollLeft(left - 65);
-      else if (left < scroller.scrollLeft) setScrollLeft(left - 45);
+      if (left > view.left + viewportWidth() - 22) setScrollLeft(left - 65);
+      else if (left < view.left) setScrollLeft(left - 45);
     }
   }
 
-  // Waves are drawn for the part on screen and a little around it. Scrolling further draws the next part.
-  function paintWaves() {
-    const [from, to] = [scroller.scrollLeft, scroller.scrollLeft + viewportWidth()];
-    const room = Math.max(300, (to - from) / 2);
-    for (const wave of waves) {
-      const [left, right] = [Math.max(0, from - wave.left), Math.min(wave.width, to - wave.left)];
-      if (right <= left || wave.drawn && wave.drawn[0] <= left && wave.drawn[1] >= right) continue;
-      wave.drawn = [Math.max(0, Math.floor(left - room)), Math.min(wave.width, Math.ceil(right + room))];
-      drawWave(wave, ...wave.drawn);
+  // After the view moved: the clips that came closer get into the page, and what is seen gets its pictures.
+  function lookAround() {
+    if (!state) return;
+    const spare = margin() / 3;
+    if (span[0] > 0 && view.left < span[0] + spare || span[1] < sheetWidth && view.left + view.width > span[1] - spare) fill();
+    else paintArt();
+  }
+
+  // Paints film strips and waves, first those in view. What takes longer than the budget, in milliseconds, goes on with the next picture.
+  function paintArt(budget = 12) {
+    cancelAnimationFrame(artFrame);
+    artFrame = 0;
+    const end = performance.now() + budget;
+    const room = margin();
+    const now = [];
+    const later = [];
+    let waiting = false;
+    for (const { left, width, parts } of lifted ? [...blocks.values(), lifted] : blocks.values()) {
+      const around = (extra) => [clamp(view.left - extra - left, 0, width), clamp(view.left + view.width + extra - left, 0, width)];
+      const [seen, near] = [around(0), around(room / 3)];
+      if (near[1] <= near[0]) continue;
+      for (const part of parts) {
+        if (part.drawn && !part.ready && performance.now() < calmAt) { waiting = true; continue; }
+        const list = seen[1] > seen[0] && art.lacks(part, ...seen) ? now : art.lacks(part, ...near) ? later : undefined;
+        list?.push([part, around(room), width]);
+      }
+    }
+    if (waiting) { clearTimeout(calmTimer); calmTimer = setTimeout(paintArt, calmAt - performance.now() + 5); }
+    for (const [part, [from, to], width] of [...now, ...later]) {
+      if (performance.now() > end) { artFrame = requestAnimationFrame(() => paintArt(8)); return; }
+      art.paint(part, Math.floor(from / 20) * 20, Math.min(width, Math.ceil(to / 20) * 20));
     }
   }
 
   function renderRuler() {
     if (!sheetWidth) return;
     const pageWidth = Math.max(1, viewportWidth());
-    const page = Math.floor(scroller.scrollLeft / pageWidth);
+    const page = Math.floor(view.left / pageWidth);
     if (rulerWindow?.width === sheetWidth && rulerWindow.pixels === pixels &&
         rulerWindow.pageWidth === pageWidth && rulerWindow.page === page) return;
     rulerWindow = { width: sheetWidth, pixels, pageWidth, page };
@@ -236,7 +253,18 @@ export function createTimeline(callbacks) {
   }
 
   function renderMarks() {
-    $('ruler-marks').replaceChildren(...state.markers.flatMap(({ time, beat, name }, index) => {
+    const sign = [state.markers.length && state.markers, pixels, ...span];
+    if (same(marksSign, sign)) return;
+    marksSign = sign;
+    // As wide as there is room before the next name.
+    let next = Infinity;
+    const near = state.markers.toReversed().flatMap((mark) => {
+      const space = (next - mark.time) * pixels - 12;
+      if (mark.name) next = mark.time;
+      const x = xAt(mark.time);
+      return x < span[0] || x > span[1] ? [] : [{ ...mark, space }];
+    }).reverse();
+    $('ruler-marks').replaceChildren(...near.flatMap(({ time, beat, name, space }) => {
       const flag = node('button', beat ? 'ruler-mark beat' : 'ruler-mark');
       flag.type = 'button';
       flag.tabIndex = -1;
@@ -249,9 +277,7 @@ export function createTimeline(callbacks) {
       const label = node('span', 'ruler-name');
       label.textContent = name;
       label.dir = 'auto';
-      // As wide as there is room before the next name.
-      const next = state.markers.slice(index + 1).find((mark) => mark.name)?.time ?? Infinity;
-      Object.assign(label.style, { left: `${xAt(time) + 7}px`, maxWidth: `${Math.max(0, Math.min(150, (next - time) * pixels - 12))}px` });
+      Object.assign(label.style, { left: `${xAt(time) + 7}px`, maxWidth: `${Math.max(0, Math.min(150, space))}px` });
       return [flag, label];
     }));
   }
@@ -296,18 +322,71 @@ export function createTimeline(callbacks) {
     if (type === 'pointerup' && range) callbacks.setRange(range); else renderRange();
   });
 
-  function makeClip(entry) {
-    const { clip, start, end, track } = entry;
+  const widthOf = ({ start, end }) => Math.max(1, (end - start) * pixels - 2);
+  const canShow = ({ clip, track }) => state.assets.has(clip.assetId) || track.kind === 'title' || Boolean(isLayerKind(track.kind) && layerPresets[track.kind][clip.preset]);
+  // How much of the label can be seen: nothing in the narrowest clips, then the icons, then the name too.
+  const labelRoom = (width) => width <= 10 ? 0 : width <= 35 ? 1 : 2;
+
+  // Everything that decides what a clip looks like, without its place and its width.
+  function signOf({ clip, track }, width) {
+    const asset = state.assets.get(clip.assetId);
+    const compound = asset && state.compounds.get(clip.assetId);
+    const artwork = state.artwork.get(clip.assetId);
+    return [clip, track.kind, track.muted, track.locked, asset, asset?.missing, asset?.name, asset?.hasAudio, asset?.duration, compound?.name, compound?.stale, Boolean(compound),
+      artwork?.strip, artwork?.peaks, artwork?.cover, state.selectedClips.has(clip.id), Boolean(state.speedLines && clip.curve), state.chosenKey?.id === clip.id ? state.chosenKey.time : undefined, labelRoom(width)];
+  }
+
+  // The element of a clip: the one it has, where only its place or its width changed, or else a new one.
+  function blockOf(entry, old) {
+    const { clip, start } = entry;
+    const width = widthOf(entry);
+    const sign = signOf(entry, width);
+    let block = old;
+    if (!old || !same(old.sign, sign) || old.width !== width && !old.plain) block = Object.assign(makeClip(entry, width, old?.parts), { sign });
+    else if (old.width !== width) {
+      block.width = width;
+      block.element.style.width = `${width}px`;
+      block.parts = block.parts.map((part) => {
+        const next = art.part({ ...block.wants[part.kind], width }, part);
+        if (next.canvas !== part.canvas) part.canvas.replaceWith(next.canvas);
+        return next;
+      });
+    }
+    block.entry = entry;
+    const left = xAt(start);
+    if (block.left !== left) block.element.style.left = `${left}px`;
+    block.left = left;
+    mark(block.element, isChosen(clip.id));
+    block.element.classList.toggle('landing', Boolean(landing?.(clip.id)));
+    return block;
+  }
+
+  // While a rectangle is drawn, what it touches looks selected already.
+  const isChosen = (id) => (dragging?.picked?.clips ?? state.selectedClips).has(id);
+  function mark(element, selected) {
+    if (element.classList.contains('selected') === selected && element.getAttribute('aria-pressed') === String(selected)) return;
+    element.classList.toggle('selected', selected);
+    element.setAttribute('aria-pressed', String(selected));
+  }
+
+  function makeClip(entry, width, before = []) {
+    const { clip, track } = entry;
     const asset = state.assets.get(clip.assetId);
     const title = track.kind === 'title';
     const layer = isLayerKind(track.kind) ? layerPresets[track.kind][clip.preset] : null;
-    if (!asset && !title && !layer) return;
     const compound = asset && state.compounds.get(clip.assetId);
     const name = title ? clip.text : layer ? layer.name : compound?.name ?? asset.name;
     const artwork = state.artwork.get(clip.assetId);
     const selected = state.selectedClips.has(clip.id);
     const independent = track.kind === 'audio';
-    const width = Math.max(1, (end - start) * pixels - 2);
+    const wants = {};
+    const paintedOn = (kind, values) => {
+      wants[kind] = { kind, clip, asset, ...values };
+      const part = art.part({ ...wants[kind], width }, before.find((item) => item.kind === kind));
+      parts.push(part);
+      return part.canvas;
+    };
+    const parts = [];
     const variant = title ? ' title-clip' : layer ? ` layer-clip ${track.kind}-clip` : independent ? ' audio-clip' : '';
     const block = node('div', `timeline-clip${variant}${selected ? ' selected' : ''}`);
     block.dataset.clip = clip.id;
@@ -319,23 +398,27 @@ export function createTimeline(callbacks) {
     if (clip.by === 'claude') block.classList.add('by-claude');
     if (compound) { block.classList.add('compound-clip'); block.title += compound.stale ? ' · shows how it was until it is drawn again' : ' · double-click to open it'; block.classList.toggle('is-stale', Boolean(compound.stale)); }
     if (clip.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
-    block.style.left = `${xAt(start)}px`;
     block.style.width = `${width}px`;
     const label = node('span', 'timeline-label');
     const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : compound ? 'layers' : independent ? 'wave' : 'film';
-    label.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i><span></span>`;
-    label.lastElementChild.textContent = isFrozen(clip) ? `Freeze · ${name}` : clip.curve ? `Curve · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
+    const words = document.createElement('span');
+    label.append(glyph(picture), words);
+    words.textContent = isFrozen(clip) ? `Freeze · ${name}` : clip.curve ? `Curve · ${name}` : clipSpeed(clip) === 1 ? name : `${clipSpeed(clip)}× · ${name}`;
     if (clip.cams && track.kind === 'video') {
       const camera = node('b', 'camera-mark');
       camera.textContent = cameraOf(clip) + 1;
-      label.lastElementChild.before(camera);
+      words.before(camera);
       block.title += ` · camera ${cameraOf(clip) + 1} of ${clip.cams.length}`;
     }
-    if (clip.off) label.insertAdjacentHTML('afterbegin', `<i class="dynamic-icon">${icon('eye-off')}</i>`);
+    if (clip.off) label.prepend(glyph('eye-off'));
     if (clip.group) {
-      label.insertAdjacentHTML('beforeend', `<i class="dynamic-icon group-mark">${icon('link')}</i>`);
+      const link = glyph('link');
+      link.classList.add('group-mark');
+      label.append(link);
       block.title += ' · moves with its group';
     }
+    if (labelRoom(width) < 2) words.remove();
+    if (!labelRoom(width)) label.replaceChildren();
     block.append(label);
     if (layer && (track.kind === 'filter' || layer.adjustable)) {
       const strength = node('span', 'layer-strength');
@@ -345,30 +428,17 @@ export function createTimeline(callbacks) {
     if (!independent && !title && !layer) {
       const filmstrip = node('span', 'filmstrip');
       if (artwork?.strip) {
-        const frames = document.createElement('canvas');
-        drawFilmstrip(frames, artwork.strip, clip, asset, width);
         filmstrip.classList.add('has-frames');
-        filmstrip.append(frames);
+        filmstrip.append(paintedOn('strip', { strip: artwork.strip, under: compound && !selected && !clip.off ? '#4b4377' : '#33412c' }));
       } else if (artwork?.cover) filmstrip.style.backgroundImage = `url("${artwork.cover}")`;
       block.append(filmstrip);
     }
     if (asset?.hasAudio && !isFrozen(clip)) {
       const holder = node('span', `clip-wave${clip.muted || track.muted ? ' muted' : ''}`);
       holder.title = clip.muted || track.muted ? 'Clip audio muted' : 'Clip audio waveform';
-      const canvas = document.createElement('canvas');
-      holder.append(canvas);
-      waves.push({ canvas, peaks: artwork?.peaks || [], clip, asset, left: xAt(start), width, selected, independent });
+      holder.append(paintedOn('wave', { peaks: artwork?.peaks || noPeaks, selected, independent }));
       block.append(holder);
       if (selected && !clip.muted && !track.muted && !track.locked && !asset.missing) block.append(makeVolumeLine(clip, width, independent));
-      if (!asset.missing && !track.locked) {
-        for (const [edge, duration] of Object.entries(clipFades(clip))) {
-          const handle = node('span', 'fade-handle');
-          handle.dataset.fade = edge;
-          handle.title = edge === 'fadeIn' ? 'Drag to set fade in' : 'Drag to set fade out';
-          handle.style[edge === 'fadeIn' ? 'left' : 'right'] = `${Math.max(0, Math.min(width - 20, duration * pixels)) + 5}px`;
-          block.append(handle);
-        }
-      }
     }
     if (state.speedLines && clip.curve) {
       const [line, height] = [document.createElementNS('http://www.w3.org/2000/svg', 'svg'), independent ? 28 : framesHeight(clip, asset)];
@@ -394,15 +464,35 @@ export function createTimeline(callbacks) {
       key.classList.toggle('chosen', state.chosenKey?.id === clip.id && sameMoment(state.chosenKey.time, time));
       block.append(key);
     }
-    if (!asset?.missing && !track.locked) {
-      for (const kind of ['in', 'out']) {
-        const handle = node('span', `trim-handle ${kind}`);
-        handle.dataset.trim = kind;
-        handle.title = kind === 'in' ? 'Drag to trim the start' : 'Drag to trim the end';
-        block.append(handle);
+    const made = { element: block, width, parts, wants, plain: !selected && !clip.keys && !(state.speedLines && clip.curve) };
+    if (selected) dress(made, entry);
+    return made;
+  }
+
+  // The handles of a clip can be seen only under the pointer and while it is selected, so they come with one of these.
+  function dress(block, { clip, track } = block.entry) {
+    if (block.dressed) return;
+    block.dressed = true;
+    block.plain = false;
+    const asset = state.assets.get(clip.assetId);
+    if (asset?.missing || track.locked) return;
+    const { element, width } = block;
+    if (asset?.hasAudio && !isFrozen(clip)) {
+      const place = element.querySelector('.speed-line, .clip-key');
+      for (const [edge, duration] of Object.entries(clipFades(clip))) {
+        const handle = node('span', 'fade-handle');
+        handle.dataset.fade = edge;
+        handle.title = edge === 'fadeIn' ? 'Drag to set fade in' : 'Drag to set fade out';
+        handle.style[edge === 'fadeIn' ? 'left' : 'right'] = `${Math.max(0, Math.min(width - 20, duration * pixels)) + 5}px`;
+        element.insertBefore(handle, place);
       }
     }
-    return block;
+    for (const kind of ['in', 'out']) {
+      const handle = node('span', `trim-handle ${kind}`);
+      handle.dataset.trim = kind;
+      handle.title = kind === 'in' ? 'Drag to trim the start' : 'Drag to trim the end';
+      element.append(handle);
+    }
   }
 
   // The volume of a selected clip as a line: drag it up or down, double-click it for a point, drag the points.
@@ -466,7 +556,8 @@ export function createTimeline(callbacks) {
     return header;
   }
 
-  function render(nextState, draft, keepScale = false, trial = false) {
+  // `place` tells how far the timeline is scrolled at the new scale.
+  function render(nextState, draft, keepScale = false, trial = false, place = undefined) {
     state = nextState;
     const evaluated = state.tracks.map((track) => ({ track,
       items: trackEntries(draft ? { ...track, clips: track.clips.map((clip) => clip.id === draft.id ? draft : clip) } : track)
@@ -474,19 +565,22 @@ export function createTimeline(callbacks) {
     entries = evaluated.find(({ track }) => track.id === mainTrackId).items;
     all = evaluated.flatMap(({ items }) => items);
     duration = all.reduce((end, item) => Math.max(end, item.end), 0);
-    if (renderedTracks !== state.tracks) {
+    // The headers show everything about a row except its clips.
+    const sign = renderedTracks === state.tracks ? headerSign : JSON.stringify(state.tracks.map(({ clips, ...track }) => [track, !clips.length]));
+    renderedTracks = state.tracks;
+    if (headerSign !== sign) {
+      headerSign = sign;
       const focus = headers.contains(document.activeElement) ? document.activeElement : null;
       const track = focus?.closest('[data-track]')?.dataset.track;
       const action = focus?.dataset.action;
       headers.replaceChildren(...state.tracks.map(makeTrack));
       if (track && action) headers.querySelector(`[data-track="${track}"] [data-action="${action}"]`)?.focus();
-      renderedTracks = state.tracks;
     }
     for (const header of headers.children) header.classList.toggle('is-target', header.dataset.track === state.targetTrack);
     const videos = state.tracks.filter((track) => track.kind === 'video').length;
     const sounds = state.tracks.length - videos;
     // The panel keeps its height during a drag, so nothing moves away from the pointer.
-    if (!trial) document.body.style.setProperty('--extra-track-space', `${Math.min(198, (videos - 1) * 99 + Math.max(0, sounds - 1) * 53)}px`);
+    if (!trial) setSpace('--extra-track-space', `${Math.min(198, (videos - 1) * 99 + Math.max(0, sounds - 1) * 53)}px`);
     if (!keepScale) {
       const ceiling = Math.min(600, 8_000_000 / Math.max(1, duration));
       const fit = Math.min(ceiling, Math.max(1, viewportWidth() - origin * 2) / Math.max(12, duration * 1.13));
@@ -495,78 +589,160 @@ export function createTimeline(callbacks) {
     }
     sheetWidth = Math.max(viewportWidth(), Math.ceil(xAt(duration) + Math.max(origin * 2, viewportWidth() * 0.18)));
     content.style.width = `${sheetWidth}px`;
+    view.left = clamp(place ? place() : view.left, 0, Math.max(0, sheetWidth - view.width));
     renderRuler();
-    renderMarks();
     renderRange();
     renderShades();
-    waves = [];
-    lanes.replaceChildren(...evaluated.map(({ track, items }) => {
-      const lane = node('div', `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`);
+    rows = evaluated;
+    readCaptions();
+    fill();
+    $('playhead').hidden = !duration;
+    drawPlayhead(clamp(state.time, 0, duration));
+    if (dragging?.kind === 'rectangle') dragging.blocks = undefined;
+  }
+
+  // Which clip, cut or caption has the keyboard.
+  function focusNow() {
+    const element = document.activeElement;
+    if (!lanes.contains(element) && !captionLane.contains(element)) return undefined;
+    const { clip, cut, caption } = element.dataset;
+    return clip || cut || caption ? { element, clip, cut, caption } : undefined;
+  }
+
+  // Puts the clips and captions of the part in view into the page and takes the others out. Everything else asks the project, not the page.
+  let filling = false;
+  function fill() {
+    filling = true;
+    const room = margin();
+    span = [view.left - room, view.left + view.width + room];
+    renderMarks();
+    const focus = focusNow();
+    const old = { blocks, cuts };
+    blocks = new Map();
+    cuts = new Map();
+    const lanesBefore = new Map([...lanes.children].map((lane) => [lane.dataset.lane, lane]));
+    settle(lanes, rows.map(({ track, items }) => {
+      const lane = lanesBefore.get(track.id) ?? node('div', '');
+      lane.className = `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`;
       lane.dataset.lane = track.id;
-      lane.append(...items.map(makeClip).filter(Boolean));
-      if (track.id === mainTrackId && !track.hidden) {
-        for (const [index, left] of items.slice(0, -1).entries()) {
-          const right = items[index + 1];
-          const edit = state.transitions.find(({ from, to }) => from === left.clip.id && to === right.clip.id);
-          const button = node('button', `transition-marker${edit ? ' is-set' : ''}`);
-          button.type = 'button';
-          button.dataset.cut = left.clip.id;
-          button.style.left = `${xAt(left.end)}px`;
-          button.disabled = track.locked;
-          button.title = edit ? 'Edit transition' : 'Add transition';
-          button.setAttribute('aria-label', `${button.title} at ${timecode(left.end, state.rate)}`);
-          button.innerHTML = `<i class="dynamic-icon">${icon('transition')}</i>`;
-          lane.append(button);
-        }
+      const inside = [];
+      // The one with the keyboard stays, with its neighbours, so that Tab goes on from it. So does the one that is dragged.
+      const focused = focus ? items.findIndex(({ clip }) => clip.id === (focus.clip ?? focus.cut)) : -1;
+      for (const [index, entry] of items.entries()) {
+        const near = xAt(entry.end) >= span[0] && xAt(entry.start) <= span[1];
+        if (!near && !(focused >= 0 && Math.abs(index - focused) <= 1) && dragging?.clip?.id !== entry.clip.id || !canShow(entry)) continue;
+        const block = blockOf(entry, old.blocks.get(entry.clip.id));
+        blocks.set(entry.clip.id, block);
+        inside.push(block.element);
+      }
+      if (track.id === mainTrackId && !track.hidden) for (const [index, left] of items.slice(0, -1).entries()) {
+        const x = xAt(left.end);
+        if ((x < span[0] || x > span[1]) && index !== focused) continue;
+        const cut = cutOf(track, left, items[index + 1], old.cuts.get(left.clip.id));
+        cut.element.style.left = `${x}px`;
+        cuts.set(left.clip.id, cut);
+        inside.push(cut.element);
       }
       if (!items.length) {
         const hint = node('div', track.id === mainTrackId ? 'timeline-empty' : 'audio-lane-empty');
         hint.textContent = track.kind === 'title' ? 'Add text from the Text tab' :
           track.kind === 'filter' ? 'Add a filter from the Filters tab' : track.kind === 'effect' ? 'Add an effect from the Effects tab' : track.kind === 'audio' ? 'Drop audio here' : 'Drop video or images here';
-        lane.append(hint);
+        inside.push(hint);
       }
+      settle(lane, inside);
       return lane;
     }));
-    paintWaves();
-    renderCaptions(nextState);
-    $('playhead').hidden = !duration;
-    drawPlayhead(clamp(state.time, 0, duration));
+    for (const [id, block] of old.blocks) if (!blocks.has(id)) block.parts.forEach(art.park);
+    fillCaptions(focus?.caption);
+    if (focus && document.activeElement !== focus.element) (focus.clip ? blocks.get(focus.clip) : focus.cut ? cuts.get(focus.cut) : cueBlocks.get(focus.caption))?.element.focus({ preventScroll: true });
+    filling = false;
+    paintArt();
+  }
+
+  function cutOf(track, left, right, old) {
+    const edit = state.transitions.find(({ from, to }) => from === left.clip.id && to === right.clip.id);
+    const label = edit ? 'Edit transition' : 'Add transition';
+    const sign = [label, track.locked, timecode(left.end, state.rate)];
+    if (same(old?.sign, sign)) return old;
+    const button = node('button', `transition-marker${edit ? ' is-set' : ''}`);
+    button.type = 'button';
+    button.dataset.cut = left.clip.id;
+    button.disabled = track.locked;
+    button.title = label;
+    button.setAttribute('aria-label', `${label} at ${sign[2]}`);
+    button.append(glyph('transition'));
+    return { element: button, sign };
   }
 
   function renderCaptions(nextState) {
     state = nextState;
+    readCaptions();
+    fillCaptions(focusNow()?.caption);
+    if (dragging?.kind === 'rectangle' && dragging.moved) { dragging.blocks = undefined; paintRectangle(dragging); }
+  }
+
+  // A value for the style sheet, set only when it changed: every element of the page depends on it.
+  const setSpace = (name, value) => { if (document.body.style.getPropertyValue(name) !== String(value)) document.body.style.setProperty(name, value); };
+
+  function readCaptions() {
     const captions = state.captions.filter((cue) => cue.start < duration);
-    const rows = captionRows(captions);
-    const count = rows.reduce((most, row) => Math.max(most, row + 1), 1);
-    document.body.style.setProperty('--caption-rows', count);
-    document.body.style.setProperty('--caption-space', captions.length ? `${35 + captionRow * (Math.min(count, 3) - 1)}px` : '0px');
+    const lines = captionRows(captions);
+    const count = lines.reduce((most, row) => Math.max(most, row + 1), 1);
+    cues = captions.map((cue, index) => ({ cue, top: 4 + captionRow * (count - 1 - lines[index]) }));
+    setSpace('--caption-rows', count);
+    setSpace('--caption-space', captions.length ? `${35 + captionRow * (Math.min(count, 3) - 1)}px` : '0px');
     $('caption-track').hidden = !captions.length;
     captionLane.hidden = !captions.length;
-    const captionBlocks = document.createDocumentFragment();
-    for (const [index, cue] of captions.entries()) {
-      const selected = state.selectedCaptions.has(cue.id) || state.selectedCaption === cue.id;
-      const block = node('button', `caption-block${selected ? ' selected' : ''}`);
-      block.type = 'button';
-      block.dir = 'auto';
-      block.dataset.caption = cue.id;
-      block.textContent = cue.text;
-      block.title = cue.by === 'claude' ? `${cue.text} · added by AI` : cue.text;
-      if (cue.by === 'claude') block.classList.add('by-claude');
-      if (cue.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
-      block.setAttribute('aria-pressed', String(selected));
-      block.style.top = `${4 + captionRow * (count - 1 - rows[index])}px`;
-      block.style.left = `${xAt(cue.start)}px`;
-      block.style.width = `${Math.max(1, (Math.min(cue.end, duration) - cue.start) * pixels - 2)}px`;
-      for (const kind of ['in', 'out']) {
-        const handle = node('span', `trim-handle ${kind}`);
-        handle.dataset.trim = kind;
-        handle.title = kind === 'in' ? 'Drag to change when the caption starts' : 'Drag to change when the caption ends';
-        block.append(handle);
-      }
-      captionBlocks.append(block);
+  }
+
+  const cueWidth = (cue) => Math.max(1, (Math.min(cue.end, duration) - cue.start) * pixels - 2);
+  const isCueChosen = (id) => dragging?.picked ? dragging.picked.captions.has(id) : state.selectedCaptions.has(id) || state.selectedCaption === id;
+
+  function fillCaptions(focus) {
+    const old = cueBlocks;
+    cueBlocks = new Map();
+    const focused = focus ? cues.findIndex(({ cue }) => cue.id === focus) : -1;
+    const inside = [];
+    for (const [index, { cue, top }] of cues.entries()) {
+      const near = xAt(cue.end) >= span[0] && xAt(cue.start) <= span[1];
+      if (!near && !(focused >= 0 && Math.abs(index - focused) <= 1) && dragging?.cue?.id !== cue.id) continue;
+      const sign = [cue.text, cue.by, cue.off];
+      const before = old.get(cue.id);
+      const block = same(before?.sign, sign) ? before : { element: makeCaption(cue), sign };
+      const { element } = block;
+      const chosen = isCueChosen(cue.id);
+      Object.assign(element.style, { top: `${top}px`, left: `${xAt(cue.start)}px`, width: `${cueWidth(cue)}px` });
+      element.classList.remove('dragging');
+      mark(element, chosen);
+      if (chosen) dressCaption(block);
+      cueBlocks.set(cue.id, block);
+      inside.push(element);
     }
-    captionLane.replaceChildren(captionBlocks);
-    if (dragging?.kind === 'rectangle' && dragging.moved) paintRectangle(dragging);
+    settle(captionLane, inside);
+    if (focus && !captionLane.contains(document.activeElement)) cueBlocks.get(focus)?.element.focus({ preventScroll: true });
+  }
+
+  function makeCaption(cue) {
+    const block = node('button', 'caption-block');
+    block.type = 'button';
+    block.dir = 'auto';
+    block.dataset.caption = cue.id;
+    block.textContent = cue.text;
+    block.title = cue.by === 'claude' ? `${cue.text} · added by AI` : cue.text;
+    if (cue.by === 'claude') block.classList.add('by-claude');
+    if (cue.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
+    return block;
+  }
+
+  function dressCaption(block) {
+    if (block.dressed) return;
+    block.dressed = true;
+    for (const kind of ['in', 'out']) {
+      const handle = node('span', `trim-handle ${kind}`);
+      handle.dataset.trim = kind;
+      handle.title = kind === 'in' ? 'Drag to change when the caption starts' : 'Drag to change when the caption ends';
+      block.element.append(handle);
+    }
   }
 
   function showMarker(time) {
@@ -622,20 +798,25 @@ export function createTimeline(callbacks) {
   }
 
   function letGo() {
-    held = undefined;
+    held = landing = undefined;
     content.style.minHeight = '';
-    content.querySelector(':scope > .timeline-clip')?.remove();
+    lifted?.element.remove();
+    lifted?.parts.forEach(art.park);
+    lifted = undefined;
   }
 
   // Takes a clip out of its row to go along with the pointer.
-  function lift(item) {
+  function lift(id) {
+    lifted = blocks.get(id);
+    blocks.delete(id);
+    const item = lifted.element;
     const from = content.getBoundingClientRect();
     const { left, top, width, height } = item.getBoundingClientRect();
     item.classList.add('dragging');
     item.removeAttribute('data-clip');
     Object.assign(item.style, { left: `${left - from.left}px`, top: `${top - from.top}px`, bottom: 'auto', width: `${width}px`, height: `${height}px` });
     content.append(item);
-    return { item, top: top - from.top };
+    return { item, top: top - from.top, from: lifted.left };
   }
 
   // Draws the rows as they would be after a drop at `position`. False when the edit cannot tell yet.
@@ -646,10 +827,9 @@ export function createTimeline(callbacks) {
     const result = callbacks.simulate(action);
     held.shown = Boolean(result);
     if (!result) held.key = undefined;
-    render(result ?? callbacks.state(), undefined, true, true);
     const before = new Set(held.all.map(({ clip }) => clip.id));
-    for (const block of lanes.querySelectorAll('[data-clip]'))
-      block.classList.toggle('landing', result ? block.dataset.clip === id || !before.has(block.dataset.clip) : block.dataset.clip === id);
+    landing = (clip) => clip === id || Boolean(result) && !before.has(clip);
+    render(result ?? callbacks.state(), undefined, true, true);
     return held.shown;
   }
 
@@ -718,13 +898,14 @@ export function createTimeline(callbacks) {
     else if (clientY > bottom - 26) scroller.scrollTop += 9;
   }
 
+  // Where every clip and caption is, also those that are out of view and not in the page.
   function selectionBlocks() {
-    const origin = content.getBoundingClientRect();
-    return [...content.querySelectorAll('[data-clip], [data-caption]')].map((node) => {
-      const bounds = node.getBoundingClientRect();
-      return { node, left: bounds.left - origin.left, right: bounds.right - origin.left,
-        top: bounds.top - origin.top, bottom: bounds.bottom - origin.top };
-    });
+    const lines = measureRows();
+    const lane = captionLane.getBoundingClientRect().top - content.getBoundingClientRect().top;
+    return [...rows.flatMap(({ items }, index) => items.filter(canShow).map((entry) => {
+      const left = xAt(entry.start);
+      return { clip: entry.clip.id, left, right: left + widthOf(entry), top: lines[index].top + 6, bottom: lines[index].bottom - 7 };
+    })), ...cues.map(({ cue, top }) => ({ caption: cue.id, left: xAt(cue.start), right: xAt(cue.start) + cueWidth(cue), top: lane + top, bottom: lane + top + 26 }))];
   }
 
   function selectionViewport() {
@@ -745,14 +926,17 @@ export function createTimeline(callbacks) {
     Object.assign(rectangle.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
     const clips = new Set(gesture.baseClips);
     const captions = new Set(gesture.baseCaptions);
-    if (!gesture.blocks?.every(({ node }) => node.isConnected)) gesture.blocks = selectionBlocks();
-    for (const { node, left: x1, right: x2, top: y1, bottom: y2 } of gesture.blocks) {
-      const id = node.dataset.clip ?? node.dataset.caption;
-      const group = node.dataset.clip ? clips : captions;
-      if (x1 < left + width && x2 > left && y1 < top + height && y2 > top) group.add(id);
-      const selected = group.has(id);
-      node.classList.toggle('selected', selected);
-      if (node.getAttribute('aria-pressed') !== String(selected)) node.setAttribute('aria-pressed', String(selected));
+    gesture.blocks ??= selectionBlocks();
+    for (const { clip, caption, left: x1, right: x2, top: y1, bottom: y2 } of gesture.blocks)
+      if (x1 < left + width && x2 > left && y1 < top + height && y2 > top) (clip ? clips : captions).add(clip ?? caption);
+    gesture.picked = { clips, captions };
+    for (const [id, block] of blocks) {
+      if (clips.has(id)) dress(block);
+      mark(block.element, clips.has(id));
+    }
+    for (const [id, block] of cueBlocks) {
+      if (captions.has(id)) dressCaption(block);
+      mark(block.element, captions.has(id));
     }
     return { clips, captions };
   }
@@ -822,8 +1006,9 @@ export function createTimeline(callbacks) {
       const length = dragging.end - dragging.start;
       dragging.position = positionAt(event.clientX, event.clientY, { id: dragging.clip.id, kind: dragging.track.kind, length }, dragging.start + delta / pixels);
       // The item goes along with the pointer, while the rows already show how it will be after the drop.
-      dragging.floating ??= lift(lanes.querySelector(`[data-clip="${dragging.clip.id}"]`));
-      const { item, top } = dragging.floating;
+      dragging.floating ??= lift(dragging.clip.id);
+      const { item, top, from } = dragging.floating;
+      lifted.left = from + delta;
       const down = clamp(event.clientY - dragging.clientY + scroller.scrollTop - dragging.scrollTop, Math.min(0, scroller.scrollTop + ruler.offsetHeight - top), Math.max(0, content.offsetHeight - top - item.offsetHeight));
       item.style.transform = `translate(${delta}px, ${down}px)`;
       const { clip, position } = dragging;
@@ -972,6 +1157,8 @@ export function createTimeline(callbacks) {
       if (gesture.kind === 'move' && gesture.position) callbacks.moveClip(gesture.clip.id, gesture.position);
     }
     if (gesture.kind !== 'scrub') {
+      // Its line or its points were moved by hand, so it is made anew.
+      if (blocks.has(gesture.clip?.id)) blocks.get(gesture.clip.id).sign = undefined;
       if (['trim', 'slip', 'roll'].includes(gesture.kind)) callbacks.restorePreview();
       // A click on one of several selected items chooses that one.
       if (gesture.kept && !gesture.moved && event.type === 'pointerup') callbacks.select(gesture.clip.id);
@@ -986,11 +1173,28 @@ export function createTimeline(callbacks) {
     return again;
   }
 
+  // Where the handles came only now, what lies under the pointer is looked up once more.
+  function dressAt(element) {
+    const { clip, caption } = element.closest('[data-clip], [data-caption]')?.dataset ?? {};
+    const block = blocks.get(clip) ?? cueBlocks.get(caption);
+    if (block) (clip ? dress : dressCaption)(block);
+    return block;
+  }
+  function pressed(event) {
+    const block = dressAt(event.target);
+    if (!block) return event.target;
+    const under = event.isTrusted && document.elementFromPoint(event.clientX, event.clientY);
+    return under && block.element.contains(under) ? under : event.target;
+  }
+  content.addEventListener('pointerover', (event) => { dressAt(event.target); });
+  // The neighbours of what has the keyboard are in the page, so that Tab reaches them.
+  content.addEventListener('focusin', () => { if (state && !filling && !dragging && focusNow()) fill(); });
   content.addEventListener('pointerdown', (event) => {
-    if (dragging || event.button !== 0 || !duration || event.target.closest('[data-cut]')) return;
-    const caption = event.target.closest('[data-caption]');
+    const target = pressed(event);
+    if (dragging || event.button !== 0 || !duration || target.closest('[data-cut]')) return;
+    const caption = target.closest('[data-caption]');
     if (caption) {
-      const edge = event.target.dataset.trim;
+      const edge = target.dataset.trim;
       if (event.ctrlKey || event.metaKey) return;
       const id = caption.dataset.caption;
       const grabbed = event.clientY - caption.getBoundingClientRect().top;
@@ -1003,10 +1207,10 @@ export function createTimeline(callbacks) {
       event.preventDefault();
       return;
     }
-    const block = event.target.closest('[data-clip]');
+    const block = target.closest('[data-clip]');
     const entry = block && all.find(({ clip }) => clip.id === block.dataset.clip);
-    const edge = event.target.dataset.trim;
-    const fade = event.target.dataset.fade;
+    const edge = target.dataset.trim;
+    const fade = target.dataset.fade;
     if (entry && (event.ctrlKey || event.metaKey)) {
       callbacks.select(entry.clip.id, true);
       event.preventDefault();
@@ -1014,10 +1218,10 @@ export function createTimeline(callbacks) {
     }
     dragging = { pointerId: event.pointerId, clientX: event.clientX, clientY: event.clientY, scrollLeft: scroller.scrollLeft, scrollTop: scroller.scrollTop, kind: 'scrub' };
     content.setPointerCapture(event.pointerId);
-    const key = event.target.dataset.time;
-    const line = event.target.dataset.volume;
+    const key = target.dataset.time;
+    const line = target.dataset.volume;
     if (entry && line !== undefined) {
-      const svg = event.target.closest('svg');
+      const svg = target.closest('svg');
       const { width, height } = svg.getBoundingClientRect();
       const points = volumePoints(entry.clip);
       const at = timeAt(event.clientX) - entry.start;
@@ -1041,7 +1245,7 @@ export function createTimeline(callbacks) {
       event.preventDefault();
       return;
     }
-    if (entry && key !== undefined && event.target.classList.contains('clip-key')) {
+    if (entry && key !== undefined && target.classList.contains('clip-key')) {
       const from = Number(key);
       callbacks.chooseKey(entry.clip.id, from);
       if (entry.track.locked) dragging = null;
@@ -1068,7 +1272,7 @@ export function createTimeline(callbacks) {
         else dragging = null;
       } else if (edge) Object.assign(dragging, { kind: 'trim', ...entry, edge, asset: state.assets.get(entry.clip.assetId), playhead: callbacks.state().time });
       else Object.assign(dragging, { kind: 'move', ...entry });
-    } else if (event.target.closest('#ruler') || event.pointerType === 'touch') {
+    } else if (target.closest('#ruler') || event.pointerType === 'touch') {
       callbacks.seek(clamp(frameTime(timeAt(event.clientX)), 0, duration));
     } else {
       const origin = content.getBoundingClientRect();
@@ -1164,10 +1368,12 @@ export function createTimeline(callbacks) {
     if (!state) return;
     const nextState = callbacks.state();
     const width = viewportWidth();
-    const playhead = xAt(nextState.time) - scroller.scrollLeft;
+    const playhead = xAt(nextState.time) - view.left;
     const anchor = playhead >= 0 && playhead < width ? playhead : width / 2;
-    render(nextState);
-    setScrollLeft(fit ? 0 : xAt(nextState.time) - anchor);
+    if (!fit) calmAt = performance.now() + 160;
+    const place = () => fit ? 0 : xAt(nextState.time) - anchor;
+    render(nextState, undefined, false, false, place);
+    setScrollLeft(place());
     browsing = !fit;
     renderRuler();
   }
@@ -1176,9 +1382,10 @@ export function createTimeline(callbacks) {
   $('zoom-out').addEventListener('click', () => setZoom(zoom - 8));
   $('zoom-fit').addEventListener('click', () => setZoom(fitZoom, true));
   scroller.addEventListener('scroll', () => {
-    if (scroller.scrollLeft !== programmaticScroll) browsing = true;
+    view.left = scroller.scrollLeft;
+    if (view.left !== programmaticScroll) browsing = true;
     renderRuler();
-    paintWaves();
+    lookAround();
     if (dragging?.kind === 'rectangle' && dragging.moved) paintRectangle(dragging);
   }, { passive: true });
   timeline.addEventListener('wheel', (event) => {
@@ -1208,7 +1415,7 @@ export function createTimeline(callbacks) {
     const enabled = $('snap').classList.toggle('is-on');
     $('snap').setAttribute('aria-pressed', String(enabled));
   });
-  new ResizeObserver(() => { if (state && !dragging && !held) render(callbacks.state()); }).observe(scroller);
+  new ResizeObserver(() => { measure(); if (state && !dragging && !held) render(callbacks.state()); }).observe(scroller);
 
   function stopPreview() {
     clearDrop();

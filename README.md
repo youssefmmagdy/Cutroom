@@ -115,6 +115,7 @@ The **Adjustment** filter is a layer without a look of its own. It has the same 
 - Drag from empty timeline space to select clips, titles, and captions across tracks. Hold **Ctrl** to add to the selection by dragging or clicking. Use **Ctrl+X**, **Ctrl+C**, **Ctrl+V**, **Ctrl+D**, or **Delete** to act on the selection, or right-click the timeline for the same actions. Right-click a text field to cut, copy, or paste its text. A sound plays when an export finishes.
 - Use **Ctrl + mouse wheel** over the timeline, the zoom slider, or **Ctrl +** and **Ctrl −** to zoom around the playhead. Click **Fit** or press **Shift+Z** to see the whole timeline. **N** switches snapping on and off, and **Ctrl+Shift+F** shows the preview on the full screen.
 - Click the time under the preview to type a moment: `12.5`, `1:30`, or `+5` to go five seconds on.
+- **Full**, **Half** and **Quarter** above the preview choose how finely the picture is drawn while the video plays. Choose a smaller one if playing is not smooth, for example with 4K video or many effects. The picture is full again as soon as you stop, and exports, covers and saved pictures are always full. The choice stays on this computer.
 - Use a horizontal scroll gesture or **Alt + mouse wheel** over the timeline to move left and right.
 
 ## Working with several items

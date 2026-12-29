@@ -359,6 +359,7 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
 
   async function toggle(open = panel.hidden) {
     panel.hidden = !open;
+    document.body.classList.toggle('with-chat', open);
     $('claude-toggle').setAttribute('aria-expanded', open);
     if (!open) return;
     if (!state) try { state = await bridge.claude('chat-status'); } catch (error) { flash(message(error), true); return; }

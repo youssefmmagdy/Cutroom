@@ -24,7 +24,7 @@ import { createCameraPanel } from './camera-panel.js';
 import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
 import { sounds, startingVolume } from './sound-library.js';
-import { createPictureControls, createPicturePreview, pictureToGrab, spotInPicture } from './picture-preview.js';
+import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
 import { createKeyframePanel } from './keyframe-panel.js';
 import { clipPose, createMotionCards } from './motion-cards.js';
@@ -140,6 +140,7 @@ const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy
   (name) => flash(`Unable to preview audio from ${name}.`, true), (id, variant, number) => bridge.soundBlock(id, variant, number));
 const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id) => bridge.proxy(id), notice,
   (name) => { if (!importBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
+createQualityChoice($('preview-quality'), picturePreview);
 createPreviewZoom();
 createPanelSizes();
 const guides = createGuides({ aspect: canvasAspect });
@@ -1262,7 +1263,8 @@ function refresh() {
   allEntries = evaluated.entries;
   total = evaluated.duration;
   time = clamp(time, 0, total);
-  selectedClips = new Set([...selectedClips].filter((id) => findEntry(id)));
+  const there = new Set(allEntries.map(({ clip }) => clip.id));
+  selectedClips = new Set([...selectedClips].filter((id) => there.has(id)));
   if (selected && !selectedClips.has(selected)) selected = [...selectedClips].at(-1) ?? null;
   if (selectedCaptions.size) {
     const visibleCaptions = new Set(project.captions.filter(({ start }) => start < total).map(({ id }) => id));
@@ -1324,8 +1326,12 @@ const levels = [];
 // The project as it is saved: with the open inside put back into it.
 const wholeProject = () => levels.reduceRight((inner, level) => inner === level.open ? level.project : withInside(level.project, level.id, inner), project);
 
+// The project as text, written once for each version of it: an edit asks several times whether it is saved.
+let written = {};
 function dirty() {
-  return JSON.stringify(wholeProject()) !== saved;
+  const whole = wholeProject();
+  if (written.whole !== whole) written = { whole, text: JSON.stringify(whole) };
+  return written.text !== saved;
 }
 
 function snapshot() {

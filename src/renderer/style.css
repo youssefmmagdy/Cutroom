@@ -488,6 +488,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .viewer.narrow .transport-right { gap: 0; }
 .viewer.narrow .transport .icon-button:not(.play-button) { width: 23px; }
 .viewer.narrow #preview-size { display: none; }
+#preview-size { white-space: nowrap; }
 .play-button { width: 35px; height: 35px; border: 1px solid #596d45; color: var(--lime); background: #2c3922; }
 .play-button:enabled:hover { background: #38492b; color: var(--lime-bright); }
 .play-button i { width: 18px; height: 18px; }
@@ -603,6 +604,8 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .timeline-scroll { height: 100%; overflow: auto; scroll-padding-top: var(--ruler-height); scrollbar-gutter: stable; overscroll-behavior-x: contain; }
 /* The ruler with its marks and the head of the playhead stay in view while the rows scroll. */
 .ruler-row { position: sticky; z-index: 7; top: 0; height: var(--ruler-height); }
+/* Only the background here reads it. Without this, a zoom step would restyle everything on the timeline. */
+@property --grid-px { syntax: '<length>'; inherits: false; initial-value: 100px; }
 .timeline-content { position: relative; isolation: isolate; min-height: calc(var(--ruler-height) + var(--video-height) + var(--audio-height)); background-image: repeating-linear-gradient(to right, #30372a 0 1px, transparent 1px var(--grid-px, 100px)); background-position-x: 12px; }
 /* The part of the timeline that can be exported alone. */
 .ruler-range { position: absolute; z-index: 2; top: 0; height: var(--ruler-height); border-inline: 2px solid #b59dff; background: #9a7dff47; pointer-events: none; }
@@ -650,9 +653,9 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .timeline-label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-clip.selected .timeline-label { color: #273018; background: var(--lime); }
 .filmstrip { position: relative; flex: 1; min-height: 0; background-color: #283426; background-size: auto 100%; background-position: left center; background-repeat: repeat-x; opacity: .9; }
-.filmstrip.has-frames { overflow: hidden; }
+.filmstrip.has-frames { background-color: #293527; opacity: 1; }
 .filmstrip.has-frames::after { display: none; }
-.filmstrip canvas { display: block; width: 100%; height: 100%; }
+.filmstrip canvas { position: absolute; top: 0; height: 100%; }
 .filmstrip::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 76px, #162016 77px 78px); }
 .trim-handle { position: absolute; z-index: 2; top: 20px; bottom: 0; width: 10px; cursor: ew-resize; touch-action: none; display: grid; place-items: center; }
 .trim-handle::after { content: ''; width: 2px; height: 13px; border-radius: 3px; background: #202818; }
@@ -764,7 +767,8 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .audio-lane-empty { display: flex; align-items: center; position: absolute; inset: 5px 12px; padding-left: 10px; border: 1px dashed #344843; border-radius: 5px; color: #899e96; pointer-events: none; font-size: 11px; }
 .drag-over .audio-lane-empty { border-color: var(--lime); }
 .playhead, .drop-marker { position: absolute; z-index: 2; top: 0; bottom: 0; width: 1px; background: var(--lime); pointer-events: none; }
-.playhead { z-index: 7; box-shadow: 0 0 5px #d7ff8f36; }
+/* A layer of its own: it moves without painting the clips again. */
+.playhead { z-index: 7; left: 0; will-change: transform; box-shadow: 0 0 5px #d7ff8f36; }
 .playhead span { position: sticky; display: block; top: 0; width: 11px; margin-left: -5px; height: 13px; background: var(--lime); clip-path: polygon(0 0, 100% 0, 100% 64%, 50% 100%, 0 64%); }
 .drop-marker { z-index: 3; width: 3px; background: #eaffc0; }
 .selection-rectangle { position: absolute; z-index: 3; pointer-events: none; border: 1px solid #d5f8a5; background: #b6e77c27; }
@@ -907,11 +911,12 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 .claude-copy { display: flex; gap: 8px; align-items: flex-start; }
 .claude-copy code { flex: 1; min-width: 0; max-height: 130px; overflow: auto; padding: 7px 9px; border-radius: 5px; background: #131612; color: var(--text); font: 10px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
-/* The chat with Claude, a column of its own beside the panels and the timeline. */
-body:has(> .chat:not([hidden])):not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 800px)); grid-template-columns: minmax(0, 1fr) var(--chat); }
-body:has(> .chat:not([hidden])):not(.at-home) :is(.app-header, .status-bar) { grid-column: 1 / -1; }
-body:has(> .chat:not([hidden])):not(.at-home) > .workspace { grid-template-columns: minmax(215px, var(--left-size, clamp(240px, 22vw, 340px))) minmax(360px, 1fr) minmax(210px, var(--right-size, clamp(240px, 19vw, 310px))); }
-body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) + 14px); }
+/* The chat with Claude, a column of its own beside the panels and the timeline. A :has() on the body would restyle the whole page after every edit.
+   The class is written twice to count as much as the :has() did. */
+body.with-chat.with-chat:not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 800px)); grid-template-columns: minmax(0, 1fr) var(--chat); }
+body.with-chat.with-chat:not(.at-home) :is(.app-header, .status-bar) { grid-column: 1 / -1; }
+body.with-chat.with-chat:not(.at-home) > .workspace { grid-template-columns: minmax(215px, var(--left-size, clamp(240px, 22vw, 340px))) minmax(360px, 1fr) minmax(210px, var(--right-size, clamp(240px, 19vw, 310px))); }
+body.with-chat.with-chat:not(.at-home) #toast { right: calc(var(--chat) + 14px); }
 .at-home .chat { display: none; }
 .chat { grid-area: 2 / 2 / 4; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 .chat .panel-heading h2 { flex: 1; }
@@ -985,9 +990,9 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 #chat-form .icon-button { flex: 0 0 auto; width: 27px; height: 27px; background: var(--lime); color: #171b11; }
 #chat-form #chat-stop { background: var(--surface); color: var(--text); }
 @media (max-width: 1240px) {
-  body:has(> .chat:not([hidden])):not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 590px)); }
-  body:has(> .chat:not([hidden])):not(.at-home) > .workspace { grid-template-columns: minmax(360px, 1fr) minmax(210px, var(--right-size, 225px)); }
-  body:has(> .chat:not([hidden])):not(.at-home) .media-panel { display: none; }
+  body.with-chat.with-chat:not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 590px)); }
+  body.with-chat.with-chat:not(.at-home) > .workspace { grid-template-columns: minmax(360px, 1fr) minmax(210px, var(--right-size, 225px)); }
+  body.with-chat.with-chat:not(.at-home) .media-panel { display: none; }
 }
 
 /* Rows go anywhere: the line for a new row, the shape of what is dragged, and the + on each row. */
@@ -1220,6 +1225,8 @@ input.hue-slider { background: var(--turn); }
 .popup.guides-menu { inset: calc(100% + 7px) 0 auto auto; z-index: 7; width: 262px; padding: 11px 12px; font: 11px var(--sans, system-ui); color: var(--text); }
 .popup.guides-menu[hidden], .scopes[hidden] { display: none; }
 .guides-menu > label:first-child { white-space: nowrap; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.preview-quality { width: auto; min-height: 24px; padding: 2px; border: 1px solid transparent; border-radius: 4px; background: var(--panel); color: var(--subtle); font: inherit; cursor: pointer; }
+.preview-quality:hover { border-color: var(--line); color: var(--text); }
 .guides-menu select { min-width: 0; padding: 4px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--stage); color: var(--text); }
 .guides-menu .check-setting { display: flex; margin-top: 9px; }
 .guides-menu .setting-note { margin: 7px 0 0; line-height: 1.45; }

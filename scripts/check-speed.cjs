@@ -1,5 +1,6 @@
-// How smooth the app stays while a project grows: node scripts/look.cjs scripts/check-speed.cjs [sizes=3,100,160]
-// For each number of clips it prints the pictures a second while playing, and how long a split and a zoom step take until they are seen.
+// How smooth the app stays while a project grows: node scripts/look.cjs scripts/check-speed.cjs [sizes=3,100,160] [rest=1200] [turns=3]
+// For each number of clips it prints the pictures a second while playing, and how long a split and a zoom step take until they are seen:
+// the middle and the best of some turns. In the first seconds the app looks at all fonts of the computer; rest=10000 waits until that is over.
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -29,7 +30,7 @@ module.exports = async ({ js, open, key, wait, data, options }) => {
     const file = path.join(data, `clips-${clips}.cutroom`);
     fs.writeFileSync(file, JSON.stringify(bigProject({ clips })));
     await open(file);
-    await wait(1200);
+    await wait(Number(options.rest ?? 1200));
     await js(`document.getElementById('play').click()`);
     await wait(500);
     const gaps = JSON.parse(await js(`const gaps = []; let last = performance.now(); for (const end = last + 2500; last < end;) { await new Promise(requestAnimationFrame); const now = performance.now(); gaps.push(now - last); last = now; } return JSON.stringify(gaps);`));
@@ -37,14 +38,14 @@ module.exports = async ({ js, open, key, wait, data, options }) => {
     // The time from the start of an action until the picture after it is on screen.
     const seen = `await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));`;
     const times = { split: [], zoom: [] };
-    for (let turn = 0; turn < 3; turn++) {
+    for (let turn = 0; turn < Number(options.turns ?? 3); turn++) {
       await js(`window.lookTime = 0; document.addEventListener('keydown', async () => { const start = performance.now(); ${seen} window.lookTime = performance.now() - start; }, { capture: true, once: true })`);
       key('s');
       for (let i = 0; i < 40 && !times.split[turn]; i++) { await wait(50); times.split[turn] = await js('return window.lookTime'); }
       key('Right'); key('Right'); await wait(150);
       times.zoom.push(await js(`const start = performance.now(); document.getElementById('zoom-in').click(); ${seen} return performance.now() - start;`));
     }
-    console.log(`${String(clips).padStart(4)} clips: ${(gaps.length / 2.5).toFixed(0).padStart(3)} pictures a second (longest wait ${Math.max(...gaps).toFixed(0)} ms), split ${middle(times.split).toFixed(0)} ms, zoom ${middle(times.zoom).toFixed(0)} ms`);
+    console.log(`${String(clips).padStart(4)} clips: ${(gaps.length / 2.5).toFixed(0).padStart(3)} pictures a second (longest wait ${Math.max(...gaps).toFixed(0)} ms), split ${middle(times.split).toFixed(0)} ms (best ${Math.min(...times.split).toFixed(0)}), zoom ${middle(times.zoom).toFixed(0)} ms (best ${Math.min(...times.zoom).toFixed(0)})`);
   }
 };
 module.exports.bigProject = bigProject;

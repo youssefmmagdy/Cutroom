@@ -144,8 +144,11 @@ function noiseTile() {
   return noise;
 }
 
-export function speckle(context, w, h, beat, alpha, mode = 'overlay', coarse = 540) {
+// A preview that is drawn smaller for a while, `part` of its size, has no room for the finest grains. Fewer and larger ones would look
+// stronger, so they get weaker by what was measured in scripts/check-quality.cjs.
+export function speckle(context, w, h, beat, alpha, mode = 'overlay', coarse = 540, part = 1) {
   const size = min(w, h) / coarse;
+  if (part < 1) alpha *= min(1, 1.2 * size) / min(1, 1.2 * size / part);
   context.save();
   context.globalCompositeOperation = mode;
   context.globalAlpha = alpha;
@@ -298,7 +301,7 @@ export const effectPainters = {
     context.fillStyle = '#fff';
     context.fillRect(0, 0, w, h);
   },
-  vhs(context, source, { w, h, force, elapsed }) {
+  vhs(context, source, { w, h, force, elapsed, part }) {
     const beat = quick(elapsed);
     splitChannels(context, source, w, h, w * 0.004 * force);
     const band = (elapsed * 0.23 % 1.2 - 0.1) * h;
@@ -314,7 +317,7 @@ export const effectPainters = {
     context.fillRect(0, 0, w, h);
     context.globalAlpha = 1;
     lines(context, w, h, max(2, h / 240), 0.16 * force);
-    speckle(context, w, h, beat, 0.2 * force);
+    speckle(context, w, h, beat, 0.2 * force, 'overlay', 540, part);
   },
   projector(context, source, { w, h, force, elapsed }) {
     const beat = floor(elapsed * 16 + 0.0001);
@@ -391,7 +394,7 @@ export const effectPainters = {
     context.fillStyle = '#050505';
     context.fill('evenodd');
   },
-  security(context, source, { w, h, elapsed }) {
+  security(context, source, { w, h, elapsed, part }) {
     context.filter = 'grayscale(1) contrast(1.1) brightness(1.35)';
     context.drawImage(source, 0, 0);
     context.filter = 'none';
@@ -400,7 +403,7 @@ export const effectPainters = {
     context.fillRect(0, 0, w, h);
     context.globalCompositeOperation = 'source-over';
     lines(context, w, h, max(2, h / 220), 0.2);
-    speckle(context, w, h, floor(elapsed * 8), 0.22);
+    speckle(context, w, h, floor(elapsed * 8), 0.22, 'overlay', 540, part);
     shade(context, w, h, '0,0,0', 0.7);
     const unit = min(w, h) / 100;
     context.fillStyle = '#eafff0';
