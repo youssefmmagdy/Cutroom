@@ -20,7 +20,7 @@ const numbers = (object) => Object.values(object).flatMap((value) => typeof valu
 const ff = (...args) => { const { status, stderr } = spawnSync(media.ffmpeg, ['-v', 'error', '-y', ...args], { encoding: 'utf8', timeout: 30000 }); assert.equal(status, 0, stderr); };
 
 test('every transition, effect and filter has a name, a group and something that draws it', () => {
-  assert.ok(Object.keys(transitionKinds).length >= 35 && Object.keys(effectPresets).length >= 70 && Object.keys(filterPresets).length >= 50);
+  assert.ok(Object.keys(transitionKinds).length >= 150 && Object.keys(effectPresets).length >= 70 && Object.keys(filterPresets).length >= 50);
   for (const presets of [transitionKinds, effectPresets, filterPresets]) for (const [id, { name, detail, group }] of Object.entries(presets)) assert.ok(name && detail && group, id);
   const plain = { x: 0, y: 0 };
   for (const [id] of Object.entries(effectPresets)) {
@@ -28,6 +28,9 @@ test('every transition, effect and filter has a name, a group and something that
     assert.ok(look && (!look.paint || effectPainters[look.paint]), id);
   }
   for (const id of Object.keys(transitionPainters)) assert.ok(transitionKinds[id], id);
+  const elsewhere = ['dissolve', 'slide', 'wipe', 'black', 'white'];
+  for (const id of Object.keys(transitionKinds)) assert.ok(transitionPainters[id] || elsewhere.includes(id), id);
+  assert.equal(new Set(Object.values(transitionKinds).map(({ name }) => name)).size, Object.keys(transitionKinds).length, 'no name twice');
 });
 
 test('clip and text movements begin and end where the item stands', () => {

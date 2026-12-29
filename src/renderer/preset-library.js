@@ -2,6 +2,8 @@
 // The painters in picture-painter.js, picture-effects.js and picture-transitions.js draw them.
 // `overlap` transitions show both shots at once, using spare footage on each side of the cut.
 // Where a clip has none left, its first or last frame stands still.
+import { moreTransitions } from './transition-library.js';
+
 export const transitionKinds = Object.freeze({
   dissolve: { name: 'Dissolve', group: 'Basic', detail: 'Blend adjacent shots', overlap: true },
   slide: { name: 'Slide left', group: 'Basic', detail: 'Push the next shot in', overlap: true },
@@ -37,7 +39,8 @@ export const transitionKinds = Object.freeze({
   glitchOver: { name: 'Glitch', group: 'Glitch', detail: 'Broken signal at the cut', overlap: true },
   splitOver: { name: 'Color split', group: 'Glitch', detail: 'Red and blue fly apart', overlap: true },
   burn: { name: 'Light burn', group: 'Light', detail: 'Warm light covers the cut', overlap: true },
-  glowOver: { name: 'Glow', group: 'Light', detail: 'Both shots light up and melt together', overlap: true }
+  glowOver: { name: 'Glow', group: 'Light', detail: 'Both shots light up and melt together', overlap: true },
+  ...moreTransitions
 });
 export const filterPresets = Object.freeze({
   adjust: { name: 'Adjustment', group: 'Yours', detail: 'Your own color on everything beneath it: sliders, curves, wheels and LUTs', swatch: '#bfed73', color: {} },
