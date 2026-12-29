@@ -69,6 +69,8 @@ const strokes = {
   'magnet': '<path d="M4 12v-4a8 8 0 0 1 16 0v4h-5V8a3 3 0 0 0-6 0v4H4Zm0 3v4h5v-4m6 0v4h5v-4"/>',
   'link': '<path d="M10 14a4 4 0 0 0 5.7 0l3.2-3.2a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.2 3.2a4 4 0 0 0 5.7 5.7L12 17.7"/>',
   'guides': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16M3 9.3h18M3 14.7h18"/>',
+  'compare': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 2v20"/><path d="M12 8 7 13M12 13l-5 5" />',
+  'dropper': '<path d="m13 7 4 4M11.500 8.500 4 16v4h4l7.500-7.500M12 6l3-3a2.100 2.100 0 0 1 3 0l3 3a2.100 2.100 0 0 1 0 3l-3 3Z"/>',
   'scope': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M6 15c2 0 2-6 4-6s2 5 4 5 2-3 4-3"/>',
   'fit': '<path d="M8 5H4v14h4m8-14h4v14h-4M8 12h8m-6-2-2 2 2 2m4-4 2 2-2 2"/>',
   'video': '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-4v12l-6-4"/>',

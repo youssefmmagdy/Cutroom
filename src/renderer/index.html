@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets cutroom://references; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Cutroom</title>
   <link rel="stylesheet" href="text.css">
   <link rel="stylesheet" href="style.css">
@@ -246,6 +246,22 @@
             </div>
           </div>
           <button type="button" class="icon-button" id="cameras-open" data-command="cameras" aria-pressed="false" aria-label="Cameras" title="Cameras" hidden><i data-icon="cameras"></i></button>
+          <div class="compare-holder">
+            <button type="button" class="icon-button" id="compare-open" data-command="compare" aria-pressed="false" aria-label="Before and after" title="Before and after: the picture without its color"><i data-icon="compare"></i></button>
+            <button type="button" class="icon-button compare-more" id="compare-more" aria-expanded="false" aria-controls="compare-menu" aria-label="How to compare" title="How to compare"><i data-icon="chevron-down"></i></button>
+            <div class="popup compare-menu" id="compare-menu" role="group" aria-label="Compare" hidden>
+              <label class="compare-with">Compare with <select id="compare-with"><option value="">The picture before its color</option></select></label>
+              <label class="check-setting"><input type="radio" name="compare-how" value="whole"> Show it whole</label>
+              <label class="check-setting"><input type="radio" name="compare-how" value="split"> Show it on the left of a line</label>
+              <p class="setting-note" id="compare-note">Leaves out color settings, LUTs, filters and adjustment layers. Only here in the preview, never in an export.</p>
+              <div class="reference-fields" id="reference-fields" hidden>
+                <img id="reference-picture" alt="" draggable="false">
+                <div><input id="reference-name" type="text" maxlength="60" dir="auto" autocomplete="off" aria-label="Name of the reference picture"><button type="button" class="button secondary" id="reference-remove">Delete</button></div>
+                <button type="button" class="button secondary" id="reference-match" title="The selected clip takes over the light and color of this picture">Match the color to it</button>
+              </div>
+              <button type="button" class="button secondary" id="reference-keep" title="Keeps the picture at the playhead with its color and without texts, for every project on this computer">Keep this picture as a reference</button>
+            </div>
+          </div>
           <button type="button" class="icon-button" id="scopes-open" data-command="scopes" aria-pressed="false" aria-label="Color scopes" title="Color scopes"><i data-icon="scope"></i></button>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
             <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (wheel down)" disabled><i data-icon="minus"></i></button>
@@ -257,6 +273,7 @@
       <div id="monitor" class="monitor">
         <div class="monitor-frame" id="monitor-frame" hidden>
           <canvas id="video" aria-label="Timeline preview"></canvas>
+          <div class="follow-pick color-pick" id="color-pick" role="button" aria-label="Click on a color in the picture" hidden></div>
           <div class="follow-pick" id="follow-pick" role="button" aria-label="Click on what it should follow" hidden></div>
           <div class="picture-controls" id="picture-controls" aria-hidden="true" hidden>
             <div class="picture-box" id="picture-box" data-picture="move">
@@ -285,6 +302,9 @@
             </div>
           </div>
           <div class="guides" id="guides" aria-hidden="true"></div>
+          <span class="compare-name" id="compare-before" hidden>Before</span>
+          <span class="compare-name is-after" id="compare-after" hidden>After</span>
+          <div class="compare-line" id="compare-line" role="slider" tabindex="0" aria-label="Line between before and after" aria-valuemin="0" aria-valuemax="100" title="Drag the line. Double-click puts it in the middle" hidden><span></span></div>
           <div class="preview-notice" id="preview-notice" hidden></div>
         </div>
         <div class="scopes" id="scopes" role="group" aria-label="Color scopes" hidden>
@@ -588,6 +608,7 @@
               <button type="button" class="button secondary" id="mask-unfollow" hidden>Stop following</button>
               <label class="check-setting" id="mask-resize-row" hidden><input type="checkbox" id="mask-resize"> Grow and shrink with it</label>
             </div>
+            <p class="layer-hint" id="mask-follow-hint" hidden></p>
             <p class="layer-hint" id="mask-hint">Drag the mask on the preview to move it, and its corners to change its size.</p>
           </div>
         </fieldset>
@@ -617,6 +638,7 @@
           <div class="clip-fields" id="face-color-row"><label>Color <select id="face-color"></select></label></div>
           <div class="clip-fields"><label title="Hides every face in the clip">Hide faces <select id="face-cover"><option value="">No</option></select></label></div>
           <label class="slider-row" id="face-strength-row">Strength <input type="range" id="face-strength" min="0" max="100" step="1"><output></output></label>
+          <button type="button" class="button secondary white-pick" id="face-light" title="Puts an adjustment layer above the clip: a soft oval that brightens the largest face and stays on it">Brighten the face</button>
           <p class="layer-hint">Works on every face in the clip and stays on them while they move. Look through the whole clip before you share it if a face must stay hidden.</p>
         </fieldset>
         <fieldset class="clip-settings" id="motion-settings" aria-label="Animation" hidden>
@@ -643,9 +665,11 @@
             <button type="button" class="button secondary" id="color-reset">Reset</button>
           </div>
           <h4>Color</h4>
+          <button type="button" class="button secondary white-pick" id="white-pick" title="Click something in the picture that should be white or gray, and Warmth and Tint are set to match"><i data-icon="dropper"></i> Pick something white or gray</button>
           <label class="slider-row">Warmth <input type="range" data-color="warmth" min="-100" max="100" step="1"><output></output></label>
           <label class="slider-row" title="To the left green, to the right pink">Tint <input type="range" data-color="tint" min="-100" max="100" step="1"><output></output></label>
           <label class="slider-row">Saturation <input type="range" data-color="saturation" min="0" max="200" step="1"><output></output></label>
+          <label class="slider-row" title="Makes weak colors stronger and leaves strong ones and skin nearly as they are">Vibrance <input type="range" id="vibrance" min="-100" max="100" step="1"><output></output></label>
           <h4>Light</h4>
           <label class="slider-row" title="Lifts or lowers the middle tones and keeps black and white">Light <input type="range" data-color="light" min="50" max="200" step="1"><output></output></label>
           <label class="slider-row">Brightness <input type="range" data-color="brightness" min="0" max="200" step="1"><output></output></label>
@@ -659,8 +683,11 @@
           <label class="slider-row">Grain <input type="range" data-color="grain" min="0" max="100" step="1"><output></output></label>
           <details class="grade-group" id="curve-group">
             <summary>Curves</summary>
+            <div class="clip-fields"><label>Curve <select id="curve-kind"><option value="">Brightness and channels</option></select></label></div>
             <div class="curve-channels" id="curve-channels" role="group" aria-label="Channel"></div>
             <svg class="curve-graph" id="curve-graph" viewBox="-8 -8 216 216" role="img" aria-label="Tone curve. Press on it to add a point, drag points to bend it."></svg>
+            <button type="button" class="button secondary white-pick" id="curve-pick" title="Click a color in the picture, and a point for it appears on the curve" hidden><i data-icon="dropper"></i> Pick from the picture</button>
+            <p class="layer-hint" id="curve-hint" hidden></p>
             <div class="clip-fields"><button type="button" class="button secondary" id="curve-remove">Remove point</button><button type="button" class="button secondary" id="curve-reset">Straight again</button></div>
           </details>
           <details class="grade-group" id="wheel-group">
@@ -674,6 +701,29 @@
               <label class="slider-row">Hue <input class="hue-slider" type="range" data-part="hue" min="-100" max="100" step="1"><output></output></label>
               <label class="slider-row">Saturation <input type="range" data-part="saturation" min="-100" max="100" step="1"><output></output></label>
               <label class="slider-row">Light <input type="range" data-part="light" min="-100" max="100" step="1"><output></output></label>
+            </div>
+          </details>
+          <details class="grade-group" id="pick-group">
+            <summary>Change only one color</summary>
+            <div class="pick-bar">
+              <div class="single-colors pick-chips" id="pick-chips" role="group" aria-label="Chosen colors"></div>
+              <button type="button" class="button secondary" id="pick-add" title="Click a color in the picture. Only what has this color changes"><i data-icon="dropper"></i> Pick a color</button>
+              <button type="button" class="button secondary" id="pick-skin" title="Skin of every shade">Skin</button>
+            </div>
+            <p class="layer-hint">Choose up to four colors, each with its own changes. Everything else stays as it is.</p>
+            <div id="pick-fields" hidden>
+              <label class="check-setting"><input type="checkbox" id="pick-look"> Show what it reaches, the rest in gray</label>
+              <h4>Change it</h4>
+              <label class="slider-row">Hue <input class="hue-slider" type="range" data-change="hue" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Saturation <input type="range" data-change="saturation" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Brightness <input type="range" data-change="light" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Warmth <input type="range" data-change="warmth" min="-100" max="100" step="1"><output></output></label>
+              <h4>How far it reaches</h4>
+              <label class="slider-row" title="How different the hue may be, in degrees">Hue range <input type="range" data-reach="hue" min="1" max="180" step="1"><output></output></label>
+              <label class="slider-row" title="How much weaker or stronger the color may be">Saturation range <input type="range" data-reach="saturation" min="1" max="100" step="1"><output></output></label>
+              <label class="slider-row" title="How much darker or brighter it may be">Brightness range <input type="range" data-reach="light" min="1" max="100" step="1"><output></output></label>
+              <label class="slider-row" title="How gently the change ends">Soft edges <input type="range" data-reach="soft" min="0" max="100" step="1"><output></output></label>
+              <button type="button" class="button secondary" id="pick-remove">Remove this color</button>
             </div>
           </details>
           <details class="grade-group" id="lut-group">

@@ -146,6 +146,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   let width = 1920;
   let height = 1080;
   let background;
+  let around;
+  let drawn;
   let copying = false;
   let pace = 1;
   // Videos of the Cameras panel, by file. One that is in time already is shown at once when the preview switches to it.
@@ -308,8 +310,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     if (waiting) return;
     const scene = { backdrop: visible, position, transition, assets, width, height, background, pictureOf: ({ clip }) => pictures.get(clip.id),
       sourceTime: (entry) => override?.entry.clip.id === entry.clip.id ? override.sourceTime : sourceAt(entry, position) };
+    const paintGroup = (paint, canvas, scene, level) => around ? around(paint, canvas, scene, level) : paint(scene);
     const [lowest, ...higher] = pictureGroups(visible, titles.filter(({ start, end }) => position >= start && position < end));
-    paint({ ...scene, visible: lowest.visible });
+    paintGroup(paint, canvas, { ...scene, visible: lowest.visible }, 0);
     // Pictures above a text row are drawn on their own canvas, which lies over that text.
     for (const [index, group] of higher.entries()) {
       if (!upper[index]) {
@@ -320,9 +323,10 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       const { cover } = upper[index];
       if (cover.width !== canvas.width || cover.height !== canvas.height) Object.assign(cover, { width: canvas.width, height: canvas.height });
       cover.style.zIndex = titles.find(({ row }) => row === group.row).layer + 1;
-      upper[index].paint({ ...scene, visible: group.visible });
+      paintGroup(upper[index].paint, cover, { ...scene, visible: group.visible }, index + 1);
       if (!cover.isConnected) covers.append(cover);
     }
+    drawn = { ...scene, visible };
     for (const { cover } of upper.slice(higher.length)) cover.remove();
   }
 
@@ -412,6 +416,10 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     },
     update,
     redraw: () => { if (!moving) draw(); },
+    // Draws each group of pictures through `next(paint, canvas, scene, level)`, for a comparison with the picture before its color.
+    setAround(next) { around = next; },
+    // What the last picture was drawn from, for reading a color out of it.
+    get drawn() { return drawn; },
     setGuests(find) { guests = find; },
     dropGuests() { for (const [id, { guest }] of players) if (guest) players.delete(id); },
     shows: (element) => [...players.values()].some((player) => player.element === element),

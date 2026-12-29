@@ -8,8 +8,9 @@ import { captionPlacement, captionStyles, clearCaption, isSticker, defaultCaptio
 import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, balancedColor, blendModes, canvasSize, cleanLoop, cleanMarkers,
   clipFades, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, sourceAfter, speedAt, speedLimits, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
   evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
-  drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
-  sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions, transitionKinds, transitionLimit, trimRoom,
+  drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits,
+  neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
+  transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
 import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
@@ -18,6 +19,7 @@ import { createPicturePanel } from './picture-panel.js';
 import { addSteps, createChoiceCards, dressSlider, fillRange, say } from './setting-rows.js';
 import { createTabStrip, rollSideways } from './tab-strip.js';
 import { createScopes } from './scopes.js';
+import { createCompare } from './compare.js';
 import { createCameraPanel } from './camera-panel.js';
 import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
@@ -38,8 +40,11 @@ import { createVoiceRecorder } from './voice-recorder.js';
 import { createSpeedCurve } from './speed-curve.js';
 import { cleanGrade, matchGrid } from './color-grade.js';
 import { createGradePanel } from './grade-panel.js';
-import { faceReach, loadFaces, useFaces, useLuts } from './picture-chip.js';
+import { faceReach, foundFaces, loadFaces, useFaces, useLuts } from './picture-chip.js';
+import { alwaysBeneath, brightLayer, faceWay, followOf, pictureBeneath, rangeBeneath } from './layer-follow.js';
 import { recolorPixels } from './picture-painter.js';
+import { aroundSpot, pickPlace, pixelsAt } from './color-eye.js';
+import { pickFrom, usable, whiteBalance } from './color-tools.js';
 import { progressInk } from './picture-effects.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
@@ -139,6 +144,9 @@ createPreviewZoom();
 createPanelSizes();
 const guides = createGuides({ aspect: canvasAspect });
 const scopes = createScopes({ picture: $('video') });
+const compare = createCompare({ redraw: () => redrawPreview(), bridge, sure: async (heading, question) => await confirmChoice({ heading, question, discard: 'Delete' }) === 'discard', flash: (note) => flash(note instanceof Error ? message(note) : note, note instanceof Error),
+  listed: () => { if (project) renderInspector(); }, shot: referenceShot, match: matchReference });
+picturePreview.setAround(compare.around);
 const cameraPanel = createCameraPanel({ now: () => ({ entry: cameraPiece(), project, assets }), playable: (asset, light) => picturePreview.playable(asset, light || undefined),
   coverOf: (id) => artwork.get(id)?.cover, lent: (video) => picturePreview.shows(video), choose: switchTo, sound: chooseSound, shift: moveCamera,
   opened: () => updatePreview(), closed: () => picturePreview.dropGuests(), seen: () => picturePreview.redraw() });
@@ -678,6 +686,8 @@ function renderTabs(entry) {
   tabStrip.paint();
   const shown = !open ? tabbed : part ? inspectorTabs[kind][open][part] : inspectorTabs[kind][open];
   for (const id of tabbed) $(id).classList.toggle('other-tab', !shown.includes(id));
+  // What a chosen color reaches is shown only while its settings are open.
+  if (compare.pick && (compare.pick.id !== entry?.clip.id || !shown.includes('color-settings'))) compare.showPick();
   $('title-save').hidden = open !== 'Text' || !entry || stickerEntry(entry);
   $('speed-reset').hidden = open !== 'Speed';
   $('inspector-foot').hidden = $('title-save').hidden && $('speed-reset').hidden;
@@ -752,13 +762,17 @@ function renderMask(clip, asset, layer) {
   for (const box of $('mask-fields').querySelectorAll('[data-size]')) box.hidden = mask?.shape === 'split' || mask?.shape === 'strip' && Boolean(box.querySelector('[data-mask=width]'));
   $('mask-fields').querySelector('[data-sizes]').hidden = mask?.shape === 'split';
   $('mask-fields').querySelector('[data-round]').hidden = mask?.shape !== 'box';
-  $('mask-effect-row').hidden = $('mask-follow-row').hidden = layer;
+  $('mask-effect-row').hidden = layer;
   $('mask-strength').hidden = !mask?.effect;
   $('mask-invert-name').textContent = mask?.effect ? 'Do it outside the mask instead' : layer ? 'Leave the inside as it is instead' : 'Hide the inside instead';
   $('mask-unfollow').hidden = $('mask-resize-row').hidden = !mask?.follow;
   $('mask-resize').checked = Boolean(mask?.follow?.resize);
   $('mask-follow').textContent = mask?.follow ? 'Follow again from here' : 'Follow what is inside';
-  $('mask-follow').disabled = asset?.kind !== 'video' || isFrozen(clip) || Boolean(clipWork);
+  $('mask-follow').disabled = !layer && (asset?.kind !== 'video' || isFrozen(clip)) || Boolean(clipWork);
+  $('mask-follow').title = layer ? 'The mask stays on what it covers now in the picture beneath it' : 'The mask stays on what it covers now, through the whole clip';
+  const followed = layer && mask?.follow?.assetId;
+  $('mask-follow-hint').hidden = !followed;
+  if (followed) $('mask-follow-hint').textContent = `It follows something in “${assets.get(followed)?.name ?? 'a file that is gone'}”.${alwaysBeneath(visuals, findEntry(clip.id), followed) ? '' : ' Where another picture is on screen, this layer rests.'}`;
 }
 
 // Mask, cutout, blend mode and animations of the selected picture.
@@ -994,7 +1008,8 @@ function renderColor(entry) {
   $('color-auto').hidden = $('color-everywhere').hidden = !picture;
   for (const field of $('color-settings').querySelectorAll('[data-color]')) paintColor(field, colorAdjustments(clip)[field.dataset.color] * 100);
   const others = picture ? allEntries.filter((other) => other.track.kind === 'video' && other.clip.id !== clip.id && !assets.get(other.clip.assetId)?.missing && !other.clip.assetId.startsWith('shape-')) : [];
-  gradePanel.render(entry, others.map((other) => ({ id: other.clip.id, name: `${trimTime(other.start)} ${assets.get(other.clip.assetId).name}` })));
+  gradePanel.render(entry, [...others.map((other) => ({ id: other.clip.id, name: `${trimTime(other.start)} ${assets.get(other.clip.assetId).name}` })),
+    ...(picture ? compare.references.list.map(({ id, name }) => ({ id: `reference ${id}`, name, reference: true })) : [])]);
 }
 
 function paintColor(field, value) {
@@ -1175,9 +1190,16 @@ function shiftOfClip(entry) {
 }
 const shifted = (transform, { x, y, scale }) => ({ ...transform, x: transform.x + x, y: transform.y + y, scale: transform.scale * scale });
 const unshifted = (transform, { x, y, scale }) => ({ ...transform, x: cleanTime(transform.x - x), y: cleanTime(transform.y - y), scale: scale === 1 ? transform.scale : transform.scale / scale });
+// Where the mask of a clip or a layer is now. A layer that follows something has none while that is not on screen.
+function maskNow(entry, moment = clamp(time, entry.start, entry.end - 0.001)) {
+  if (!isLayerKind(entry.track.kind)) return maskAt(entry.clip, moment === clamp(time, entry.start, entry.end - 0.001) ? keyframeTime(entry) : sourceAt(entry, moment));
+  const { mask } = clipAt(entry.clip, sourceAt(entry, moment));
+  const shown = onScreen(moment);
+  return mask?.follow ? followedMask(mask, moment, sceneNow(), shown, shown.find(({ clip }) => clip.id === entry.clip.id)) : mask;
+}
 // The same for a mask that is dragged while it follows something.
 function restingMask(entry, mask) {
-  const now = maskAt(entry.clip, keyframeTime(entry));
+  const now = maskNow(entry) ?? clipAt(entry.clip, keyframeTime(entry)).mask;
   const { x, y, width, height } = clipAt(entry.clip, keyframeTime(entry)).mask;
   return entry.clip.mask.follow ? { ...mask, x: clamp(x + mask.x - now.x, ...maskProperties.x), y: clamp(y + mask.y - now.y, ...maskProperties.y), width: width * mask.width / now.width, height: height * mask.height / now.height } : mask;
 }
@@ -1193,8 +1215,8 @@ function paintPictureControls() {
   const visible = entry?.track.kind === 'video' && isShown(entry) && !entry.track.locked &&
     asset && !asset.missing && !playing && !captionPanel.opened && time >= entry.start && time < entry.end;
   if (entry && isLayerKind(entry.track.kind) && entry.clip.mask && openPart(entry) === 'Mask' && isShown(entry) && !entry.track.locked && !playing && !captionPanel.opened && time >= entry.start && time < entry.end) {
-    pictureControls.render(entry, canvasAsset(), ...canvasSize(project, assets), defaultTransform, maskAt(entry.clip, keyframeTime(entry)));
-    return;
+    const mask = maskNow(entry);
+    if (mask) { pictureControls.render(entry, canvasAsset(), ...canvasSize(project, assets), defaultTransform, mask); return; }
   }
   pictureControls.render(visible ? entry : null, asset, ...canvasSize(project, assets),
     visible ? shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)) : undefined, visible && openPart(entry) === 'Mask' ? maskAt(entry.clip, keyframeTime(entry)) : undefined);
@@ -2099,9 +2121,10 @@ $('keep-person').addEventListener('click', async () => {
 const lostNote = (lost) => lost.length ? ' It went out of sight for a part of the clip, and the item waits there.' : '';
 
 async function followInMask() {
-  const entry = pictureEntry();
+  const entry = maskEntry();
   if (!entry) return;
-  const made = await longWork(entry.clip.id, 'Following', () => maskFollow(entry));
+  if (isLayerKind(entry.track.kind) && (time < entry.start || time >= entry.end)) seek(entry.start);
+  const made = await longWork(entry.clip.id, 'Following', () => isLayerKind(entry.track.kind) ? layerFollow(entry, time) : maskFollow(entry));
   const now = made && findEntry(entry.clip.id);
   if (!now?.clip.mask || now.track.locked) return;
   replaceClip(now.clip, made.changes);
@@ -2125,15 +2148,78 @@ async function maskFollow(entry, moment = keyframeTime(entry)) {
   const { x, y, width, height } = mask;
   return { changes: { ...keysWithout(clip, ['mask.x', 'mask.y', 'mask.width', 'mask.height'], at), mask: { ...clip.mask, x, y, width, height, follow: { base: { ...spot, size: 1 }, resize: clip.mask.follow?.resize ?? false, path: found.path } } }, lost: found.lost };
 }
+// The same for the mask of a layer: it follows what is inside it in the uppermost picture beneath it.
+async function layerFollow(entry, moment) {
+  const shown = onScreen(moment);
+  const self = shown.find(({ clip }) => clip.id === entry.clip.id);
+  if (!self?.clip.mask) throw new Error('This layer has no mask.');
+  const scene = sceneNow();
+  const mask = maskNow(self, moment) ?? clipAt(self.clip, sourceAt(self, moment)).mask;
+  const found = pictureBeneath(shown, self, { x: mask.x + 0.5, y: mask.y + 0.5 }, moment, scene);
+  if (!found) throw new Error('Move the middle of the mask onto a picture beneath this layer first.');
+  const { entry: target, spot } = found;
+  const { clip } = target;
+  const resize = self.clip.mask.follow?.resize ?? false;
+  const still = assets.get(clip.assetId).kind === 'image';
+  let [follow, lost] = [{ assetId: recordingOf(clip).assetId, path: [[0, spot.x, spot.y, 1], [1e6, spot.x, spot.y, 1]] }, []];
+  if (!still) {
+    const range = rangeBeneath(visuals, self, target, assets);
+    const asset = assets.get(range.assetId);
+    const zoom = spotOnCanvas(target, [spot.x, spot.y, 1], moment, scene, shown, self).size * assets.get(clip.assetId).width / asset.width;
+    const size = clamp(0.85 * Math.min(mask.width * scene.width, mask.height * scene.height) / zoom / Math.min(asset.width, asset.height), 0.05, 0.45);
+    const at = clamp(range.at(sourceAt(target, moment)), range.from, range.to);
+    const way = await bridge.track(asset.id, { from: range.from, to: range.to, at, x: spot.x, y: spot.y, size });
+    [follow, lost] = [{ assetId: asset.id, path: way.path }, way.lost];
+  }
+  const { x, y, width, height } = mask;
+  return { changes: { ...keysWithout(self.clip, ['mask.x', 'mask.y', 'mask.width', 'mask.height'], sourceAt(self, moment)),
+    mask: { ...self.clip.mask, x, y, width, height, follow: followOf({ ...follow, resize }, [spot.x, spot.y, 1], target, self, moment, shown, scene) } }, lost };
+}
+
+// One click for the most common use: an adjustment layer with a soft oval that stays on the largest face of a clip.
+async function brightFace(entry, moment) {
+  const asset = assets.get(entry.clip.assetId);
+  const key = await facesOf(entry.clip);
+  await loadFaces(key);
+  const at = isFrozen(entry.clip) ? entry.clip.freeze : clamp(sourceAt(entry, moment), entry.clip.in, entry.clip.out);
+  const way = foundFaces(key) && faceWay(foundFaces(key), at, asset.kind === 'image');
+  if (!way) throw new Error('No face was found in this clip.');
+  // Kept in times of the recording, so it stays right when a tool makes a copy of the clip.
+  const recording = recordingOf(entry.clip);
+  const path = asset.kind === 'image' ? way.path : way.path.map(([time, ...spot]) => [cleanTime(recording.at(time)), ...spot]);
+  if (path.length > 1 && path[0][0] > path[1][0]) path.reverse();
+  const { box } = way;
+  const base = spotOnCanvas(entry, [box.x, box.y, box.height], clamp(moment, entry.start, entry.end - 0.01), sceneNow(), [entry]);
+  return { clip: { ...brightLayer(box, base, asset, base.size / box.height, sceneNow(), path, recording.assetId), start: cleanTime(entry.start), in: 0, out: clipLength(entry.clip) }, lost: way.lost };
+}
+function withBrightFace(entry, clip, mark = {}) {
+  const made = { ...clip, ...mark, id: crypto.randomUUID() };
+  const { next, track } = addTrack(project, 'filter', project.tracks.findIndex(({ id }) => id === entry.track.id));
+  return { made, next: changeTrack(track.id, [made], next) };
+}
+$('face-light').addEventListener('click', async () => {
+  const entry = pictureEntry();
+  if (!entry) return;
+  const moment = clamp(time, entry.start, entry.end - 0.01);
+  const found = await longWork(entry.clip.id, 'Finding faces', () => brightFace(entry, moment));
+  const now = found && findEntry(entry.clip.id);
+  if (!now) return;
+  if (now.clip !== entry.clip) { flash('The clip changed in the meantime. Please try again.', true); return; }
+  try {
+    const { next, made } = withBrightFace(now, found.clip);
+    commit(next, made.id, moment);
+    flash(`The face has a layer of its own light now. Change it under Adjust, or its place and size under Mask.${found.lost.length ? ' The face is not seen all the time, and the light waits there.' : ''}`);
+  } catch (error) { flash(message(error), true); }
+});
 $('mask-follow').addEventListener('click', followInMask);
 $('mask-unfollow').addEventListener('click', () => {
-  const entry = pictureEntry();
+  const entry = maskEntry();
   if (!entry?.clip.mask?.follow) return;
-  const { follow, ...mask } = maskAt(entry.clip, keyframeTime(entry));
+  const { follow, ...mask } = maskNow(entry) ?? clipAt(entry.clip, keyframeTime(entry)).mask;
   replaceClip(entry.clip, { ...keysWithout(entry.clip, ['mask']), mask });
 });
 $('mask-resize').addEventListener('change', ({ target }) => {
-  const entry = pictureEntry();
+  const entry = maskEntry();
   if (entry?.clip.mask?.follow) replaceClip(entry.clip, { mask: { ...entry.clip.mask, follow: { ...entry.clip.mask.follow, resize: target.checked } } });
 });
 
@@ -3339,6 +3425,9 @@ function seek(position, keepPlaying = false) {
   paintTime(keepPlaying);
 }
 
+// Draws the same moment again, also while it plays.
+function redrawPreview() { if (total) updatePreview(); }
+
 function notice(text) {
   const notice = $('preview-notice');
   if (notice.textContent === text) return;
@@ -3926,7 +4015,7 @@ const claudeRequests = {
       if (what === 'stop') {
         if (entry.clip.follow) return { changes: withFollow(entry, undefined, clamp(time, entry.start, entry.end - 0.01)) };
         if (!entry.clip.mask?.follow) throw new Error('This item follows nothing.');
-        const { follow, ...mask } = maskAt(entry.clip, clamp(keyframeTime(entry), entry.clip.in, entry.clip.out));
+        const { follow, ...mask } = maskNow(entry) ?? entry.clip.mask;
         return { changes: { mask } };
       }
       if (what === 'item') {
@@ -3934,11 +4023,29 @@ const claudeRequests = {
         const { follow, lost } = part ? await followPart(entry, part, at) : await followSpot(entry, place, at);
         return { changes: withFollow(entry, { ...follow, ...(resize !== undefined && { resize }) }, at), lost };
       }
+      if (what === 'mask' && isLayerKind(entry.track.kind)) {
+        if (!entry.clip.mask) throw new Error('Give this layer a mask first, with its middle on what it should follow.');
+        const made = await layerFollow(entry, at);
+        if (resize !== undefined) made.changes.mask.follow.resize = resize;
+        return made;
+      }
       if (entry.track.kind !== 'video' || assets.get(entry.clip.assetId)?.kind !== 'video' || isFrozen(entry.clip)) throw new Error('This works only for a video clip.');
       if (what === 'frame') return part ? framePerson(entry) : frameFollow(entry, place, at);
       const made = await maskFollow(entry, sourceAt(entry, at));
       if (resize !== undefined) made.changes.mask.follow.resize = resize;
       return made;
+    });
+  },
+  white({ revision: expected, task: { id, at, x, y } }) {
+    if (![at, x, y].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) throw new Error('Give at, and x and y from 0 to 1.');
+    return changeForClaude(expected, id, 'White balance', async (entry) => {
+      if (entry.track.kind !== 'video' || assets.get(entry.clip.assetId)?.missing) throw new Error('This works only for a video or an image clip.');
+      if (at < entry.start || at >= entry.end) throw new Error('at must be a moment when this clip is on screen.');
+      const spot = sourceSpot(entry, { x, y }, at, sceneNow(), onScreen(at));
+      if (!spot.inside || spot.x < 0 || spot.x > 1 || spot.y < 0 || spot.y > 1) throw new Error('That place is not on the picture of this clip.');
+      const small = await bridge.pixels(entry.clip.assetId, mediaTime(entry, at));
+      const { warmth, tint } = balanceFrom(entry, aroundSpot(small, spot, entry.clip.grade?.log), sourceAt(entry, at));
+      return { changes: { ...keysWithout(entry.clip, ['color.warmth', 'color.tint']), color: { ...colorAdjustments(entry.clip), warmth, tint } } };
     });
   },
   match({ revision: expected, task: { id, like } }) {
@@ -4110,7 +4217,7 @@ const actions = {
   cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
   compound: createCompound, 'undo-compound': undoCompound, off: switchSelected, extract: detachAudio, 'range-start': () => markRange('start'), 'range-end': () => markRange('end'), 'range-around': rangeAround, 'range-clear': clearRange,
   'previous-key': () => keyframePanel.step(-1), 'next-key': () => keyframePanel.step(1), marker: toggleMarker, record,
-  guides: () => guides.toggle(), scopes: () => scopes.toggle(), cameras: () => toggleCameras(),
+  guides: () => guides.toggle(), scopes: () => scopes.toggle(), compare: () => compare.toggle(), cameras: () => toggleCameras(),
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
   'scrub-sound': () => listening.toggleScrub(),
@@ -4525,14 +4632,49 @@ function draftColor(entry, change) {
 }
 useLuts(bridge.readLut, () => picturePreview.redraw());
 useFaces(async (key) => { const bytes = await bridge.readFaces(key); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); }, () => picturePreview.redraw());
+// Lets the user click a place of the selected clip and gives the pixels there, as they are before its grade, or before all its color.
+async function readColor(hint, options) {
+  const entry = colorEntry();
+  if (!entry) return undefined;
+  pause();
+  if (time < entry.start || time >= entry.end) seek(entry.start);
+  const { id } = entry.clip;
+  const place = await pickPlace({ hint: `${hint} Esc stops.`, status });
+  const now = place && colorEntry();
+  if (now?.clip.id !== id || !picturePreview.drawn) return undefined;
+  const pixels = pixelsAt(picturePreview.drawn, now, place, options);
+  if (!pixels?.some((value, index) => index % 4 === 3 && value > 250)) { flash('Click on the picture of this clip.', true); return undefined; }
+  return { entry: now, pixels };
+}
+// What makes a gray of these pixels, with the saturation that the clip has now.
+function balanceFrom(entry, pixels, moment = keyframeTime(entry)) {
+  const seen = usable(pixels);
+  if (seen.length < pixels.length / 4 * 0.15) throw new Error('That place is burnt out or black, so its color cannot be read. Choose something gray, or white that is not pure white.');
+  const color = [0, 1, 2].map((channel) => seen.reduce((sum, point) => sum + point[channel], 0) / seen.length);
+  const found = whiteBalance(color, colorAdjustments(clipAt(entry.clip, moment)).saturation);
+  return { ...found, note: found.left > 0.02 ? `Warmth and Tint go only this far. It stays a little ${found.toward}. A second color setting, such as an adjustment layer above, can do the rest.` : '' };
+}
+$('white-pick').addEventListener('click', async () => {
+  const read = await readColor('Click something that should be white or gray.', { before: true });
+  if (!read) return;
+  try {
+    const { warmth, tint, note } = balanceFrom(read.entry, read.pixels);
+    setValues(read.entry, { 'color.warmth': warmth, 'color.tint': tint });
+    renderInspector();
+    flash(note || 'White and gray have no color cast now.');
+  } catch (error) { flash(message(error), true); }
+});
 const gradePanel = createGradePanel({ getEntry: colorEntry, flash: (error) => flash(message(error), true),
+  eye: { note: (text) => flash(text), look: (index) => { const entry = colorEntry(); compare.showPick(entry && index !== undefined ? { id: entry.clip.id, index } : undefined); }, looked: () => compare.pick?.index,
+    async pickColor() { const read = await readColor('Click a color in the picture.'); return read && pickFrom(read.pixels); } },
   draft(grade) { const entry = colorEntry(); if (entry) draftColor(entry, { grade }); },
   save(grade) { const entry = colorEntry(); if (entry) replaceClip(entry.clip, { grade }); renderInspector(); },
   luts: { list: bridge.listLuts, choose: bridge.chooseLut, match: matchColor } });
 
 // Makes a LUT that brings the selected clip to the color another clip shows.
 async function matchColor(otherId, mine = colorEntry()) {
-  const other = findEntry(otherId);
+  const reference = otherId.startsWith('reference ') && otherId.slice(10);
+  const other = reference || findEntry(otherId);
   if (!mine || !other) throw new Error('Choose two clips to match.');
   const look = async (entry, grade) => {
     const moment = clamp(time, entry.start + 0.05, Math.max(entry.start + 0.05, entry.end - 0.1));
@@ -4540,8 +4682,24 @@ async function matchColor(otherId, mine = colorEntry()) {
     return recolorPixels(pixels, { ...entry.clip, grade });
   };
   const { lut, ...own } = mine.clip.grade ?? {};
-  const [from, to] = await Promise.all([look(mine, own), look(other, other.clip.grade)]);
-  return bridge.saveLut({ ...matchGrid(from, to), title: `Like ${assets.get(other.clip.assetId).name}` });
+  const [from, to] = await Promise.all([look(mine, own), reference ? compare.references.pixels(reference) : look(other, other.clip.grade)]);
+  return bridge.saveLut({ ...matchGrid(from, to), title: `Like ${reference ? compare.references.nameOf(reference) : assets.get(other.clip.assetId).name}`.slice(0, 80) });
+}
+// The picture at the playhead with its color, to be kept for comparing. Texts would only be in the way.
+function referenceShot() {
+  if (!visuals.some(({ start, end, track }) => track.kind === 'video' && time >= start && time < end)) { flash('Move the playhead to a picture first.', true); return undefined; }
+  const minutes = `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
+  return { name: `${project.name.slice(0, 45)} ${minutes}`, time, project: { ...project, captions: [], tracks: project.tracks.filter(({ kind }) => kind !== 'title') } };
+}
+async function matchReference(id) {
+  const entry = pictureEntry();
+  if (!entry) { flash('Select the clip that should take over its color first.', true); return; }
+  const lut = await matchColor(`reference ${id}`, entry);
+  await gradePanel.refreshLuts();
+  const now = findEntry(entry.clip.id);
+  if (!now || now.track.locked) return;
+  replaceClip(now.clip, { grade: { ...now.clip.grade, lut: { ...lut, strength: 1 } } });
+  flash('The clip has the color of the reference now. Under Adjust, LUTs and color match, you set how strong.');
 }
 $('color-settings').addEventListener('change', ({ target }) => {
   const entry = colorEntry();

@@ -1,6 +1,7 @@
 // Detailed color work on a picture: normal colors for camera logs, curves, color wheels, single colors and LUT files. All of it is
 // worked out once for a grid of colors, and the graphics chip then looks every point of the picture up in that grid.
 import { logColor, logs } from './camera-logs.js';
+import { cleanByColor, cleanPicks } from './color-tools.js';
 
 export const gradeSize = 33;
 export const curveChannels = Object.freeze({ all: 'All', red: 'Red', green: 'Green', blue: 'Blue' });
@@ -44,6 +45,11 @@ export function cleanGrade(grade) {
     if (value.hue || value.saturation || value.light) colors[name] = value;
   }
   if (Object.keys(colors).length) clean.colors = colors;
+  const picks = cleanPicks(grade?.picks);
+  if (picks) clean.picks = picks;
+  const byColor = cleanByColor(grade?.byColor);
+  if (byColor) clean.byColor = byColor;
+  if (number(grade?.vibrance, -1, 1)) clean.vibrance = number(grade.vibrance, -1, 1);
   if (validLutKey(grade?.lut?.key)) clean.lut = { key: grade.lut.key, name: String(grade.lut.name ?? 'LUT').slice(0, 80), strength: Number.isFinite(grade.lut.strength) ? number(grade.lut.strength, 0, 1) : 1 };
   return Object.keys(clean).length ? clean : undefined;
 }

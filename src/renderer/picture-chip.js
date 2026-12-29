@@ -1,6 +1,7 @@
 // Reworks pictures on the graphics chip. The canvas it returns is good until the next call.
 import { colorChange, logLight } from './camera-logs.js';
 import { bakeGrade, gradeSize } from './color-grade.js';
+import { byColorSize, byColorTable, livePicks, pickChanges, toolShader } from './color-tools.js';
 import { faceParts, facesAt, readFaces } from './face-points.js';
 
 const luts = new Map();
@@ -29,6 +30,8 @@ export function loadFaces(key) {
   return seeking.get(key);
 }
 
+// What was found under `key`, once it is loaded.
+export const foundFaces = (key) => faces.get(key) ?? undefined;
 // The part of the file in which the faces of `key` were looked for, or nothing if they are not on this computer.
 export function faceReach(key) {
   const found = faces.get(key);
@@ -48,6 +51,15 @@ void main() {
   vec3 place = clamp(plain, 0., 1.) * ${(gradeSize - 1).toFixed(1)} / ${gradeSize.toFixed(1)} + ${(0.5 / gradeSize).toFixed(8)};
   color = vec4(mix(plain, texture(grid, place).rgb, amount) * seen.a, seen.a);
 }`;
+
+// The same with the tools of color-tools.js in front of the grid. Only a grade that uses one of them needs it.
+const toolsShader = gradeShader.replace('uniform float amount;', `uniform float amount; uniform bool gridded;${toolShader}`)
+  .replace(/\n {2}vec3 place[^]*$/, `
+  if (looked >= 0) { color = vec4(mix(vec3(bright(plain) * .8), plain, chosen(partsOf(plain), looked)) * seen.a, seen.a); return; }
+  vec3 now = tuned(clamp(plain, 0., 1.));
+  if (gridded) now = texture(grid, now * ${(gradeSize - 1).toFixed(1)} / ${gradeSize.toFixed(1)} + ${(0.5 / gradeSize).toFixed(8)}).rgb;
+  color = vec4(mix(plain, now, amount) * seen.a, seen.a);
+}`);
 
 let chip;
 function start() {
@@ -127,9 +139,39 @@ function gridOf(grade) {
   return grids.get(key);
 }
 
-// Gives a picture its grade. `amount` mixes it with the picture as it was.
-export function gradePicture(picture, grade, amount = 1) {
+function setTools(at, { picks, byColor, vibrance = 0 }, shown) {
+  const { gl } = chip;
+  const live = livePicks(picks, shown);
+  gl.uniform1i(at('picks'), live.length);
+  gl.uniform1i(at('looked'), shown ?? -1);
+  gl.uniform1f(at('vibrance'), vibrance);
+  gl.uniform1i(at('byColor'), byColor ? 1 : 0);
+  gl.uniform1i(at('bands'), 4);
+  if (live.length) {
+    const four = (list) => Float32Array.from({ length: 16 }, (_, index) => list[index >> 2]?.[index % 4] ?? 0);
+    gl.uniform4fv(at('at_'), four(live.map((pick) => [pick.at[0] / 360, pick.at[1], pick.at[2], 0])));
+    gl.uniform4fv(at('reach_'), four(live.map((pick) => [pick.reach[0] / 360, pick.reach[1], pick.reach[2], pick.soft])));
+    gl.uniform4fv(at('change_'), four(live.map((pick) => pickChanges.map((name) => name === 'hue' ? pick.hue / 2 : pick[name]))));
+  }
+  if (!byColor) return;
+  gl.activeTexture(gl.TEXTURE4);
+  const key = JSON.stringify(byColor);
+  if (!chip.bands) {
+    chip.bands = chip.texture(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, chip.bands);
+  if (chip.bandsKey !== key) {
+    chip.bandsKey = key;
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, byColorSize, 1, 0, gl.RGBA, gl.FLOAT, byColorTable(byColor));
+  }
+}
+
+// Gives a picture its grade. `amount` mixes it with the picture as it was. `shown` shows only what one chosen color reaches.
+export function gradePicture(picture, grade, amount = 1, shown = undefined) {
   if (!ready()) return picture;
+  if (grade.byColor || grade.vibrance || livePicks(grade.picks, shown).length) return toolPicture(picture, grade, amount, shown);
   if (grade.lut && !luts.has(grade.lut.key)) loadLut(grade.lut.key);
   const { gl, canvas } = chip;
   chip.size(picture.width, picture.height);
@@ -141,6 +183,28 @@ export function gradePicture(picture, grade, amount = 1) {
   gl.uniform1i(at('picture'), 0);
   gl.uniform1i(at('grid'), 1);
   gl.uniform1f(at('amount'), amount);
+  gl.disable(gl.BLEND);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  return { image: canvas, width: picture.width, height: picture.height };
+}
+
+function toolPicture(picture, grade, amount, shown) {
+  if (grade.lut && !luts.has(grade.lut.key)) loadLut(grade.lut.key);
+  const { gl, canvas } = chip;
+  chip.size(picture.width, picture.height);
+  const { at } = chip.program('tools', toolsShader);
+  chip.load(picture.image);
+  const gridded = Boolean(grade.log || grade.curves || grade.wheels || grade.colors || grade.lut);
+  gl.uniform1i(at('picture'), 0);
+  gl.uniform1i(at('grid'), 1);
+  gl.uniform1i(at('gridded'), gridded ? 1 : 0);
+  gl.uniform1f(at('amount'), amount);
+  setTools(at, grade, shown);
+  if (gridded) {
+    const grid = gridOf(grade);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_3D, grid);
+  }
   gl.disable(gl.BLEND);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   return { image: canvas, width: picture.width, height: picture.height };

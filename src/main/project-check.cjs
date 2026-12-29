@@ -71,8 +71,10 @@ function validatedProject(project, registry) {
           !Number.isFinite(clip.start) || clip.start < 0 || !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
         throw new Error(`This project has an invalid ${kind}.`);
       clipIds.add(clip.id);
-      // Follow and blur belong to the masks of pictures.
+      // Blur belongs to the masks of pictures. A layer has no picture of its own, so it says which one it follows.
       const { mask: { follow, effect, strength, ...mask } = {} } = pictureLooks({ mask: clip.mask });
+      const { part, ...followed } = cleanFollow(clip.mask?.follow) ?? {};
+      if (mask.shape && followed.path) mask.follow = followed;
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset, ...animated(clip),
         intensity: bounded(clip.intensity, 0, 1, 1, 'intensity'), ...(clip.opacity !== undefined && { opacity: bounded(clip.opacity, 0, 1, 1, 'opacity') }),
         ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1, 'pace') }), ...(mask.shape && { mask }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),

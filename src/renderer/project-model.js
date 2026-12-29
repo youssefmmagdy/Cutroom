@@ -196,6 +196,35 @@ export function followedSpot({ assetId, path }, time, scene, entries, self) {
   return onCanvas(target, spot, time, scene, zoomsBetween(entries, self ? entries.indexOf(self) + 1 : 0, entries.indexOf(target), time));
 }
 
+// The recording that a clip shows, and which moment of it a moment of the clip's file is. A copy that a tool made, such as one without
+// its background, still shows that recording. Only a steadied one does not: there everything lies at other places.
+export function recordingOf({ assetId, source, work }) {
+  if (!source || work?.steady) return { assetId, at: (time) => time };
+  return { assetId: source.assetId, at: work?.reverse ? (time) => source.out - time : (time) => source.in + time };
+}
+
+// Where a point of a picture [x, y, size] lies on the canvas for something above it, with the zooms between the two.
+export function spotOnCanvas(entry, spot, time, scene, entries, self) {
+  return onCanvas(entry, spot, time, scene, zoomsBetween(entries, entries.indexOf(self) + 1, entries.indexOf(entry), time));
+}
+
+// The mask of a layer that follows something in a picture beneath it, where it is now. Without that picture on screen there is no
+// mask: what is made for a face must not work on whatever comes after the cut.
+export function followedMask(mask, time, scene, entries, self) {
+  const { assetId, base, path, resize } = mask.follow;
+  for (const entry of entries.slice(entries.indexOf(self) + 1)) {
+    const { track, clip } = entry;
+    if (track.kind !== 'video' || clip.follow || time < entry.start || time >= entry.end || !scene.assets.get(clip.assetId)) continue;
+    const recording = clip.assetId === assetId ? { at: (moment) => moment } : recordingOf(clip);
+    const moment = recording.at(mediaTime(entry, time));
+    if (clip.assetId !== assetId && recording.assetId !== assetId || moment < path[0][0] - 1 || moment > path.at(-1)[0] + 1) continue;
+    const spot = spotOnCanvas(entry, pathAt(path, moment), time, scene, entries, self);
+    const grown = resize ? spot.size / base.size : 1;
+    return { ...mask, x: mask.x + spot.x - base.x, y: mask.y + spot.y - base.y, width: mask.width * grown, height: mask.height * grown, feather: Math.min(1, mask.feather * grown) };
+  }
+  return null;
+}
+
 // How far an item is from its own place because of what it follows.
 export function followShift(follow, time, scene, entries, self) {
   const spot = follow && followedSpot(follow, time, scene, entries, self);

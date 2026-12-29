@@ -1,5 +1,7 @@
 import { logs } from './camera-logs.js';
 import { cleanGrade, curveChannels, curveThrough, singleColors, wheelTones } from './color-grade.js';
+import { createColorPicks } from './color-picks.js';
+import { byColorCurve, hueCurves } from './color-tools.js';
 
 const $ = (id) => document.getElementById(id);
 const side = 200;
@@ -8,11 +10,14 @@ const straight = () => [[0, 0], [1, 1]];
 const inks = { all: '#eef2e6', red: '#ff6b5e', green: '#6fdc7a', blue: '#6ea8ff' };
 
 // Curves, color wheels, single colors and LUTs of the selected picture or adjustment layer.
-// `draft` shows a grade while something is dragged, `save` keeps it. `luts` lists, adds and matches.
-export function createGradePanel({ getEntry, draft, save, luts, flash }) {
+// `draft` shows a grade while something is dragged, `save` keeps it. `luts` lists, adds and matches. `eye` reads colors from the
+// picture and shows what a chosen color reaches.
+export function createGradePanel({ getEntry, draft, save, luts, flash, eye }) {
   let grade = {};
   let shownId;
   let channel = 'all';
+  // Which curve is open: '' for brightness and the channels, or one of the curves by color.
+  let kind = '';
   let point = -1;
   let color = 'red';
   let drag;
@@ -22,8 +27,11 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
   const merged = (change) => cleanGrade({ ...grade, ...change });
   const show = (change) => { grade = { ...grade, ...change }; draft(cleanGrade(grade)); };
   const keep = (change = {}) => save(merged(change));
-  const pointsOf = () => grade.curves?.[channel] ?? straight();
-  const withPoints = (points) => ({ curves: { ...grade.curves, [channel]: points } });
+  const level = () => [[0, 0.5], [1, 0.5]];
+  const circular = () => kind && kind !== 'tones';
+  const pointsOf = () => kind ? grade.byColor?.[kind] ?? (circular() ? [] : level()) : grade.curves?.[channel] ?? straight();
+  const withPoints = (points) => kind ? { byColor: { ...grade.byColor, [kind]: points } } : { curves: { ...grade.curves, [channel]: points } };
+  const isEnd = (index, points = pointsOf()) => !circular() && (index < 1 || index >= points.length - 1);
 
   // Curves
   $('curve-channels').replaceChildren(...Object.entries(curveChannels).map(([key, name]) => {
@@ -40,23 +48,55 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
     point = -1;
     paintCurve();
   });
+  $('curve-kind').append(...Object.entries(hueCurves).map(([key, name]) => new Option(name, key)));
+  $('curve-kind').addEventListener('change', ({ target }) => { kind = target.value; point = -1; paintCurve(); });
+  const curveHints = { hue: 'Turns one color into another. Up and down go round the color circle in opposite ways.', saturation: 'Makes one color stronger or weaker.', light: 'Makes one color brighter or darker.',
+    tones: 'Makes the colors of dark or bright parts stronger or weaker. Dark is on the left.' };
+  // The colors behind a curve by color, so it is clear which place belongs to which one.
+  function backdrop() {
+    if (!kind) return '';
+    const stops = kind === 'tones' ? [[0, '#000'], [1, '#fff']] : Array.from({ length: 13 }, (_, step) => [step / 12, `hsl(${step * 30} 90% 55%)`]);
+    return `<defs><linearGradient id="curve-colors">${stops.map(([at, color]) => `<stop offset="${at}" stop-color="${color}"/>`).join('')}</linearGradient></defs><rect class="curve-band" x="0" y="0" width="${side}" height="${side}" fill="url(#curve-colors)"/><rect x="0" y="${side - 9}" width="${side}" height="9" fill="url(#curve-colors)"/><path class="grid middle" d="M0 ${side / 2}H${side}"/>`;
+  }
   function paintCurve() {
     const line = (points) => {
-      const at = curveThrough(points);
-      return Array.from({ length: 51 }, (_, step) => `${step ? 'L' : 'M'}${step * side / 50} ${((1 - at(step / 50)) * side).toFixed(1)}`).join('');
+      const at = kind ? byColorCurve(kind, points) : curveThrough(points);
+      const steps = kind ? 100 : 50;
+      return Array.from({ length: steps + 1 }, (_, step) => `${step ? 'L' : 'M'}${step * side / steps} ${((1 - at(step / steps)) * side).toFixed(1)}`).join('');
     };
-    const others = Object.keys(curveChannels).filter((key) => key !== channel && grade.curves?.[key]);
-    graph.innerHTML = `${[1, 2, 3].map((part) => `<path class="grid" d="M${part * side / 4} 0V${side}M0 ${part * side / 4}H${side}"/>`).join('')}<path class="grid" d="M0 ${side}L${side} 0"/>
-      ${others.map((key) => `<path class="other" stroke="${inks[key]}" d="${line(grade.curves[key])}"/>`).join('')}<path stroke="${inks[channel]}" d="${line(pointsOf())}"/>
-      ${pointsOf().map(([x, y], index) => `<circle data-point="${index}" cx="${x * side}" cy="${(1 - y) * side}" r="6" fill="${inks[channel]}"${index === point ? ' class="chosen"' : ''}/>`).join('')}`;
+    const others = kind ? [] : Object.keys(curveChannels).filter((key) => key !== channel && grade.curves?.[key]);
+    const ink = kind ? inks.all : inks[channel];
+    graph.innerHTML = `${backdrop()}${[1, 2, 3].map((part) => `<path class="grid" d="M${part * side / 4} 0V${side}M0 ${part * side / 4}H${side}"/>`).join('')}${kind ? '' : `<path class="grid" d="M0 ${side}L${side} 0"/>`}
+      ${others.map((key) => `<path class="other" stroke="${inks[key]}" d="${line(grade.curves[key])}"/>`).join('')}<path stroke="${ink}" d="${line(pointsOf())}"/>
+      ${pointsOf().map(([x, y], index) => `<circle data-point="${index}" cx="${x * side}" cy="${(1 - y) * side}" r="6" fill="${ink}"${index === point ? ' class="chosen"' : ''}/>`).join('')}`;
     for (const button of $('curve-channels').children) button.setAttribute('aria-pressed', String(button.dataset.channel === channel));
-    $('curve-remove').disabled = !(point > 0 && point < pointsOf().length - 1);
-    $('curve-reset').disabled = !grade.curves?.[channel];
+    $('curve-kind').value = kind;
+    for (const option of $('curve-kind').options) option.textContent = `${option.value ? hueCurves[option.value] : 'Brightness and channels'}${(option.value ? grade.byColor?.[option.value] : grade.curves) ? ' •' : ''}`;
+    $('curve-channels').hidden = Boolean(kind);
+    $('curve-pick').hidden = $('curve-hint').hidden = !kind;
+    $('curve-hint').textContent = curveHints[kind] ?? '';
+    $('curve-reset').textContent = kind ? 'Flat again' : 'Straight again';
+    $('curve-remove').disabled = point < 0 || isEnd(point);
+    $('curve-reset').disabled = !(kind ? grade.byColor?.[kind] : grade.curves?.[channel]);
   }
   const spot = (event) => {
     const box = graph.getBoundingClientRect();
     return [between((event.clientX - box.left) / box.width, 0, 1), between(1 - (event.clientY - box.top) / box.height, 0, 1)];
   };
+  // A new point on a curve. On a curve by color it brings a point on each side that stays where it is, so only the hues near it move.
+  function withPoint(points, x, y) {
+    if (points.length >= 16 || points.some(([other]) => Math.abs(other - x) < 0.03)) return undefined;
+    const added = [[x, y]];
+    if (circular()) {
+      const at = byColorCurve(kind, points);
+      for (const place of [x - 0.09, x + 0.09].map((value) => (value + 1) % 1)) {
+        const free = points.length + added.length < 16 && [...points, [x]].every(([other]) => Math.min(Math.abs(other - place), 1 - Math.abs(other - place)) > 0.06);
+        if (free) added.push([Math.min(0.99, place), at(place)]);
+      }
+    }
+    const next = [...points, ...added].sort((a, b) => a[0] - b[0]);
+    return { points: next, point: next.findIndex(([other]) => other === x) };
+  }
   graph.addEventListener('pointerdown', (event) => {
     if (event.button || !getEntry()) return;
     const hit = event.target.dataset?.point;
@@ -64,9 +104,9 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
     if (hit === undefined) {
       // A press on free space puts a new point there and holds it.
       const [x, y] = spot(event);
-      if (points.length >= 16 || points.some(([other]) => Math.abs(other - x) < 0.03)) return;
-      points = [...points, [x, y]].sort((a, b) => a[0] - b[0]);
-      point = points.findIndex(([other]) => other === x);
+      const more = withPoint(points, x, y);
+      if (!more) return;
+      ({ points, point } = more);
     } else point = Number(hit);
     drag = { points, before: grade, moved: hit === undefined };
     graph.setPointerCapture(event.pointerId);
@@ -78,7 +118,7 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
     const [x, y] = spot(event);
     const { points } = drag;
     const low = point ? points[point - 1][0] + 0.02 : 0;
-    const high = point < points.length - 1 ? points[point + 1][0] - 0.02 : 1;
+    const high = point < points.length - 1 ? points[point + 1][0] - 0.02 : circular() ? 0.99 : 1;
     points[point] = [between(x, low, high), y];
     drag.moved = true;
     show(withPoints(points));
@@ -94,7 +134,7 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
   graph.addEventListener('pointercancel', endCurve);
   const removePoint = () => {
     const points = pointsOf();
-    if (point < 1 || point >= points.length - 1) return;
+    if (point < 0 || isEnd(point, points)) return;
     const next = points.filter((_, index) => index !== point);
     point = -1;
     keep(withPoints(next));
@@ -102,6 +142,35 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
   graph.addEventListener('dblclick', removePoint);
   $('curve-remove').addEventListener('click', removePoint);
   $('curve-reset').addEventListener('click', () => { point = -1; keep(withPoints(undefined)); });
+
+  $('curve-pick').addEventListener('click', async () => {
+    const pick = await eye.pickColor();
+    if (!pick) return;
+    if (circular() && pick.reach[0] >= 180) { flash(new Error('That is gray and has no color. Click something colorful.')); return; }
+    const x = kind === 'tones' ? between(pick.at[2], 0.03, 0.97) : between(pick.at[0] / 360, 0, 0.99);
+    const near = pointsOf().findIndex(([other]) => Math.abs(other - x) < 0.03);
+    if (near >= 0) { point = near; paintCurve(); return; }
+    // The point begins on the line. A little up shows where it is and keeps it.
+    const added = withPoint(pointsOf(), x, between(byColorCurve(kind, pointsOf())(x) + 0.08, 0, 1));
+    if (!added) return;
+    ({ point } = added);
+    keep(withPoints(added.points));
+  });
+
+  // Vibrance
+  function paintVibrance(value) {
+    const shown = Math.round(value * 100);
+    $('vibrance').value = shown;
+    $('vibrance').style.setProperty('--fill', `${(shown + 100) / 2}%`);
+    $('vibrance').nextElementSibling.value = shown > 0 ? `+${shown}` : String(shown);
+  }
+  $('vibrance').addEventListener('input', ({ target }) => { show({ vibrance: target.valueAsNumber / 100 }); paintVibrance(grade.vibrance); });
+  $('vibrance').addEventListener('change', () => keep());
+  $('vibrance').addEventListener('dblclick', () => keep({ vibrance: undefined }));
+
+  // Chosen colors
+  const picks = createColorPicks({ now: () => grade.picks, show: (next) => show({ picks: next }), keep: (next) => keep({ picks: next }), pickColor: eye.pickColor, look: eye.look, looked: eye.looked, flash: eye.note });
+  $('pick-group').addEventListener('toggle', () => { if (!$('pick-group').open) { eye.look(undefined); picks.paint(); } });
 
   // Wheels
   const still = { x: 0, y: 0, level: 0 };
@@ -252,21 +321,27 @@ export function createGradePanel({ getEntry, draft, save, luts, flash }) {
 
   list();
   return {
+    refreshLuts: list,
     // `others` are the clips whose color this one can take over.
     render(entry, others) {
       if (drag || turning) return;
-      if (entry.clip.id !== shownId) { shownId = entry.clip.id; point = -1; }
+      if (entry.clip.id !== shownId) { shownId = entry.clip.id; point = -1; picks.letGo(); }
       grade = entry.clip.grade ?? {};
       if (point >= pointsOf().length) point = -1;
       paintCurve();
       paintWheels();
       paintSingle();
+      paintVibrance(grade.vibrance ?? 0);
+      picks.paint();
       paintLut();
       $('match-row').hidden = !others.length;
       const chosen = $('match-choice').value;
-      $('match-choice').replaceChildren(...others.map(({ id, name }) => new Option(name, id)));
+      const [clips, references] = [false, true].map((kind) => others.filter(({ reference = false }) => reference === kind).map(({ id, name }) => new Option(name, id)));
+      const group = Object.assign(document.createElement('optgroup'), { label: 'Reference pictures' });
+      group.append(...references);
+      $('match-choice').replaceChildren(...clips, ...(references.length ? [group] : []));
       if (others.some(({ id }) => id === chosen)) $('match-choice').value = chosen;
-      for (const [key, holder] of [['curves', 'curve-group'], ['wheels', 'wheel-group'], ['colors', 'single-group'], ['lut', 'lut-group']]) $(holder).classList.toggle('in-use', Boolean(grade[key] || key === 'lut' && grade.log));
+      for (const [key, holder] of [['curves', 'curve-group'], ['wheels', 'wheel-group'], ['colors', 'single-group'], ['picks', 'pick-group'], ['lut', 'lut-group']]) $(holder).classList.toggle('in-use', Boolean(grade[key] || key === 'lut' && grade.log || key === 'curves' && grade.byColor));
     }
   };
 }

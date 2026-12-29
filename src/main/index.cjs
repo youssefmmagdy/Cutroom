@@ -43,6 +43,7 @@ const { closePeople, faceFolder, findFaces, followPerson, useModels } = require(
 const { soundFile, sounds } = require('../renderer/sound-library.js');
 const mySounds = require('./my-sounds.cjs');
 const { busyPart, createOwnPresets } = require('./own-presets.cjs');
+const { createReferences } = require('./references.cjs');
 const { drawPart, tidyParts } = require('./compounds.cjs');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
@@ -159,6 +160,7 @@ async function serve(request) {
       if (id) return await streamFile(path.join(soundDir, soundFile(id)), request, mime[sounds[id].file]);
     }
     if (hostname === 'presets') return await streamFile(ownPresets().pictureOf(pathname.slice(1)), request, 'image/jpeg');
+    if (hostname === 'references') return await streamFile(references().pictureOf(pathname.slice(1)), request, 'image/jpeg');
     if (hostname === 'projects') return await streamFile(await coverOf(pathname.slice(1)), request, 'image/jpeg');
     if (hostname === 'media') {
       const [, id, kind] = pathname.split('/');
@@ -651,6 +653,16 @@ async function sourcesOf(data, directory, look = true) {
   }
   return { registry, left };
 }
+
+// Pictures that were kept to compare others with.
+let referenceStore;
+const references = () => { referenceStore ??= createReferences({ folder: path.join(app.getPath('userData'), 'references'),
+  draw(project, time, destination) {
+    const [width, height] = canvasSize(project, assets);
+    const factor = Math.min(1, 1600 / Math.max(width, height));
+    const canvas = { ...project.canvas, mode: 'custom', width: Math.max(16, 2 * Math.round(width * factor / 2)), height: Math.max(16, 2 * Math.round(height * factor / 2)) };
+    return renderStill({ ...project, canvas, assets, time, destination });
+  } }); return referenceStore; };
 
 // Parts of a timeline that were saved for all projects.
 let presetStore;
@@ -1307,6 +1319,14 @@ function connect() {
   handle('presets:save', async (name, project) => { await ownPresets().save(name, validatedProject({ ...project, name: 'Preset' }, assets)); return ownPresets().list(); });
   handle('presets:rename', async (id, name) => { await ownPresets().rename(id, name); return ownPresets().list(); });
   handle('presets:remove', async (id) => { await ownPresets().remove(id); return ownPresets().list(); });
+  handle('references:list', () => references().list());
+  handle('references:save', async (name, project, time) => {
+    if (!Number.isFinite(time) || time < 0) throw new Error('There is no picture at this moment.');
+    await references().save(name, validatedProject(project, assets), time);
+    return references().list();
+  });
+  handle('references:rename', async (id, name) => { await references().rename(id, name); return references().list(); });
+  handle('references:remove', async (id) => { await references().remove(id); return references().list(); });
   // The files of a preset come into the open project with it.
   handle('presets:open', async (id) => {
     const { project, registry } = await ownPresets().open(id);
