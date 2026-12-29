@@ -25,7 +25,9 @@ async function drawMoving({ tracks, canvas, assets, times, walk, destination }) 
       for (const time of ${JSON.stringify(times)}) {
         const begin = performance.now();
         preview.update(time, false);
-        for (let turn = 0; turn < 400 && (turn < 2 || preview.waiting); turn++) await new Promise((done) => setTimeout(done, 5));
+        // Still pictures load on their own. Until all are there the preview draws nothing, and the canvas is see-through.
+        const empty = () => !canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3];
+        for (let turn = 0; turn < 400 && (turn < 2 || preview.waiting || empty()); turn++) await new Promise((done) => setTimeout(done, 5));
         waits.push(performance.now() - begin);
         pictures.push(Array.from(canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data));
       }
