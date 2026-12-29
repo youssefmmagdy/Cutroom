@@ -18,11 +18,9 @@ export const picturesUnder = (element) => !base?.isConnected ? [] : [base, ...[.
 // that is, `wide` and `high` how large the whole picture is here. The picture stays upright when the lens turns.
 export function paintLens(context, pictures, { d, unit, x, y, wide, high, zoom, angle }) {
   context.save();
-  context.save();
-  context.scale(unit, unit);
-  const shape = new Path2D(d);
-  context.clip(shape);
-  context.restore();
+  const glass = new Path2D();
+  glass.addPath(new Path2D(d), new DOMMatrix().scale(unit));
+  context.clip(glass);
   context.rotate(-angle);
   context.scale(zoom, zoom);
   context.imageSmoothingQuality = 'high';
