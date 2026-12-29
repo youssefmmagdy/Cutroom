@@ -37,6 +37,8 @@ import { cleanGrade, matchGrid } from './color-grade.js';
 import { createGradePanel } from './grade-panel.js';
 import { faceReach, loadFaces, useFaces, useLuts } from './picture-chip.js';
 import { recolorPixels } from './picture-painter.js';
+import { pickPlace, pixelsAt } from './color-eye.js';
+import { pickFrom, usable, whiteBalance } from './color-tools.js';
 import { progressInk } from './picture-effects.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
@@ -677,6 +679,8 @@ function renderTabs(entry) {
   tabStrip.paint();
   const shown = !open ? tabbed : part ? inspectorTabs[kind][open][part] : inspectorTabs[kind][open];
   for (const id of tabbed) $(id).classList.toggle('other-tab', !shown.includes(id));
+  // What a chosen color reaches is shown only while its settings are open.
+  if (compare.pick && (compare.pick.id !== entry?.clip.id || !shown.includes('color-settings'))) compare.showPick();
   $('title-save').hidden = open !== 'Text' || !entry || stickerEntry(entry);
   $('speed-reset').hidden = open !== 'Speed';
   $('inspector-foot').hidden = $('title-save').hidden && $('speed-reset').hidden;
@@ -4513,7 +4517,41 @@ function draftColor(entry, change) {
 }
 useLuts(bridge.readLut, () => picturePreview.redraw());
 useFaces(async (key) => { const bytes = await bridge.readFaces(key); return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); }, () => picturePreview.redraw());
+// Lets the user click a place of the selected clip and gives the pixels there, as they are before its grade, or before all its color.
+async function readColor(hint, options) {
+  const entry = colorEntry();
+  if (!entry) return undefined;
+  pause();
+  if (time < entry.start || time >= entry.end) seek(entry.start);
+  const { id } = entry.clip;
+  const place = await pickPlace({ hint: `${hint} Esc stops.`, status });
+  const now = place && colorEntry();
+  if (now?.clip.id !== id || !picturePreview.drawn) return undefined;
+  const pixels = pixelsAt(picturePreview.drawn, now, place, options);
+  if (!pixels?.some((value, index) => index % 4 === 3 && value > 250)) { flash('Click on the picture of this clip.', true); return undefined; }
+  return { entry: now, pixels };
+}
+// What makes a gray of these pixels, with the saturation that the clip has now.
+function balanceFrom(entry, pixels) {
+  const seen = usable(pixels);
+  if (seen.length < pixels.length / 4 * 0.15) throw new Error('That place is burnt out or black, so its color cannot be read. Choose something gray, or white that is not pure white.');
+  const color = [0, 1, 2].map((channel) => seen.reduce((sum, point) => sum + point[channel], 0) / seen.length);
+  const found = whiteBalance(color, colorAdjustments(clipAt(entry.clip, keyframeTime(entry))).saturation);
+  return { ...found, note: found.left > 0.02 ? `Warmth and Tint go only this far. It stays a little ${found.toward}. A second color setting, such as an adjustment layer above, can do the rest.` : '' };
+}
+$('white-pick').addEventListener('click', async () => {
+  const read = await readColor('Click something that should be white or gray.', { before: true });
+  if (!read) return;
+  try {
+    const { warmth, tint, note } = balanceFrom(read.entry, read.pixels);
+    setValues(read.entry, { 'color.warmth': warmth, 'color.tint': tint });
+    renderInspector();
+    flash(note || 'White and gray have no color cast now.');
+  } catch (error) { flash(message(error), true); }
+});
 const gradePanel = createGradePanel({ getEntry: colorEntry, flash: (error) => flash(message(error), true),
+  eye: { note: (text) => flash(text), look: (index) => { const entry = colorEntry(); compare.showPick(entry && index !== undefined ? { id: entry.clip.id, index } : undefined); }, looked: () => compare.pick?.index,
+    async pickColor() { const read = await readColor('Click a color in the picture.'); return read && pickFrom(read.pixels); } },
   draft(grade) { const entry = colorEntry(); if (entry) draftColor(entry, { grade }); },
   save(grade) { const entry = colorEntry(); if (entry) replaceClip(entry.clip, { grade }); renderInspector(); },
   luts: { list: bridge.listLuts, choose: bridge.chooseLut, match: matchColor } });

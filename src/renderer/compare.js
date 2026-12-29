@@ -113,6 +113,7 @@ export function createCompare({ redraw }) {
   return {
     around, toggle: () => show(!on),
     // Shows only what a chosen color reaches, or everything again.
+    get pick() { return pick; },
     showPick(next) { if (JSON.stringify(next) === JSON.stringify(pick)) return; pick = next; redraw(); }
   };
 }

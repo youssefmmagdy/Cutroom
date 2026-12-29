@@ -3,6 +3,7 @@ import { colorFilterCss, svgFilter } from './canvas-filters.js';
 import { effectPainters, jumpStrips, movingEffects, speckle, splitChannels } from './picture-effects.js';
 import { logColor } from './camera-logs.js';
 import { developPicture, gradePicture, loadLut, touchFaces } from './picture-chip.js';
+import { gradeWorks } from './color-tools.js';
 import { transitionPainters } from './picture-transitions.js';
 import { clipAt } from './keyframes.js';
 import { blurSigma, chance, clipMotion, colorStages, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
@@ -65,9 +66,9 @@ function darkEdges(context, w, h, strength) {
 }
 
 // Gives everything on a canvas its curves, wheels and LUT.
-function regrade(context, grade, amount = 1) {
+function regrade(context, grade, amount = 1, shown = undefined) {
   const { canvas } = context;
-  const { image } = gradePicture({ image: canvas, width: canvas.width, height: canvas.height }, grade, amount);
+  const { image } = gradePicture({ image: canvas, width: canvas.width, height: canvas.height }, grade, amount, shown);
   if (image === canvas) return;
   context.save();
   context.resetTransform();
@@ -98,7 +99,7 @@ export async function recolorPixels(bytes, { color, grade }) {
   const [stage] = colorStages({ color: { ...color, sharpen: 0, vignette: 0, grain: 0 } });
   if (stage) colored.filter = colorFilterCss(stage);
   colored.drawImage(plain.canvas, 0, 0);
-  if (Object.keys(finer).length) regrade(colored, finer);
+  if (gradeWorks(finer)) regrade(colored, finer);
   const { data } = colored.getImageData(0, 0, size, size);
   return Float32Array.from({ length: size * size * 3 }, (_, index) => data[Math.floor(index / 3) * 4 + index % 3] / 255);
 }
@@ -146,6 +147,9 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
   // for the preview.
   return function paint({ visible, backdrop = visible, position, transition, assets, width, height, background = '#000000', pictureOf, sourceTime, plain = false, pick }) {
     if (plain) visible = visible.filter(({ track }) => track.kind !== 'filter');
+    // Filters above the clip would color what is looked at.
+    if (pick) { const from = visible.findIndex(({ clip }) => clip.id === pick.id); visible = visible.filter(({ track }, index) => track.kind !== 'filter' || index >= from); }
+    const shownPick = ({ clip }) => pick?.id === clip.id && clip.grade?.picks?.[pick.index] ? pick.index : undefined;
     const looks = new Map(visible.filter(({ track }) => isLayerKind(track.kind)).map((entry) => [entry, layerLook(entry, position)]));
     // A zoom above plain pictures is applied while drawing them, which keeps all the detail the source has.
     const views = new Map();
@@ -257,7 +261,8 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
       const { log, ...finer } = !plain && clip.grade || {};
-      const graded = Object.keys(finer).length > 0;
+      const shown = shownPick(entry);
+      const graded = gradeWorks(finer, shown);
       const picture = clip.face ? touchFaces(normalPicture(entry, true), clip.face, clip.freeze ?? sourceTime(entry)) : normalPicture(entry);
       const stages = plain ? [] : colorStages({ color });
       const { zoom, x, y } = views.get(entry) ?? view;
@@ -290,7 +295,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         cutting.save();
         draw(cutting);
         cutting.restore();
-        if (graded) regrade(cutting, finer);
+        if (graded) regrade(cutting, finer, 1, shown);
         if (vignette || grain) finish(vignette, grain);
         if (mask?.effect) disguise();
         else if (mask) cutOut();
@@ -395,7 +400,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       const overlaid = look.color?.vignette || look.color?.grain || look.wash || look.camcorder || look.vignette || look.glitch || look.film || look.paint && !movingEffects.has(look.paint);
       if (look.within) keepBefore();
       if (clear && overlaid) keepCopy();
-      change(look);
+      change(look, shownPick(entry));
       if (look.within) mixBack(look.within);
       if (!clear || !overlaid) return;
       // Only the pictures change, not the free space around them.
@@ -452,7 +457,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       context.restore();
     }
 
-    function change(look) {
+    function change(look, shown) {
       context.save();
       context.resetTransform();
       const { width: w, height: h } = canvas;
@@ -505,7 +510,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       }
       if (clear) context.globalCompositeOperation = 'copy';
       context.drawImage(alternate, 0, 0);
-      if (look.grade) regrade(context, look.grade, look.amount);
+      if (look.grade && gradeWorks(look.grade, shown)) regrade(context, look.grade, look.amount, shown);
       if (look.film) film(look, w, h);
       if (look.color?.vignette || look.color?.grain) {
         context.resetTransform();

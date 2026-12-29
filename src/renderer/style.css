@@ -1106,6 +1106,8 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .curve-channels button[aria-pressed=true] { border-color: var(--ink); background: #31372c; }
 .curve-graph { display: block; width: 100%; max-width: 260px; margin-inline: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); touch-action: none; user-select: none; cursor: crosshair; }
 .curve-graph path { fill: none; stroke-width: 2; }
+.curve-graph .curve-band { opacity: .17; }
+.curve-graph .grid.middle { stroke: #fff6; stroke-dasharray: 3 3; }
 .curve-graph .grid { stroke: var(--line); stroke-width: 1; }
 .curve-graph .other { opacity: .35; stroke-width: 1.4; }
 .curve-graph circle { stroke: #14160f; stroke-width: 2; cursor: grab; }
@@ -1120,6 +1122,20 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .single-colors button { position: relative; width: 20px; height: 20px; border-radius: 50%; }
 .single-colors button[aria-pressed=true] { outline: 2px solid var(--text); outline-offset: 2px; }
 .single-colors .changed::after { content: ''; position: absolute; left: 7px; bottom: -8px; width: 5px; height: 5px; border-radius: 50%; background: var(--lime); }
+.white-pick { width: 100%; margin: 4px 0 6px; gap: 6px; }
+.white-pick[hidden], #pick-fields[hidden], #curve-channels[hidden] { display: none; }
+.white-pick i, .pick-bar i { width: 13px; height: 13px; }
+#curve-pick { margin-top: 9px; }
+#curve-group .clip-fields:has(#curve-kind) { margin-bottom: 9px; }
+input.hue-slider { background: var(--turn); }
+.pick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 10px; }
+.pick-bar .button { gap: 5px; }
+.pick-chips { justify-content: flex-start; gap: 9px; margin: 0 4px 0 2px; }
+.pick-chips:empty { display: none; }
+.pick-chips button { border: 1px solid #0005; }
+#pick-fields .check-setting { margin-top: 10px; }
+#pick-remove { width: 100%; margin-top: 9px; }
+.color-pick { cursor: crosshair; }
 .follow-row .button { min-width: 0; white-space: normal; }
 .follow-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin-top: 11px; }
 .segments.motion-parts { margin: 0 0 10px; }

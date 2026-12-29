@@ -147,6 +147,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   let height = 1080;
   let background;
   let around;
+  let drawn;
   let copying = false;
   let pace = 1;
   // Videos of the Cameras panel, by file. One that is in time already is shown at once when the preview switches to it.
@@ -325,6 +326,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       paintGroup(upper[index].paint, cover, { ...scene, visible: group.visible }, index + 1);
       if (!cover.isConnected) covers.append(cover);
     }
+    drawn = { ...scene, visible };
     for (const { cover } of upper.slice(higher.length)) cover.remove();
   }
 
@@ -416,6 +418,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     redraw: () => { if (!moving) draw(); },
     // Draws each group of pictures through `next(paint, canvas, scene, level)`, for a comparison with the picture before its color.
     setAround(next) { around = next; },
+    // What the last picture was drawn from, for reading a color out of it.
+    get drawn() { return drawn; },
     setGuests(find) { guests = find; },
     dropGuests() { for (const [id, { guest }] of players) if (guest) players.delete(id); },
     shows: (element) => [...players.values()].some((player) => player.element === element),

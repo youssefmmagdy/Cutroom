@@ -266,6 +266,7 @@
       <div id="monitor" class="monitor">
         <div class="monitor-frame" id="monitor-frame" hidden>
           <canvas id="video" aria-label="Timeline preview"></canvas>
+          <div class="follow-pick color-pick" id="color-pick" role="button" aria-label="Click on a color in the picture" hidden></div>
           <div class="follow-pick" id="follow-pick" role="button" aria-label="Click on what it should follow" hidden></div>
           <div class="picture-controls" id="picture-controls" aria-hidden="true" hidden>
             <div class="picture-box" id="picture-box" data-picture="move">
@@ -638,9 +639,11 @@
             <button type="button" class="button secondary" id="color-reset">Reset</button>
           </div>
           <h4>Color</h4>
+          <button type="button" class="button secondary white-pick" id="white-pick" title="Click something in the picture that should be white or gray, and Warmth and Tint are set to match"><i data-icon="dropper"></i> Pick something white or gray</button>
           <label class="slider-row">Warmth <input type="range" data-color="warmth" min="-100" max="100" step="1"><output></output></label>
           <label class="slider-row" title="To the left green, to the right pink">Tint <input type="range" data-color="tint" min="-100" max="100" step="1"><output></output></label>
           <label class="slider-row">Saturation <input type="range" data-color="saturation" min="0" max="200" step="1"><output></output></label>
+          <label class="slider-row" title="Makes weak colors stronger and leaves strong ones and skin nearly as they are">Vibrance <input type="range" id="vibrance" min="-100" max="100" step="1"><output></output></label>
           <h4>Light</h4>
           <label class="slider-row" title="Lifts or lowers the middle tones and keeps black and white">Light <input type="range" data-color="light" min="50" max="200" step="1"><output></output></label>
           <label class="slider-row">Brightness <input type="range" data-color="brightness" min="0" max="200" step="1"><output></output></label>
@@ -654,8 +657,11 @@
           <label class="slider-row">Grain <input type="range" data-color="grain" min="0" max="100" step="1"><output></output></label>
           <details class="grade-group" id="curve-group">
             <summary>Curves</summary>
+            <div class="clip-fields"><label>Curve <select id="curve-kind"><option value="">Brightness and channels</option></select></label></div>
             <div class="curve-channels" id="curve-channels" role="group" aria-label="Channel"></div>
             <svg class="curve-graph" id="curve-graph" viewBox="-8 -8 216 216" role="img" aria-label="Tone curve. Press on it to add a point, drag points to bend it."></svg>
+            <button type="button" class="button secondary white-pick" id="curve-pick" title="Click a color in the picture, and a point for it appears on the curve" hidden><i data-icon="dropper"></i> Pick from the picture</button>
+            <p class="layer-hint" id="curve-hint" hidden></p>
             <div class="clip-fields"><button type="button" class="button secondary" id="curve-remove">Remove point</button><button type="button" class="button secondary" id="curve-reset">Straight again</button></div>
           </details>
           <details class="grade-group" id="wheel-group">
@@ -669,6 +675,29 @@
               <label class="slider-row">Hue <input class="hue-slider" type="range" data-part="hue" min="-100" max="100" step="1"><output></output></label>
               <label class="slider-row">Saturation <input type="range" data-part="saturation" min="-100" max="100" step="1"><output></output></label>
               <label class="slider-row">Light <input type="range" data-part="light" min="-100" max="100" step="1"><output></output></label>
+            </div>
+          </details>
+          <details class="grade-group" id="pick-group">
+            <summary>Change only one color</summary>
+            <div class="pick-bar">
+              <div class="single-colors pick-chips" id="pick-chips" role="group" aria-label="Chosen colors"></div>
+              <button type="button" class="button secondary" id="pick-add" title="Click a color in the picture. Only what has this color changes"><i data-icon="dropper"></i> Pick a color</button>
+              <button type="button" class="button secondary" id="pick-skin" title="Skin of every shade">Skin</button>
+            </div>
+            <p class="layer-hint">Choose up to four colors, each with its own changes. Everything else stays as it is.</p>
+            <div id="pick-fields" hidden>
+              <label class="check-setting"><input type="checkbox" id="pick-look"> Show what it reaches, the rest in gray</label>
+              <h4>Change it</h4>
+              <label class="slider-row">Hue <input class="hue-slider" type="range" data-change="hue" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Saturation <input type="range" data-change="saturation" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Brightness <input type="range" data-change="light" min="-100" max="100" step="1"><output></output></label>
+              <label class="slider-row">Warmth <input type="range" data-change="warmth" min="-100" max="100" step="1"><output></output></label>
+              <h4>How far it reaches</h4>
+              <label class="slider-row" title="How different the hue may be, in degrees">Hue range <input type="range" data-reach="hue" min="1" max="180" step="1"><output></output></label>
+              <label class="slider-row" title="How much weaker or stronger the color may be">Saturation range <input type="range" data-reach="saturation" min="1" max="100" step="1"><output></output></label>
+              <label class="slider-row" title="How much darker or brighter it may be">Brightness range <input type="range" data-reach="light" min="1" max="100" step="1"><output></output></label>
+              <label class="slider-row" title="How gently the change ends">Soft edges <input type="range" data-reach="soft" min="0" max="100" step="1"><output></output></label>
+              <button type="button" class="button secondary" id="pick-remove">Remove this color</button>
             </div>
           </details>
           <details class="grade-group" id="lut-group">
