@@ -2,6 +2,7 @@
 import { captionRows, roundTime } from './project-model.js';
 import { wordsOfCue } from './transcript.js';
 import { plainWord } from './words.js';
+import { shareSecond } from './caption-second.js';
 
 export const rhythms = Object.freeze({
   lines: { name: 'Whole lines', detail: 'Easy to read, for longer videos', letters: 66, longest: 6.5, least: 0.8 },
@@ -74,7 +75,8 @@ export function cuesOf(words, rhythm = 'lines', duration = Infinity) {
       const to = text.length - (/[^\p{L}\p{N}]+$/u.exec(word.text)?.[0].length ?? 0);
       return { from, to, start: roundTime(Math.max(0, word.start - start)), end: roundTime(Math.min(end, word.end) - start) };
     }).filter(({ from, to, start: first, end: last }) => to > from && last > first);
-    return [{ id: crypto.randomUUID(), start, end, text, ...(timed.length && { words: timed }), ...part[0].look }];
+    const second = part.flatMap((word) => word.second || []).join(' ');
+    return [{ id: crypto.randomUUID(), start, end, text, ...(timed.length && { words: timed }), ...(second && { second }), ...part[0].look }];
   });
 }
 
@@ -88,19 +90,25 @@ function madeByHand({ text, reveal }) {
 
 // The same captions in another rhythm. Every new caption looks like the one that its first word comes from.
 // Captions that are shown together, such as those of two speakers, are divided each on their own.
-export function inRhythm(captions, rhythm, duration) {
+// A translation goes along word by word. Nobody can read two languages in pieces of one or two words, so those stay short lines.
+export function inRhythm(captions, rhythm, duration, show) {
   const sorted = [...captions].sort((a, b) => a.start - b.start);
   const rows = new Map();
   captionRows(sorted).forEach((row, index) => rows.set(row, [...(rows.get(row) ?? []), sorted[index]]));
   return [...rows.values()].flatMap((row) => {
     const result = [];
     let words = [];
-    const divide = (until) => { result.push(...cuesOf(words, rhythm, until)); words = []; };
+    let paired = false;
+    const divide = (until) => { result.push(...cuesOf(words, paired && show !== 'first' && rhythms[rhythm]?.words ? 'short' : rhythm, until)); words = []; };
     for (const cue of row) {
       if (madeByHand(cue)) { divide(cue.start); result.push(cue); continue; }
+      if (words.length && paired !== Boolean(cue.second)) divide(cue.start);
+      paired = Boolean(cue.second);
       const { appearance, by } = cue;
       const look = { ...(appearance && { appearance }), ...(by && { by }) };
-      words.push(...wordsOfCue(cue).map((word) => ({ ...word, ...(Object.keys(look).length && { look }) })));
+      const own = wordsOfCue(cue);
+      const seconds = cue.second ? shareSecond(cue.second, own.map(({ text }) => text.length + 1)) : [];
+      words.push(...own.map((word, index) => ({ ...word, ...(seconds[index] && { second: seconds[index] }), ...(Object.keys(look).length && { look }) })));
     }
     divide(duration);
     return result;

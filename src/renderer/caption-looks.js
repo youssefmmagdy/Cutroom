@@ -117,16 +117,17 @@ const stands = (layout) => ({ x, y, alignment }) => layout.x === x && layout.y =
 // Where captions go when a video gets another shape. Those that somebody moved keep their place.
 export const usualPlace = (layout, aspect) => [defaultCaptionLayout, ...places(0.5), ...places(2)].some(stands(layout)) ? { ...layout, ...placeOf({}, aspect) } : layout;
 
-// The look as it is used in a video of this shape. Captions that somebody moved keep their place, and key words stay chosen.
+// The look as it is used in a video of this shape. Captions that somebody moved keep their place, key words stay chosen, and the
+// second language stays where it is unless the look has an own idea for it.
 export function captionLook(id, aspect, now = {}) {
   const wanted = captionLooks[id];
-  const { layout = defaultCaptionLayout, keywords } = now;
+  const { layout = defaultCaptionLayout, keywords, second } = now;
   const usual = [defaultCaptionLayout, ...places(0.5), ...places(2)].some(stands(layout));
-  return normalizeCaptionAppearance({ ...wanted.look, keywords, layout: { ...(usual ? placeOf(wanted, aspect) : { x: layout.x, y: layout.y, alignment: layout.alignment }), scale: sizeOf(wanted, aspect) } });
+  return normalizeCaptionAppearance({ ...wanted.look, keywords, second: wanted.look.second ?? (second && { place: second.place, size: second.size }), layout: { ...(wanted.look.layout.angle && { angle: wanted.look.layout.angle }), ...(usual ? placeOf(wanted, aspect) : { x: layout.x, y: layout.y, alignment: layout.alignment }), scale: sizeOf(wanted, aspect) } });
 }
 
 export function applyCaptionLook(project, id, { aspect, duration }) {
   const appearance = captionLook(id, aspect, projectCaptionAppearance(project));
-  return { ...project, captions: inRhythm(project.captions.map(({ appearance: own, ...cue }) => cue), captionLooks[id].rhythm, duration),
+  return { ...project, captions: inRhythm(project.captions.map(({ appearance: own, ...cue }) => cue), captionLooks[id].rhythm, duration, project.captionShow),
     captionAppearance: appearance, captionStyle: appearance.style, captionLayout: appearance.layout };
 }

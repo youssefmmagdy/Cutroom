@@ -1464,6 +1464,11 @@ input.hue-slider { background: var(--turn); }
 .caption-looks-more .fold { border-top: 1px solid var(--line); }
 .caption-looks-more .fold > summary { min-height: 36px; font-size: 12px; }
 .caption-looks-more h4 { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
+.caption-show .segments { grid-template-columns: repeat(3, 1fr); }
+.caption-list button small { display: block; color: #a9b69f; font-size: 10.5px; unicode-bidi: plaintext; }
+.caption-list button span:has(small) { -webkit-line-clamp: 4; }
+#caption-second { min-height: 32px; }
+#caption-srt-show { min-height: 27px; max-width: 130px; font-size: 11px; }
 .picture-side { position: absolute; top: calc(50% - 9px); width: 7px; height: 18px; border: 1px solid #26351b; border-radius: 4px; background: var(--lime); cursor: ew-resize; pointer-events: auto; touch-action: none; scale: calc(1 / var(--preview-zoom, 1)); }
 .picture-side.at-left { left: -4px; }
 .picture-side.at-right { right: -4px; }

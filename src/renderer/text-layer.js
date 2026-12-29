@@ -4,6 +4,7 @@ import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn,
 import { textAt } from './keyframes.js';
 import { createLayers } from './text-layers.js';
 import { isLayered as hasLayers } from './text-looks.js';
+import { usualSecond } from './caption-second.js';
 import { cutTo } from './text-layers.js';
 import { fitted, motionFilter, movesInParts, needsBox } from './text-moves.js';
 
@@ -71,6 +72,13 @@ export function paintStyle(element, appearance) {
   set('accent', appearance.accent ?? appearance.color);
   set('accent-weight', appearance.bold ? style.accentWeight ?? style.weight ?? 700 : 400);
   set('accent-size', `${(appearance.accentScale ?? 100) / 100}em`);
+  const { size = usualSecond.size, color = appearance.color, font, bold = appearance.bold } = appearance.second ?? {};
+  set('other-size', `${size / 100}em`);
+  set('other-color', color);
+  set('other-font', `"${font ?? appearance.font}"`);
+  set('other-weight', bold ? Math.min(800, style.weight ?? 700) : 400);
+  if (font) reachFont(font);
+  set('key-size', `${(appearance.keyScale ?? 100) / 100}em`);
   const light = appearance.highlightColor ?? captionHighlight(appearance.color);
   set('highlight', light);
   set('highlight-ink', inkOn(light));
@@ -160,13 +168,26 @@ export function paintTextPosition(element, layout, sticker = false) {
 // A line with any Arabic or Hebrew reads right to left, even when it opens with a number or an English name.
 const rightToLeft = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
-function directed(text, from, to) {
+// The direction of a line that began in the run before.
+function markBefore(text, index, state) {
+  const from = text.lastIndexOf('\n', index - 1) + 1;
+  const end = text.indexOf('\n', index);
+  return rightToLeft.test(text.slice(from, end < 0 ? undefined : end)) ? directed(text, from, from + 1, state)[0].replace(/[^\u200e\u200f]/, '') : '';
+}
+
+function directed(text, from, to, state) {
   let result = '';
+  // After a line of the other direction the page puts brackets in the wrong place, so each of them is told its direction.
+  let mark = '';
   for (let index = from; index < to; index++) {
     if (index === 0 || text[index - 1] === '\n') {
       const end = text.indexOf('\n', index);
-      if (rightToLeft.test(text.slice(index, end < 0 ? undefined : end))) result += '\u200f';
+      // Beside a line in another script it is known which of them is Arabic, so a foreign name does not turn a line around.
+      const way = state.other && index >= state.other.from && index < state.other.to ? state.other.way : state.way;
+      if (rightToLeft.test(text.slice(index, end < 0 ? undefined : end))) result += mark = way === 'left' ? '\u200e' : '\u200f';
+      else mark = '';
     }
+    else if (state.other && /[()[\]{}]/.test(text[index])) result += mark ||= markBefore(text, index, state);
     result += text[index];
   }
   return result;
@@ -174,10 +195,11 @@ function directed(text, from, to) {
 
 // The page elements of these runs. Each one knows its place in the text, and where it got a mark for the direction.
 function drawRuns(words, runs, state) {
-  const last = state.cursor && Math.max(0, runs.findLastIndex(({ hidden }) => !hidden));
+  const last = state.cursor && Math.max(0, runs.findLastIndex(({ hidden, other }) => !hidden && !other));
   return runs.map((run, index) => {
     const span = document.createElement('span');
-    const letters = directed(words, run.from, run.to);
+    const letters = directed(words, run.from, run.to, state);
+    span.classList.add('caption-run');
     // A word that grows is drawn again above its place, so the words beside it stay where they are.
     if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
     else span.textContent = letters;
@@ -187,9 +209,12 @@ function drawRuns(words, runs, state) {
     span.classList.toggle('caption-grown', Boolean(run.lit && state.swell));
     span.classList.toggle('caption-accent', run.accent);
     span.classList.toggle('caption-word', run.lit);
+    span.classList.toggle('caption-other', Boolean(run.other));
+    span.classList.toggle('caption-tall', rightToLeft.test(letters));
+    if (run.size) span.style.fontSize = `${run.size}em`;
     span.classList.toggle('caption-unseen', run.hidden);
     const marks = [];
-    for (let index = run.from; index < run.to; index++) if (letters[index - run.from + marks.length] === '\u200f' && words[index] !== '\u200f') marks.push(index);
+    for (let index = run.from; index < run.to; index++) if (/[\u200e\u200f]/.test(letters[index - run.from + marks.length]) && words[index] !== letters[index - run.from + marks.length]) marks.push(index);
     // The typing cursor stands behind the last letter that is there, and takes no room.
     if (index === last) span[run.hidden ? 'before' : 'append'](Object.assign(document.createElement('b'), { className: `caption-cursor is-${state.cursor}` }));
     span.place = { from: run.from, to: run.to, marks };
@@ -280,6 +305,10 @@ export function createTextBlock() {
     if (drawn !== key) {
       drawn = key;
       measured = undefined;
+      // Lines of several sizes are each as high as their own letters.
+      const sized = Boolean(state.other || state.lines?.length || appearance.keyScale);
+      element.classList.toggle('caption-sized', sized);
+      element.classList.toggle('caption-whole', sized || Boolean(captionStyles[appearance.style].box?.whole));
       if (isLayered(appearance)) {
         layers ??= createLayers({ element, motion, ink, drawRuns });
         ink.style.padding = room;

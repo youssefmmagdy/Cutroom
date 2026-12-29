@@ -87,7 +87,7 @@ export function createLayers({ element, motion, ink, drawRuns }) {
     const solid = ({ x0, x1, y0, y1 }) => x1 - x0 > 0.001 && y1 - y0 > 0.001;
     const lines = [...ink.getClientRects()].map(local).filter(solid);
     const high = page.height * unit;
-    const measured = measure(words, first, local, solid);
+    const measured = measure(words, first, local, solid, state.other);
     plain();
     if (!lines.length) return false;
     const whole = around(lines);
@@ -236,7 +236,17 @@ function plainPlace(element, motion) {
 }
 
 // Where every letter, word and line of the laid out text is.
-function measure(words, holder, local, solid) {
+// The second language is one part, so it stays calm while the letters or words of the first line move.
+function partsOf(words, other) {
+  const units = unitsOf(words);
+  if (!other) return units;
+  const list = units.filter(({ from }) => from < other.from || from >= other.to);
+  list.splice(other.from ? list.length : 0, 0, { from: other.from, to: other.to, letters: [{ from: other.from, to: other.to }], joined: false });
+  let count = 0;
+  return list.map((word) => ({ ...word, letters: word.letters.map((letter) => ({ ...letter, index: count++ })) }));
+}
+
+function measure(words, holder, local, solid, other) {
   const runs = [...holder.children].map((span) => ({ ...span.place, node: document.createTreeWalker(span, NodeFilter.SHOW_TEXT).nextNode() }));
   const range = document.createRange();
   // A mark for the direction stands in the page before some letters, so places are counted with it.
@@ -250,7 +260,7 @@ function measure(words, holder, local, solid) {
     const boxes = [...range.getClientRects()].map(local).filter(solid);
     return boxes.length ? around(boxes) : undefined;
   };
-  const units = unitsOf(words).map((word) => ({ ...word, area: areaOf(word), letters: word.letters.map((letter) => ({ ...letter, area: areaOf(letter) })).filter(({ area }) => area) }))
+  const units = partsOf(words, other).map((word) => ({ ...word, area: areaOf(word), letters: word.letters.map((letter) => ({ ...letter, area: areaOf(letter) })).filter(({ area }) => area) }))
     .filter(({ area, letters: found }) => area && found.length);
   const lines = [];
   for (const word of units) {

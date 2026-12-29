@@ -10,7 +10,8 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   stage.style.width = `${width}px`;
   stage.style.height = `${height}px`;
   await reachFont(appearance.font);
-  await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load(`700 20px "${font}"`, item.text || 'a').catch(() => {})));
+  if (appearance.second?.font) await reachFont(appearance.second.font);
+  await Promise.all([appearance.font, ...(appearance.second?.font ? [appearance.second.font] : []), 'Noto Sans Arabic'].map((font) => document.fonts.load(`700 20px "${font}"`, item.text || 'a').catch(() => {})));
   // A sticker is drawn in the middle of the page and put in its place afterwards. At the edge a part of it would be
   // missing when it moves into the picture.
   const { layout } = appearance;

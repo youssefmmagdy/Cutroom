@@ -237,7 +237,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), sid
       return top / 100 < free.top - 0.3 * tall / 100 ? Math.ceil(free.top * 100 - top) : 0;
     };
     const moved = (look, by) => normalizeCaptionAppearance({ ...look, layout: { ...look.layout, y: look.layout.y + by } });
-    const lows = captions.flatMap((cue) => { const by = hidden(cue.text, cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults); return by ? [{ cue, by }] : []; });
+    const lows = captions.flatMap((cue) => { const by = hidden(cue.second ? `${cue.text}\n${cue.second}` : cue.text, cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults); return by ? [{ cue, by }] : []; });
     const covers = texts.flatMap((entry) => { const look = normalizeCaptionAppearance(entry.clip.appearance); const by = entry.clip.follow ? 0 : hidden(entry.clip.text, look); return by ? [{ entry, look, by }] : []; });
     const count = lows.length + covers.length;
     if (count) {

@@ -1,5 +1,6 @@
 // Checks every value of a project before it is saved or opened, and saves what it can of a damaged one.
 const captionEngine = require('./captions.cjs');
+const { cleanSecond, cleanShow, languageNames } = require('../renderer/caption-second.js');
 const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
 const { cleanCount } = require('../renderer/counting.js');
 const { cleanShape } = require('../renderer/shape-items.js');
@@ -183,7 +184,8 @@ function validatedProject(project, registry) {
         typeof cue.text !== 'string' || cue.text.length > 1000 || !cue.text.trim()) throw new Error('This project has an invalid caption.');
     cueIds.add(cue.id);
     const words = captionWords(cue);
-    return { id: cue.id, start: cue.start, end: cue.end, text: cue.text, ...maker(cue),
+    const second = cleanSecond(cue.second);
+    return { id: cue.id, start: cue.start, end: cue.end, text: cue.text, ...(second && { second }), ...maker(cue),
       ...reveal(cue, cue.end - cue.start), ...(words.length && { words }),
       ...(cue.appearance && { appearance: normalizeCaptionAppearance(cue.appearance) }) };
   }
@@ -218,7 +220,8 @@ function validatedProject(project, registry) {
     captionLanguage: captionEngine.languages.has(project.captionLanguage) ? project.captionLanguage : 'auto',
     captionStyle: captionAppearance.style,
     captionLayout: captionAppearance.layout,
-    ...(project.captionAppearance && { captionAppearance }) };
+    ...(project.captionAppearance && { captionAppearance }), ...(cleanShow(project.captionShow) && { captionShow: project.captionShow }),
+    ...(Object.hasOwn(languageNames, project.captionSecond ?? '') && { captionSecond: project.captionSecond }) };
 }
 
 // What a clip loses first when one of its settings is damaged, in words.

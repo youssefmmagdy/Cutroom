@@ -1343,14 +1343,14 @@ function connect() {
     if (cues.length > 20000) throw new Error('This file has more than 20,000 captions.');
     return cues;
   });
-  handle('captions:save', async (projectData) => {
+  handle('captions:save', async (projectData, show) => {
     const project = validatedProject(projectData, assets);
     const { duration } = evaluate(project);
     if (!project.captions.some((cue) => cue.start < duration)) throw new Error('There are no captions in the current timeline.');
     const result = await dialog.showSaveDialog(window, { title: 'Save captions as SRT',
       defaultPath: `${nameForFile(project.name)}.srt`, filters: [subtitleType] });
     if (result.canceled || !result.filePath) return null;
-    await writeText(withExtension(result.filePath, '.srt'), subtitles.srt(project.captions, duration));
+    await writeText(withExtension(result.filePath, '.srt'), subtitles.srt(project.captions, duration, ['first', 'second'].includes(show) ? show : 'both', project.captionAppearance));
     return true;
   });
   handle('export:run', async (projectData, options) => {

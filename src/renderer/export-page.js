@@ -8,6 +8,7 @@ import { createComposer } from './text-pieces.js';
 import { drawnPart, hasWords, shapeParts, wholeShape } from './shape-items.js';
 import { createShapePainter, readsRight, shapeBox, wordLook, wordSize } from './shape-layer.js';
 import { barColor } from './text-layer.js';
+import { drawnCaption } from './caption-second.js';
 import { fitted, motionFilter, needsBox } from './text-moves.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
 
@@ -58,7 +59,7 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
   const transitions = drawnTransitions(project, assets);
   const defaults = projectCaptionAppearance(project);
   const texts = [...titles.map((title) => ({ item: title, appearance: normalizeCaptionAppearance(title.appearance) })),
-    ...shownCaptions(project).map((cue) => ({ item: cue, appearance: cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults }))];
+    ...shownCaptions(project).map((cue) => { const appearance = cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults; return { item: drawnCaption(cue, appearance, project.captionShow), appearance }; })];
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -184,7 +185,7 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
       const state = textState(item, appearance, position - item.start);
       // A shape is drawn here. Only its words come from the page of the texts.
       if (item.shape) return [{ state, index, drawing: hasWords(item.shape) && (item.text.trim() || item.shape.kind === 'step') ? drawing(text, index, state) : undefined }];
-      return state.shown ? [{ state, index, drawing: drawing(text, index, state) }] : [];
+      return state.shown || state.other ? [{ state, index, drawing: drawing(text, index, state) }] : [];
     });
   }
 

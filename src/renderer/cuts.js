@@ -1,6 +1,7 @@
 // Takes pieces of time out of a video. The talking is cut through, together with the sound that is linked to it.
 // Text, effects, photos and music are not: they get shorter, so nothing jumps inside them.
 import { inStep, tidyRow } from './arrange.js';
+import { keepSecond } from './caption-second.js';
 import { carryKeys } from './keyframes.js';
 import { clipFades, clipLength, elapsedAt, evaluate, isFrozen, mainTrackId, onFrame, roundTime, sourceAfter, trackEntries } from './project-model.js';
 
@@ -121,7 +122,9 @@ export function cutCaption(cue, times, after) {
     text += token.text;
     previous = token;
   }
-  const next = { ...cue, start, end, text };
+  const { second: old, ...rest } = cue;
+  const second = keepSecond(old, tokens.map((token) => ({ length: token.text.length, kept: said.includes(token) })));
+  const next = { ...rest, start, end, text, ...(second && { second }) };
   if (words.length) next.words = words;
   else delete next.words;
   return revealed(cue, next, after);
