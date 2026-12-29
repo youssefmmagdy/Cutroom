@@ -73,7 +73,7 @@ test('word timings skip silence removed by the speech detector', () => {
   ]);
 });
 
-test('MP4 export renders every transition, titles and audio fade levels', async (t) => {
+test('MP4 export renders each way of drawing a transition, titles and audio fade levels', async (t) => {
   const media = await fixtures(t);
   for (const [id, color] of [['a', 'red'], ['b', 'blue']]) {
     await media.create(id, 'mp4', ['-f', 'lavfi', '-i', `color=c=${color}:s=${width}x${height}:r=24:d=3`, '-c:v', 'libx264']);
@@ -84,7 +84,7 @@ test('MP4 export renders every transition, titles and audio fade levels', async 
   const tracks = [{ id: 'titles', kind: 'title', clips: [title] },
     main([clip('a', 0.5, 2), clip('b', 0.5, 2)]),
     { id: 'audio', kind: 'audio', clips: [{ ...clip('tone', 0, 3), start: 0, fadeIn: 0.5, fadeOut: 0.5 }] }];
-  const kinds = ['dissolve', 'black', 'white', 'slide', 'wipe'];
+  const kinds = ['dissolve', 'black', 'white', 'slide', 'wipe', 'slideRight', 'splitSlide', 'shatter'];
   const files = await media.exports(kinds.map((kind) => ({ tracks, transitions: [{ from: 'a', to: 'b', kind, duration: 0.5 }] })));
   for (const [index, kind] of kinds.entries()) {
     const file = files[index];
@@ -97,6 +97,8 @@ test('MP4 export renders every transition, titles and audio fade levels', async 
     if (kind === 'black') assert.ok(Math.max(r, g, b) < 25);
     else if (kind === 'white') assert.ok(Math.min(r, g, b) > 230);
     else if (kind === 'dissolve') assert.ok(r > 90 && b > 90 && g < 25);
+    else if (kind === 'slideRight') assert.ok(b > 210 && pixel(middle, 155, 5)[0] > 210);
+    else if (kind === 'shatter') assert.ok(r + b > 200);
     else assert.ok(r > 210 && pixel(middle, 155, 5)[2] > 210, `${kind} shows one shot on each side`);
     if (kind === 'white') continue;
     let lightPixels = 0;
@@ -349,7 +351,7 @@ test('masks, cutouts, blend modes and clip animations come out in the export', a
     over('red', mask('circle')), over('red', mask('circle', { invert: true })), over('red', mask('box', { x: 0.25 })), over('red', mask('split')), over('red', mask('split', { angle: 90 })),
     over('red', mask('box', { feather: 1 })), over('screen', { key: { color: 'green', strength: 0.4 } }), over('grey', { blend: 'screen' }), over('grey', { blend: 'multiply' }),
     over('red', { ...mask('box'), blend: 'lighter', transform: { x: -0.25 } }),
-    over('red', { motionIn: { kind: 'left', duration: 0.5 }, motionOut: { kind: 'fade', duration: 1 } }, false)]);
+    over('red', { motionIn: { kind: 'left', duration: 0.5 }, motionOut: { kind: 'fade', duration: 1 } }, false), over('red', { motionIn: { kind: 'circleOpen', duration: 1 } }, false)]);
   const data = await Promise.all(files.slice(0, 10).map((file) => frame(file, 0)));
   const near = (actual, wanted, why, room = 14) => assert.ok(actual.every((value, index) => Math.abs(value - wanted[index]) <= room), `${why}: ${actual} instead of ${wanted}`);
   const [red, blue] = [[255, 0, 0], [0, 0, 255]];
@@ -362,6 +364,8 @@ test('masks, cutouts, blend modes and clip animations come out in the export', a
   near(pixel(data[6], 80, 48), [255, 255, 0], 'yellow stays when green goes'); near(pixel(data[6], 10, 10), blue, 'the green screen is gone');
   near(pixel(data[7], 5, 5), [128, 128, 255], 'screen'); near(pixel(data[8], 5, 5), [0, 0, 128], 'multiply');
   near(pixel(data[9], 40, 48), [255, 0, 255], 'a mask moves with its picture and still blends'); near(pixel(data[9], 100, 48), blue, 'outside it');
+  const [opening, opened] = await Promise.all([0.4, 1.5].map((at) => frame(files[11], at)));
+  near(pixel(opening, 80, 48), red, 'the circle opens from the middle', 30); near(pixel(opening, 4, 4), blue, 'and is not at the corners yet', 30); near(pixel(opened, 4, 4), red, 'the whole clip is there', 30);
   const [early, middle, late] = await Promise.all([0.05, 1, 1.75].map((at) => frame(files[10], at)));
   near(pixel(early, 150, 48), blue, 'it slides in from the left', 30); near(pixel(early, 5, 48), red, 'its first part is there', 30);
   near(pixel(middle, 80, 48), red, 'then it rests', 30);

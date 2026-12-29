@@ -1,3 +1,4 @@
+import { moveIn, moveRound } from './clip-movement.js';
 import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds } from './preset-library.js';
 import { isNamedBackground } from './background-library.js';
 import { blendGain, blendsOf, longer } from './sound-blend.js';
@@ -316,10 +317,11 @@ export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop
 // Motion blur mixes everything a clip passes in this many seconds, at full strength.
 export const shutter = 0.06;
 
-// How far a clip is from its resting place, `since` seconds after it starts and `left` seconds before it ends.
+// How far a clip is from its resting place, `since` seconds after it starts and `left` seconds before it ends. `looks` are the ways
+// in which its picture is bent or cut at this moment, if any.
 export function clipMotion({ motionIn, motionOut, motionLoop }, since, left) {
   const rest = { x: 0, y: 0, scale: 1, wide: 1, tall: 1, angle: 0, opacity: 1, blur: 0 };
-  if (motionLoop) repeat(rest, motionLoop, since);
+  if (motionLoop) repeat(rest, motionLoop, since, left);
   if (!motionIn && !motionOut) return rest;
   const wanted = (motionIn?.duration ?? 0) + (motionOut?.duration ?? 0);
   const fit = Math.min(1, Math.max(0.001, since + left) / wanted);
@@ -347,6 +349,7 @@ export function clipMotion({ motionIn, motionOut, motionLoop }, since, left) {
     if (kind === 'roll') { rest.x -= away; rest.angle -= 2 * Math.PI * away; }
     if (kind === 'rise') rest.y += 0.12 * away;
     if (kind === 'flicker') rest.opacity *= progress > 0.75 || Math.floor(progress * 11) % 2 ? 1 : 0;
+    moveIn(rest, kind, progress);
   }
   return rest;
 }
@@ -359,7 +362,7 @@ export function landing(progress) {
 }
 
 // One moment of a movement that goes round and round.
-function repeat(rest, { kind, duration }, since) {
+function repeat(rest, { kind, duration }, since, left) {
   const turn = Math.max(0, since) / duration;
   const at = turn % 1;
   const wave = Math.sin(2 * Math.PI * turn);
@@ -374,6 +377,7 @@ function repeat(rest, { kind, duration }, since) {
   if (kind === 'turn' || kind === 'turnBack') rest.angle += (kind === 'turn' ? 2 : -2) * Math.PI * at;
   if (kind === 'coin') rest.wide *= Math.cos(2 * Math.PI * turn);
   if (kind === 'blink') rest.opacity *= at < 0.55 ? 1 : 0.1;
+  moveRound(rest, kind, turn, duration, Math.max(0, since) / Math.max(0.001, since + left));
 }
 
 export const isTimedKind = (kind) => kind === 'title' || isLayerKind(kind);

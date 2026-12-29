@@ -3,9 +3,10 @@
 import { freezeTogether } from './arrange.js';
 import { clipLimit, cutTimes } from './cuts.js';
 import { clipAt } from './keyframes.js';
+import { moreMoves } from './move-library.js';
 import { startingVolume } from './sound-library.js';
 import { addTextTemplate, drawing, put, text } from './templates.js';
-import { addTrack, clipFades, clipLength, defaultTransform, elapsedAt, evaluate, isFrozen, mainTrackId, onFrame, roomFor, roundTime, sourceAfter, sourceLimit, transitionLimit, withClips } from './project-model.js';
+import { addTrack, canvasSize, clipFades, clipLength, defaultTransform, elapsedAt, evaluate, isFrozen, mainTrackId, onFrame, pictureGeometry, roomFor, roundTime, sourceAfter, sourceLimit, transitionLimit, withClips } from './project-model.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const newId = () => crypto.randomUUID();
@@ -20,8 +21,9 @@ const moment = (work, by) => roundTime(work.at + by);
 const mainEntries = (work) => evaluate(work.next).entries.filter(({ track }) => track.id === mainTrackId);
 const freeMain = (work) => { if (work.next.tracks.find(({ id }) => id === mainTrackId).locked) fail('Unlock the main video first.'); };
 
-function add(work, kind, clip) {
-  ({ next: work.next } = put(work.next, kind, clip));
+// `below` is a row that the clip has to stay under.
+function add(work, kind, clip, below) {
+  ({ next: work.next, track: work.row } = put(work.next, kind, clip, below));
   work.added.push(clip.id);
   return clip;
 }
@@ -33,13 +35,13 @@ function span(work, by, length) {
   return end - start >= 0.05 ? { start, in: 0, out: roundTime(end - start) } : null;
 }
 
-function layer(work, kind, preset, by, length, more = {}) {
+function layer(work, kind, preset, by, length, more = {}, below) {
   const place = span(work, by, length);
-  return place && add(work, kind, { id: newId(), ...place, preset, intensity: 1, ...more });
+  return place && add(work, kind, { id: newId(), ...place, preset, intensity: 1, ...more }, below);
 }
 const effect = (work, ...rest) => layer(work, 'effect', ...rest);
 const filter = (work, ...rest) => layer(work, 'filter', ...rest);
-const zoom = (work, by, length, settings) => effect(work, 'zoom', by, length, { zoom: { from: 1, to: 1, x: 0.5, y: 0.38, ramp: 0, release: 0, ...settings } });
+const zoom = (work, by, length, settings, below) => effect(work, 'zoom', by, length, { zoom: { from: 1, to: 1, x: 0.5, y: 0.38, ramp: 0, release: 0, ...settings } }, below);
 
 function sound(work, id, by, { until = false, loud = 1 } = {}) {
   const asset = work.sound(id);
@@ -96,6 +98,41 @@ function hold(work, length) {
   work.added.push(still.id);
 }
 
+// The clip of the main video at a moment, once more above it and without its sound. `shift` shows an earlier part of it, and
+// `change(transform, asset, tall)` gives what is different; `tall` is the picture's part of the height of the video. The answer is the row it lies on.
+function copy(work, by, length, change, shift = 0, goesOn = !shift) {
+  const start = moment(work, by);
+  const entry = mainEntries(work).find((item) => start >= item.start - tiny && start < item.end - 0.05);
+  const asset = work.assets.get(entry?.clip.assetId);
+  if (!asset || asset.missing || !['video', 'image'].includes(asset.kind)) return undefined;
+  const until = Math.min(work.end, roundTime(start + length));
+  const end = Math.min(entry.end, until);
+  if (end - start < 0.05) return undefined;
+  const { fadeIn, fadeOut, group, motionIn, motionOut, motionLoop, ...clip } = entry.clip;
+  const { volume, ...keys } = clip.keys ?? {};
+  if (Object.keys(keys).length) clip.keys = keys;
+  else delete clip.keys;
+  const transform = { ...defaultTransform, ...clip.transform };
+  const canvas = canvasSize(work.next, work.assets);
+  const late = Math.max(shift, entry.start - start);
+  const piece = { ...clip, id: newId(), start, in: roundTime(sourceAfter(entry.clip, start - entry.start + late)), out: roundTime(sourceAfter(entry.clip, end - entry.start + late)), muted: true,
+    ...change(transform, asset, pictureGeometry(transform, asset.width, asset.height, ...canvas).h / canvas[1]) };
+  // It goes on over a cut, in one piece for each clip.
+  const more = goesOn && until - end > 0.1;
+  if (more) delete piece.motionOut;
+  if (goesOn === 'later') delete piece.motionIn;
+  add(work, 'video', Object.fromEntries(Object.entries(piece).filter(([, value]) => value !== undefined)));
+  const { row } = work;
+  if (more) copy(work, end - work.at, until - end, change, 0, 'later');
+  return row;
+}
+// The same, standing still.
+const still = (work, by, length, change) => copy(work, by, length, (transform, asset) => {
+  const { clip, start, end } = mainEntries(work).find((item) => moment(work, by) >= item.start - tiny && moment(work, by) < item.end - 0.05);
+  const held = asset.kind === 'video' && !isFrozen(clip) && { freeze: roundTime(sourceAfter(clip, moment(work, by) - start)), in: 0, out: roundTime(Math.min(length, end - moment(work, by))), speed: undefined, curve: undefined, keys: undefined };
+  return { ...held, ...change(transform, asset) };
+}, 0, false);
+
 // The cut of the main video that is nearest to the playhead.
 function nearestCut(work) {
   const main = mainEntries(work);
@@ -134,6 +171,15 @@ function overlapSound(work, early) {
   if (!track) ({ next: work.next, track } = addTrack(work.next, 'audio'));
   work.next = withClips(work.next, track.id, [...track.clips, piece]);
   work.chosen = piece.id;
+}
+
+// A transition on the nearest cut.
+function joined(work, kind, length) {
+  freeMain(work);
+  const [left, right] = nearestCut(work);
+  const duration = Math.min(length, transitionLimit(left, right, kind, work.assets));
+  if (duration < 0.08) fail('The clips beside this cut are too short for a transition.');
+  work.next = { ...work.next, transitions: [...(work.next.transitions ?? []).filter(({ from }) => from !== left.clip.id), { from: left.clip.id, to: right.clip.id, kind, duration, sound: true }] };
 }
 
 const camera = (name, detail, length, add, more) => ({ name, detail, length, add, group: 'Camera', sounds: [], best: 0.4, ...more });
@@ -182,11 +228,7 @@ export const moves = Object.freeze({
     work.told = `${count} ${count === 1 ? 'shot comes' : 'shots come'} closer.`;
   }, { best: 0.6, card: { same: true, at: 2 } }),
   whip: camera('Whip with a whoosh', 'The camera swings to the next clip. Goes on the nearest cut', 0.4, (work) => {
-    freeMain(work);
-    const [left, right] = nearestCut(work);
-    const duration = Math.min(0.4, transitionLimit(left, right, 'whip', work.assets));
-    if (duration < 0.08) fail('The clips beside this cut are too short for a transition.');
-    work.next = { ...work.next, transitions: [...(work.next.transitions ?? []).filter(({ from }) => from !== left.clip.id), { from: left.clip.id, to: right.clip.id, kind: 'whip', duration, sound: true }] };
+    joined(work, 'whip', 0.4);
     sound(work, 'whoosh-fast', -0.12);
   }, { sounds: ['whoosh-fast'], best: -0.02, card: { at: 2 } }),
 
@@ -286,7 +328,9 @@ export const moves = Object.freeze({
     const duration = Math.min(0.5, transitionLimit(before, last, 'dissolve', work.assets));
     if (duration >= 0.08) work.next = { ...work.next, transitions: [...(work.next.transitions ?? []), { from: before.clip.id, to: last.clip.id, kind: 'dissolve', duration, sound: true }] };
     work.at = roundTime(before.end - 0.6);
-  }, { best: 0.6, card: { at: 0 } })
+  }, { best: 0.6, card: { at: 0 } }),
+
+  ...moreMoves({ camera, story, talk, ending, effect, filter, zoom, sound, words, silence, hold, joined, copy, still, nearestCut, text, drawing, fail })
 });
 
 // Adds a move at `time`. `sound(id)` and `shape(key)` give library files that were loaded before, or nothing.
@@ -296,6 +340,8 @@ export function addMove(project, id, { assets, time, rate = 30, selected = new S
   const { duration, entries } = evaluate(project);
   if (!entries.some(({ track }) => track.id === mainTrackId)) fail('Put a video on the timeline first.');
   const work = { project, next: project, assets, rate, selected, sound: soundOf, shape, at: onFrame(clamp(time, 0, Math.max(0, duration - 2 / rate)), rate), end: duration, added: [], items: new Set(project.items), texts: (move.texts ?? []).map((usual, index) => texts[index] ?? usual) };
+  work.main = () => mainEntries(work);
+  work.change = (clip, change) => changeClip(work, clip, change);
   move.add(work);
   if (work.next.tracks.reduce((sum, { clips }) => sum + clips.length, 0) > clipLimit) fail('This project has reached its clip limit.');
   // The parts stay together when one of them is moved, and go together when one of them is deleted.

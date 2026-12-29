@@ -15,12 +15,13 @@ export function createSpeedCurve({ getEntry, getTime, change }) {
   let chosen = -1;
   let drag;
 
-  $('speed-presets').replaceChildren(...Object.entries(speedCurves).map(([key, { name, points: shape }]) => {
+  $('speed-presets').replaceChildren(...Object.entries(speedCurves).map(([key, { name, detail = '', points: shape }]) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.dataset.curve = key;
     button.innerHTML = `<svg viewBox="0 0 ${width} ${height}" aria-hidden="true"><path d="${line(shape)}"/></svg><span></span>`;
     button.lastElementChild.textContent = name;
+    button.title = detail;
     return button;
   }));
 

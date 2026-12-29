@@ -5,6 +5,9 @@
 // Where a clip has none left, its first or last frame stands still.
 import { moreEffects } from './effect-library.js';
 import { moreFilters } from './filter-library.js';
+import { moreCurves } from './speed-library.js';
+import { moreLoops, moreMotions } from './clip-movement.js';
+import { moreTransitions } from './transition-library.js';
 
 export const transitionKinds = Object.freeze({
   dissolve: { name: 'Dissolve', group: 'Basic', detail: 'Blend adjacent shots', overlap: true },
@@ -41,7 +44,8 @@ export const transitionKinds = Object.freeze({
   glitchOver: { name: 'Glitch', group: 'Glitch', detail: 'Broken signal at the cut', overlap: true },
   splitOver: { name: 'Color split', group: 'Glitch', detail: 'Red and blue fly apart', overlap: true },
   burn: { name: 'Light burn', group: 'Light', detail: 'Warm light covers the cut', overlap: true },
-  glowOver: { name: 'Glow', group: 'Light', detail: 'Both shots light up and melt together', overlap: true }
+  glowOver: { name: 'Glow', group: 'Light', detail: 'Both shots light up and melt together', overlap: true },
+  ...moreTransitions
 });
 export const filterPresets = Object.freeze({
   adjust: { name: 'Adjustment', group: 'Yours', detail: 'Your own color on everything beneath it: sliders, curves, wheels and LUTs', swatch: '#bfed73', color: {} },
@@ -192,10 +196,12 @@ export const paceLimits = Object.freeze([0.1, 4]);
 // How a clip comes in or goes out. The same list serves both ends.
 export const clipMotions = Object.freeze({ fade: 'Fade', grow: 'Grow', shrink: 'Shrink', pop: 'Pop', left: 'Slide, left side', right: 'Slide, right side',
   up: 'Slide, from below', down: 'Slide, from above', spin: 'Spin', zoom: 'Big zoom', blur: 'Blur', bounce: 'Bounce', drop: 'Drop', swing: 'Swing', flipX: 'Flip', flipY: 'Flip over',
-  stretch: 'Stretch', roll: 'Roll in', rise: 'Rise softly', flicker: 'Flicker' });
+  stretch: 'Stretch', roll: 'Roll in', rise: 'Rise softly', flicker: 'Flicker',
+  ...Object.fromEntries(Object.entries(moreMotions).map(([id, [name]]) => [id, name])) });
 // Movements that repeat for as long as the clip lasts. The number is how long one round takes at first.
 export const clipLoops = Object.freeze({ pulse: ['Pulse', 1], heartbeat: ['Heartbeat', 1.1], sway: ['Sway', 2], pendulum: ['Pendulum', 1.6], hop: ['Bounce', 0.8], float: ['Float', 2.4],
-  tremble: ['Tremble', 0.5], turn: ['Turn', 3], turnBack: ['Turn left', 3], coin: ['Coin', 1.6], breathe: ['Breathe', 3], blink: ['Blink', 1] });
+  tremble: ['Tremble', 0.5], turn: ['Turn', 3], turnBack: ['Turn left', 3], coin: ['Coin', 1.6], breathe: ['Breathe', 3], blink: ['Blink', 1],
+  ...moreLoops });
 // Speed curves: where in the clip (0 to 1) and how fast. In between the speed changes evenly.
 export const speedCurves = Object.freeze({
   hero: { name: 'Fast, slow, fast', points: [[0, 3], [0.3, 3], [0.42, 0.4], [0.58, 0.4], [0.7, 3], [1, 3]] },
@@ -206,6 +212,7 @@ export const speedCurves = Object.freeze({
   flashOut: { name: 'Rush out', points: [[0, 1], [0.4, 1], [0.65, 4], [1, 6]] },
   slowDown: { name: 'Slow down', points: [[0, 2], [1, 0.4]] },
   speedUp: { name: 'Speed up', points: [[0, 0.5], [1, 3]] },
+  ...moreCurves,
   custom: { name: 'Your own', points: [[0, 1], [0.25, 1], [0.5, 1], [0.75, 1], [1, 1]] }
 });
 

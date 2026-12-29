@@ -6,10 +6,12 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { clipLoops, clipMotions, effectPresets, filterPresets, speedCurves, transitionKinds } = require('../src/renderer/preset-library.js');
 const { effectPainters } = require('../src/renderer/effect-painters.js');
+const { loopGroups, motionGroups } = require('../src/renderer/clip-movement.js');
+const { lookKinds } = require('../src/renderer/clip-looks.js');
 const { transitionPainters } = require('../src/renderer/picture-transitions.js');
 const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textMotion, textState, validFont } = require('../src/renderer/caption-styles.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
-const { cleanLoop, cleanMarkers, clipMotion, cleanCurve, cleanWork, clipLength, elapsedAt, evaluate, layerLook, mainTrackId, presetCurve, sourceAfter, splitClip, trackEntries, workClip } = require('../src/renderer/project-model.js');
+const { cleanLoop, cleanMarkers, clipMotion, cleanCurve, cleanWork, clipLength, elapsedAt, evaluate, layerLook, mainTrackId, presetCurve, sourceAfter, speedAt, splitClip, trackEntries, workClip } = require('../src/renderer/project-model.js');
 const { shapes } = require('../src/renderer/shape-library.js');
 const { soundVariant, voiceEffects } = require('../src/renderer/voice-effects.js');
 const media = require('../src/main/media.cjs');
@@ -20,7 +22,7 @@ const numbers = (object) => Object.values(object).flatMap((value) => typeof valu
 const ff = (...args) => { const { status, stderr } = spawnSync(media.ffmpeg, ['-v', 'error', '-y', ...args], { encoding: 'utf8', timeout: 30000 }); assert.equal(status, 0, stderr); };
 
 test('every transition, effect and filter has a name, a group and something that draws it', () => {
-  assert.ok(Object.keys(transitionKinds).length >= 35 && Object.keys(effectPresets).length >= 200 && Object.keys(filterPresets).length >= 50);
+  assert.ok(Object.keys(transitionKinds).length >= 150 && Object.keys(effectPresets).length >= 200 && Object.keys(filterPresets).length >= 150);
   for (const presets of [transitionKinds, effectPresets, filterPresets]) for (const [id, { name, detail, group }] of Object.entries(presets)) assert.ok(name && detail && group, id);
   const plain = { x: 0, y: 0 };
   for (const [id] of Object.entries(effectPresets)) {
@@ -28,16 +30,28 @@ test('every transition, effect and filter has a name, a group and something that
     assert.ok(look && (!look.paint || effectPainters[look.paint]), id);
   }
   for (const id of Object.keys(transitionPainters)) assert.ok(transitionKinds[id], id);
+  const elsewhere = ['dissolve', 'slide', 'wipe', 'black', 'white'];
+  for (const id of Object.keys(transitionKinds)) assert.ok(transitionPainters[id] || elsewhere.includes(id), id);
+  assert.equal(new Set(Object.values(transitionKinds).map(({ name }) => name)).size, Object.keys(transitionKinds).length, 'no name twice');
 });
 
 test('clip and text movements begin and end where the item stands', () => {
+  assert.ok(Object.keys(clipMotions).length >= 90 && Object.keys(clipLoops).length >= 45);
+  assert.equal(new Set(Object.values(clipMotions)).size, Object.keys(clipMotions).length, 'no name twice');
+  for (const kind of Object.keys(clipMotions)) assert.ok(motionGroups[kind], kind);
+  for (const kind of Object.keys(clipLoops)) assert.ok(loopGroups[kind], kind);
   for (const kind of Object.keys(clipLoops)) {
     const clip = { motionLoop: cleanLoop({ kind }) };
     for (const at of [0, 0.3, 1, 5.7]) assert.ok(numbers(clipMotion(clip, at, 10)).every(Number.isFinite), kind);
   }
   for (const kind of Object.keys(clipMotions)) {
-    const rest = clipMotion({ motionIn: { kind, duration: 0.5 } }, 2, 2);
-    assert.ok(numbers(rest).every(Number.isFinite), kind);
+    const rest = clipMotion({ motionIn: { kind, duration: 0.5 }, motionOut: { kind, duration: 0.5 } }, 2, 2);
+    assert.deepEqual(rest, { x: 0, y: 0, scale: 1, wide: 1, tall: 1, angle: 0, opacity: 1, blur: 0 }, kind);
+    for (const at of [0, 0.1, 0.3, 0.45]) {
+      const pose = clipMotion({ motionIn: { kind, duration: 0.5 } }, at, 2);
+      assert.ok(numbers(pose).every(Number.isFinite), kind);
+      for (const look of pose.looks ?? []) assert.ok(lookKinds.includes(look.kind), kind);
+    }
   }
   const item = { text: 'One two', start: 0, end: 3 };
   for (const animation of Object.keys(captionAnimations)) {
@@ -91,6 +105,10 @@ test('a reworked clip turns back into the clip it was, also after a trim', () =>
 });
 
 test('a speed curve is exact in both directions and survives a cut', () => {
+  // Each one is its own: at some moment it runs at a clearly different speed than any other.
+  const shapes = Object.entries(speedCurves).filter(([key]) => key !== 'custom').map(([key, { points }]) => [key, Array.from({ length: 41 }, (_, index) => Math.log2(speedAt({ curve: points.map(([time, speed]) => ({ time, speed })) }, index / 40)))]);
+  assert.ok(shapes.length >= 20);
+  for (const [index, [key, shape]] of shapes.entries()) for (const [other, second] of shapes.slice(0, index)) assert.ok(shape.reduce((sum, speed, at) => sum + Math.abs(speed - second[at]), 0) / 41 > 0.35, `${key} and ${other}`);
   for (const { points } of Object.values(speedCurves)) {
     const clip = { id: 'c', assetId: 'a', in: 2, out: 12 };
     clip.curve = presetCurve(clip, points);

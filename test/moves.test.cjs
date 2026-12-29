@@ -11,11 +11,11 @@ const { sounds } = require('../src/renderer/sound-library.js');
 
 const id = (letter) => letter.repeat(32);
 const [talk, other, song, photo] = ['a', 'b', 'c', 'd'].map(id);
-const lengths = { 'whoosh-fast': 0.2, whoosh: 0.4, 'whoosh-deep': 0.9, thud: 0.6, slam: 0.8, boom: 2.7, shutter: 0.2, 'record-scratch': 0.6, riser: 1.6, pop: 0.1, swipe: 0.3 };
+const lengths = Object.fromEntries([...new Set(Object.keys(moves).flatMap(soundsIn))].map((name) => [name, sounds[name].duration ?? 1]).concat([['boom', 2.7], ['riser', 1.6], ['thud', 0.6]]));
 const video = { kind: 'video', fps: 30, width: 1080, height: 1920, hasAudio: true };
 const assets = new Map([[talk, { id: talk, ...video, duration: 60 }], [other, { id: other, ...video, duration: 60 }], [song, { id: song, kind: 'audio', duration: 120, hasAudio: true }], [photo, { id: photo, kind: 'image', width: 1080, height: 1920 }],
   ...Object.entries(lengths).map(([name, duration]) => [`sound-${name}`, { id: `sound-${name}`, soundKey: name, kind: 'audio', duration, hasAudio: true }]),
-  ...['ring-red', 'down-red'].map((name) => [`shape-${name}`, { id: `shape-${name}`, shapeKey: name, kind: 'image', width: 300, height: 300 }])]);
+  ...[...new Set(Object.keys(moves).flatMap(shapesOf))].map((name) => [`shape-${name}`, { id: `shape-${name}`, shapeKey: name, kind: 'image', width: 300, height: 300 }])]);
 let number = 0;
 const clip = (assetId, from, to, more) => ({ id: `${(++number).toString(16).padStart(32, '0')}`, assetId, in: from, out: to, volume: 1, muted: false, ...more });
 const row = (letter, kind, clips, more) => ({ id: letter === mainTrackId ? letter : id(letter), kind, name: letter, clips, locked: false, hidden: false, muted: false, ...more });
@@ -33,6 +33,8 @@ const volumeAt = ({ now }, asset, time) => { const entry = now.entries.find(({ c
 const near = (a, b, reach = 0.02) => assert.ok(Math.abs(a - b) <= reach, `${a} is not ${b}`);
 
 test('every move fits on a usual video, names real sounds and drawings, and never makes the video longer by accident', () => {
+  assert.ok(Object.keys(moves).length >= 40);
+  assert.equal(new Set(Object.values(moves).map(({ name }) => name)).size, Object.keys(moves).length, 'no name twice');
   for (const [name, move] of Object.entries(moves)) {
     assert.ok(move.name && move.group && move.detail && move.length > 0, name);
     assert.ok(soundsIn(name).every((sound) => sounds[sound] && !sounds[sound].old && lengths[sound]), name);
@@ -40,10 +42,12 @@ test('every move fits on a usual video, names real sounds and drawings, and neve
     for (const time of [0.8, 5.9, 11.5, 19.97]) {
       if (name === 'flashback' && time > 19) { assert.throws(() => place(usual(), name, time), MoveProblem); continue; }
       const { before, now, added, chosen } = place(usual(), name, time);
-      const longer = { character: 2.4, scratch: 2.6, cutToBlack: 1 }[name] ?? 0;
+      const longer = { character: 2.4, scratch: 2.6, cutToBlack: 1, snapshot: 1.6, awkward: 2.8, toBeContinued: 2.8, theEnd: 3 }[name] ?? 0;
       near(now.duration, before.duration + longer);
       for (const { track, entries } of now.tracks) for (const [index, entry] of entries.sort((a, b) => a.start - b.start).entries()) assert.ok(!index || entry.start >= entries[index - 1].end - 0.001, `${name}: ${track.name}`);
       assert.ok(!added.length || now.entries.some(({ clip: item }) => item.id === chosen), name);
+      // The main video stays whole: nothing of it is cut away or left out.
+      if (!longer && name !== 'loop') assert.deepEqual(now.entries.filter(({ track }) => track.id === mainTrackId).map(({ clip: item, start, end }) => [item.id, item.in, item.out, start, end]), before.entries.filter(({ track }) => track.id === mainTrackId).map(({ clip: item, start, end }) => [item.id, item.in, item.out, start, end]), name);
       const parts = now.entries.filter(({ clip: item }) => added.includes(item.id));
       assert.equal(new Set(parts.map(({ clip: item }) => item.group)).size, parts.length ? 1 : 0, name);
     }

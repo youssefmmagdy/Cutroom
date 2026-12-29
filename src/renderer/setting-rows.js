@@ -89,7 +89,8 @@ export function dressSlider(row, scale) {
 }
 
 // A grid of choices with a search field, a star on each card, and the ones with a star on their own when asked for.
-// `items` are [id, name, heading]; more than one heading gives buttons for them; `draw(id)` gives what a card shows. Returns the way to paint it again.
+// `items` are [id, name, group, detail]; `draw(id)` gives what a card shows. With groups there is a button for each of them.
+// Returns the way to paint it again.
 export function createChoiceCards(holder, { key, label, draw, choose, none = '' }) {
   const bar = document.createElement('div');
   bar.className = 'choice-bar';
@@ -101,6 +102,9 @@ export function createChoiceCards(holder, { key, label, draw, choose, none = '' 
   const empty = Object.assign(document.createElement('p'), { className: 'layer-hint', hidden: true });
   holder.append(bar, grid, empty);
   let only = 'all';
+  const groups = document.createElement('div');
+  groups.className = 'choice-groups';
+  bar.append(groups);
   let shown = {};
   let built;
   let stars;
@@ -110,20 +114,23 @@ export function createChoiceCards(holder, { key, label, draw, choose, none = '' 
   }
   function build() {
     const { items, group } = shown;
-    const headings = [...new Set(items.map(([, , heading]) => heading).filter(Boolean))];
-    const chips = bar.querySelector('.choice-filter');
-    for (const button of chips.querySelectorAll('[data-heading]')) button.remove();
-    if (headings.length > 1) chips.append(...headings.map((heading) => { const button = Object.assign(document.createElement('button'), { type: 'button', textContent: heading }); button.dataset.only = button.dataset.heading = heading; return button; }));
-    if (!['all', 'stars', ...headings].includes(only)) only = 'all';
     const mine = starred(group);
-    grid.replaceChildren(...items.map(([id, name, heading]) => {
+    const kinds = [...new Set(items.map(([, , kind]) => kind).filter(Boolean))];
+    if (!['all', 'stars', ...kinds.map((kind) => `group ${kind}`)].includes(only)) only = 'all';
+    groups.replaceChildren(...kinds.map((kind) => {
+      const button = Object.assign(document.createElement('button'), { type: 'button', textContent: kind });
+      button.dataset.only = `group ${kind}`;
+      return button;
+    }));
+    groups.hidden = groups.children.length < 2;
+    grid.replaceChildren(...items.map(([id, name, kind, detail]) => {
       const card = document.createElement('div');
       card.className = 'choice-card';
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.kind = id;
-      button.title = name;
-      if (heading) button.dataset.group = heading;
+      button.title = detail ? `${name}: ${detail}` : name;
+      if (kind) card.dataset.group = kind;
       const small = document.createElement('small');
       small.textContent = name;
       button.append(draw(id, name, button), small);
@@ -155,18 +162,19 @@ export function createChoiceCards(holder, { key, label, draw, choose, none = '' 
     let found = 0;
     for (const card of grid.children) {
       const { dataset, title } = card.firstElementChild;
-      card.hidden = !title.toLowerCase().includes(words) || only === 'stars' && !mine.has(dataset.kind) && dataset.kind !== none || !words && !['all', 'stars'].includes(only) && dataset.kind !== none && dataset.group !== only;
+      const fits = only === 'all' || dataset.kind === none || (only === 'stars' ? mine.has(dataset.kind) : words || only === `group ${card.dataset.group}`);
+      card.hidden = !fits || !`${title} ${card.dataset.group ?? ''}`.toLowerCase().includes(words);
       if (!card.hidden && dataset.kind !== none) found++;
     }
     empty.hidden = found > 0;
     empty.textContent = words ? 'Nothing has this name.' : 'Press the star on a card to keep it here.';
-    for (const button of bar.querySelectorAll('[data-only]')) button.setAttribute('aria-pressed', String(button.dataset.only === only));
+    for (const button of bar.querySelectorAll('[data-only]')) button.setAttribute('aria-pressed', String(button.dataset.only === (words && only !== 'stars' ? 'all' : only)));
   }
   search.addEventListener('input', filter);
   search.addEventListener('keydown', (event) => event.stopPropagation());
   bar.addEventListener('click', (event) => {
     const wanted = event.target.closest('[data-only]')?.dataset.only;
-    if (wanted) { only = wanted; filter(); }
+    if (wanted) { only = wanted; if (wanted.startsWith('group ')) search.value = ''; filter(); }
   });
   return { grid,
     // `group` says which set of cards this is. The cards are only made again when it changes.

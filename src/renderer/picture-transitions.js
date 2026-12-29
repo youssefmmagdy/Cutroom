@@ -2,6 +2,8 @@
 // The preview, the library cards and the export share it.
 import { heartPath, jumpStrips, pixelate, ripple, smooth, splitChannels, starPath, streak, tiled } from './picture-effects.js';
 import { chance } from './project-model.js';
+import { pieceTransitions } from './transition-pieces.js';
+import { shaderTransitions } from './transition-shaders.js';
 
 const { sin, cos, PI, min, max, abs, floor, hypot } = Math;
 
@@ -52,6 +54,7 @@ const grow = (shape) => (context, from, to, at, w, h) =>
   uncover(context, from, to, () => shapes[shape](context, w / 2, h / 2, hypot(w, h) / 2 * smooth(at) * 1.02));
 
 export const transitionPainters = {
+  ...shaderTransitions, ...pieceTransitions,
   slideRight: (context, from, to, at, w, h) => push(context, from, to, at, w, h, 1, 0),
   slideUp: (context, from, to, at, w, h) => push(context, from, to, at, w, h, 0, -1),
   slideDown: (context, from, to, at, w, h) => push(context, from, to, at, w, h, 0, 1),

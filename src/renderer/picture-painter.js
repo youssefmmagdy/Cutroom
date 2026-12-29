@@ -10,6 +10,7 @@ import { gradeWorks } from './color-tools.js';
 import { transitionPainters } from './picture-transitions.js';
 import { clipAt } from './keyframes.js';
 import { pictureDrawn } from './magnifier.js';
+import { moveLook } from './clip-looks.js';
 import { blurSigma, chance, clipMotion, colorStages, followedMask, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
@@ -298,7 +299,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       target.globalAlpha = g.opacity * motion.opacity * share;
       target.globalCompositeOperation = share < 1 ? 'lighter' : clip.blend ?? 'source-over';
       const { vignette = 0, grain = 0 } = stages[0] ?? {};
-      if (mask || vignette || grain || graded || clip.outline) {
+      if (mask || vignette || grain || graded || clip.outline || motion.looks) {
         // The picture is finished on a canvas of its own first: darker edges and grain stay on it, and a mask cuts only it.
         cutting ??= document.createElement('canvas').getContext('2d');
         const sheet = cutting.canvas;
@@ -314,10 +315,17 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         if (mask?.effect) disguise();
         else if (mask) cutOut();
         if (clip.outline) surround(clip.outline);
+        if (motion.looks) moveLook(cutting, motion.looks, boxOf(target.getTransform()));
         target.resetTransform();
         target.drawImage(sheet, 0, 0);
       } else draw(target);
       target.restore();
+
+      // Where the clip stands in pixels, with some room for a line around it.
+      function boxOf({ a, b, c, d, e, f }) {
+        const room = clip.outline ? 0.05 * Math.min(canvas.width, canvas.height) : 0;
+        return { x: e, y: f, w: g.w * Math.hypot(a, b) + 2 * room, h: g.h * Math.hypot(c, d) + 2 * room, angle: Math.abs(b) < 1e-6 && a > 0 ? 0 : Math.atan2(b, a) };
+      }
 
       function finish(vignette, grain) {
         cutting.save();

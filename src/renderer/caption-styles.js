@@ -1,5 +1,6 @@
 import { clipLoops, loopLimits } from './preset-library.js';
 import { cleanLoop, clipMotion, landing } from './project-model.js';
+import { loopGroups, moreLoops } from './clip-movement.js';
 import { countedText } from './counting.js';
 import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
 import { styleGroups, textEffects } from './text-effects.js';
@@ -96,12 +97,13 @@ export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Sh
 // How the word that is said right now stands out. With `karaoke` everything said so far keeps the color.
 export const wordMarks = Object.freeze({ color: 'Color', box: 'Box behind it', grow: 'Grows', karaoke: 'Karaoke' });
 // Movements that go on while a text is shown. Everything a clip can do except what bends the letters.
-export const captionLoops = Object.freeze({ ...Object.fromEntries(Object.entries(clipLoops).map(([id, [name]]) => [id, name])), ...Object.fromEntries(Object.entries(textLoops).map(([id, { name }]) => [id, name])) });
-const cleanTextLoop = (loop) => cleanLoop(loop) ?? (loop && Object.hasOwn(textLoops, loop.kind ?? '') ? { kind: loop.kind, duration: Number.isFinite(loop.duration) ? Math.max(loopLimits[0], Math.min(loopLimits[1], loop.duration)) : textLoops[loop.kind].time } : undefined);
+export const captionLoops = Object.freeze({ ...Object.fromEntries(Object.entries(clipLoops).filter(([, [, , , , pictureOnly]]) => !pictureOnly).map(([id, [name]]) => [id, name])), ...Object.fromEntries(Object.entries(textLoops).map(([id, { name }]) => [id, name])) });
+// A few movements exist for texts and for clips under the same name: texts take their own.
+const cleanTextLoop = (loop) => loop && Object.hasOwn(textLoops, loop.kind ?? '') ? { kind: loop.kind, duration: Number.isFinite(loop.duration) ? Math.max(loopLimits[0], Math.min(loopLimits[1], loop.duration)) : textLoops[loop.kind].time } : cleanLoop(loop);
 // Where a repeating movement stands `elapsed` seconds after it began.
 export const loopTurn = (loop, elapsed) => textLoops[loop.kind] ? { own: textLoops[loop.kind], phase: elapsed / loop.duration - Math.floor(elapsed / loop.duration) } : clipMotion({ motionLoop: loop }, elapsed, 0);
 // The headings over the movements in a list. Those that were there first are the usual ones.
-export const moveGroups = Object.freeze({ in: (id) => textMoves[id]?.group ?? 'Usual', out: (id) => textMoves[id]?.group ?? 'Usual', loop: (id) => textLoops[id]?.group ?? 'Usual' });
+export const moveGroups = Object.freeze({ in: (id) => textMoves[id]?.group ?? 'Usual', out: (id) => textMoves[id]?.group ?? 'Usual', loop: (id) => textLoops[id]?.group ?? (moreLoops[id] ? loopGroups[id] : 'Usual') });
 // How the letters are written, whatever was typed.
 export const letterCases = Object.freeze({ upper: 'uppercase', lower: 'lowercase', title: 'capitalize' });
 // Shapes behind a text, whatever its style is: rounded corners in font sizes, a `tail` for speech, or an `outline` drawn over
