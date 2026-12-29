@@ -57,3 +57,12 @@ test('trouble with the file is told in plain words', async () => {
   assert.match(await told(problem(undefined, 'av_interleaved_write_frame(): No space left on device')), /^The disk is full/);
   assert.equal(await told(problem(undefined, 'There is no sound in this part of the timeline.')), 'There is no sound in this part of the timeline.');
 });
+
+test('stopping everything ends after the unfinished files are tidied away', async () => {
+  let tidied = false;
+  const queue = createExports({ write: ({ signal }) => new Promise((resolve, reject) => { signal.addEventListener('abort', () => setTimeout(() => { tidied = true; reject(new Error('stopped')); }, 30)); }) });
+  for (const name of ['one', 'two']) queue.add('C:\\out\\' + name + '.mp4', {}).work.catch(() => {});
+  await tick();
+  await queue.stop();
+  assert.deepEqual([tidied, queue.list(), queue.busy], [true, [], false]);
+});

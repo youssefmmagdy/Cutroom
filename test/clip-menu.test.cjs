@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { menuFor, hindrance } = require('../src/renderer/clip-menu.js');
+const { libraryMenuFor, menuFor, hindrance } = require('../src/renderer/clip-menu.js');
 const { onlyChosen, pickOut, rangeWith, spanOf, switchOff } = require('../src/renderer/clip-extras.js');
 const { audioStems, drawnTransitions, evaluate, legacyTracks, mainTrackId } = require('../src/renderer/project-model.js');
 
@@ -120,4 +120,15 @@ test('Chosen items can be taken out as a project of their own', () => {
   assert.deepEqual(pickOut(base(), assets, new Set(['a1', 'a3']), new Set(), { exact: true }), { apart: true });
   assert.deepEqual(pickOut(base(), assets, new Set(), new Set(['c2'])).project.captions.map(({ start, end }) => [start, end]), [[0, 1]]);
   assert.equal(pickOut(base(), assets, new Set(), new Set()), undefined);
+});
+
+test('the menu of the library says why something is not possible', () => {
+  const why = (facts) => Object.fromEntries(libraryMenuFor({ count: 1, missing: false, file: true, inside: false, free: true, ...facts }).flat().map((entry) => [entry.id, entry.why]));
+  assert.deepEqual(why({}), { 'media-add': '', 'media-relink': 'Its file is where it belongs.', 'media-reveal': '', 'media-remove': '' });
+  assert.match(why({ free: false })['media-remove'], /timeline shows it/);
+  assert.match(why({ inside: true })['media-remove'], /whole video/);
+  assert.match(why({ count: 2 })['media-reveal'], /only one/);
+  assert.match(why({ missing: true })['media-add'], /missing/);
+  assert.equal(why({ missing: true })['media-relink'], '');
+  assert.match(why({ file: false })['media-reveal'], /comes with Cutroom/);
 });

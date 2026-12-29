@@ -10,6 +10,14 @@ export const cameraLimit = 9;
 const near = (a, b, room = 0.002) => Math.abs(a - b) <= room;
 const entriesOf = (project) => evaluate(project).entries;
 const entryOf = (project, id) => entriesOf(project).find(({ clip }) => clip.id === id);
+// The order of recordings: the main row first, then the pictures and then the sounds. Rows count from the main one outwards,
+// as their names do, and within a row the time counts.
+export function inRowOrder(tracks, entries) {
+  const rows = tracks.map(({ id }) => id);
+  const rank = ({ track, start }) => [track.id === mainTrackId ? 0 : track.kind === 'video' ? 1 : 2, Math.abs(rows.indexOf(track.id) - rows.indexOf(mainTrackId)), start];
+  return [...entries].sort((a, b) => { const [x, y] = [rank(a), rank(b)]; return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; });
+}
+
 export const fileOf = (clip) => clip.source?.assetId ?? clip.assetId;
 // The camera that a piece shows, counted from 0, or -1.
 export const cameraOf = (clip) => clip.cams?.findIndex(({ assetId }) => assetId === fileOf(clip)) ?? -1;

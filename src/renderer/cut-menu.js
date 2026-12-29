@@ -1,9 +1,9 @@
 // The small cutting tools in the right-click menu and the Audio panel: shots, cuts on the beat, another file for a clip,
 // and two recordings that are lined up by their sound.
-import { cameraLimit, fileOf, makeCameras, shareClock } from './cameras.js';
+import { cameraLimit, fileOf, inRowOrder, makeCameras, shareClock } from './cameras.js';
 import { cutsToBeats, lineUp, soundShift, splitAtShots, swapHindrance, swapMedia, ToolProblem } from './cut-tools.js';
 import { icon } from './icons.js';
-import { clipLength, elapsedAt, isFrozen, mainTrackId } from './project-model.js';
+import { clipLength, elapsedAt, isFrozen } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
@@ -17,11 +17,7 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
   const shotClips = () => chosen().filter(({ clip, track }) => track.kind === 'video' && !track.locked && !isFrozen(clip) && present(clip)?.kind === 'video');
 
   // The first one stays where it is: on the main video, then on another picture row, then a sound.
-  // The main row first, then the pictures and the sounds. Rows count from the main one outwards, as their names do.
-  const rank = ({ track, start }) => {
-    const rows = now().project.tracks.map(({ id }) => id);
-    return (track.id === mainTrackId ? 0 : track.kind === 'video' ? 1e8 : 2e8) + Math.abs(rows.indexOf(track.id) - rows.indexOf(mainTrackId)) * 1e5 + start;
-  };
+  const inOrder = (entries) => inRowOrder(now().project.tracks, entries);
   // The recordings among the selected clips. Sound that was taken out of a video counts as its video.
   function recordings() {
     const files = new Map();
@@ -31,7 +27,7 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
       if (other && other.track.kind === entry.track.kind) return undefined;
       if (!other || entry.track.kind === 'video') files.set(entry.clip.assetId, entry);
     }
-    return files.size > 1 ? [...files.values()].sort((a, b) => rank(a) - rank(b)) : undefined;
+    return files.size > 1 ? inOrder(files.values()) : undefined;
   }
 
   // Whether an entry of the right-click menu makes sense for what is selected.
@@ -127,7 +123,7 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
 
   // The videos and the microphones that become one multi-camera clip.
   function cameraClips() {
-    const there = chosen().filter(({ clip }) => present(clip) && !isFrozen(clip)).sort((a, b) => rank(a) - rank(b));
+    const there = inOrder(chosen().filter(({ clip }) => present(clip) && !isFrozen(clip)));
     const pictures = there.filter(({ clip, track }) => track.kind === 'video' && present(clip).kind === 'video');
     const files = new Set(pictures.map(({ clip }) => fileOf(clip)));
     return { pictures, sounds: there.filter(({ clip, track }) => track.kind === 'audio' && !files.has(fileOf(clip))), count: files.size };

@@ -3,7 +3,7 @@ const test = require('node:test');
 const { validatedProject, repairedProject } = require('../src/main/project-check.cjs');
 const { pickOut } = require('../src/renderer/clip-extras.js');
 const { describeProject } = require('../src/renderer/claude-edits.js');
-const { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside } = require('../src/renderer/compounds.js');
+const { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside, withoutFiles } = require('../src/renderer/compounds.js');
 const { evaluate, legacyTracks, mainTrackId } = require('../src/renderer/project-model.js');
 
 const file = (letter, more) => ({ id: letter.repeat(32), kind: 'video', duration: 60, fps: 30, width: 1920, height: 1080, hasAudio: true, ...more });
@@ -166,4 +166,15 @@ test('The AI sees compound clips and the range', () => {
   assert.deepEqual(seen.range, { from: 2, to: 16 });
   const item = seen.tracks.flatMap(({ items }) => items).find((one) => one.id === id);
   assert.deepEqual([item.name, item.compound_clip], ['Compound clip 1', true]);
+});
+
+test('only files that nothing shows leave the project', () => {
+  const project = { ...base(), items: [film.id, song.id, first.id, second.id] };
+  const { next, gone } = withoutFiles(project, [film.id, first.id, 'f'.repeat(32)]);
+  assert.deepEqual([...gone], [first.id]);
+  assert.deepEqual(next.items, [film.id, song.id, second.id]);
+  assert.equal(withoutFiles(project, [film.id]).next, project);
+  // What is only inside a compound clip is shown too.
+  const inside = make({ ...base(), items: [film.id, song.id, first.id] }, ['e2'], [], second).next;
+  assert.equal(withoutFiles(inside, [song.id]).gone.size, 0);
 });

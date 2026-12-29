@@ -4,7 +4,7 @@ const { validatedProject } = require('../src/main/project-check.cjs');
 const { changeTogether, keepTogether, slipClip, splitTogether } = require('../src/renderer/arrange.js');
 const { bestColumns, cameraTimes } = require('../src/renderer/camera-panel.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
-const { cameraLimit, cameraOf, joinPieces, makeCameras, shareClock, shiftCamera, soundFrom, soundsAt, switchCamera } = require('../src/renderer/cameras.js');
+const { cameraLimit, cameraOf, inRowOrder, joinPieces, makeCameras, shareClock, shiftCamera, soundFrom, soundsAt, switchCamera } = require('../src/renderer/cameras.js');
 const { carried, redrawn } = require('../src/renderer/compounds.js');
 const { cutTimes } = require('../src/renderer/cuts.js');
 const { swapMedia, ToolProblem } = require('../src/renderer/cut-tools.js');
@@ -233,4 +233,9 @@ test('the pictures of the cameras are as big as they can be', () => {
   const steady = { ...piece, clip: { ...piece.clip, assetId: 'f'.repeat(32), in: 1, out: 47, source: { assetId: b, in: 16, out: 63 }, work: { steady: 50 } } };
   assert.deepEqual(cameraTimes(steady, 13).map(round), [15, 20, 5]);
   assert.deepEqual(cameraTimes({ ...piece, clip: { ...piece.clip, freeze: 25 } }, 13).map(round), [20, 25, 10]);
+});
+
+test('cameras are numbered from the main row outwards, sounds last', () => {
+  const project = make([clip('main', a, 0, 10)], row('v3', 'video', [clip('far', c, 0, 10, 0)]), row('v2', 'video', [clip('later', b, 20, 30, 8), clip('near', b, 0, 5, 3)]), row('s', 'audio', [clip('mic', m, 0, 10, 0)]));
+  assert.deepEqual(inRowOrder(project.tracks, all(project)).map(({ clip: { id } }) => id), ['main', 'near', 'later', 'far', 'mic']);
 });

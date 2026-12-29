@@ -128,3 +128,10 @@ test('the log keeps each error once', async (t) => {
   const lines = (await fs.readFile(file, 'utf8')).split('\n');
   assert.equal(lines.filter((line) => line.includes('problem')).length, 2);
 });
+
+test('a setting out of range is named', () => {
+  const id = 'a'.repeat(32);
+  const film = { id, kind: 'video', duration: 60, fps: 30, width: 1920, height: 1080, hasAudio: true };
+  const project = { name: 'T', items: [id], captions: [], transitions: [], tracks: [{ id: 'main', kind: 'video', name: 'Main', clips: [{ id: 'a1', assetId: id, in: 0, out: 4, volume: 1, muted: false, transform: { x: 0, y: 9, scale: 1 } }] }] };
+  assert.throws(() => require('../src/main/project-check.cjs').validatedProject(project, new Map([[id, film]])), /transform y must be a number from -2 to 2/);
+});

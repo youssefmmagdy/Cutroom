@@ -4,7 +4,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.30.0-x64.exe**, then open Cutroom from the Start menu.
+- Install **Cutroom-Setup-1.31.0-x64.exe**, then open Cutroom from the Start menu.
 - The installer has only the app. Speech recognition for captions (1.1 GB) and the tools for people and faces (26 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
@@ -113,7 +113,8 @@ The **Adjustment** filter is a layer without a look of its own. It has the same 
 
 - **Ctrl-click** media cards to select sources. Drag a selected card to add the selection at a timeline position, or use **Add to timeline** to add the group from the library.
 - Drag from empty timeline space to select clips, titles, and captions across tracks. Hold **Ctrl** to add to the selection by dragging or clicking. Use **Ctrl+X**, **Ctrl+C**, **Ctrl+V**, **Ctrl+D**, or **Delete** to act on the selection, or right-click the timeline for the same actions. Right-click a text field to cut, copy, or paste its text. A sound plays when an export finishes.
-- Use **Ctrl + mouse wheel** over the timeline, the zoom slider, or **+** and **−** to zoom around the playhead. Click **Fit** to see the whole timeline.
+- Use **Ctrl + mouse wheel** over the timeline, the zoom slider, or **Ctrl +** and **Ctrl −** to zoom around the playhead. Click **Fit** or press **Shift+Z** to see the whole timeline. **N** switches snapping on and off, and **Ctrl+Shift+F** shows the preview on the full screen.
+- Click the time under the preview to type a moment: `12.5`, `1:30`, or `+5` to go five seconds on.
 - Use a horizontal scroll gesture or **Alt + mouse wheel** over the timeline to move left and right.
 
 ## Working with several items
@@ -122,10 +123,38 @@ The **Adjustment** filter is a layer without a look of its own. It has the same 
 - **Ctrl+G** groups the selected items, so a click on one selects all. **Alt**+click chooses one item alone. **Ctrl+Shift+G** ungroups them. Captions move with a selection but do not stay in groups.
 - **Detach audio** links the sound to its picture. Moving, cutting, trimming, freezing or changing the speed keeps them in step, also when something before them changes. To make the sound start earlier or later than the picture, use **Alt**+drag on its edge.
 - **Shift**+drag inside a clip shows an earlier or later part of it in the same place. **Shift**+drag on an edge moves the cut between two neighbours, and nothing else moves.
-- **Split at shot changes**, with a right-click on a video, finds the cuts in a finished video and splits it there. A cut between two nearly black shots can be missed.
-- **Replace with another file…**, with a right-click on a clip, puts another file in its place. The length, the place and the look stay.
-- **Line up by sound**, with a right-click on two selected recordings of the same moment, compares their sound and puts them in step, for example a camera and a separate microphone.
+- **Split scenes**, with a right-click on a video, finds the cuts in a finished video and splits it there. A cut between two nearly black shots can be missed.
+- **Replace clip…**, with a right-click on a clip, puts another file in its place. The length, the place and the look stay.
+- **Sync video and audio**, with a right-click on two selected recordings of the same moment, compares their sound and puts them in step, for example a camera and a separate microphone.
 - **A** selects everything after the playhead and **Ctrl+A** everything. To close a gap, right-click it, or put the playhead in it and press **Shift+Delete**.
+
+## The right-click menus
+
+Right-click a video, a sound, a text or any other item on the timeline. An entry that cannot be used now is gray, and it says why when you point at it.
+
+- **Copy attributes** (**Ctrl+Shift+C**) and **Paste attributes** (**Ctrl+Shift+V**) carry the look of one clip to others. On a video you can paste only the position, the color, the mask, the animation or the sound.
+- **Edit** has the quick changes: split, delete left or right of the playhead, freeze, play backwards, mirror, rotate, crop and fill the frame.
+- **AI edit…** opens the AI chat with a request about this clip, and you say what should change. **More AI tools** leads to the tools for people, the picture and the color.
+- **Transcript** shows the words of the clip in **Speech**. **Generate audio** makes a sound from a description, or lets the AI choose fitting sound effects.
+- **Extract audio** (**Ctrl+Shift+S**) puts the sound of a video on a row of its own.
+- **Deactivate clip** (**V**) hides and mutes a clip without deleting it. Press **V** again to bring it back.
+- **Trim clip…** opens a window where you see the whole file and choose the part to keep.
+- **Export selected clips…** makes a video of only what is selected.
+- **Save preset…** keeps the selected items with their looks as a card in **Templates**, for every project.
+- **Restore LUT** turns flat, gray footage from a camera’s log mode into normal colors.
+- **Range** marks a part of the timeline, with **Shift+I** and **Shift+O** at the playhead, **Shift+X** around the selection and **Alt+X** to remove it. The export window can export only the range.
+- **Show variable speed animation** draws the speed of each clip on it as a line.
+- **Link to media…** finds the file of a clip that was moved, and **Open file location** shows it in Windows.
+
+A right-click on a file in the library adds it, shows where it is, or removes it from the project. **Delete** removes the selected files too, when nothing on the timeline uses them.
+
+### Compound clips
+
+**Create compound clip** (**Alt+G**) joins the selected items into one clip that you can move, cut and color like a video. Double-click it to open it and change what is inside, then go back to the whole video. **Take compound clip apart** (**Alt+Shift+G**) puts everything back on the timeline. A compound clip that plays backwards or was steadied opens again after you undo that.
+
+### Multi-camera clips
+
+Film one moment with several cameras, select the videos, and choose **Create multi-camera clip**. Cutroom puts them in step by their sound and shows every camera beside the preview. Play the video and press **1** to **9** or click a camera: from there on you see that one. Hold **Shift** to change the whole piece instead. **Shift+C** shows or hides the cameras.
 
 ## Frames, guides and scopes
 
