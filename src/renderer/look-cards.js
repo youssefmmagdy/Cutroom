@@ -4,6 +4,7 @@ import { createCardPictures } from './card-pictures.js';
 import { playWhile } from './card-play.js';
 import { createCardQueue } from './card-queue.js';
 import { createPainter } from './picture-painter.js';
+import { patience } from './picture-shader.js';
 import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
 import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, drawnTransitions, withClips } from './project-model.js';
 import { addMove, moves } from './moves.js';
@@ -41,7 +42,8 @@ const fade = 0.35;
 const wait = 0.5;
 const wipe = 0.9;
 
-export function createLookCards({ apply, drag, sample }) {
+// `busy` tells whether the preview plays.
+export function createLookCards({ apply, drag, sample, busy = () => false }) {
   const favorites = readFavorites();
   // Twice as many points as the card shows, so that fine dots and lines stay clear.
   const shared = canvas(2 * width, 2 * height);
@@ -49,6 +51,8 @@ export function createLookCards({ apply, drag, sample }) {
   const pictures = createCardPictures({ width: 2 * width, height: 2 * height, sample });
   let moving = 0;
   let playing;
+  // The width of the pictures on the page. Asking each card would lay out the whole list again for every one of them.
+  let shownWidth = width;
 
   // A template is shown as a small project of its own, made of the same clips it adds to the timeline.
   const samples = new Map();
@@ -110,6 +114,15 @@ export function createLookCards({ apply, drag, sample }) {
 
   const lengthOf = (type, id) => type === 'texts' ? textTemplates[id].length : sampleOf(type, id).duration;
 
+  // A resting card. Gives false while the graphics chip gets ready for its look.
+  function drawAtRest(target, type, id) {
+    Object.assign(patience, { patient: true, waiting: false });
+    try { draw(target, type, id, still(type, id)); } finally { patience.patient = false; }
+    const ready = !patience.waiting;
+    patience.waiting = false;
+    return ready;
+  }
+
   const pictureAt = (id, names, sea) => pictures.picture(names[id], sea, id === '0');
   const assets = new Map(['0', '1'].map((id) => [id, { id, kind: 'image', width: 2 * width, height: 2 * height }]));
   const videos = new Map([...assets].map(([id, asset]) => [id, { ...asset, kind: 'video', duration: 60, fps: 30, hasAudio: true }]));
@@ -126,9 +139,10 @@ export function createLookCards({ apply, drag, sample }) {
 
   // As many points as the screen shows. More would only fill the memory.
   function put(target, share = 1, [closer = 1, x = 0.5, y = 0.5] = []) {
+    if (patience.waiting) return;
     const context = target.getContext('2d');
     if (share === 1) {
-      const wide = Math.min(2 * width, Math.max(1, Math.round((target.clientWidth || width) * devicePixelRatio)));
+      const wide = Math.min(2 * width, Math.max(1, Math.round(shownWidth * devicePixelRatio)));
       const high = Math.round(wide * height / width);
       if (target.width !== wide || target.height !== high) Object.assign(target, { width: wide, height: high });
       context.imageSmoothingQuality = 'high';
@@ -183,10 +197,14 @@ export function createLookCards({ apply, drag, sample }) {
   function animate(target, step) {
     const turn = ++moving;
     const from = performance.now();
+    let rested = false;
     const next = (now) => {
-      // A card that is far away or gone has no picture any more.
-      if (turn !== moving || !target.isConnected || !target.width) return;
-      if (step(Math.max(0, now - from) / 1000) !== false) requestAnimationFrame(next);
+      if (turn !== moving || !target.isConnected) return;
+      // The card itself is not drawn yet.
+      if (!target.width) return requestAnimationFrame(next);
+      // The preview comes first: beside it a card takes only every second picture.
+      rested = !rested && busy();
+      if (rested || step(Math.max(0, now - from) / 1000) !== false) requestAnimationFrame(next);
     };
     requestAnimationFrame(next);
   }
@@ -194,7 +212,6 @@ export function createLookCards({ apply, drag, sample }) {
   function play(target, type, id) {
     if (playing === target) return;
     playing = target;
-    pictures.warm(...usual.slice(0, type === 'effects' || type === 'texts' ? 1 : 2));
     if (type === 'filters') return uncover(target, id);
     // Looks go on from the moment the card shows. What tells a little story starts at its beginning.
     const first = inProjects.has(type) ? 0 : still(type, id);
@@ -229,7 +246,6 @@ export function createLookCards({ apply, drag, sample }) {
   function stop() {
     moving++;
     playing = undefined;
-    pictures.letGo();
   }
 
   function star(type, id, holder, changed) {
@@ -327,15 +343,20 @@ export function createLookCards({ apply, drag, sample }) {
     filter();
 
     const begin = () => {
-      for (const { art, id } of cards) whenSeen(art, () => draw(art, type, id, still(type, id)), () => { if (playing === art) stop(); art.width = art.height = 0; });
+      shownWidth = cards.find(({ holder }) => !holder.hidden)?.art.clientWidth || width;
+      for (const { holder, art, id } of cards) whenSeen(holder, () => drawAtRest(art, type, id), () => { if (playing === art) stop(); art.width = art.height = 0; });
     };
-    ready.then(begin);
+    // The frames of the sea are read once the first cards are there, so that the first one under the pointer moves at once.
+    ready.then(begin).then(() => { if (type !== 'filters') pictures.warm(...usual.slice(0, type === 'effects' || type === 'texts' ? 1 : 2)); });
+    const again = () => whenSeen.again(cards.map(({ holder }) => holder));
     // Wider cards need more points.
-    let wide = 0;
-    new ResizeObserver(([{ contentRect }]) => {
-      const now = cards.find(({ art }) => art.clientWidth)?.art.clientWidth ?? 0;
-      if (wide && now > wide * 1.1 && contentRect.width) whenSeen.again(cards.map(({ art }) => art));
-      wide = Math.max(wide, now);
+    let drawnFor;
+    new ResizeObserver(() => {
+      const now = cards.find(({ holder }) => !holder.hidden)?.art.clientWidth;
+      if (!now) return;
+      shownWidth = now;
+      if (drawnFor && now > drawnFor * 1.1) again();
+      drawnFor = Math.max(drawnFor ?? 0, now);
     }).observe(grid);
 
     const body = document.createElement('div');
@@ -346,7 +367,7 @@ export function createLookCards({ apply, drag, sample }) {
     body.append(jumps, list);
     const head = document.createElement('div');
     head.className = 'look-head';
-    head.append(search, choice(() => { stop(); pictures.prepare().then(() => whenSeen.again(cards.map(({ art }) => art))); }));
+    head.append(search, choice(() => { stop(); pictures.prepare().then(again); }));
     return [head, body];
   }
 
@@ -371,6 +392,6 @@ export function createLookCards({ apply, drag, sample }) {
     return row;
   }
 
-  return { show, stop };
+  return { show, stop: () => { stop(); pictures.letGo(); } };
 }
 

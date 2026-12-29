@@ -49,8 +49,8 @@ const library = {
 };
 
 // `extra` can add a part of its own at the top of a tab.
-export function createEditingLibrary({ change, apply, drag, sample, own, extra = {} }) {
-  const lookCards = createLookCards({ apply, drag, sample });
+export function createEditingLibrary({ change, apply, drag, sample, busy, own, extra = {} }) {
+  const lookCards = createLookCards({ apply, drag, sample, busy });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];

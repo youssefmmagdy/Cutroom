@@ -22,7 +22,7 @@ async function makeLoop(name, folder, cache) {
     `[one]trim=start_frame=${blend}:end_frame=${blend + count},setpts=PTS-STARTPTS[main]`, `[two]trim=start_frame=0:end_frame=${blend},setpts=PTS-STARTPTS[lead]`,
     `[main][lead]xfade=transition=fade:duration=${blend / rate}:offset=${(count - blend) / rate},trim=end_frame=${count},tile=${across}x${down}`].join(';');
   try {
-    await run(ffmpeg, [...base, '-filter_complex_threads', '2', '-threads', '4', '-t', String((count + blend + 2) / rate), '-i', path.join(folder, videos[name]), '-filter_complex', graph, '-frames:v', '1', '-q:v', '4', '-update', '1', temp], { quiet: true });
+    await run(ffmpeg, [...base, '-filter_complex_threads', '2', '-threads', '4', '-t', String((count + blend + 2) / rate), '-i', path.join(folder, videos[name]), '-filter_complex', graph, '-frames:v', '1', '-q:v', '4', '-update', '1', temp]);
     await fs.rename(temp, file);
     return file;
   } finally {
