@@ -151,6 +151,9 @@ export function createTimeline(callbacks) {
   let headerSign;
   let marksSign;
   let artFrame = 0;
+  // Until this moment pictures that only have to be sharper wait: a zoom goes on, and the ones from before are stretched.
+  let calmAt = 0;
+  let calmTimer;
   const art = createArt();
 
   const xAt = (time) => origin + time * pixels;
@@ -203,15 +206,18 @@ export function createTimeline(callbacks) {
     const room = margin();
     const now = [];
     const later = [];
+    let waiting = false;
     for (const { left, width, parts } of lifted ? [...blocks.values(), lifted] : blocks.values()) {
       const around = (extra) => [clamp(view.left - extra - left, 0, width), clamp(view.left + view.width + extra - left, 0, width)];
       const [seen, near] = [around(0), around(room / 3)];
       if (near[1] <= near[0]) continue;
       for (const part of parts) {
+        if (part.drawn && !part.ready && performance.now() < calmAt) { waiting = true; continue; }
         const list = seen[1] > seen[0] && art.lacks(part, ...seen) ? now : art.lacks(part, ...near) ? later : undefined;
         list?.push([part, around(room), width]);
       }
     }
+    if (waiting) { clearTimeout(calmTimer); calmTimer = setTimeout(paintArt, calmAt - performance.now() + 5); }
     for (const [part, [from, to], width] of [...now, ...later]) {
       if (performance.now() > end) { artFrame = requestAnimationFrame(() => paintArt(8)); return; }
       art.paint(part, Math.floor(from / 20) * 20, Math.min(width, Math.ceil(to / 20) * 20));
@@ -318,8 +324,8 @@ export function createTimeline(callbacks) {
 
   const widthOf = ({ start, end }) => Math.max(1, (end - start) * pixels - 2);
   const canShow = ({ clip, track }) => state.assets.has(clip.assetId) || track.kind === 'title' || Boolean(isLayerKind(track.kind) && layerPresets[track.kind][clip.preset]);
-  // In a clip this narrow neither the icon nor the name can be seen.
-  const isBare = (width) => width <= 10;
+  // How much of the label can be seen: nothing in the narrowest clips, then the icons, then the name too.
+  const labelRoom = (width) => width <= 10 ? 0 : width <= 35 ? 1 : 2;
 
   // Everything that decides what a clip looks like, without its place and its width.
   function signOf({ clip, track }, width) {
@@ -327,7 +333,7 @@ export function createTimeline(callbacks) {
     const compound = asset && state.compounds.get(clip.assetId);
     const artwork = state.artwork.get(clip.assetId);
     return [clip, track.kind, track.muted, track.locked, asset, asset?.missing, asset?.name, asset?.hasAudio, asset?.duration, compound?.name, compound?.stale, Boolean(compound),
-      artwork?.strip, artwork?.peaks, artwork?.cover, state.selectedClips.has(clip.id), Boolean(state.speedLines && clip.curve), state.chosenKey?.id === clip.id ? state.chosenKey.time : undefined, isBare(width)];
+      artwork?.strip, artwork?.peaks, artwork?.cover, state.selectedClips.has(clip.id), Boolean(state.speedLines && clip.curve), state.chosenKey?.id === clip.id ? state.chosenKey.time : undefined, labelRoom(width)];
   }
 
   // The element of a clip: the one it has, where only its place or its width changed, or else a new one.
@@ -411,7 +417,8 @@ export function createTimeline(callbacks) {
       label.append(link);
       block.title += ' · moves with its group';
     }
-    if (isBare(width)) label.replaceChildren();
+    if (labelRoom(width) < 2) words.remove();
+    if (!labelRoom(width)) label.replaceChildren();
     block.append(label);
     if (layer && (track.kind === 'filter' || layer.adjustable)) {
       const strength = node('span', 'layer-strength');
@@ -422,7 +429,7 @@ export function createTimeline(callbacks) {
       const filmstrip = node('span', 'filmstrip');
       if (artwork?.strip) {
         filmstrip.classList.add('has-frames');
-        filmstrip.append(paintedOn('strip', { strip: artwork.strip }));
+        filmstrip.append(paintedOn('strip', { strip: artwork.strip, under: compound && !selected && !clip.off ? '#4b4377' : '#33412c' }));
       } else if (artwork?.cover) filmstrip.style.backgroundImage = `url("${artwork.cover}")`;
       block.append(filmstrip);
     }
@@ -702,9 +709,11 @@ export function createTimeline(callbacks) {
       const before = old.get(cue.id);
       const block = same(before?.sign, sign) ? before : { element: makeCaption(cue), sign };
       const { element } = block;
+      const chosen = isCueChosen(cue.id);
       Object.assign(element.style, { top: `${top}px`, left: `${xAt(cue.start)}px`, width: `${cueWidth(cue)}px` });
       element.classList.remove('dragging');
-      mark(element, isCueChosen(cue.id));
+      mark(element, chosen);
+      if (chosen) dressCaption(block);
       cueBlocks.set(cue.id, block);
       inside.push(element);
     }
@@ -721,13 +730,18 @@ export function createTimeline(callbacks) {
     block.title = cue.by === 'claude' ? `${cue.text} · added by AI` : cue.text;
     if (cue.by === 'claude') block.classList.add('by-claude');
     if (cue.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
+    return block;
+  }
+
+  function dressCaption(block) {
+    if (block.dressed) return;
+    block.dressed = true;
     for (const kind of ['in', 'out']) {
       const handle = node('span', `trim-handle ${kind}`);
       handle.dataset.trim = kind;
       handle.title = kind === 'in' ? 'Drag to change when the caption starts' : 'Drag to change when the caption ends';
-      block.append(handle);
+      block.element.append(handle);
     }
-    return block;
   }
 
   function showMarker(time) {
@@ -919,7 +933,10 @@ export function createTimeline(callbacks) {
       if (clips.has(id)) dress(block);
       mark(block.element, clips.has(id));
     }
-    for (const [id, { element }] of cueBlocks) mark(element, captions.has(id));
+    for (const [id, block] of cueBlocks) {
+      if (captions.has(id)) dressCaption(block);
+      mark(block.element, captions.has(id));
+    }
     return { clips, captions };
   }
 
@@ -1156,17 +1173,19 @@ export function createTimeline(callbacks) {
   }
 
   // Where the handles came only now, what lies under the pointer is looked up once more.
+  function dressAt(element) {
+    const { clip, caption } = element.closest('[data-clip], [data-caption]')?.dataset ?? {};
+    const block = blocks.get(clip) ?? cueBlocks.get(caption);
+    if (block) (clip ? dress : dressCaption)(block);
+    return block;
+  }
   function pressed(event) {
-    const block = blocks.get(event.target.closest('[data-clip]')?.dataset.clip);
+    const block = dressAt(event.target);
     if (!block) return event.target;
-    dress(block);
     const under = event.isTrusted && document.elementFromPoint(event.clientX, event.clientY);
     return under && block.element.contains(under) ? under : event.target;
   }
-  content.addEventListener('pointerover', (event) => {
-    const block = blocks.get(event.target.closest('[data-clip]')?.dataset.clip);
-    if (block) dress(block);
-  });
+  content.addEventListener('pointerover', (event) => { dressAt(event.target); });
   // The neighbours of what has the keyboard are in the page, so that Tab reaches them.
   content.addEventListener('focusin', () => { if (state && !filling && !dragging && focusNow()) fill(); });
   content.addEventListener('pointerdown', (event) => {
@@ -1350,6 +1369,7 @@ export function createTimeline(callbacks) {
     const width = viewportWidth();
     const playhead = xAt(nextState.time) - view.left;
     const anchor = playhead >= 0 && playhead < width ? playhead : width / 2;
+    if (!fit) calmAt = performance.now() + 160;
     const place = () => fit ? 0 : xAt(nextState.time) - anchor;
     render(nextState, undefined, false, false, place);
     setScrollLeft(place());

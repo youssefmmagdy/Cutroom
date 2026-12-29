@@ -35,7 +35,7 @@ function drawWave({ canvas, peaks, clip, asset, width, selected, independent }, 
 }
 
 // Fills a clip with small frames from the part of the source it shows.
-function drawFilmstrip({ canvas, strip: { image, count }, clip, asset, width }, from, to) {
+function drawFilmstrip({ canvas, strip: { image, count }, clip, asset, width, under }, from, to) {
   const pixels = Math.round((to - from) * devicePixelRatio);
   const tall = framesHeight(clip, asset);
   const height = Math.round(tall * devicePixelRatio);
@@ -53,6 +53,10 @@ function drawFilmstrip({ canvas, strip: { image, count }, clip, asset, width }, 
     const index = Math.min(count - 1, Math.max(0, Math.floor(time / asset.duration * count)));
     context.drawImage(image, index * frame, 0, frame, image.naturalHeight, place - before, 0, tile, height);
   }
+  // A tenth of the color of the clip shines through. As an opacity in the style sheet it would cost a layer for each clip.
+  context.globalAlpha = 0.1;
+  context.fillStyle = under;
+  context.fillRect(0, 0, pixels, height);
 }
 
 // Hundreds of small canvases on the graphics chip make every frame slow. These lie in the picture of the page.
@@ -69,7 +73,7 @@ export function createArt() {
   let count = 0;
   const nameOf = (object) => { if (!names.has(object)) names.set(object, ++count); return names.get(object); };
   // Everything that decides what a picture looks like, without where the clip is.
-  const keyOf = (part) => [part.kind, nameOf(part.strip?.image ?? part.peaks), nameOf(part.clip), part.width, part.selected, part.independent, framesHeight(part.clip, part.asset), devicePixelRatio].join();
+  const keyOf = (part) => [part.kind, nameOf(part.strip?.image ?? part.peaks), nameOf(part.clip), part.width, part.selected, part.independent, part.under, framesHeight(part.clip, part.asset), devicePixelRatio].join();
 
   function place(part) {
     const [from, to] = part.drawn;

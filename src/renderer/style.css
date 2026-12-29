@@ -652,7 +652,7 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .timeline-label span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-clip.selected .timeline-label { color: #273018; background: var(--lime); }
 .filmstrip { position: relative; flex: 1; min-height: 0; background-color: #283426; background-size: auto 100%; background-position: left center; background-repeat: repeat-x; opacity: .9; }
-.filmstrip.has-frames { overflow: hidden; }
+.filmstrip.has-frames { background-color: #293527; opacity: 1; }
 .filmstrip.has-frames::after { display: none; }
 .filmstrip canvas { position: absolute; top: 0; height: 100%; }
 .filmstrip::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 76px, #162016 77px 78px); }
