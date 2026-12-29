@@ -252,6 +252,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     retouch_faces: ({ revision, ...task }) => begin('faces', () => ask('faces', { revision, task })),
     put_behind_person: ({ revision, ...task }) => begin('person', () => ask('behind', { revision, task })),
     match_color: ({ revision, ...task }) => ask('match', { revision, task }),
+    white_balance: ({ revision, ...task }) => ask('white', { revision, task }),
     async speak({ text, voice, speed = 1 }) {
       const list = await voices(true);
       const names = list.map(({ name, language }) => `${name} (${language})`);

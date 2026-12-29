@@ -38,7 +38,7 @@ import { createGradePanel } from './grade-panel.js';
 import { faceReach, foundFaces, loadFaces, useFaces, useLuts } from './picture-chip.js';
 import { alwaysBeneath, brightLayer, faceWay, followOf, pictureBeneath, rangeBeneath } from './layer-follow.js';
 import { recolorPixels } from './picture-painter.js';
-import { pickPlace, pixelsAt } from './color-eye.js';
+import { aroundSpot, pickPlace, pixelsAt } from './color-eye.js';
 import { pickFrom, usable, whiteBalance } from './color-tools.js';
 import { progressInk } from './picture-effects.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
@@ -3997,7 +3997,7 @@ const claudeRequests = {
       if (what === 'stop') {
         if (entry.clip.follow) return { changes: withFollow(entry, undefined, clamp(time, entry.start, entry.end - 0.01)) };
         if (!entry.clip.mask?.follow) throw new Error('This item follows nothing.');
-        const { follow, ...mask } = maskAt(entry.clip, clamp(keyframeTime(entry), entry.clip.in, entry.clip.out));
+        const { follow, ...mask } = maskNow(entry) ?? entry.clip.mask;
         return { changes: { mask } };
       }
       if (what === 'item') {
@@ -4005,11 +4005,29 @@ const claudeRequests = {
         const { follow, lost } = part ? await followPart(entry, part, at) : await followSpot(entry, place, at);
         return { changes: withFollow(entry, { ...follow, ...(resize !== undefined && { resize }) }, at), lost };
       }
+      if (what === 'mask' && isLayerKind(entry.track.kind)) {
+        if (!entry.clip.mask) throw new Error('Give this layer a mask first, with its middle on what it should follow.');
+        const made = await layerFollow(entry, at);
+        if (resize !== undefined) made.changes.mask.follow.resize = resize;
+        return made;
+      }
       if (entry.track.kind !== 'video' || assets.get(entry.clip.assetId)?.kind !== 'video' || isFrozen(entry.clip)) throw new Error('This works only for a video clip.');
       if (what === 'frame') return part ? framePerson(entry) : frameFollow(entry, place, at);
       const made = await maskFollow(entry, sourceAt(entry, at));
       if (resize !== undefined) made.changes.mask.follow.resize = resize;
       return made;
+    });
+  },
+  white({ revision: expected, task: { id, at, x, y } }) {
+    if (![at, x, y].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) throw new Error('Give at, and x and y from 0 to 1.');
+    return changeForClaude(expected, id, 'White balance', async (entry) => {
+      if (entry.track.kind !== 'video' || assets.get(entry.clip.assetId)?.missing) throw new Error('This works only for a video or an image clip.');
+      if (at < entry.start || at >= entry.end) throw new Error('at must be a moment when this clip is on screen.');
+      const spot = sourceSpot(entry, { x, y }, at, sceneNow(), onScreen(at));
+      if (!spot.inside || spot.x < 0 || spot.x > 1 || spot.y < 0 || spot.y > 1) throw new Error('That place is not on the picture of this clip.');
+      const small = await bridge.pixels(entry.clip.assetId, mediaTime(entry, at));
+      const { warmth, tint } = balanceFrom(entry, aroundSpot(small, spot, entry.clip.grade?.log), sourceAt(entry, at));
+      return { changes: { ...keysWithout(entry.clip, ['color.warmth', 'color.tint']), color: { ...colorAdjustments(entry.clip), warmth, tint } } };
     });
   },
   match({ revision: expected, task: { id, like } }) {
@@ -4610,11 +4628,11 @@ async function readColor(hint, options) {
   return { entry: now, pixels };
 }
 // What makes a gray of these pixels, with the saturation that the clip has now.
-function balanceFrom(entry, pixels) {
+function balanceFrom(entry, pixels, moment = keyframeTime(entry)) {
   const seen = usable(pixels);
   if (seen.length < pixels.length / 4 * 0.15) throw new Error('That place is burnt out or black, so its color cannot be read. Choose something gray, or white that is not pure white.');
   const color = [0, 1, 2].map((channel) => seen.reduce((sum, point) => sum + point[channel], 0) / seen.length);
-  const found = whiteBalance(color, colorAdjustments(clipAt(entry.clip, keyframeTime(entry))).saturation);
+  const found = whiteBalance(color, colorAdjustments(clipAt(entry.clip, moment)).saturation);
   return { ...found, note: found.left > 0.02 ? `Warmth and Tint go only this far. It stays a little ${found.toward}. A second color setting, such as an adjustment layer above, can do the rest.` : '' };
 }
 $('white-pick').addEventListener('click', async () => {

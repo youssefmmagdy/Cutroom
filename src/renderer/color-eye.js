@@ -1,6 +1,19 @@
 // Reads a color from the picture: a click on the preview, and the pixels around it as they are before a clip's own color.
 import { createPainter } from './picture-painter.js';
+import { logColor } from './camera-logs.js';
 import { isLayerKind, layerLook, neutralColor } from './project-model.js';
+
+// The middle nine points around a place { x, y } of a small square picture with three bytes for each point, with the normal colors
+// of a camera's `log` when it has one. Points with four values, as a canvas gives them.
+export function aroundSpot(bytes, { x, y }, log) {
+  const size = Math.sqrt(bytes.length / 3);
+  const normal = log && logColor(log);
+  const [left, top] = [x, y].map((part) => Math.max(1, Math.min(size - 2, Math.floor(part * size))));
+  return Uint8ClampedArray.from([-1, 0, 1].flatMap((down) => [-1, 0, 1].flatMap((across) => {
+    const color = [0, 1, 2].map((channel) => bytes[((top + down) * size + left + across) * 3 + channel]);
+    return [...(normal ? normal(color.map((value) => value / 255)).map((value) => value * 255) : color), 255];
+  })));
+}
 
 const $ = (id) => document.getElementById(id);
 
