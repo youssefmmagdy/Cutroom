@@ -95,4 +95,24 @@ module.exports = async ({ js, open, key, wait, until, shot, data, options }) => 
   await search('no such thing');
   assert.deepEqual(await shown(), []);
   await search('');
+
+  // Sounds: every group has rows, a new one can be heard and lands on the timeline by its button and by hand.
+  const { librarySounds, sounds, soundGroups } = require('../src/renderer/sound-library.js');
+  await js(`document.getElementById('library-audio').click()`);
+  const part = (id) => js(`document.querySelector('#audio-nav [data-part=${id}]').click(); return document.querySelectorAll('.sound-list .sound-card').length`);
+  assert.equal(await part('all'), librarySounds.length);
+  for (const group of Object.keys(soundGroups)) assert.equal(await part(group), librarySounds.filter(([, sound]) => sound.group === group).length, group);
+  await part('doors');
+  if (options.pictures) await shot('Sounds');
+  const row = `document.querySelector('[data-sound="door-creak"]')`;
+  await js(`${row}.querySelector('.library-card').click()`);
+  await until(`document.getElementById('player-name').textContent === 'Door creaks' && document.getElementById('player-seek').value > 0.1`);
+  const lands = ([clip]) => { assert.deepEqual([clip.kind, clip.assetId, clip.volume], ['audio', 'sound-door-creak', sounds['door-creak'].level]); assert.ok(Math.abs(clip.out - sounds['door-creak'].length) < 0.1, `${clip.out} seconds`); };
+  await adds('A sound', () => js(`${row}.querySelector('.media-add').click()`), lands);
+  await adds('A sound that is dragged', () => js(`const from = ${row}.querySelector('.library-card'); const dataTransfer = new DataTransfer(); from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const at = document.querySelector('.timeline-clip').getBoundingClientRect(); const over = document.querySelector('.timeline-clip'); const spot = { bubbles: true, cancelable: true, dataTransfer, clientX: at.left + 60, clientY: at.top + 20 };
+    over.dispatchEvent(new DragEvent('dragover', spot)); await new Promise((resolve) => setTimeout(resolve, 200)); over.dispatchEvent(new DragEvent('drop', spot)); from.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));`), lands);
+  await js(`${row}.querySelector('.sound-star').click()`);
+  assert.equal(await part('favorites'), 1);
 };

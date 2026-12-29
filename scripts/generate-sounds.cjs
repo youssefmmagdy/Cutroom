@@ -1,5 +1,5 @@
 // Makes the built-in sound effects from code, so there is nothing to license. The result is the same every time.
-// Usage: node scripts/generate-sounds.cjs [name ...]
+// Usage: node scripts/generate-sounds.cjs [name ...] [folder]
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -181,10 +181,13 @@ const effects = {
 };
 // These run for as long as a scene does, so their edges are soft.
 const places = new Set(['rain', 'wind', 'waves', 'fire', 'vinyl', 'crickets']);
+const more = require('./more-sounds.cjs')({ add, airy, backwards, beep, between, boom, brown, decay, drift, drive, filter, glide, grains, hump, kick, make, noise, random, rate, room, saw, silence, square, sum, tap, tau, tone });
+for (const name of more.places) places.add(name);
 
 function write(name, folder) {
   seed = [...name].reduce((total, letter) => Math.imul(total, 31) + letter.charCodeAt(0), 7);
-  const data = effects[name]();
+  // The new ones leave out what small speakers cannot play and only makes them quiet.
+  const data = effects[name] ? effects[name]() : filter(more.effects[name](), 'high', 45, 0.7);
   const [open, close] = places.has(name) ? [0.25, 0.5] : [0.0008, 0.02];
   let mean = 0;
   for (const value of data) mean += value / data.length;
@@ -194,23 +197,40 @@ function write(name, folder) {
     peak = Math.max(peak, Math.abs(data[index]));
   }
   if (!(peak > 0)) throw new Error(`${name} is silent.`);
-  const pcm = Buffer.alloc(data.length * 2);
-  data.forEach((value, index) => pcm.writeInt16LE(Math.round(value / peak * 0.501 * 32767), index * 2));
+  const ffmpeg = path.join(__dirname, '../vendor/ffmpeg/ffmpeg.exe');
+  const file = path.join(folder, `${name}.${effects[name] ? 'flac' : 'ogg'}`);
   const raw = path.join(os.tmpdir(), `cutroom-${process.pid}-${name}.pcm`);
-  fs.writeFileSync(raw, pcm);
-  try {
-    const made = spawnSync(path.join(__dirname, '../vendor/ffmpeg/ffmpeg.exe'), ['-v', 'error', '-y', '-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', raw,
-      '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', path.join(folder, `${name}.flac`)], { windowsHide: true });
+  const save = (level) => {
+    const pcm = Buffer.alloc(data.length * 2);
+    data.forEach((value, index) => pcm.writeInt16LE(Math.round(value / peak * level * 32767), index * 2));
+    fs.writeFileSync(raw, pcm);
+    const made = spawnSync(ffmpeg, ['-v', 'error', '-y', '-f', 's16le', '-ar', String(rate), '-ac', '1', '-i', raw,
+      '-map_metadata', '-1', '-fflags', '+bitexact', '-flags:a', '+bitexact', ...(effects[name] ? [] : ['-c:a', 'libopus', '-b:a', '96k']), file], { windowsHide: true });
     if (made.status !== 0) throw new Error(`${name}: ${made.stderr}`);
+  };
+  try {
+    save(0.501);
+    // Opus changes the highest peak a little, so it is measured and set again.
+    let level = 0.501;
+    for (let turn = 0; !effects[name] && turn < 4; turn++) {
+      const { stdout } = spawnSync(ffmpeg, ['-v', 'error', '-i', file, '-f', 's16le', '-ac', '1', 'pipe:1'], { windowsHide: true, maxBuffer: 1e8 });
+      let high = 1;
+      for (let at = 0; at < stdout.length; at += 2) high = Math.max(high, Math.abs(stdout.readInt16LE(at)));
+      if (Math.abs(high / 32767 - 0.501) < 0.008) break;
+      level = Math.min(0.98, level * 0.501 / (high / 32767));
+      save(level);
+    }
   } finally { fs.rmSync(raw, { force: true }); }
   return data.length / rate;
 }
 
-module.exports = { effects: Object.keys(effects) };
+module.exports = { effects: Object.keys(effects), moreEffects: Object.keys(more.effects) };
 if (require.main === module) {
-  const names = process.argv.slice(2);
-  for (const name of names.length ? names : Object.keys(effects)) {
-    if (!Object.hasOwn(effects, name)) throw new Error(`There is no sound "${name}".`);
-    console.log(name, write(name, path.join(__dirname, '../assets/sounds')).toFixed(2));
+  // A folder with a slash in its name takes the sounds instead of the app.
+  const folder = process.argv.slice(2).find((word) => /[\\/]/.test(word)) ?? path.join(__dirname, '../assets/sounds');
+  const names = process.argv.slice(2).filter((word) => word !== folder);
+  for (const name of names.length ? names : [...Object.keys(effects), ...Object.keys(more.effects)]) {
+    if (!Object.hasOwn(effects, name) && !Object.hasOwn(more.effects, name)) throw new Error(`There is no sound "${name}".`);
+    console.log(name, write(name, folder).toFixed(2));
   }
 }
