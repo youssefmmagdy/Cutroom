@@ -896,7 +896,6 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 @media (prefers-reduced-motion: reduce) { .ai-pointer { transition: none; } @keyframes ai-land { from { opacity: 1; } } }
 #downloads-dialog { width: min(500px, 92vw); }
 #downloads-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
-#downloads-dialog #downloads-list { max-height: 56vh; overflow-y: auto; }
 .downloads-more { flex: 1; min-width: 0; font-size: 12px; }
 .downloads-more summary { cursor: pointer; color: var(--muted); }
 .downloads-more ul { display: grid; gap: 7px; margin: 9px 0 0; padding: 0; list-style: none; }

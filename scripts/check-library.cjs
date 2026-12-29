@@ -78,7 +78,7 @@ module.exports = async ({ js, open, key, wait, until, shot, data, options }) => 
   await js(`document.querySelector('.ink-choice [data-ink=blue]').click()`);
   assert.ok(await js(`return [...document.querySelectorAll('.shape-sticker')].every((one) => one.dataset.ink === 'blue' && one.innerHTML.includes('#3f8cff'))`));
   await js(`document.getElementById('library-text').click(); document.getElementById('library-stickers').click()`);
-  assert.equal(await js(`return document.querySelector('.ink-choice [aria-pressed=true]').dataset.ink`), 'blue');
+  assert.equal(await js(`return document.querySelector('.ink-choice [data-ink][aria-pressed=true]').dataset.ink`), 'blue');
   await adds('A drawn mark', () => js(`${card('shape-loopArrow')}.click()`), ([clip]) => assert.deepEqual([clip.kind, clip.assetId], ['video', 'shape-loopArrow-blue']));
   await adds('A mark that is dragged', () => js(`const from = ${card('shape-priceTag')}; const dataTransfer = new DataTransfer(); from.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
     const row = document.querySelector('.timeline-clip').getBoundingClientRect(); const over = document.elementFromPoint(row.left + 60, row.top - 6) ?? document.querySelector('.timeline-clip');
