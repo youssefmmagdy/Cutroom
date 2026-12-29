@@ -886,11 +886,12 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 .claude-copy { display: flex; gap: 8px; align-items: flex-start; }
 .claude-copy code { flex: 1; min-width: 0; max-height: 130px; overflow: auto; padding: 7px 9px; border-radius: 5px; background: #131612; color: var(--text); font: 10px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 
-/* The chat with Claude, a column of its own beside the panels and the timeline. */
-body:has(> .chat:not([hidden])):not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 800px)); grid-template-columns: minmax(0, 1fr) var(--chat); }
-body:has(> .chat:not([hidden])):not(.at-home) :is(.app-header, .status-bar) { grid-column: 1 / -1; }
-body:has(> .chat:not([hidden])):not(.at-home) > .workspace { grid-template-columns: minmax(215px, var(--left-size, clamp(240px, 22vw, 340px))) minmax(360px, 1fr) minmax(210px, var(--right-size, clamp(240px, 19vw, 310px))); }
-body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) + 14px); }
+/* The chat with Claude, a column of its own beside the panels and the timeline. A :has() on the body would restyle the whole page after every edit.
+   The class is written twice to count as much as the :has() did. */
+body.with-chat.with-chat:not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 800px)); grid-template-columns: minmax(0, 1fr) var(--chat); }
+body.with-chat.with-chat:not(.at-home) :is(.app-header, .status-bar) { grid-column: 1 / -1; }
+body.with-chat.with-chat:not(.at-home) > .workspace { grid-template-columns: minmax(215px, var(--left-size, clamp(240px, 22vw, 340px))) minmax(360px, 1fr) minmax(210px, var(--right-size, clamp(240px, 19vw, 310px))); }
+body.with-chat.with-chat:not(.at-home) #toast { right: calc(var(--chat) + 14px); }
 .at-home .chat { display: none; }
 .chat { grid-area: 2 / 2 / 4; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 .chat .panel-heading h2 { flex: 1; }
@@ -964,9 +965,9 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 #chat-form .icon-button { flex: 0 0 auto; width: 27px; height: 27px; background: var(--lime); color: #171b11; }
 #chat-form #chat-stop { background: var(--surface); color: var(--text); }
 @media (max-width: 1240px) {
-  body:has(> .chat:not([hidden])):not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 590px)); }
-  body:has(> .chat:not([hidden])):not(.at-home) > .workspace { grid-template-columns: minmax(360px, 1fr) minmax(210px, var(--right-size, 225px)); }
-  body:has(> .chat:not([hidden])):not(.at-home) .media-panel { display: none; }
+  body.with-chat.with-chat:not(.at-home) { --chat: clamp(260px, var(--chat-size, clamp(280px, 21vw, 340px)), calc(100vw - 590px)); }
+  body.with-chat.with-chat:not(.at-home) > .workspace { grid-template-columns: minmax(360px, 1fr) minmax(210px, var(--right-size, 225px)); }
+  body.with-chat.with-chat:not(.at-home) .media-panel { display: none; }
 }
 
 /* Rows go anywhere: the line for a new row, the shape of what is dragged, and the + on each row. */
