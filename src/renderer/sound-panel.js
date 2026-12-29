@@ -1,13 +1,18 @@
 // The sound tools of the inspector that came with the sound rows: running over into the next sound.
 import { assetSound, blendLimit, blendLimits, nextTouching, soundTransitions } from './sound-blend.js';
 import { fillRange } from './setting-rows.js';
+import { balanceName, cleanBalance, cleanSides, sideKinds } from './sound-sides.js';
 
 const $ = (id) => document.getElementById(id);
 const usualBlend = 0.5;
 
-export function createSoundPanel({ getProject, getEntries, getEntry, getAssets, change, commit, flash }) {
+export function createSoundPanel({ getProject, getEntries, getEntry, getAssets, change, commit, flash, preview }) {
   const blend = $('sound-blend');
   const paintBlend = () => { fillRange(blend); blend.nextElementSibling.textContent = `${blend.valueAsNumber.toFixed(2)} s`; };
+
+  const [balance, sides] = [$('sound-balance'), $('sound-sides')];
+  sides.append(...Object.entries(sideKinds).map(([id, name]) => new Option(name, id)));
+  const paintBalance = () => { fillRange(balance); balance.nextElementSibling.textContent = balanceName(balance.value / 100); };
 
   // The next clip on the row, when both have a sound that can run over.
   const partner = (entry) => {
@@ -16,7 +21,12 @@ export function createSoundPanel({ getProject, getEntries, getEntry, getAssets, 
     return next && [entry, next].every(({ clip }) => assetSound(clip, assets)) ? next : undefined;
   };
 
-  function render(entry) {
+  function render(entry, asset) {
+    const { clip, track } = entry;
+    $('sides-row').hidden = !asset?.hasAudio;
+    balance.disabled = sides.disabled = track.locked || asset?.missing;
+    if (!balance.matches(':active')) { balance.value = Math.round((clip.balance ?? 0) * 100); paintBalance(); }
+    sides.value = clip.sides ?? '';
     const next = partner(entry);
     const drawn = next && soundTransitions(getEntries(), getProject().transitions).get(entry.clip.id);
     $('blend-row').hidden = !next;
@@ -35,6 +45,11 @@ export function createSoundPanel({ getProject, getEntries, getEntry, getAssets, 
     const next = partner(entry);
     if (next) change(entry.clip, { blend: blend.valueAsNumber >= blendLimits[0] ? { to: next.clip.id, duration: blend.valueAsNumber } : undefined, ...(blend.valueAsNumber && entry.clip.fadeOut && { fadeOut: 0 }) });
   });
+
+  balance.addEventListener('input', () => { paintBalance(); preview.setBalance(getEntry()?.clip.id, { balance: balance.value / 100 }); });
+  balance.addEventListener('change', () => { const entry = getEntry(); if (entry) change(entry.clip, { balance: cleanBalance(balance.value / 100) }); });
+  balance.addEventListener('dblclick', () => { balance.value = 0; balance.dispatchEvent(new Event('input')); balance.dispatchEvent(new Event('change')); });
+  sides.addEventListener('change', () => { const entry = getEntry(); if (entry) change(entry.clip, { sides: cleanSides(sides.value) }); });
 
   // Every chosen sound runs over into the chosen one after it. A single clip runs over into its neighbour.
   function crossfade(ids) {

@@ -3,9 +3,12 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const { test } = require('node:test');
-const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
-const { renderMovie } = require('../src/main/render.cjs');
+const { encode, ffmpeg, fixtures } = require('../scripts/test-fixtures.cjs');
+const { measureSound, renderMovie } = require('../src/main/render.cjs');
+const { run } = require('../src/main/media.cjs');
 const { validatedProject } = require('../src/main/project-check.cjs');
+const { isSoundVariant } = require('../src/renderer/voice-effects.js');
+const { loudnessWish } = require('../src/renderer/loudness-goals.js');
 const { audioGain, audioStems, clipLength, evaluate, splitClip } = require('../src/renderer/project-model.js');
 
 const near = (value, wanted, room = 1e-6, what = '') => assert.ok(Math.abs(value - wanted) <= room, `${what} ${value} is not ${wanted}`);
@@ -29,6 +32,13 @@ async function exported(media, projects) {
   return waves;
 }
 const rms = (wave, from, to) => { let sum = 0; const [a, b] = [from, to].map((time) => Math.round(time * 48000)); for (let index = a; index < b; index++) sum += wave[index] ** 2; return Math.sqrt(sum / (b - a)); };
+// How loud one pitch is.
+function pitch(wave, hertz, from, to) {
+  let [real, other] = [0, 0];
+  const [a, b] = [from, to].map((time) => Math.round(time * 48000));
+  for (let index = a; index < b; index++) { real += wave[index] * Math.cos(2 * Math.PI * hertz * index / 48000); other += wave[index] * Math.sin(2 * Math.PI * hertz * index / 48000); }
+  return Math.hypot(real, other) * 2 / (b - a);
+}
 const jump = (wave, from, to) => { let most = 0; for (let index = Math.round(from * 48000); index < to * 48000; index++) most = Math.max(most, Math.abs(wave[index + 1] - wave[index])); return most; };
 const same = (a, b, from = 0, to = Math.min(a.length, b.length) / 48000) => { let most = 0; for (let index = Math.round(from * 48000); index < Math.round(to * 48000); index++) most = Math.max(most, Math.abs(a[index] - b[index])); return most; };
 const clip = (id, assetId, start, from, to, more) => ({ id, assetId, start, in: from, out: to, volume: 1, muted: false, ...more });
@@ -88,4 +98,56 @@ test('blends are kept, cleaned and lost at the right moments', () => {
   const transition = { from: 'v', to: 'w', kind: 'dissolve', duration: 0.6, sound: true };
   assert.deepEqual(audioStems(evaluate(linked).entries, assets, [transition]).map((stem) => [stem.start, clipLength(stem)].map((value) => Math.round(value * 1000))), [[0, 3300], [2700, 3300]]);
   assert.deepEqual(audioStems(evaluate(linked).entries, assets, [{ ...transition, sound: undefined }]).map((stem) => clipLength(stem)), [3, 3]);
+});
+
+test('balance turns down one ear, and one side can be used for both', async (t) => {
+  const media = await fixtures(t);
+  await media.create('sides', 'wav', ['-f', 'lavfi', '-i', "aevalsrc='0.4*sin(2*PI*500*t)|0.1*sin(2*PI*500*t)':s=48000:d=3", '-c:a', 'pcm_s16le']);
+  const one = (more, row = {}) => ({ tracks: rows(clip('a', 'sides', 0, 0, 3, more)).map((track, index) => index ? { ...track, ...row } : track) });
+  const cases = [[one(), 0.4, 0.1], [one({ balance: 0.5 }), 0.2, 0.1], [one({ balance: -0.5 }), 0.4, 0.05], [one({ balance: -1 }), 0.4, 0], [one({}, { balance: 0.25 }), 0.3, 0.1], [one({ balance: 0.5 }, { balance: 0.5 }), 0.1, 0.1],
+    [one({ sides: 'left' }), 0.4, 0.4], [one({ sides: 'right' }), 0.1, 0.1], [one({ sides: 'both' }), 0.25, 0.25], [one({ sides: 'swap' }), 0.1, 0.4], [one({ sides: 'left', balance: 0.5 }), 0.2, 0.4]];
+  const waves = await exported(media, cases.map(([project]) => project));
+  const root = Math.SQRT1_2;
+  for (const [index, [, left, right]] of cases.entries()) for (const [side, wanted] of [left, right].entries()) near(rms(waves[index][side], 0.5, 2.5), wanted * root, 0.001, `case ${index}, side ${side}`);
+});
+
+test('every loudness goal is met, and no peak goes over the limit', async (t) => {
+  const media = await fixtures(t);
+  // Bursts over quiet noise, so the limiter has something to do.
+  await media.create('talk', 'wav', ['-f', 'lavfi', '-i', "aevalsrc='0.9*sin(2*PI*900*t)*exp(-14*mod(t,0.45))+0.02*(random(0)-0.5)':s=48000:d=14", '-c:a', 'pcm_s16le']);
+  const wishes = [undefined, { goal: 'podcast' }, { goal: 'tv' }, { goal: 'social', peak: -3 }, { goal: 'none', peak: -6 }, { goal: 'none' }];
+  const projects = wishes.map((loudness) => ({ tracks: rows(clip('a', 'talk', 0, 0, 14)), ...(loudness && { loudness }) }));
+  const reports = await Promise.all(projects.map(async (project) => {
+    const { after, measured } = await measureSound({ transitions: [], captions: [], ...project, assets: media.assets, ...loudnessWish(project) });
+    return { ...after, measured };
+  }));
+  for (const [index, target] of [-14, -16, -23, -14].entries()) near(reports[index].loudness, target, 0.5, `goal ${index}`);
+  for (const [index, limit] of [-1, -1, -1, -3, -6, -1].entries()) assert.ok(reports[index].peak <= limit + 0.05, `peak ${reports[index].peak} over ${limit}`);
+  near(reports[5].loudness, reports[5].measured, 1, 'as it is');
+  assert.ok(reports[0].range > 0);
+  // The finished file says the same.
+  const file = path.join(path.dirname(media.assets.get('talk').file), 'finished.wav');
+  await renderMovie({ transitions: [], captions: [], fps: 30, ...projects[1], assets: media.assets, format: 'wav', destination: file, ...loudnessWish(projects[1]), advance() {} });
+  let text = '';
+  await run(ffmpeg, ['-hide_banner', '-nostdin', '-i', file, '-af', 'ebur128=framelog=quiet:peak=true', '-f', 'null', '-'], { onDiagnostic: (data) => { text += data; } });
+  near(Number(/I:\s+(-?[\d.]+) LUFS/.exec(text.slice(text.lastIndexOf('Integrated loudness')))[1]), -16, 0.5);
+  t.diagnostic(reports.map(({ loudness, range, peak }) => `${loudness} LUFS, ${range} LU, ${peak} dB`).join(' | '));
+  assert.deepEqual([loudnessWish({}), loudnessWish({}, false), loudnessWish({ loudness: { goal: 'social', peak: -1 } }), loudnessWish({ loudness: { peak: -2 } }, false)], [{ loudnessTarget: -14 }, {}, { loudnessTarget: -14 }, { peakLimit: -2 }]);
+});
+
+test('the tone and the even volume of a row reach every clip in it', async (t) => {
+  const media = await fixtures(t);
+  for (const [name, level] of [['quiet', 0.02], ['loud', 0.3]]) await media.create(name, 'wav', ['-f', 'lavfi', '-i', `aevalsrc='${level}*(sin(2*PI*100*t)+sin(2*PI*1000*t))':s=48000:d=6`, '-c:a', 'pcm_s16le']);
+  const row = (more) => ({ tracks: rows([clip('a', 'quiet', 0, 0, 5), clip('b', 'loud', 5, 0, 5, { tone: { middle: -6 } })]).map((track, index) => index ? { ...track, ...more } : track) });
+  const [[flat], [bass], [even]] = await exported(media, [row({}), row({ tone: { bass: 6 } }), row({ even: true })]);
+  for (const at of [1, 6]) near(db(pitch(bass, 100, at, at + 2) / pitch(flat, 100, at, at + 2)), 6, 0.8);
+  near(db(pitch(bass, 1000, 6, 8) / pitch(flat, 1000, 6, 8)), 0, 0.8);
+  assert.ok(db(rms(flat, 6, 9) / rms(flat, 1, 4)) > 18 && Math.abs(db(rms(even, 6, 9) / rms(even, 1, 4))) < 2, 'both recordings are equally loud');
+  const names = ['r15121212000500', 'clean-t15121212000500-level-roweven-r15121212000500'];
+  for (const good of names) assert.ok(isSoundVariant(good), good);
+  for (const bad of ['r15121212000500-clean', 'roweven-roweven', 'r1']) assert.ok(!isSoundVariant(bad), bad);
+  const ids = 'a'.repeat(32);
+  const saved = validatedProject({ name: 'R', items: [ids], captions: [], loudness: { goal: 'tv', peak: -99 }, tracks: rows([clip('a', ids, 0, 0, 5, { balance: 7, sides: 'nowhere' })]).map((track, index) => index ? { ...track, id: 'f1', balance: -0.123, tone: { bass: 99 }, even: 'yes' } : { ...track, balance: 0 }) },
+    new Map([[ids, { kind: 'audio', duration: 9, hasAudio: true }]]));
+  assert.deepEqual([saved.loudness, saved.tracks[0].balance, saved.tracks[1].balance, saved.tracks[1].tone, saved.tracks[1].even, saved.tracks[1].clips[0].balance, 'sides' in saved.tracks[1].clips[0]], [{ goal: 'tv', peak: -9 }, undefined, -0.12, { bass: 12 }, undefined, 1, false]);
 });

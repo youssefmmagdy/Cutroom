@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   strip: (id) => ipcRenderer.invoke('media:strip', id),
   speech: (id) => ipcRenderer.invoke('media:speech', id),
   measureSound: (project) => ipcRenderer.invoke('sound:measure', project),
+  soundBlock: (id, variant, number) => ipcRenderer.invoke('media:block', id, variant, number),
   voice: (id, variant) => ipcRenderer.invoke('media:voice', id, variant),
   work: (id, from, to, work) => ipcRenderer.invoke('media:work', id, from, to, work),
   voices: () => ipcRenderer.invoke('speech:voices'),

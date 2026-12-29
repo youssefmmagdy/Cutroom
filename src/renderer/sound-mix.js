@@ -23,7 +23,8 @@ export function toneCode(tone) {
   const digits = [...Object.keys(toneBands).map((key) => (clean[key] ?? 0) + bandLimit), ...Object.keys(toneTools).map((key) => Math.round((clean[key] ?? 0) * steps))];
   return `t${digits.map((value) => String(value).padStart(2, '0')).join('')}`;
 }
-export const isToneCode = (code) => /^t\d{14}$/.test(code);
+// The tone of a whole row has its own letter: r.
+export const isToneCode = (code) => /^[tr]\d{14}$/.test(code);
 
 // The FFmpeg filters for it. Only the high part of the sound is held back for a softer S, so the voice itself stays.
 export function toneFilters(code) {

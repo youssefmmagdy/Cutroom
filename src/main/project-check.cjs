@@ -11,11 +11,19 @@ const { sounds } = require('../renderer/sound-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
 const { carried, compoundLimit } = require('../renderer/compounds.js');
 const { cleanBlend } = require('../renderer/sound-blend.js');
+const { cleanLoudness } = require('../renderer/loudness-goals.js');
+const { cleanBalance, cleanSides } = require('../renderer/sound-sides.js');
 const { cleanTone } = require('../renderer/sound-mix.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
 const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
   typeof value === 'string' && (value.startsWith('sound-') && Object.hasOwn(sounds, value.slice(6)) || value.startsWith('shape-') && Object.hasOwn(shapes, value.slice(6)));
+
+// The balance and the tone of a whole row.
+function rowSound({ balance, tone, even }) {
+  const [side, clean] = [cleanBalance(balance), cleanTone(tone)];
+  return { ...(side && { balance: side }), ...(clean && { tone: clean }), ...(even === true && { even }) };
+}
 
 function validatedProject(project, registry) {
   const captions = project?.captions ?? [];
@@ -106,6 +114,7 @@ function validatedProject(project, registry) {
     if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
     if (clip.level === true && asset.hasAudio) result.level = true;
     if (asset.hasAudio && cleanTone(clip.tone)) result.tone = cleanTone(clip.tone);
+    if (asset.hasAudio) Object.assign(result, { ...(cleanBalance(clip.balance) && { balance: cleanBalance(clip.balance) }), ...(cleanSides(clip.sides) && { sides: clip.sides }) });
     if (cleanBlend(clip.blend) && asset.hasAudio) result.blend = cleanBlend(clip.blend);
     // Version 1.12 kept only reversed clips.
     const origin = clip.source ?? clip.reversed;
@@ -155,7 +164,7 @@ function validatedProject(project, registry) {
     return { id: track.id, kind: track.kind, name: String(track.name || (main ? 'Main video' : track.kind)).slice(0, 60),
       locked: Boolean(track.locked), hidden: track.kind !== 'audio' && Boolean(track.hidden),
       muted: !isLayerKind(track.kind) && Boolean(track.muted),
-      ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), clips };
+      ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), ...(['video', 'audio'].includes(track.kind) && rowSound(track)), clips };
   });
   // A blend with a clip that is gone goes too.
   for (const { clips } of tracks) for (const clip of clips) if (clip.blend && !clips.some(({ id }) => id === clip.blend.to)) delete clip.blend;
@@ -186,6 +195,7 @@ function validatedProject(project, registry) {
   })) throw new Error('This project has an invalid transition.');
   const markers = cleanMarkers(project.markers);
   const range = cleanRange(project.range);
+  const loudness = cleanLoudness(project.loudness);
   // What is inside compound clips is a project like this one. Those that no clip shows any more go.
   let compounds = [];
   if (project.compounds !== undefined) {
@@ -198,7 +208,7 @@ function validatedProject(project, registry) {
       return { id: entry.id, name, assetId: entry.assetId, ...(entry.length > 0 && entry.length < 1e6 && { length: entry.length }), ...(entry.stale === true && { stale: true }), project: validatedProject({ ...inside, name }, registry) };
     });
   }
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(range && { range }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }),
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: storedTransitions({ tracks, transitions }, registry),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),

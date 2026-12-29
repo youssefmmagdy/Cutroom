@@ -31,6 +31,7 @@ const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer
 const { highestValue } = require('../renderer/keyframes.js');
 const { audioStems, canvasSize, drawnTransitions, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, projectRate } = require('../renderer/project-model.js');
 const { logs } = require('../renderer/camera-logs.js');
+const { loudnessWish } = require('../renderer/loudness-goals.js');
 const { validLutKey } = require('../renderer/color-grade.js');
 const lutFiles = require('./lut-files.cjs');
 const { speak, voices } = require('./speech.cjs');
@@ -52,7 +53,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 const appFiles = new Set(['index.html', 'style.css', 'icons.js', 'timeline.js', 'editor.js', 'audio-preview.js',
   'caption-panel.js', 'caption-styles.js', 'project-model.js', 'picture-preview.js', 'title-editor.js', 'motion-cards.js', 'editing-library.js', 'audio-library.js', 'tab-strip.js', 'picture-panel.js', 'setting-rows.js', 'preview-zoom.js',
-  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'sound-blend.js', 'sound-panel.js', 'mixer.js', 'arrange.js', 'cameras.js', 'separate.js', 'camera-panel.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'camera-logs.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'clip-menu.js', 'clip-extras.js', 'own-presets.js', 'trim-dialog.js', 'compounds.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
+  'picture-painter.js', 'picture-effects.js', 'look-cards.js', 'shape-library.js', 'voice-effects.js', 'voice-recorder.js', 'speed-curve.js', 'keyframes.js', 'keyframe-panel.js', 'sound-mix.js', 'sound-blend.js', 'sound-sides.js', 'loudness-goals.js', 'listening.js', 'scrub-sound.js', 'sound-panel.js', 'mixer.js', 'arrange.js', 'cameras.js', 'separate.js', 'camera-panel.js', 'shortcuts.js', 'guides.js', 'scopes.js', 'panel-sizes.js', 'templates.js', 'face-points.js', 'color-grade.js', 'camera-logs.js', 'grade-panel.js', 'picture-chip.js', 'picture-transitions.js', 'canvas-filters.js', 'preset-library.js', 'sound-library.js', 'sound-maker.js', 'downloads.js', 'sticker-library.js', 'text.css', 'text-layer.js', 'text-page.html', 'text-page.js', 'export-page.html', 'export-page.js', 'export-panel.js', 'claude-edits.js', 'cuts.js', 'transcript.js', 'moves.js', 'check-up.js', 'check-panel.js', 'caption-rhythm.js', 'caption-looks.js', 'words.js', 'cut-tools.js', 'cut-menu.js', 'clip-menu.js', 'clip-extras.js', 'own-presets.js', 'trim-dialog.js', 'compounds.js', 'counting.js', 'chapters.js', 'brand.js', 'brand-panel.js', 'talk-panel.js', 'shorts.js', 'skills.js', 'claude-panel.js', 'ai-replay.js', 'claude-chat.js',
   'fonts/noto-sans-arabic.woff2', 'fonts/noto-sans-arabic-latin.woff2']);
 const projectVersion = 11;
 const maxProjectBytes = 32_000_000;
@@ -904,7 +905,7 @@ async function writeMovie({ project, used, options, file: destination, signal, a
     format: Object.hasOwn(exportFormats, options?.format ?? '') ? options.format : 'mp4',
     range: options?.range && { from, to },
     fps: gif ? gif.fps : [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : projectRate(project, used),
-    quality: options?.quality, loudnessTarget: options?.loudness === false ? undefined : -14, advance
+    quality: options?.quality, ...loudnessWish(project, options?.loudness !== false), advance
   });
   recentOutputs.add(destination);
 }
@@ -1211,6 +1212,11 @@ function connect() {
   });
   handle('speech:voices', () => voices(true));
   handle('speech:speak', (wish) => speakText(wish));
+  handle('media:block', (id, variant, number) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing || !asset.hasAudio || variant !== '' && !isSoundVariant(variant) || !Number.isInteger(number) || number < 0) throw new Error('This sound is unavailable.');
+    return media.soundBlock(asset, variant, number);
+  });
   handle('media:voice', async (id, variant) => {
     const asset = assets.get(id);
     if (!asset || asset.missing || !asset.hasAudio) throw new Error('This clip has no sound to clean.');
@@ -1229,7 +1235,7 @@ function connect() {
     const project = validatedProject(projectData, assets);
     const stems = audioStems(evaluate(project).entries, assets);
     if (stems.some((clip) => assets.get(clip.assetId).missing)) return null;
-    try { return await measureSound({ ...project, assets, loudnessTarget: -14, signal: controller.signal }); }
+    try { return await measureSound({ ...project, assets, ...loudnessWish(project), signal: controller.signal }); }
     catch (error) { if (controller.signal.aborted) return null; throw error; }
   });
   projectAction('project:save', saveProject);

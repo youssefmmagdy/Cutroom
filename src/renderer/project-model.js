@@ -691,7 +691,7 @@ export const trackVolume = (track) => track?.volume ?? 1;
 const soundGoesOn = (before, after) => {
   const [a, b] = [before.clip, after.clip];
   return continues(before, after) && !a.muted && !b.muted && !before.track.muted && !after.track.muted && trackVolume(before.track) === trackVolume(after.track) && !a.fadeOut && !b.fadeIn &&
-    ['voice', 'voiceEffect', 'tone', 'level'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
+    ['voice', 'voiceEffect', 'tone', 'level', 'balance', 'sides'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
 };
 
 // Every sound of the timeline as it is played and exported. With the transitions, sounds that blend are a little longer than their clips.
@@ -700,6 +700,7 @@ export function audioStems(all, assets, transitions) {
   const heard = ({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && highestValue(clip, 'volume') > 0 && trackVolume(track) > 0 && Boolean(assets.get(clip.assetId)?.hasAudio);
   const blends = blendsOf(entries, transitions, assets, heard, soundGoesOn);
   return entries.filter(heard).map((entry) => longer({ ...entry.clip, start: entry.start, ...(trackVolume(entry.track) !== 1 && { loud: trackVolume(entry.track) }),
+      ...(entry.track.balance && { rowBalance: entry.track.balance }), ...((entry.track.tone || entry.track.even) && { row: { tone: entry.track.tone, even: entry.track.even } }),
       trackId: entry.track.id,
       // Where a sound goes straight on in the next clip, nothing needs to be smoothed.
       smooth: { in: !entries.some((other) => soundGoesOn(other, entry)), out: !entries.some((other) => soundGoesOn(entry, other)) } }, blends.get(entry.clip.id) ?? {}));

@@ -31,6 +31,8 @@ import { soundVariant, voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, heightOf, lowerUnder, speechOnTimeline, toneBands, toneTools, volumeAt } from './sound-mix.js';
 import { createMixer } from './mixer.js';
 import { movedBlend } from './sound-blend.js';
+import { createListening } from './listening.js';
+import { cleanLoudness, goalOf } from './loudness-goals.js';
 import { createSoundPanel } from './sound-panel.js';
 import { createVoiceRecorder } from './voice-recorder.js';
 import { createSpeedCurve } from './speed-curve.js';
@@ -130,7 +132,7 @@ fillIcons();
 
 let cleaning = false;
 const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy(id), (id, variant) => bridge.voice(id, variant),
-  (name) => flash(`Unable to preview audio from ${name}.`, true));
+  (name) => flash(`Unable to preview audio from ${name}.`, true), (id, variant, number) => bridge.soundBlock(id, variant, number));
 const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id) => bridge.proxy(id), notice,
   (name) => { if (!importBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
 createPreviewZoom();
@@ -186,7 +188,7 @@ const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 let visuals = [];
 function state() {
   return { tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: project.markers ?? [], range: cleanRange(project.range, total), speedLines,
-    selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack, rate: rate(),
+    selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack, rate: rate(), solo: listening.alone,
     compounds: new Map(project.compounds?.map((entry) => [entry.assetId, entry])) };
 }
 
@@ -217,7 +219,7 @@ let dragItem = null;
 document.addEventListener('dragend', () => { dragItem = null; });
 
 const timeline = createTimeline({
-  state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey, changeVolume, toggleVolumePoint, tip: showTip,
+  state, seek: (position) => listening.scrub(position), select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey, changeVolume, toggleVolumePoint, tip: showTip,
   openCaption: openTimelineCaption, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem, simulate,
   restorePreview: () => { seek(time); renderInspector(); },
   slip: slipBy, roll: (id, edge, at) => applyEdit(rollCut(project, assets, id, edge, at), selected),
@@ -1029,8 +1031,10 @@ function bothWays(clip, values, pair = ['x', 'y']) {
   return { ...clip, keys: { ...clip.keys, [other]: clip.keys[one].map(({ time: at }) => ({ time: at, value: valueNow(clip, other, at) })) } };
 }
 
-const soundPanel = createSoundPanel({ getProject: () => project, getEntries: () => allEntries, getEntry: () => currentEntry(), getAssets: () => assets, change: replaceClip, commit, flash });
-const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash,
+const soundPanel = createSoundPanel({ getProject: () => project, getEntries: () => allEntries, getEntry: () => currentEntry(), getAssets: () => assets, change: replaceClip, commit, flash, preview: audioPreview });
+const listening = createListening({ preview: audioPreview, getProject: () => project, seek, getTime: () => time, awake: () => mixer.playing(), flash });
+const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash, solo: listening, setRowSound,
+  setGoal: (change) => commit({ ...project, loudness: cleanLoudness({ ...goalOf(project), ...change }) }),
   setTrack: (id, change) => commit({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, ...change } : track) }) });
 const keyframePanel = createKeyframePanel({ getEntry: () => captionPanel.opened ? undefined : currentEntry(), getTime: () => time, sourceOf: keyframeTime, seek,
   flash, change: (clip, next) => replaceClip(clip, { keys: undefined, ...next }), show: showValue });
@@ -1286,6 +1290,7 @@ function refresh() {
   renderInspector();
   captionPanel.render();
   timeline.render(state());
+  listening.render();
   talkPanel.update();
   checkPanel.update();
   paintTime(false);
@@ -2632,6 +2637,7 @@ function openCaptionTool(id) {
 function trackAction(id, action) {
   const track = project.tracks.find((lane) => lane.id === id);
   if (!track) return;
+  if (action === 'solo') return listening.toggle(id);
   if (action === 'remove') {
     if (!track.locked && !track.clips.length && id !== mainTrackId)
       commit({ ...project, tracks: project.tracks.filter((lane) => lane.id !== id) });
@@ -3440,7 +3446,7 @@ function cut(direction) {
 function step(direction) {
   // From between two frames, the first step goes to the nearest one on that side.
   const place = time * rate();
-  seek((direction > 0 ? Math.floor(place + 0.01) + 1 : Math.ceil(place - 0.01) - 1) / rate());
+  listening.scrub((direction > 0 ? Math.floor(place + 0.01) + 1 : Math.ceil(place - 0.01) - 1) / rate());
   timeline.updateTime(time, true);
 }
 
@@ -3532,6 +3538,7 @@ function setProject(result) {
 
 
   selectedSources.clear();
+  listening.reset();
   undo = [];
   redo = [];
   captionInputGroup = undefined;
@@ -4105,6 +4112,7 @@ const actions = {
   guides: () => guides.toggle(), scopes: () => scopes.toggle(), cameras: () => toggleCameras(),
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
+  'scrub-sound': () => listening.toggleScrub(),
   undo: () => history(undo, redo), redo: () => history(redo, undo), import: () => performImport(() => bridge.import(audioLibrary)),
   save: () => projectAction('save'), 'save-as': () => projectAction('save-as'), new: () => projectAction('new'), open: () => projectAction('open'), shortcuts: () => shortcutKeys.open()
 };
@@ -4654,12 +4662,22 @@ $('lower-music').addEventListener('click', async () => {
 });
 $('clean-voice').addEventListener('change', (event) => finishVoice({ voice: event.target.checked || undefined }));
 
+// The tone or the even volume of a whole row. Every recording in it is made ready first.
+async function setRowSound(id, change) {
+  const track = project.tracks.find((lane) => lane.id === id);
+  const row = { tone: track.tone, even: track.even, ...change };
+  const wanted = new Map(track.clips.filter((clip) => assets.get(clip.assetId)?.hasAudio && !assets.get(clip.assetId).missing && !isFrozen(clip)).map((clip) => { const variant = soundVariant({ ...clip, row }); return [`${clip.assetId} ${variant}`, [clip.assetId, variant]]; }));
+  status('Changing the sound…', true);
+  try { for (const [asset, variant] of wanted.values()) if (variant) await bridge.voice(asset, variant); } finally { status('Ready'); }
+  if (project.tracks.some((lane) => lane.id === id)) commit({ ...project, tracks: project.tracks.map((lane) => lane.id === id ? { ...lane, ...change } : lane) });
+}
+
 // The finished sound is made first, so the clip never plays without it.
 async function finishVoice(change) {
   const entry = currentEntry();
   if (!entry) return;
   const { id, assetId } = entry.clip;
-  const variant = soundVariant({ ...entry.clip, ...change });
+  const variant = soundVariant({ ...entry.clip, ...change, row: entry.track });
   if (!variant) return replaceClip(entry.clip, change);
   cleaning = $('clean-voice').disabled = $('level-sound').disabled = $('voice-settings').disabled = true;
   status(change.voice ? 'Cleaning the voice…' : 'Changing the sound…', true);
