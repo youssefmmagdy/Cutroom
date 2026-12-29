@@ -1,5 +1,5 @@
 import { movingGroups, movingWordGroups } from './moving-stickers.js';
-import { shapeNames, shapes } from './shape-library.js';
+import { shapeGroups, shapeNames, shapes } from './shape-library.js';
 import { readyShapes } from './shape-ready.js';
 
 // Stickers are texts: a color emoji from Windows, a word with a look of its own, or a plain symbol that takes any color.
@@ -45,7 +45,7 @@ export const stickerGroups = [
   { kind: 'Shapes', name: 'Pointers and shapes', icon: '➚', wide: true, items: readyShapes },
   ...movingGroups,
   ...movingWordGroups,
-  { kind: 'Drawn', name: 'Drawn marks and shapes', items: Object.entries(shapeNames).map(([mark, name]) => ({ id: `shape-${mark}`, mark, name, text: '✎' })) },
+  ...shapeGroups.map(({ name, marks }) => ({ kind: 'Drawn', name, icon: { Arrows: '➜', 'Circles and lines': '◯', 'Signs and sparks': '✦', 'Bubbles and labels': '🏷️', Things: '▶️', 'Plain shapes': '■' }[name], items: marks.map((mark) => ({ id: `shape-${mark}`, mark, name: shapeNames[mark], text: '✎' })) })),
   ...Object.entries(emoji).map(([name, list]) => ({ kind: 'Emoji', name, items: list.split('|').map((line) => {
     const [text, search] = split(line);
     return { id: `emoji-${text}`, text, name: readable(search), look: { style: 'plain', font: 'Segoe UI', bold: false }, scale: 260 };

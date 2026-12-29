@@ -159,10 +159,8 @@ export function createStickerCards({ apply, drag }) {
     search.type = 'search';
     search.placeholder = 'Search stickers';
     search.setAttribute('aria-label', 'Search stickers');
-    const head = element('div', 'sticker-head');
-    const kinds = element('div', 'look-groups');
+    const kinds = element('div', 'look-groups sticker-kinds');
     const jumps = element('div', 'sticker-jumps');
-    head.append(kinds, jumps);
     const nothing = element('p');
     let chosen = 'All';
     const whenSeen = createCardQueue();
@@ -215,7 +213,7 @@ export function createStickerCards({ apply, drag }) {
     filter();
     const sections = parts.map(({ part }) => part);
     sections.splice(sections.indexOf(drawn[0].part), 0, dots);
-    return [search, head, nothing, ...sections];
+    return [search, kinds, jumps, nothing, ...sections];
   }
 
   return { show, stop: () => { turn++; } };
