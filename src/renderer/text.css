@@ -46,12 +46,18 @@
 .caption-base * { visibility: hidden !important; }
 .caption-bounds { position: absolute; display: block; }
 .caption-bounds > .caption-bubble { z-index: 0; }
-.caption-layered .caption-bare { background-color: transparent; }
+.caption-rich { font-synthesis-weight: none; }
+.caption-layered .caption-ink { background: var(--caption-box-image, none), var(--caption-box); box-shadow: var(--caption-box-edge, none); }
+.caption-layered .caption-bare { background: none; box-shadow: none; }
 .caption-solid .caption-ink { background-color: var(--caption-box-solid); }
 /* The letters under a gradient have the color of their outline, so no other color shines through at the edge. */
 .caption-under { color: var(--caption-outline); }
 .caption-under .caption-accent { color: inherit; }
-.caption-tint { background-image: var(--caption-fill); background-clip: text; box-decoration-break: clone; -webkit-text-fill-color: transparent; }
+.caption-open { -webkit-text-fill-color: transparent; }
+.caption-behind { position: relative; color: var(--behind); -webkit-text-fill-color: currentcolor; -webkit-text-stroke: var(--behind-stroke) var(--behind); }
+.caption-behind.caption-line { -webkit-text-fill-color: transparent; }
+.caption-behind * { color: inherit; -webkit-text-fill-color: inherit; }
+.caption-tint { background-image: var(--caption-fill); background-size: var(--caption-fill-size, auto); background-position: var(--caption-fill-place, 0 0); background-clip: text; box-decoration-break: clone; -webkit-text-fill-color: transparent; }
 .caption-over { -webkit-text-stroke: 0; }
 /* Being a little see-through makes the page finish a strip before it is cut. Otherwise its soft edge shows the outline through the letters. */
 .caption-cut { display: block; opacity: .999; }

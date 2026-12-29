@@ -3,7 +3,9 @@ import { hasWords } from './shape-items.js';
 import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState, validFont } from './caption-styles.js';
 import { textAt } from './keyframes.js';
 import { createLayers } from './text-layers.js';
-import { isLayered } from './text-looks.js';
+import { isLayered as hasLayers } from './text-looks.js';
+
+const isLayered = (look) => Boolean(captionStyles[look.style].rich || hasLayers(look));
 
 // Windows lists some fonts by a name that the page does not know, such as “Eras Bold ITC”. Their full name leads to them.
 const reached = new Map(captionFonts.map((name) => [name, true]));
@@ -82,6 +84,7 @@ export function paintStyle(element, appearance) {
       : `0 ${style.shadow}em ${style.blur ?? style.shadow}em #0f1214b8`);
   const layered = isLayered(appearance);
   element.classList.toggle('caption-layered', layered);
+  element.classList.toggle('caption-rich', Boolean(style.rich));
   // The text stays around its place, only its lines go to one side. A bent text takes its place from its own size.
   element.classList.toggle('caption-aligned', Boolean(appearance.align && !appearance.curve));
   element.classList.toggle('caption-lined', Boolean(appearance.align && appearance.curve));
@@ -98,7 +101,10 @@ export function paintStyle(element, appearance) {
   set('radius', `${style.box?.radius ?? 0}em`);
   const alpha = style.box ? Math.round(255 * style.box.opacity).toString(16).padStart(2, '0') : '';
   set('box', style.box ? (appearance.box ?? style.box.color) + alpha : 'transparent');
-  if (layered && style.box) set('box-solid', appearance.box ?? style.box.color);
+  if (style.box && layered) set('box-solid', appearance.box ?? style.box.color);
+  set('box-pick', style.box ? appearance.box ?? style.box.color : 'transparent');
+  set('box-image', style.box?.image ?? 'none');
+  set('box-edge', style.box?.edge ?? 'none');
   set('scale', style.size * appearance.layout.scale);
   element.classList.toggle('caption-whole', Boolean(style.box?.whole));
 }

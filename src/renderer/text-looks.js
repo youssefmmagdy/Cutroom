@@ -65,7 +65,9 @@ const withAlpha = (color, strength) => color + Math.round(255 * strength).toStri
 export function shadesOf(style, look) {
   const outline = look.outline ?? style.outline;
   const shades = [];
-  if (style.hollow && !look.gradient) { /* Only the outline is drawn, so a shadow of the style would fill the letters. */ }
+  const named = { outline, color: look.color };
+  if (style.rich) for (const [x, y, blur, color] of style.shades ?? []) shades.push([x, y, blur, named[color] ?? color]);
+  else if (style.hollow && !look.gradient) { /* Only the outline is drawn, so a shadow of the style would fill the letters. */ }
   else if (style.glow) for (const blur of [0.02, 0.06, 0.15, 0.3]) shades.push([0, 0, blur, outline]);
   else if (style.layers) {
     let last = [0, 0];
@@ -92,7 +94,7 @@ export const shadeReach = (shades) => shades.reduce((sum, [x, y, blur]) => sum +
 
 // The letters fill only the middle of their line, so a gradient that goes up or down has to start and end there.
 export function gradientFill({ gradient }, style) {
-  if (!gradient) return `linear-gradient(${style.gradient})`;
+  if (!gradient) return style.gradient.includes('gradient(') ? style.gradient : `linear-gradient(${style.gradient})`;
   const { colors, angle } = gradient;
   const edge = Math.round(24 * Math.abs(Math.cos(angle * Math.PI / 180)));
   return `linear-gradient(${angle}deg, ${colors.map((color, index) => `${color} ${edge + (100 - 2 * edge) * index / (colors.length - 1)}%`).join(', ')})`;

@@ -31,8 +31,11 @@ export function createLayers({ element, motion, ink, drawRuns }) {
     const style = captionStyles[appearance.style];
     shades = shadesOf(style, appearance);
     const filled = Boolean(appearance.gradient || style.gradient && appearance.color === style.color);
-    const stroked = filled && (appearance.gradient ? (appearance.stroke ?? style.stroke) > 0 : appearance.stroke > 0);
+    const pattern = filled && !appearance.gradient;
+    const stroked = filled && (appearance.gradient || style.rich ? (appearance.stroke ?? style.stroke) > 0 : appearance.stroke > 0);
     element.style.setProperty('--caption-fill', filled ? gradientFill(appearance, style) : 'none');
+    element.style.setProperty('--caption-fill-size', pattern && style.pattern || 'auto');
+    element.style.setProperty('--caption-fill-place', pattern && style.place || '0 0');
     const runs = textRuns(words, state, appearance.keywords);
     // The runs, with everything outside of these places hidden.
     const only = (places) => runs.flatMap((run) => {
@@ -41,7 +44,9 @@ export function createLayers({ element, motion, ink, drawRuns }) {
     });
     const lettersOf = (list, name = '') => { const letters = make(`caption-letters ${name}`); letters.append(...drawRuns(words, list, state)); return letters; };
     // A gradient lies in the letters, so an outline needs a copy of its own under it.
-    const front = (list) => stroked ? [lettersOf(list, 'caption-under'), lettersOf(list, 'caption-tint caption-over')] : [lettersOf(list, filled ? 'caption-tint' : '')];
+    const under = pattern && style.open ? 'caption-under caption-open' : 'caption-under';
+    const front = (list) => [...(style.behind ?? []).map((copy) => behind(copy, lettersOf(list))),
+      ...stroked ? [lettersOf(list, under), lettersOf(list, 'caption-tint caption-over')] : [lettersOf(list, filled ? 'caption-tint' : '')]];
     const sheet = (letters, name = 'caption-bare') => {
       const holder = make('caption-sheet');
       const copy = make(`caption-ink ${name}`);
@@ -50,10 +55,12 @@ export function createLayers({ element, motion, ink, drawRuns }) {
       holder.append(copy);
       return holder;
     };
-    const [first, ...over] = front(runs);
+    // Copies under the letters are drawn like letters that move alone: over the page's own text, with the shadows under all of them.
+    const copied = Boolean(style.behind);
+    const [first, ...over] = copied ? [lettersOf(runs)] : front(runs);
     first.style.filter = shadeFilter(shades);
     ink.replaceChildren(...(bubble ? [bubble] : []), first);
-    if (!appearance.curve && !state.split) { motion.append(...over.map((letters) => sheet(letters))); return true; }
+    if (!appearance.curve && !state.split && !copied) { motion.append(...over.map((letters) => sheet(letters))); return true; }
 
     // From here on the text in the page is only a measure for the copies.
     first.style.filter = '';
@@ -119,7 +126,7 @@ export function createLayers({ element, motion, ink, drawRuns }) {
       if (bubble) back.firstChild.prepend(bubble);
       const layer = make('caption-piece');
       // The strips of a bent background touch, which would show through it.
-      if (bend && style.box) { layer.style.opacity = style.box.opacity; layer.classList.add('caption-solid'); }
+      if (bend && style.box && !style.box.image) { layer.style.opacity = style.box.opacity; layer.classList.add('caption-solid'); }
       layer.append(...bend ? strips(bend, () => [back.cloneNode(true)], ...everything) : [back]);
       motion.insertBefore(layer, null);
       pieces = [{ back: true, element: layer, box, opacity: Number(layer.style.opacity || 1) }];
@@ -147,6 +154,17 @@ export function createLayers({ element, motion, ink, drawRuns }) {
     motion.append(holder);
     move(state);
     return true;
+  }
+
+  // A copy of the letters under them, in one color.
+  function behind({ x = 0, y = 0, color, stroke = 0, line, alpha = 1, blur, drop }, letters) {
+    const { style } = letters;
+    letters.classList.add('caption-behind');
+    if (line) letters.classList.add('caption-line');
+    Object.assign(style, { left: `${x}em`, top: `${y}em`, opacity: alpha, filter: [blur && `blur(${blur}em)`, drop && 'drop-shadow(0 .03em .03em #00000059)'].filter(Boolean).join(' ') });
+    style.setProperty('--behind', { outline: 'var(--caption-outline)', color: 'var(--caption-color)' }[color] ?? color);
+    style.setProperty('--behind-stroke', `${stroke * 2}em`);
+    return letters;
   }
 
   function place(bend, wide, high, stage, roomHigh, roomWide) {

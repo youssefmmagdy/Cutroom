@@ -1,0 +1,69 @@
+// Small pictures of text styles, in groups with a search. Each one is drawn the first time it is seen, the way the preview draws it.
+import { captionStyles, normalizeCaptionAppearance } from './caption-styles.js';
+import { createTextBlock } from './text-layer.js';
+
+const drawings = new WeakMap();
+const watcher = new IntersectionObserver((seen) => {
+  for (const { isIntersecting, target } of seen) {
+    if (!isIntersecting) continue;
+    watcher.unobserve(target);
+    drawings.get(target)();
+  }
+}, { rootMargin: '100px' });
+
+export function styleCard(appearance, label, words = 'Text') {
+  const button = Object.assign(document.createElement('button'), { type: 'button', title: label });
+  const sample = Object.assign(document.createElement('span'), { className: 'caption-style-sample text-stage' });
+  sample.setAttribute('aria-hidden', 'true');
+  button.append(sample, Object.assign(document.createElement('small'), { textContent: label }));
+  const { size, box } = captionStyles[appearance.style] ?? captionStyles.classic;
+  drawings.set(sample, () => {
+    const block = createTextBlock();
+    sample.append(block.element);
+    // Every style is shown at the same size, whatever size it has in a video.
+    const scale = (box || appearance.bubble ? 34 : 42) / size * (words.length > 4 ? 4 / words.length : 1);
+    block.paint({ text: words, start: 0, end: 9 }, normalizeCaptionAppearance({ ...appearance, animation: 'none', exit: undefined, loop: undefined, layout: { scale, x: 50, y: 50, alignment: 5, width: 100 } }), 5);
+  });
+  watcher.observe(sample);
+  return button;
+}
+
+// The names of a table in groups, for a list to choose from.
+export function groupedOptions(table, { nameOf = ({ label }) => label, order = [] } = {}) {
+  const groups = new Map(order.map((label) => [label, Object.assign(document.createElement('optgroup'), { label })]));
+  for (const [id, entry] of Object.entries(table)) {
+    if (!groups.has(entry.group)) groups.set(entry.group, Object.assign(document.createElement('optgroup'), { label: entry.group }));
+    groups.get(entry.group).append(new Option(nameOf(entry), id));
+  }
+  return [...groups.values()].filter((group) => group.children.length);
+}
+
+// A search and the names of the groups above cards. `cards` are { element, group, words }.
+export function cardFilter(cards, { what, groups = [...new Set(cards.map(({ group }) => group))] }) {
+  const holder = document.createElement('div');
+  const search = Object.assign(document.createElement('input'), { type: 'search', className: 'sticker-search', placeholder: `Search ${what}` });
+  search.setAttribute('aria-label', search.placeholder);
+  const jumps = Object.assign(document.createElement('div'), { className: 'look-groups' });
+  const nothing = Object.assign(document.createElement('p'), { className: 'layer-hint', textContent: `No ${what} match this search.`, hidden: true });
+  let chosen = 'All';
+  function filter() {
+    const wanted = search.value.trim().toLowerCase();
+    let found = 0;
+    for (const { element, group, words } of cards) {
+      element.hidden = wanted ? !words.toLowerCase().includes(wanted) : chosen !== 'All' && group !== chosen;
+      found += !element.hidden;
+    }
+    for (const button of jumps.children) button.setAttribute('aria-pressed', String(!wanted && button.textContent === chosen));
+    nothing.hidden = found > 0;
+  }
+  jumps.append(...['All', ...groups].map((name) => {
+    const button = Object.assign(document.createElement('button'), { type: 'button', textContent: name });
+    button.addEventListener('click', () => { search.value = ''; chosen = name; filter(); button.scrollIntoView({ block: 'nearest', inline: 'center' }); });
+    return button;
+  }));
+  search.addEventListener('input', filter);
+  for (const event of ['change', 'input']) holder.addEventListener(event, (input) => input.stopPropagation());
+  holder.append(search, jumps, nothing);
+  filter();
+  return holder;
+}

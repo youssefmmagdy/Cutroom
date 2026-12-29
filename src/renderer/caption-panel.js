@@ -1,3 +1,5 @@
+import { styleGroups } from './text-effects.js';
+import { groupedOptions } from './style-cards.js';
 import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, captionPositions, captionStyles,
   captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
 import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
@@ -59,7 +61,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     input.max = max;
     return { key, input, min, max, output: input.nextElementSibling };
   });
-  for (const [id, style] of Object.entries(captionStyles)) stylePicker.add(new Option(style.label, id));
+  stylePicker.append(...groupedOptions(captionStyles, { order: Object.keys(styleGroups) }));
   fillFonts(fontPicker);
   const [exit, loop, angle, spacing, opacity] = ['exit', 'loop', 'angle', 'spacing', 'opacity'].map((name) => $(`caption-${name}`));
   for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));

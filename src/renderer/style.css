@@ -460,7 +460,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .text-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 9px 8px; margin: 2px 0 11px; padding: 1px; }
 .text-styles button { min-width: 0; padding: 0; background: none; text-align: center; color: var(--muted); }
 .text-styles small { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
-.text-styles .caption-style-sample { height: 54px; overflow: hidden; border-color: var(--line); border-radius: 7px; background: #6b7164; }
+.text-styles .caption-style-sample { position: relative; white-space: nowrap; height: 54px; overflow: hidden; border-color: var(--line); border-radius: 7px; background: #6b7164; }
 .text-styles button:hover .caption-style-sample, .text-styles [aria-pressed=true] .caption-style-sample { border-color: var(--lime); }
 .text-styles [aria-pressed=true] { color: var(--lime); }
 .text-styles [aria-pressed=true] .caption-style-sample { box-shadow: 0 0 0 1px var(--lime); }

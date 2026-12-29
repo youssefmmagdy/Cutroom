@@ -2,6 +2,7 @@ import { clipLoops } from './preset-library.js';
 import { cleanLoop, clipMotion, landing } from './project-model.js';
 import { countedText } from './counting.js';
 import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
+import { styleGroups, textEffects } from './text-effects.js';
 import { cleanTextLooks, partKinds, wrapLimits } from './text-looks.js';
 
 export const defaultCaptionStyle = 'classic';
@@ -74,8 +75,10 @@ export const captionStyles = {
   hollow: { label: 'Outline', font: reelFont, size: 0.08, color: '#ffffff', outline: '#ffffff', stroke: 0.022, shadow: 0, bold: true, weight: 900, lineHeight: 1.35, hollow: true },
   typed: { label: 'Typewriter', font: 'Courier New', size: 0.05, color: '#26221c', outline: '#ffffff', stroke: 0, shadow: 0, bold: true, lineHeight: 1.45, animation: 'type',
     box: { color: '#f5edd9', opacity: 1, padding: 0.5, radius: 0.08, whole: true } },
-  hand: { label: 'Handwriting', font: 'Segoe Print', size: 0.06, color: '#ffffff', outline: '#111111', stroke: 0, shadow: 0.04, blur: 0.18, bold: false, lineHeight: 1.5 }
+  hand: { label: 'Handwriting', font: 'Segoe Print', size: 0.06, color: '#ffffff', outline: '#111111', stroke: 0, shadow: 0.04, blur: 0.18, bold: false, lineHeight: 1.5 },
+  ...textEffects
 };
+for (const [group, ids] of Object.entries(styleGroups)) for (const id of ids) captionStyles[id].group = group;
 
 export const captionAnimations = Object.freeze({
   none: 'None', pop: 'Pop', fade: 'Fade', slide: 'Slide up', words: 'Word by word', type: 'Typewriter', down: 'Slide down', left: 'From the left', right: 'From the right',
@@ -154,7 +157,7 @@ export function normalizeCaptionAppearance(appearance) {
   const outline = hexColor(appearance?.outline);
   const box = preset.box && hexColor(appearance?.box);
   const opacity = bounded(appearance?.opacity, 0.05, 1);
-  const spacing = bounded(appearance?.spacing, ...spacingLimits);
+  const spacing = bounded(appearance?.spacing, ...spacingLimits) ?? preset.spacing;
   const loop = cleanLoop(appearance?.loop);
   const mark = appearance?.highlight === true && appearance.highlightKind !== 'color' && Object.hasOwn(wordMarks, appearance.highlightKind ?? '') && appearance.highlightKind;
   const markColor = hexColor(appearance?.highlightColor);
@@ -165,13 +168,13 @@ export function normalizeCaptionAppearance(appearance) {
     font: validFont(appearance?.font) ? appearance.font : preset.font ?? captionFonts[0],
     color: hexColor(appearance?.color) ?? preset.color,
     bold: typeof appearance?.bold === 'boolean' ? appearance.bold : preset.bold,
-    italic: appearance?.italic === true, accent, animation,
+    italic: typeof appearance?.italic === 'boolean' ? appearance.italic : Boolean(preset.italic), accent, animation,
     ...(appearance?.exit !== 'none' && Object.hasOwn(captionExits, appearance?.exit ?? '') && { exit: appearance.exit }),
     ...(stroke !== undefined && stroke !== preset.stroke && { stroke }),
     ...(outline && outline !== preset.outline && { outline }),
     ...(box && box !== preset.box.color && { box }),
     ...(accentScale !== undefined && accentScale !== 100 && { accentScale: Math.round(accentScale) }),
-    ...(opacity !== undefined && opacity !== 1 && { opacity }), ...(spacing && { spacing }), ...(loop && { loop }),
+    ...(opacity !== undefined && opacity !== 1 && { opacity }), ...((spacing || spacing === 0 && preset.spacing) && { spacing }), ...(loop && { loop }),
     ...(appearance?.underline === true && { underline: true }), ...(Object.hasOwn(letterCases, appearance?.letters ?? '') && { letters: appearance.letters }),
     ...(bubble && { bubble }), ...(appearance?.highlight === true && { highlight: true }), ...(mark && { highlightKind: mark }),
     ...(markColor && { highlightColor: markColor }), ...(keywords.length && { keywords }), ...cleanTextLooks(appearance) };

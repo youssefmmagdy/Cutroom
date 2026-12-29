@@ -1,3 +1,5 @@
+import { styleGroups } from './text-effects.js';
+import { cardFilter, groupedOptions, styleCard } from './style-cards.js';
 import { captionAnimations, captionExits, captionLoops, captionPlacement, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textBubbles, textSizeLimits } from './caption-styles.js';
 import { wrapLimits } from './text-looks.js';
 import { cleanCount, numbersIn, usualCount } from './counting.js';
@@ -7,7 +9,7 @@ import { fillRange } from './setting-rows.js';
 import { cleanShape, hasWords } from './shape-items.js';
 import { createShapePanel, createShapePoints } from './shape-panel.js';
 import { createLookSections, createPartRows } from './text-look-panel.js';
-import { chooseFont, createTextBlock, drawBubble, fillFonts, paintStyle } from './text-layer.js';
+import { chooseFont, createTextBlock, drawBubble, fillFonts } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 const presetsKey = 'text-presets';
@@ -29,31 +31,15 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   const exit = $('title-exit');
   const moves = $('title-moves');
   const box = $('title-box');
-  // A small picture of a look, with its name.
-  function lookCard(appearance, label) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    const sample = document.createElement('span');
-    sample.className = 'caption-style-sample caption-look';
-    sample.setAttribute('aria-hidden', 'true');
-    const ink = document.createElement('span');
-    ink.className = 'caption-ink';
-    ink.textContent = 'Text';
-    sample.append(ink);
-    paintStyle(sample, normalizeCaptionAppearance(appearance));
-    if (appearance.bubble) { sample.classList.add('has-bubble'); ink.style.padding = '.3em .7em'; ink.prepend(drawBubble(appearance.bubble)); }
-    const name = document.createElement('small');
-    name.textContent = label;
-    button.append(sample, name);
-    return button;
-  }
   // The styles with a background are with the bubbles, the others are effects of the letters.
-  for (const [id, { label, box }] of Object.entries(captionStyles)) {
-    const button = lookCard({ style: id }, label);
-    button.dataset.style = id;
-    (box ? $('title-boxes') : styles).append(button);
-  }
-  const styleCards = [...styles.children, ...$('title-boxes').children];
+  const pictures = Object.entries(captionStyles).map(([id, { label, group, box }]) => {
+    const element = styleCard({ style: id }, label);
+    element.dataset.style = id;
+    (box ? $('title-boxes') : styles).append(element);
+    return { element, group, box, words: `${label} ${group}` };
+  });
+  const styleCards = pictures.map(({ element }) => element);
+  styles.before(cardFilter(pictures.filter(({ box: boxed }) => !boxed), { what: 'styles', groups: Object.keys(styleGroups) }));
   const bubbleCards = ['', ...Object.keys(textBubbles)].map((shape) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -78,7 +64,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     $('title-presets').replaceChildren(...list.map(({ name, appearance }, index) => {
       const holder = document.createElement('div');
       holder.className = 'own-preset';
-      const button = lookCard(appearance, name);
+      const button = styleCard(appearance, name);
       button.addEventListener('click', () => {
         const entry = editable();
         if (!entry) return;
