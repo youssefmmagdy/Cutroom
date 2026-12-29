@@ -7,6 +7,7 @@ const path = require('node:path');
 const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 const media = require('./media.cjs');
+const { seaPicture } = require('./sea-pictures.cjs');
 const { createBrand, logoTypes } = require('./brand.cjs');
 const { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createExports } = require('./exports.cjs');
@@ -150,6 +151,11 @@ async function serve(request) {
   try {
     if (hostname === 'editor' && appFiles.has(pathname.slice(1))) {
       return net.fetch(pathToFileURL(path.join(renderer, pathname.slice(1))).href);
+    }
+    // The photos and loops on the cards of the library.
+    if (hostname === 'editor' && pathname.startsWith('/sea/')) {
+      const picture = await seaPicture(pathname.slice(5), sampleDir, cache);
+      if (picture) return await streamFile(picture, request, 'image/jpeg');
     }
     if (hostname === 'sounds' && pathname.startsWith('/mine/')) {
       const { file } = await ownSounds().read(pathname.slice(6));
