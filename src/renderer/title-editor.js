@@ -1,8 +1,10 @@
-import { captionAnimations, captionExits, captionLoops, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textBubbles, textSizeLimits } from './caption-styles.js';
+import { captionAnimations, captionExits, captionLoops, captionPlacement, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textBubbles, textSizeLimits } from './caption-styles.js';
+import { wrapLimits } from './text-looks.js';
 import { cleanCount, numbersIn, usualCount } from './counting.js';
 import { keepButtons, turned } from './guides.js';
 import { createMotionCards, titlePose } from './motion-cards.js';
 import { fillRange } from './setting-rows.js';
+import { createLookSections, createPartRows } from './text-look-panel.js';
 import { chooseFont, createTextBlock, drawBubble, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -110,8 +112,29 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   const movable = { 'title-x': 'x', 'title-y': 'y', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity' };
   loop.add(new Option('None', ''));
   for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
-  const cards = createMotionCards($('title-motion-cards'), [{ id: 'in', name: 'In', select: animation }, { id: 'out', name: 'Out', select: exit },
-    { id: 'loop', name: 'Loop', select: loop, time: loopTime.closest('label') }], titlePose, rehearse);
+  // What the settings beyond the style show and change.
+  const looks = {
+    name: 'title',
+    now: () => { const entry = editable(); return entry && normalizeCaptionAppearance(entry.clip.appearance); },
+    draft(look) {
+      const entry = editable();
+      if (!entry) return;
+      sliding = { title: entry.clip.id, look: look.layout ? { layout: { width: look.layout.width } } : look };
+      pause();
+      showTime(shownAt);
+    },
+    save(look) {
+      const entry = editable();
+      if (!entry) return;
+      sliding = undefined;
+      update(entry.clip, { appearance: normalizeCaptionAppearance({ ...entry.clip.appearance, ...look }) });
+    }
+  };
+  const paintLooks = createLookSections($('title-looks'), looks);
+  const parts = Object.fromEntries(['in', 'out', 'loop'].map((kind) => [kind, createPartRows(kind, looks)]));
+  $('title-parts').append(...Object.values(parts).map(({ element }) => element));
+  const cards = createMotionCards($('title-motion-cards'), [{ id: 'in', name: 'In', select: animation, more: parts.in.element }, { id: 'out', name: 'Out', select: exit, more: parts.out.element },
+    { id: 'loop', name: 'Loop', select: loop, time: loopTime.closest('label'), more: parts.loop.element }], titlePose, rehearse);
   const controls = $('title-controls');
   const frame = $('title-frame');
   const blocks = new Map();
@@ -210,7 +233,10 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const sticker = isSticker(clip.text);
     for (const panel of panels) panel.classList.toggle('is-sticker', sticker);
     $('title-size-name').textContent = sticker ? 'Size' : 'Font size';
+    paintLooks(appearance);
+    for (const part of Object.values(parts)) part.render(appearance, !sticker);
     cards.render(sticker);
+    frame.classList.toggle('no-width', sticker);
   }
 
   function showTime(position) {
@@ -354,8 +380,8 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const chosen = event.target.closest('[data-style]')?.dataset.style;
     const entry = selection();
     if (!chosen || !entry || entry.track.locked) return;
-    const { layout, bubble, underline, letters } = normalizeCaptionAppearance(entry.clip.appearance);
-    update(entry.clip, { appearance: normalizeCaptionAppearance({ style: chosen, layout, underline, letters, ...(!captionStyles[chosen].box && { bubble }) }) });
+    const { layout, bubble, underline, letters, align, line, curve } = normalizeCaptionAppearance(entry.clip.appearance);
+    update(entry.clip, { appearance: normalizeCaptionAppearance({ style: chosen, layout, underline, letters, align, line, curve, ...(!captionStyles[chosen].box && { bubble }) }) });
   });
   moves.addEventListener('change', change);
   text.addEventListener('keydown', (event) => {
@@ -378,7 +404,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     if (!width || !height) return;
     const { clip } = entry;
     const middle = kind !== 'move' && { x: left + framed.middle.x * width, y: top + framed.middle.y * height };
-    drag = { kind, box, middle, id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), animated: Boolean(clip.keys?.angle),
+    drag = { kind, box, middle, wide: frame.offsetWidth, id: event.pointerId, title: clip.id, free: Boolean(clip.keys?.x || clip.keys?.y), animated: Boolean(clip.keys?.angle),
       layout: now(entry).layout, x: event.clientX, y: event.clientY, width, height };
   }
   controls.addEventListener('pointerdown', (event) => {
@@ -393,7 +419,16 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     if (drag?.id !== event.pointerId || drag.kind === 'move') return;
     const { kind, layout, middle, animated } = drag;
     const [before, after] = [drag, { x: event.clientX, y: event.clientY }].map(({ x, y }) => ({ x: x - middle.x, y: y - middle.y }));
-    if (kind === 'scale') {
+    if (kind === 'width') {
+      // The lines get as wide as the pointer is away from where the text is held.
+      const lean = (layout.angle ?? 0) * Math.PI / 180;
+      const { horizontal } = captionPlacement(layout);
+      const middleAt = drag.wide / 2;
+      const along = Math.abs(after.x * Math.cos(lean) + after.y * Math.sin(lean));
+      const wide = horizontal === 'center' ? along * 2 : along + middleAt;
+      drag.width100 = Math.round(Math.max(wrapLimits[0], Math.min(wrapLimits[1], wide / drag.width * 100)));
+      drag.next = { width: drag.width100 };
+    } else if (kind === 'scale') {
       const grown = layout.scale * Math.hypot(after.x, after.y) / Math.max(1, Math.hypot(before.x, before.y));
       drag.next = { scale: Math.round(Math.max(textSizeLimits[0], Math.min(textSizeLimits[1], grown))) };
     } else drag.next = { angle: Math.max(-720, Math.min(720, turned(layout.angle ?? 0, before, after, { free: event.ctrlKey, animated }))) };
@@ -417,7 +452,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     drag = undefined;
     guides.letGo();
     showTime(shownAt);
-    if (event.type === 'pointerup' && next) edit(next);
+    if (event.type === 'pointerup' && next) { if (next.width) looks.save({ layout: { ...editable()?.clip.appearance.layout, width: next.width } }); else edit(next); }
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) for (const layer of [overlay, controls]) layer.addEventListener(type, endDrag);
   controls.addEventListener('dblclick', (event) => event.stopPropagation());

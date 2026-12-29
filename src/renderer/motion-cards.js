@@ -114,6 +114,7 @@ export function createMotionCards(holder, parts, pose, chosen) {
       button.setAttribute('aria-pressed', String(part === open));
       button.classList.toggle('is-set', Boolean(part.select.value) && part.select.value !== 'none');
       if (part.time) part.time.hidden = part !== open || !button.classList.contains('is-set');
+      if (part.more) part.more.hidden = part !== open || !button.classList.contains('is-set');
     });
     const items = [...open.select.options].filter(({ value }) => !skipped || !typed.includes(value)).map(({ value, text }) => [value === 'none' ? '' : value, text]);
     choices.render({ items, group: `${open.id}${sticker ? '-sticker' : ''}`, value: open.select.value === 'none' ? '' : open.select.value });

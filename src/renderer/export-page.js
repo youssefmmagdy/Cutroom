@@ -154,8 +154,7 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
     const key = `${index}:${textKey(state)}`;
     if (!drawings.has(key)) {
       const { item, appearance } = text;
-      // Parts that move alone rarely stand exactly on the pixels, so they are drawn finer than a small video needs.
-      const detail = Math.max(detailOf(item, appearance), state.split ? Math.max(1, Math.min(2, 2160 / Math.min(width, height))) : 1);
+      const detail = detailOf(item, appearance);
       const work = fetch(`render/${job}/text`, { method: 'POST', body: JSON.stringify({ width: Math.round(width * detail), height: Math.round(height * detail), item, appearance: textAt({ ...item, appearance }, 0).appearance, state }) }).then(check)
         .then(async (response) => {
           const box = JSON.parse(response.headers.get('x-text-box') || 'null');

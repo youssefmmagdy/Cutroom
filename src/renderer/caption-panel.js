@@ -5,6 +5,7 @@ import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
 import { shiftedWords } from './project-model.js';
 import { rewordCaption } from './transcript.js';
 import { findKeyWords } from './words.js';
+import { createLookSections, createPartRows } from './text-look-panel.js';
 import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -86,6 +87,21 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   const visibleCues = new Map();
   let presets = [];
   let writingPreset = false;
+
+  // Shadow, glow, gradient, lines and the rest, folded in below the usual settings.
+  const looks = { name: 'caption', now: () => draft ?? editingCue?.appearance ?? defaults, draft: (look) => previewAppearance(look), save: (look) => saveAppearance(look) };
+  const paintLooks = createLookSections($('caption-look-sections'), looks);
+  const partsFold = Object.assign(document.createElement('details'), { className: 'fold' });
+  partsFold.dataset.fold = 'caption-parts';
+  partsFold.innerHTML = '<summary><span class="fold-name">Movement by letter, word or line</span></summary><p class="layer-hint">Choose an animation under In, Out or Repeat first.</p>';
+  const parts = Object.entries({ in: 'In', out: 'Out', loop: 'Repeat' }).map(([kind, name]) => {
+    const rows = createPartRows(kind, looks);
+    const box = document.createElement('div');
+    box.append(Object.assign(document.createElement('h4'), { textContent: name }), rows.element);
+    partsFold.append(box);
+    return { box, render(look) { const value = { in: look.animation, out: look.exit, loop: look.loop }[kind]; box.hidden = !value || value === 'none'; rows.render(look); return !box.hidden; } };
+  });
+  $('caption-look-sections').append(partsFold);
 
   // A card that shows its look on a few words, and plays them while the pointer is on it.
   function lookCard(id, { name, detail, sample }) {
@@ -278,6 +294,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const position = captionPositions.find(({ alignment }) => alignment === layout.alignment);
     positionPicker.value = layout.x === position.x && layout.y === position.y ? String(position.alignment) : '';
     paintStyle(styleSample, appearance);
+    paintLooks(appearance);
+    partsFold.querySelector('.layer-hint').hidden = parts.map((part) => part.render(appearance)).some(Boolean);
     for (const { key, input, min, max, output } of layoutControls) {
       input.value = layout[key];
       input.style.setProperty('--fill', `${(layout[key] - min) * 100 / (max - min)}%`);

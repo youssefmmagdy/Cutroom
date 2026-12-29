@@ -1371,3 +1371,21 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .caption-keywords textarea { width: 100%; min-height: 44px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); color: var(--text); font: inherit; line-height: 1.4; resize: vertical; }
 .caption-keywords textarea:focus-visible { border-color: var(--lime); outline: none; }
 .caption-keywords button { justify-self: start; }
+
+/* Text looks beyond the style, and the sides of a text that set where its lines break. */
+.look-choices { flex: 0 1 auto; }
+.toggles.look-choices .toggle { width: auto; min-width: 0; padding: 0 8px; font-size: 11px; }
+.look-colors { display: flex; gap: 5px; }
+.look-colors input[type=color] { width: 34px; height: 28px; padding: 2px; border: 0; border-radius: 5px; background: var(--stage); cursor: pointer; }
+.look-colors input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.look-colors input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
+.fold.is-off > summary .fold-name::after { display: none; }
+.part-rows[hidden], .part-rows .setting-row[hidden] { display: none; }
+.title-parts { padding: 0 2px; }
+.caption-looks-more .fold { border-top: 1px solid var(--line); }
+.caption-looks-more .fold > summary { min-height: 36px; font-size: 12px; }
+.caption-looks-more h4 { margin: 8px 0 0; font-size: 11px; color: var(--muted); }
+.picture-side { position: absolute; top: calc(50% - 9px); width: 7px; height: 18px; border: 1px solid #26351b; border-radius: 4px; background: var(--lime); cursor: ew-resize; pointer-events: auto; touch-action: none; scale: calc(1 / var(--preview-zoom, 1)); }
+.picture-side.at-left { left: -4px; }
+.picture-side.at-right { right: -4px; }
+.no-width .picture-side { display: none; }
