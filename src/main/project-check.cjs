@@ -174,7 +174,7 @@ function validatedProject(project, registry) {
   const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
   const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920, 'canvas width') / 2) * 2,
     height: Math.round(bounded(config.height, 16, 4096, 1080, 'canvas height') / 2) * 2,
-    background: validBackground(config.background) ? config.background.toLowerCase() : defaultCanvas.background };
+    background: validBackground(config.background) ? config.background.startsWith('#') ? config.background.toLowerCase() : config.background : defaultCanvas.background };
   const cueIds = new Set();
   function validateCue(cue) {
     if (!cue || !clipId(cue.id) || cueIds.has(cue.id) || !Number.isFinite(cue.start) || cue.start < 0 ||

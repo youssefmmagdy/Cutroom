@@ -1,4 +1,6 @@
 // Draws one moment of the timeline. The editor preview and the export both use this, so they always agree.
+import { blurredBackgrounds, isNamedBackground } from './background-library.js';
+import { paintBackground } from './background-painter.js';
 import { colorFilterCss, svgFilter } from './canvas-filters.js';
 import { jumpStrips, speckle, splitChannels } from './picture-effects.js';
 import { effectPainters, movingEffects } from './effect-painters.js';
@@ -178,21 +180,24 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     context.globalAlpha = 1;
     if (clear) context.clearRect(0, 0, canvas.width, canvas.height);
     else {
-      context.fillStyle = background === 'blur' ? '#000' : background;
+      const blurred = blurredBackgrounds[background];
+      const drawn = !blurred && isNamedBackground(background);
+      context.fillStyle = blurred || drawn ? '#000' : background;
       context.fillRect(0, 0, canvas.width, canvas.height);
-      if (background === 'blur') softBackground();
+      if (blurred) softBackground(blurred);
+      if (drawn) paintBackground(context, background, canvas.width, canvas.height, position);
     }
     context.scale(canvas.width / width, canvas.height / height);
 
     // The lowest picture, enlarged to fill the frame, blurred and darkened.
-    function softBackground() {
+    function softBackground({ sigma: soft, light }) {
       const entry = backdrop.findLast(({ track }) => !isLayerKind(track.kind));
       const picture = entry && normalPicture(entry);
       if (!picture) return;
-      const sigma = canvas.height * 0.022;
+      const sigma = canvas.height * soft;
       const factor = Math.max((canvas.width + sigma * 5) / picture.width, (canvas.height + sigma * 5) / picture.height);
       const [w, h] = [picture.width * factor, picture.height * factor];
-      context.filter = `blur(${sigma}px) brightness(0.72)`;
+      context.filter = `blur(${sigma}px) brightness(${light})`;
       context.drawImage(picture.image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
       context.filter = 'none';
     }

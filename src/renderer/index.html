@@ -349,8 +349,9 @@
                 <label>Width <input id="canvas-width" type="number" min="16" max="4096" step="2"></label>
                 <label>Height <input id="canvas-height" type="number" min="16" max="4096" step="2"></label>
               </div>
-              <label>Background <select id="canvas-fill"><option value="color">Color</option><option value="blur">Blurred picture</option></select>
+              <label>Background <select id="canvas-fill"></select>
                 <span id="canvas-color-row"><input id="canvas-color" type="color" aria-label="Background color"></span></label>
+              <div class="background-cards" id="canvas-cards" role="group" aria-label="Backgrounds" hidden></div>
             </div>
           </div>
           <div class="mixer-picker">

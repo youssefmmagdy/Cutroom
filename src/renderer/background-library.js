@@ -1,0 +1,85 @@
+// What can lie behind pictures that do not fill the frame. The project stores the short name; background-painter.js draws it.
+const group = (name, items) => Object.entries(items).map(([id, [label, detail]]) => [id, Object.freeze({ name: label, group: name, detail })]);
+
+export const backgrounds = Object.freeze(Object.fromEntries([
+  ...group('Blur', {
+    blurLight: ['Light blur', 'The picture itself, still easy to recognize'],
+    blur: ['Blurred picture', 'The picture itself, soft and darker'],
+    blurStrong: ['Strong blur', 'Only the colors of the picture']
+  }),
+  ...group('Gradients', {
+    sunriseSky: ['Sunrise', 'Yellow to rose'],
+    peachSky: ['Peach', 'Pale orange to pink'],
+    clearSky: ['Clear sky', 'Blue to white'],
+    mintLeaf: ['Mint leaf', 'Pale green to turquoise'],
+    lemonLime: ['Lemon and lime', 'Yellow to green'],
+    candyFloss: ['Candy floss', 'Pink and light blue glow'],
+    lilacHaze: ['Lilac haze', 'Pale violet to white'],
+    shallowSea: ['Shallow sea', 'Turquoise to blue'],
+    creamPaper: ['Cream', 'Warm white, very quiet'],
+    silverGrey: ['Silver', 'Light greys'],
+    whiteStudio: ['White studio', 'White with a soft edge'],
+    greyStudio: ['Grey studio', 'A lit grey wall'],
+    blackStudio: ['Black studio', 'A little light on black'],
+    blueStudio: ['Blue studio', 'A lit blue wall'],
+    rosePetal: ['Rose', 'Pink to deep rose'],
+    sunsetSky: ['Sunset', 'Orange, red and violet'],
+    fireGlow: ['Fire', 'Yellow, orange and dark red'],
+    goldShine: ['Gold', 'Shining gold bands'],
+    deepForest: ['Deep forest', 'Dark greens'],
+    wineRed: ['Wine', 'Dark red to black'],
+    midnight: ['Midnight', 'Dark blue to violet'],
+    electric: ['Electric', 'Blue to strong pink'],
+    rainbowMix: ['Rainbow', 'All colors side by side'],
+    tropicMix: ['Tropical mix', 'Yellow, pink and blue-green glow'],
+    berryMix: ['Berry mix', 'Violet, red and blue glow'],
+    northMix: ['Northern sky', 'Green and violet glow on dark blue']
+  }),
+  ...group('Patterns', {
+    polkaDots: ['Polka dots', 'White dots on red'],
+    fineDots: ['Fine dots', 'Small grey dots on white'],
+    sizedDots: ['Growing dots', 'Small above, large below'],
+    slantStripes: ['Slanted stripes', 'Yellow and black'],
+    candyStripes: ['Candy stripes', 'Pink and white, upright'],
+    beachStripes: ['Beach stripes', 'Blue lines on cream'],
+    checkerboard: ['Checkerboard', 'Black and white squares'],
+    tablecloth: ['Tablecloth', 'Red and white checks'],
+    graphPaper: ['Graph paper', 'Blue squares on white'],
+    blueprintGrid: ['Blueprint', 'White lines on blue'],
+    linedPaper: ['Lined paper', 'A page to write on'],
+    zigzag: ['Zigzag', 'Orange, white and violet'],
+    seaWaves: ['Waves', 'Rows of blue waves'],
+    fishScales: ['Scales', 'Blue-green arches'],
+    triangleMix: ['Triangles', 'Many blue and green triangles'],
+    honeycombGold: ['Honeycomb', 'Golden cells'],
+    brickWall: ['Brick wall', 'Red bricks'],
+    plusSigns: ['Plus signs', 'White on mint'],
+    starryPaper: ['Paper stars', 'Gold stars on dark blue'],
+    heartPaper: ['Paper hearts', 'Red hearts on pink'],
+    flowerPaper: ['Paper flowers', 'White flowers on blue'],
+    leafPaper: ['Leaves', 'Green leaves on cream'],
+    ringPattern: ['Rings', 'Circles inside circles'],
+    sunRays: ['Sun rays', 'Orange rays from the middle'],
+    starTiles: ['Star tiles', 'Eight-pointed stars, as in old palaces'],
+    diamondKnit: ['Diamonds', 'As on a knitted vest'],
+    terrazzo: ['Stone chips', 'Colored pieces in a pale floor'],
+    partyShapes: ['Loose shapes', 'Rings, bars and triangles in bright colors']
+  }),
+  ...group('Moving', {
+    driftingColors: ['Drifting colors', 'Soft pink, yellow and blue lights'],
+    darkLights: ['Lights in the dark', 'Blue and violet lights on black'],
+    slidingStripes: ['Sliding stripes', 'Slanted stripes that travel'],
+    slidingDots: ['Sliding dots', 'Dots that travel'],
+    turningRays: ['Turning rays', 'Rays that turn around the middle'],
+    rollingWaves: ['Rolling waves', 'Blue waves, one behind the other'],
+    risingBubbles: ['Rising bubbles', 'Bubbles in clear water'],
+    starFlight: ['Star flight', 'Stars that come closer'],
+    growingRings: ['Growing rings', 'Rings from the middle'],
+    risingHearts: ['Rising hearts', 'Hearts that float up'],
+    lightLines: ['Light lines', 'Glowing lines that swing'],
+    passingClouds: ['Passing clouds', 'White clouds in a blue sky'],
+    blinkingTiles: ['Blinking tiles', 'Squares that change their color']
+  })
+]));
+export const blurredBackgrounds = Object.freeze({ blurLight: { sigma: 0.009, light: 0.84 }, blur: { sigma: 0.022, light: 0.72 }, blurStrong: { sigma: 0.06, light: 0.72 } });
+export const isNamedBackground = (value) => typeof value === 'string' && Object.hasOwn(backgrounds, value);

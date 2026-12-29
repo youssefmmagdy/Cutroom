@@ -6,6 +6,7 @@ const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
 const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
+const { findLooks } = require('../renderer/look-search.js');
 const { fitNote, musicWish, noFit } = require('../renderer/music-fit.js');
 const { roomPlaces } = require('../renderer/room-tone.js');
 const { checkProject, speaks } = require('../renderer/check-up.js');
@@ -290,6 +291,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       await ask('media', { assets: [file] });
       return { asset: file.id, duration: round(file.duration), voices: names, next: 'Place it with add_sound: sound is this asset id.' };
     },
+    find_looks: findLooks,
     async find_beats({ id }) {
       const { project: current } = await project();
       const entry = evaluate(current).entries.find(({ clip }) => clip.id === id);

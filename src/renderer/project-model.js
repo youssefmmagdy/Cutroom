@@ -1,4 +1,5 @@
 import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds } from './preset-library.js';
+import { isNamedBackground } from './background-library.js';
 import { blendGain, blendsOf, longer } from './sound-blend.js';
 import { carryKeys, clipAt, cropKeys, highestValue, valueNow } from './keyframes.js';
 
@@ -86,9 +87,10 @@ export const volumeLimit = 3;
 // `tall` is the height as a part of what the scale gives it, so 1 keeps the picture as it is.
 export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, tall: 1, angle: 0, opacity: 1, fit: 'fit',
   left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false });
-// `background` fills whatever the pictures leave empty: a color, or 'blur' for a soft copy of the picture itself.
+// `background` fills whatever the pictures leave empty: a color or a name from background-library.js, such as 'blur' for a soft
+// copy of the picture itself.
 export const defaultCanvas = Object.freeze({ mode: 'source', width: 1920, height: 1080, background: '#000000' });
-export const validBackground = (value) => value === 'blur' || typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
+export const validBackground = (value) => isNamedBackground(value) || typeof value === 'string' && /^#[a-f\d]{6}$/i.test(value);
 export const makeTrack = (id, kind, name) => ({ id, kind, name, locked: false, hidden: false, muted: false, clips: [] });
 export const animatedProperties = Object.freeze({ x: [-2, 2], y: [-2, 2], scale: [0.05, 4], tall: [0.05, 20], angle: [-360, 360], opacity: [0, 1],
   left: [0, 0.95], right: [0, 0.95], top: [0, 0.95], bottom: [0, 0.95] });

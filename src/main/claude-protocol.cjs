@@ -2,6 +2,7 @@
 // https://modelcontextprotocol.io/specification/2025-11-25
 const { catalog, editNames } = require('../renderer/claude-edits.js');
 const { captionLooks } = require('../renderer/caption-looks.js');
+const { lookKinds } = require('../renderer/look-search.js');
 const { skills } = require('../renderer/skills.js');
 const { guide, editHelp } = require('./claude-guide.cjs');
 
@@ -18,6 +19,10 @@ const tools = [
   { name: 'editing_guide', title: 'Read the editing guide', annotations: reads,
     description: 'How to edit well in Cutroom: working order, caption, zoom, sound and color rules for short videos, and every style, effect, sound and edit you can use. Read it once before your first edit.',
     inputSchema: object({}) },
+  { name: 'find_looks', title: 'Find effects, filters and other looks', annotations: reads,
+    description: 'Searches everything that can be put on a video: transitions, effects, filters, backgrounds, animations, text styles, templates and moves. Answers with ids for edit_project and what each one does. With only a kind it lists the groups of that kind.',
+    inputSchema: object({ kind: { type: 'string', enum: [...lookKinds], description: 'Search only here.' }, words: text('English words for what you want: a mood, a thing, a color, such as "warm sunny film" or "rain".'),
+      group: text('Only this group, by its name.'), limit: amount('How many at most, 24 when left out, up to 60.') }) },
   { name: 'get_project', title: 'Read the open project', annotations: reads,
     description: 'The project that is open in Cutroom right now, with everything the user changed by hand: tracks, clips, captions, text, effects, sounds and media, their ids and times. Items marked by: "claude" were added by you. Also lists what the user changed since your last read, and the revision that edit_project needs.',
     inputSchema: object({ from: amount('Only items that end after this second.'), to: amount('Only items that start before this second.') }) },
