@@ -4,3 +4,4 @@ vendor/ffmpeg/
 vendor/whisper/
 vendor/vision/
 *.cutroom
+.claude/worktrees/

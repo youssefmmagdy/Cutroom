@@ -11,7 +11,7 @@
     "setup:captions": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-captions.ps1",
     "setup:vision": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/setup-vision.ps1",
     "start": "node scripts/start.cjs",
-    "test": "node --test",
+    "test": "node --test \"test/*.test.cjs\"",
     "package": "npm run setup:media && npm run setup:captions && npm run setup:vision && node -p \"require('electron')\" && electron-builder --win nsis --x64 --publish never"
   },
   "devDependencies": {

@@ -1,0 +1,78 @@
+// Runs the real app for a check without showing or playing anything: off-screen, muted, with its own data folder and its own pipe,
+// so nothing reaches the Cutroom of the person at this computer.
+// node scripts/look.cjs <check.cjs> [seconds=60] [size=1680x1000] [shots=<folder>] [data=<folder>] [any=value ...]
+// Without data= the folder is a new one that goes away afterwards. Pictures from shot() go to <temp>/cutroom-shots/<check>.
+// The check exports async ({ js, until, shot, wait, key, mouse, pick, open, window, app, data, shots, options }) => { ... }
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const words = process.argv.slice(process.argv.findIndex((word) => path.resolve(word) === __filename) + 1).filter((word) => !word.startsWith('--'));
+const options = Object.fromEntries(words.slice(1).map((word) => [word.split('=')[0], word.slice(word.indexOf('=') + 1)]));
+const seconds = Number(options.seconds) || 60;
+
+if (!process.versions.electron) {
+  if (!words[0]) throw new Error('Name a check: node scripts/look.cjs <check.cjs>');
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  const made = options.data ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-look-'));
+  spawn(require('electron'), [__filename, ...words, ...(made ? [`data=${made}`] : [])], { env, stdio: 'inherit', windowsHide: true }).on('exit', async (code) => {
+    process.exitCode = code ?? 1;
+    // Windows holds the files of an ended program for a moment.
+    for (let turn = 0; made && turn < 20; turn++) try { fs.rmSync(made, { recursive: true, force: true }); return; } catch { await new Promise((resolve) => setTimeout(resolve, 500)); }
+  });
+} else {
+  const { app, BrowserWindow, dialog, Notification } = require('electron');
+  const root = path.resolve(__dirname, '..');
+  const data = path.resolve(options.data);
+  if (path.dirname(data).toLowerCase() === app.getPath('appData').toLowerCase()) throw new Error('This folder belongs to the real app.');
+  const shots = path.resolve(options.shots ?? path.join(os.tmpdir(), 'cutroom-shots', path.basename(words[0], path.extname(words[0]))));
+  for (const folder of [data, shots]) fs.mkdirSync(folder, { recursive: true });
+  app.setPath('userData', data);
+  process.env.CUTROOM_PIPE = `\\\\.\\pipe\\cutroom-look-${process.pid}`;
+  app.commandLine.appendSwitch('mute-audio');
+  app.commandLine.appendSwitch('disable-renderer-backgrounding');
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  const [width, height] = (options.size ?? '1680x1000').split('x').map(Number);
+  BrowserWindow.prototype.show = function () { this.setSkipTaskbar(true); this.setPosition(-9000, 100); this.setSize(width, height); this.showInactive(); };
+  BrowserWindow.prototype.maximize = BrowserWindow.prototype.focus = Notification.prototype.show = () => {};
+  let picked = [];
+  dialog.showOpenDialog = async () => ({ canceled: !picked.length, filePaths: picked });
+  dialog.showSaveDialog = async (...all) => ({ canceled: false, filePath: path.join(data, path.basename(all.at(-1).defaultPath ?? 'file')) });
+  dialog.showErrorBox = (title, text) => console.log('ERROR BOX', title, text);
+  app.on('browser-window-created', (_event, made) => made.webContents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
+    if (['error', 'warning'].includes(level)) console.log(`PAGE ${level}: ${message} (${path.basename(sourceId)}:${lineNumber})`);
+  }));
+  const wait = (time) => new Promise((resolve) => setTimeout(resolve, time));
+  setTimeout(() => { console.log(`STOPPED after ${seconds} seconds`); app.exit(2); }, seconds * 1000);
+  require(path.join(root, 'src/main/index.cjs'));
+  app.whenReady().then(async () => {
+    let window;
+    while (!window) { await wait(100); window = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().endsWith('index.html')); }
+    await wait(1200);
+    const js = (code) => window.webContents.executeJavaScript(`(async () => { ${code} })()`, true);
+    const until = async (code, time = 20000) => {
+      for (const end = Date.now() + time; Date.now() < end; await wait(120)) { const value = await js(`return ${code}`); if (value) return value; }
+      throw new Error(`This never came true: ${code}`);
+    };
+    const shot = async (name, box) => { await wait(200); const file = path.join(shots, `${name}.png`); fs.writeFileSync(file, (await window.webContents.capturePage(box)).toPNG()); console.log('picture', file); };
+    const key = (keyCode, modifiers = []) => { for (const type of keyCode.length === 1 ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) window.webContents.sendInputEvent({ type, keyCode, modifiers }); };
+    const mouse = (type, x, y, more = {}) => window.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, ...more });
+    const pick = (...files) => { picked = files; };
+    // Opens a project file. Without one it opens the sample.
+    const open = async (file) => {
+      const name = file && JSON.parse(fs.readFileSync(file, 'utf8')).project.name;
+      if (file) pick(file);
+      if (await js(`return document.body.classList.contains('at-home')`)) await js(file ? `document.querySelector('[data-home="open"]').click()` : `document.querySelector('[data-home="sample"]').click()`);
+      else { await js('document.activeElement?.blur()'); key('o', ['control']); }
+      await until(`!document.body.classList.contains('at-home') && document.querySelector('.timeline-clip') && ${name ? `document.getElementById('project-name').textContent === ${JSON.stringify(name)}` : 'true'}`);
+      await wait(1500);
+    };
+    try {
+      await require(path.resolve(words[0]))({ app, window, js, until, shot, wait, key, mouse, pick, open, data, shots, options, root });
+      app.exit(0);
+    } catch (error) { console.log('FAILED', error.stack); await shot('failed').catch(() => {}); app.exit(1); }
+  });
+}
