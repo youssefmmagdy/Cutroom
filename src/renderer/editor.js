@@ -49,7 +49,7 @@ import { createCutMenu } from './cut-menu.js';
 import { ToolProblem } from './cut-tools.js';
 import { createClipMenu, libraryMenuFor, lookParts } from './clip-menu.js';
 import { onlyChosen, pickOut, rangeWith, spanOf, switchOff } from './clip-extras.js';
-import { compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside, withoutFiles } from './compounds.js';
+import { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside, withoutFiles } from './compounds.js';
 import { createOwnPresets } from './own-presets.js';
 import { createTrimDialog } from './trim-dialog.js';
 import { logs } from './camera-logs.js';
@@ -247,7 +247,8 @@ const talkPanel = createTalkPanel({ bridge, seek, flash, message, cut: cutOut, m
   peaksOf: (id) => artwork.get(id)?.peaks, shade: (pieces) => timeline.shade(pieces) });
 
 const cutMenu = createCutMenu({ bridge, flash, message, status, longWork, artOf: (id) => artwork.get(id), importMore: () => performImport(() => bridge.import()),
-  now: () => ({ project, assets, allEntries, selectedClips, rate: rate() }), apply: (next, id = selected) => commit(next, id) });
+  now: () => ({ project, assets, allEntries, selectedClips, rate: rate() }),
+  apply: (next, id = selected, together) => commit(next, id, time, together && withGroups(next, new Set(together))) });
 
 // The colors, the font and the logo that every project can use.
 const brandPanel = createBrandPanel({ bridge, flash, message, now: () => ({ project, assets, total }), apply: (next, id = selected) => commit(next, id),
@@ -428,9 +429,14 @@ function loadArt(asset) {
   coversRequested.add(asset.id);
   bridge.artwork(asset.id).then((images) => {
     if (generation !== currentGeneration || assets.get(asset.id) !== asset) return;
-    const { strip } = images;
     images.strip = null;
-    if (strip) {
+    if (images.cover) Object.assign(images.picture = new Image(), { src: images.cover });
+    artwork.set(asset.id, images);
+    renderMedia();
+    renderInspector();
+    timeline.render(state());
+    if (asset.kind === 'video') return bridge.strip(asset.id).then((strip) => {
+      if (!strip || artwork.get(asset.id) !== images) return;
       const image = new Image();
       image.onload = () => {
         if (artwork.get(asset.id) !== images) return;
@@ -438,17 +444,18 @@ function loadArt(asset) {
         timeline.render(state());
       };
       image.src = strip.url;
-    }
-    if (images.cover) Object.assign(images.picture = new Image(), { src: images.cover });
-    artwork.set(asset.id, images);
-    renderMedia();
-    renderInspector();
-    timeline.render(state());
+    });
   }).catch(() => {});
 }
 
-// Files that the user has to find. What compound clips show is drawn again instead.
-const goneFiles = () => [...assets.values()].filter((asset) => asset.missing && !compoundOf(project, asset.id));
+// Files that the user has to find: of the library and of all clips. What compound clips show is drawn again instead, and a file
+// that nothing uses any more does not count.
+const goneFiles = () => {
+  if (![...assets.values()].some(({ missing }) => missing)) return [];
+  const whole = wholeProject();
+  const used = new Set([...whole.items, ...carried(whole).items]);
+  return [...assets.values()].filter((asset) => asset.missing && used.has(asset.id) && !compoundOf(whole, asset.id));
+};
 
 function renderMedia() {
   const grid = $('media-grid');
@@ -3702,7 +3709,7 @@ async function findMissing() {
   importBusy = true;
   status('Searching for the missing files…', true);
   try {
-    const needs = {};
+    const needs = Object.fromEntries(goneFiles().map(({ id }) => [id, 0]));
     for (const clip of everyClip()) if (clip.assetId) needs[clip.assetId] = Math.max(needs[clip.assetId] ?? 0, clip.out);
     const result = await bridge.findMissing(needs);
     if (!result) return;
@@ -3936,10 +3943,19 @@ const claudeRequests = {
   },
   note({ text }) { claudePanel.log(text); flash(text); return {}; },
   ready() { claudeCanWork(true); return {}; },
-  project({ whole } = {}) {
+  async project({ whole } = {}) {
+    claudeCanWork();
+    // An export shows the newest picture of every compound clip, so it waits for the drawing.
+    const token = projectToken;
+    const late = Date.now() + 45000;
+    if (whole) notDrawn = undefined;
+    while (whole && !levels.length && !notDrawn && nextStale(project, assets) && token === projectToken && Date.now() < late) {
+      redrawCompounds();
+      await new Promise((resolve) => { setTimeout(resolve, 200); });
+    }
     claudeCanWork();
     if (whole && levels.length) throw new Error('The inside of a compound clip is open. Ask the user to go back to the whole video first, at the top of the timeline.');
-    if (whole && nextStale(project, assets)) { notDrawn = undefined; redrawCompounds(); throw new Error('A compound clip is still being drawn. Try again in a moment.'); }
+    if (whole && nextStale(project, assets)) throw new Error(notDrawn ? 'A compound clip could not be drawn. Ask the user to open it and look at what is inside.' : 'A compound clip is still being drawn. Try again in a moment.');
     return { project };
   },
   async open({ id, name }) {

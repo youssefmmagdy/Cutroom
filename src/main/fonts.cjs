@@ -1,5 +1,5 @@
 // The names of the fonts installed on this computer, read once from Windows.
-const { execFile } = require('node:child_process');
+const { execFile } = require('./helpers.cjs');
 
 const question = '[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Drawing; '
   + '(New-Object System.Drawing.Text.InstalledFontCollection).Families | ForEach-Object { $_.Name }';

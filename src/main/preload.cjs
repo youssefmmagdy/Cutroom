@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   presets: (action, ...args) => ipcRenderer.invoke(`presets:${['list', 'save', 'open', 'rename', 'remove'].includes(action) ? action : 'none'}`, ...args),
   fonts: () => ipcRenderer.invoke('fonts:list'),
   artwork: (id) => ipcRenderer.invoke('media:artwork', id),
+  strip: (id) => ipcRenderer.invoke('media:strip', id),
   speech: (id) => ipcRenderer.invoke('media:speech', id),
   measureSound: (project) => ipcRenderer.invoke('sound:measure', project),
   voice: (id, variant) => ipcRenderer.invoke('media:voice', id, variant),

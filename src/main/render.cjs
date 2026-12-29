@@ -1,7 +1,7 @@
 // Turns a project into an MP4 or a still. A hidden page draws the frames with the preview's own code;
 // FFmpeg decodes the sources, mixes the sound and packs the result.
 const { BrowserWindow } = require('electron');
-const { spawn } = require('node:child_process');
+const { spawn } = require('./helpers.cjs');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');

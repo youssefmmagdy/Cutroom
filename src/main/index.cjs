@@ -10,6 +10,7 @@ const media = require('./media.cjs');
 const { createBrand, logoTypes } = require('./brand.cjs');
 const { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createExports } = require('./exports.cjs');
+const { stopHelpers, tidyTemporary } = require('./helpers.cjs');
 const { createLog } = require('./log.cjs');
 const { findFiles, packProject } = require('./pack.cjs');
 const { assetId, clipId, repairedProject, validatedProject } = require('./project-check.cjs');
@@ -94,6 +95,8 @@ let captionJob;
 let allowedToClose = false;
 let routeQueue = Promise.resolve();
 let artworkQueue = Promise.resolve();
+let stripQueue = Promise.resolve();
+const strips = new Map();
 let projectSession;
 let dropQuestions = () => {};
 let projectDirectory;
@@ -766,7 +769,7 @@ async function packOpenProject(projectData, position) {
 
 // Looks for all missing files at once. A file counts when its name, kind and length are the same.
 async function findMissing(needs) {
-  const missing = [...assets.values()].filter((asset) => asset.missing && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && !media.drawnPart(asset));
+  const missing = [...assets.values()].filter((asset) => asset.missing && Object.hasOwn(needs ?? {}, asset.id) && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && !media.drawnPart(asset));
   if (!missing.length) return { found: [], left: 0 };
   const result = await dialog.showOpenDialog(window, { title: 'Choose a folder to search', buttonLabel: 'Search here', properties: ['openDirectory'] });
   if (result.canceled) return null;
@@ -1136,15 +1139,23 @@ function connect() {
     if (!asset || asset.missing) return { cover: null, peaks: [] };
     if (!analysis.has(asset.fingerprint)) {
       const work = artworkQueue.then(() => Promise.allSettled([
-        asset.kind !== 'audio' ? media.thumbnail(asset, cache, sampleDir) : null, media.waveform(asset, cache),
-        media.filmstrip(asset, cache)
-      ])).then(([cover, wave, strip]) => ({ available: Boolean(cover.value), strip: Boolean(strip.value), peaks: wave.status === 'fulfilled' ? wave.value : [] }));
+        asset.kind !== 'audio' ? media.thumbnail(asset, cache, sampleDir) : null, media.waveform(asset, cache)
+      ])).then(([cover, wave]) => ({ available: Boolean(cover.value), peaks: wave.status === 'fulfilled' ? wave.value : [] }));
       artworkQueue = work;
       analysis.set(asset.fingerprint, work);
     }
-    const { available, strip, peaks } = await analysis.get(asset.fingerprint);
-    return { cover: available ? `cutroom://media/${id}/cover?v=${asset.fingerprint}` : null, peaks,
-      strip: strip ? { url: `cutroom://media/${id}/strip?v=${asset.fingerprint}`, count: media.stripFrames(asset) } : null };
+    const { available, peaks } = await analysis.get(asset.fingerprint);
+    return { cover: available ? `cutroom://media/${id}/cover?v=${asset.fingerprint}` : null, peaks };
+  });
+  // The small pictures along a clip have a line of their own: a large file takes half a minute, and nothing else should wait for it.
+  handle('media:strip', async (id) => {
+    const asset = assets.get(id);
+    if (!asset || asset.missing || asset.kind !== 'video') return null;
+    if (!strips.has(asset.fingerprint)) {
+      stripQueue = Promise.all([stripQueue, artworkQueue]).then(() => media.filmstrip(asset, cache)).then(Boolean, () => false);
+      strips.set(asset.fingerprint, stripQueue);
+    }
+    return await strips.get(asset.fingerprint) ? { url: `cutroom://media/${id}/strip?v=${asset.fingerprint}`, count: media.stripFrames(asset) } : null;
   });
   handle('media:proxy', async (id) => {
     const asset = assets.get(id);
@@ -1326,13 +1337,13 @@ function connect() {
     if (!await fs.access(asset.file).then(() => true, () => false)) throw new Error('The file is not there any more. Use “Link to media” to find it again.');
     shell.showItemInFolder(asset.file);
   });
-  handle('window:close', () => {
+  // The window goes at once. What was still at work stops and removes its unfinished files.
+  handle('window:close', async () => {
     allowedToClose = true;
-    exportsList.stop();
+    window.hide();
     captionJob?.abort();
+    await Promise.race([Promise.all([exportsList.stop(), stopHelpers()]), new Promise((resolve) => { setTimeout(resolve, 4000); })]);
     window.close();
-    closePages();
-    closePeople();
   });
 }
 
@@ -1344,6 +1355,7 @@ app.whenReady().then(async () => {
   await Promise.all([fs.mkdir(cache, { recursive: true }), fs.mkdir(projectDirectory, { recursive: true })]);
   await loadRecent();
   tidyParts(partFolder()).catch(() => {});
+  tidyTemporary().catch(() => {});
   // A copy that was being written when the app closed is no use.
   for (const name of await fs.readdir(cache)) if (/\.[a-f\d-]{36}\.\w+$/.test(name)) await fs.rm(path.join(cache, name), { force: true }).catch(() => {});
   protocol.handle('cutroom', serve);
@@ -1377,6 +1389,14 @@ app.whenReady().then(async () => {
     if (allowedToClose || window.webContents.isCrashed()) return;
     event.preventDefault();
     window.webContents.send('window:close-request');
+  });
+  // Whatever closed the window, nothing goes on unseen: hidden pages would keep the program running.
+  window.on('closed', () => {
+    exportsList.stop();
+    captionJob?.abort();
+    closePages();
+    closePeople();
+    stopHelpers();
   });
   window.webContents.on('console-message', ({ level, message, sourceId, lineNumber }) => {
     if (level === 'error') log.write('window', `${message} (${sourceId}:${lineNumber})`);

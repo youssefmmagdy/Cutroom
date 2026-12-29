@@ -1,4 +1,4 @@
-const { spawn } = require('node:child_process');
+const { spawn } = require('./helpers.cjs');
 const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const os = require('node:os');

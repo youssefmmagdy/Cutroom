@@ -8,7 +8,7 @@ import { clipLength, elapsedAt, isFrozen, mainTrackId } from './project-model.js
 const $ = (id) => document.getElementById(id);
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-// `now()` gives the project and what is selected. `apply(next, id)` makes a change that can be undone.
+// `now()` gives the project and what is selected. `apply(next, id, together)` makes a change that can be undone, and selects what is named.
 export function createCutMenu({ bridge, now, apply, flash, message, status, longWork, artOf, importMore }) {
   let swapped;
 
@@ -17,7 +17,11 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
   const shotClips = () => chosen().filter(({ clip, track }) => track.kind === 'video' && !track.locked && !isFrozen(clip) && present(clip)?.kind === 'video');
 
   // The first one stays where it is: on the main video, then on another picture row, then a sound.
-  const rank = ({ track, start }) => (track.id === mainTrackId ? 0 : track.kind === 'video' ? 1e8 : 2e8) + start;
+  // The main row first, then the pictures and the sounds. Rows count from the main one outwards, as their names do.
+  const rank = ({ track, start }) => {
+    const rows = now().project.tracks.map(({ id }) => id);
+    return (track.id === mainTrackId ? 0 : track.kind === 'video' ? 1e8 : 2e8) + Math.abs(rows.indexOf(track.id) - rows.indexOf(mainTrackId)) * 1e5 + start;
+  };
   // The recordings among the selected clips. Sound that was taken out of a video counts as its video.
   function recordings() {
     const files = new Map();
@@ -113,7 +117,7 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
     let { project: next } = now();
     let last;
     for (const { clip } of heard) { last = lineUp(next, assets, first.clip.id, clip.id, -shifts.get(fileOf(clip))); ({ next } = last); }
-    apply(next, last.id);
+    apply(next, last.id, list.map(({ clip }) => clip.id));
     const lost = rest.length - heard.length;
     if (lost) return flash(`${heard.length} of ${rest.length} lined up. In the ${lost > 1 ? 'others' : 'other one'} no common sound was found.`, true);
     if (heard.length > 1) return flash(`All ${list.length} recordings are lined up. Only the first video is heard, and sounds of their own replace it.`);

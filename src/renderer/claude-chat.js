@@ -299,7 +299,7 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     'tool-done': endTool,
     cost({ cost, long }) {
       parts = new Map();
-      $('chat-cost').textContent = `About $${cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2)} so far`;
+      $('chat-cost').textContent = `≈ $${cost < 0.01 ? cost.toFixed(3) : cost.toFixed(2)}`;
       $('chat-cost').title = long ? 'This chat is long, so each message costs more. A new chat is cheaper.' : 'What this chat cost on your API account';
       $('chat-cost').classList.toggle('is-long', long);
     },

@@ -1,7 +1,7 @@
 // Finds people in a video or a photo: their outline, their faces and their pose. A hidden page does the work with models
 // that come with the app. The page has a session of its own that can reach nothing but the files listed here.
 const { app, BrowserWindow, session } = require('electron');
-const { spawn } = require('node:child_process');
+const { spawn } = require('./helpers.cjs');
 const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');

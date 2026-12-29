@@ -69,7 +69,8 @@ function createExports({ write, ready = async () => {}, changed = () => {} }) {
     item.controller.abort();
     tell();
   }
-  return { add, cancel, list, stop: () => { for (const { controller } of items.values()) controller.abort(); },
+  // `stop` ends when the export that was running has removed what it had written.
+  return { add, cancel, list, stop: () => { for (const { controller } of items.values()) controller.abort(); return last; },
     clear() { for (const item of items.values()) if (!waiting(item)) items.delete(item.id); tell(); },
     get busy() { return [...items.values()].some(waiting); } };
 }

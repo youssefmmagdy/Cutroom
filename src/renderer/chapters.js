@@ -20,6 +20,6 @@ export function chaptersOf(markers, to, from = 0) {
   const problems = [];
   const short = list.find(({ time }, index) => (list[index + 1]?.time ?? Math.floor(total)) - time < 10);
   if (list.length && list.length < 3) problems.push('YouTube needs at least three chapters.');
-  if (short) problems.push(`"${short.name}" is shorter than 10 seconds, which YouTube does not take.`);
+  if (short) problems.push(`“${short.name}” is shorter than 10 seconds, which YouTube does not take.`);
   return { list, text: list.map(({ time, name }) => `${stamp(time)} ${name}`).join('\n'), problems };
 }

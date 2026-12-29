@@ -1,5 +1,5 @@
 // Speaks a text with one of the voices that Windows has, and keeps it as a sound file. Nothing leaves the computer.
-const { execFile } = require('node:child_process');
+const { execFile } = require('./helpers.cjs');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
