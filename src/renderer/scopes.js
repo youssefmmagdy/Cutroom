@@ -37,6 +37,25 @@ export function colorScope(data, w, h, size = high) {
   return counts;
 }
 
+// Light and dark skin have the same hue: that of blood, seen through more or less brown. In the scope it lies on one line, this many
+// degrees above the way to the left. The skin of real people lies within the band around it.
+export const skinLine = 57;
+export const skinBand = [-12, 6];
+// What looks like skin in a picture: how much of it there is, and how far its middle is from the line. Above 0 is to red, below to yellow.
+export function skinLean(data, w, h) {
+  let [count, across, up] = [0, 0, 0];
+  for (let index = 0; index < w * h; index++) {
+    const { x, y } = colorPlace(data[index * 4], data[index * 4 + 1], data[index * 4 + 2]);
+    const strong = Math.hypot(x, y);
+    if (strong < 0.035 || strong > 0.26 || Math.abs(Math.atan2(y, -x) * 180 / Math.PI - skinLine) > 27) continue;
+    count++;
+    // Every point counts the same, however strong its color is.
+    across -= x / strong;
+    up += y / strong;
+  }
+  return { share: count / (w * h), lean: count ? Math.atan2(up, across) * 180 / Math.PI - skinLine : 0 };
+}
+
 export function createScopes({ picture }) {
   const small = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   const canvas = $('scope-picture');
@@ -78,9 +97,22 @@ export function createScopes({ picture }) {
     const middle = [wide / 2, high / 2];
     context.beginPath(); context.arc(...middle, high / 2 - 1, 0, 7); context.stroke();
     context.beginPath(); context.arc(...middle, high / 4, 0, 7); context.stroke();
-    // Skin of every shade lies along one line.
-    context.strokeStyle = '#ffc89a90';
-    context.beginPath(); context.moveTo(...middle); context.lineTo(middle[0] - Math.cos(57 * Math.PI / 180) * high / 2, middle[1] - Math.sin(57 * Math.PI / 180) * high / 2); context.stroke();
+    // Skin of every shade lies along one line, or close to it.
+    const turn = (degrees) => Math.PI + (skinLine + degrees) * Math.PI / 180;
+
+    context.fillStyle = '#ffc89a26';
+    context.beginPath(); context.moveTo(...middle); context.arc(...middle, high / 2 - 1, turn(skinBand[0]), turn(skinBand[1])); context.fill();
+    context.strokeStyle = '#ffc89a';
+    context.beginPath(); context.moveTo(...middle); context.lineTo(middle[0] + Math.cos(turn(0)) * high / 2, middle[1] + Math.sin(turn(0)) * high / 2); context.stroke();
+    context.fillStyle = '#ffc89a';
+    context.textAlign = 'right';
+    context.fillText('Skin', middle[0] + Math.cos(turn(skinBand[0])) * high / 2 - 4, middle[1] + Math.sin(turn(skinBand[0])) * high / 2 + 4);
+    context.textAlign = 'left';
+    const { share, lean } = skinLean(data, w, h);
+    if (share > 0.02) {
+      context.fillText(`Skin tones ${Math.round(share * 100)}%`, 3, high - 14);
+      context.fillText(lean > skinBand[1] ? 'lean to red' : lean < skinBand[0] ? 'lean to yellow' : 'on the line', 3, high - 4);
+    }
     context.fillStyle = '#ffffffb0';
     for (const [name, ...rgb] of [['R', 191, 0, 0], ['Y', 191, 191, 0], ['G', 0, 191, 0], ['C', 0, 191, 191], ['B', 0, 0, 191], ['M', 191, 0, 191]]) {
       const { x, y } = colorPlace(...rgb);
