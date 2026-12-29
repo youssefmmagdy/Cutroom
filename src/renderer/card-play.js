@@ -2,7 +2,12 @@
 export function playWhile(card, play, rest) {
   let over = false;
   let chosen = false;
-  const change = () => { if (over || chosen) play(); else rest(); };
+  let playing = false;
+  const change = () => {
+    if (playing === (over || chosen)) return;
+    playing = !playing;
+    if (playing) play(); else rest();
+  };
   card.addEventListener('pointerenter', () => { over = true; change(); });
   card.addEventListener('focus', () => { chosen = card.matches(':focus-visible'); change(); });
   card.addEventListener('pointerleave', () => { over = false; change(); });

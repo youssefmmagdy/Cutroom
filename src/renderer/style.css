@@ -465,7 +465,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .ink-choice { display: flex; gap: 6px; margin: 0 0 8px; }
 .ink-choice button { width: 18px; height: 18px; padding: 0; border: 2px solid #0000; border-radius: 50%; outline: 1px solid #5b6351; }
 .ink-choice [aria-pressed=true] { outline: 2px solid var(--lime); }
-/* A sticker that moves shows its movement in the library. */
+/* A sticker that moves shows its movement in the library, under the pointer or with the keyboard on it. */
 .sticker[data-loop] .caption-ink { display: inline-block; animation: 1.6s infinite ease-in-out sticker-pulse; }
 .sticker[data-loop=sway] .caption-ink, .sticker[data-loop=pendulum] .caption-ink { animation-name: sticker-sway; }
 .sticker[data-loop=tremble] .caption-ink { animation: .3s infinite linear sticker-tremble; }
@@ -480,7 +480,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 @keyframes sticker-turn { to { rotate: 1turn; } }
 @keyframes sticker-coin { 50% { scale: -1 1; } }
 @keyframes sticker-blink { 55% { opacity: .15; } }
-@media (prefers-reduced-motion: reduce) { .sticker[data-loop] .caption-ink { animation: none; } }
+.sticker[data-loop]:not(:hover, :focus-visible) .caption-ink { animation: none; }
 .text-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 9px 8px; margin: 2px 0 11px; padding: 1px; }
 .text-styles button { min-width: 0; padding: 0; background: none; text-align: center; color: var(--muted); }
 .text-styles small { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
@@ -1194,7 +1194,7 @@ input.hue-slider { background: var(--turn); }
 .follow-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin-top: 11px; }
 .segments.motion-parts { margin: 0 0 10px; }
 .motion-parts .is-set::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: var(--lime); vertical-align: middle; }
-.motion-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(62px, 1fr)); gap: 9px 8px; margin-bottom: 11px; }
+.motion-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 9px 8px; margin-bottom: 11px; }
 .motion-cards button { min-width: 0; padding: 0; color: var(--muted); text-align: center; }
 .motion-cards .choice-card > button:first-child { display: block; width: 100%; }
 .motion-cards button > span { display: grid; place-items: center; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--text); }
