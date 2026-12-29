@@ -23,6 +23,8 @@ const range = item('range', 'Range', { items: [[item('range-around', 'Around the
 const speedLines = item('speed-lines', 'Show variable speed animation');
 const listening = [item('transcript', 'Transcript'), item('make-sound', 'Generate audio', { items: [[item('sound-effects', 'Fitting sound effects with AI…'), item('sound-maker', 'Sound from a description…')]] })];
 
+const apart = item('separate', 'Separate audio', { items: [[item('separate:voice', 'Keep only the voice'), item('separate:music', 'Keep only the music and sounds'), item('separate:both', 'Voice and music on two rows')], [item('separate:all', 'Back to the whole sound')]] });
+
 const menus = {
   video: [
     [...copying, ...lookChoice, remove],
@@ -30,7 +32,7 @@ const menus = {
       item('ai-edit', 'AI edit…'),
       item('ai-tools', 'More AI tools', { items: [[item('tool:cutout', 'Remove the background…'), item('tool:retouch', 'Touch up faces…'), item('tool:hide', 'Hide faces…'), item('tool:follow', 'Follow something…'), item('tool:keep', 'Keep a person in the frame…')],
         [item('tool:improve', 'Improve the picture…'), item('tool:match', 'Match the color of another clip…'), item('tool:smooth', 'Smooth slow motion…')]] }),
-      item('shots', 'Split scenes'), ...listening, item('extract', 'Extract audio', { command: 'extract' }), item('align', 'Sync video and audio')],
+      item('shots', 'Split scenes'), ...listening, apart, item('extract', 'Extract audio', { command: 'extract' }), item('align', 'Sync video and audio')],
     together,
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'),
       item('restore', 'Restore LUT', { items: 'restore' }), ...files],
@@ -45,7 +47,7 @@ const menus = {
   ],
   audio: [
     [...copying, ...looks, remove],
-    [item('edit', 'Edit', { items: [cutting, [item('reverse', 'Play backwards')]] }), ...listening, item('align', 'Sync video and audio'), item('on-beat', 'Cuts on the beat')],
+    [item('edit', 'Edit', { items: [cutting, [item('reverse', 'Play backwards')]] }), ...listening, apart, item('align', 'Sync video and audio'), item('on-beat', 'Cuts on the beat')],
     together,
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'), ...files],
     [range, speedLines]
@@ -86,6 +88,7 @@ export function hindrance(id, facts) {
     transcript: () => media && facts.sound ? facts.talks ? '' : 'Nobody speaks in a library sound.' : 'It has no sound.',
     'make-sound': () => '',
     extract: () => free || (!facts.sound || facts.frozen ? 'It has no sound.' : facts.missing ? 'Its file is missing.' : facts.muted ? 'Its sound is off already.' : ''),
+    separate: () => free || (!facts.sound || facts.frozen ? 'It has no sound.' : facts.missing ? 'Its file is missing.' : facts.muted && kind === 'video' ? 'Its sound is off. Right-click the sound on its own row instead.' : ''),
     align: () => facts.recordings > 1 ? free : recordings,
     'on-beat': () => media && facts.sound ? '' : 'It has no sound.',
     'read-aloud': () => facts.spoken ? free : 'Only for a text.',
@@ -107,7 +110,7 @@ export function hindrance(id, facts) {
 }
 
 // Entries that are only there for some clips.
-const wanted = { 'open-compound': 'compound', 'undo-compound': 'compound', 'switch-cameras': 'cameras', 'read-aloud': 'spoken' };
+const wanted = { 'open-compound': 'compound', 'undo-compound': 'compound', 'switch-cameras': 'cameras', 'read-aloud': 'spoken', 'separate:all': 'separated' };
 const instead = { compound: 'compound', cameras: 'cameras' };
 
 // The sections of a menu with what holds true now: { id, name, key, why, checked, items }.

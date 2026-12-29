@@ -46,6 +46,7 @@ import { talkers } from './transcript.js';
 import { createTalkPanel } from './talk-panel.js';
 import { createCheckPanel } from './check-panel.js';
 import { createCutMenu } from './cut-menu.js';
+import { separateWork, withSeparated } from './separate.js';
 import { ToolProblem } from './cut-tools.js';
 import { createClipMenu, libraryMenuFor, lookParts } from './clip-menu.js';
 import { onlyChosen, pickOut, rangeWith, spanOf, switchOff } from './clip-extras.js';
@@ -937,6 +938,9 @@ function renderInspector() {
   $('lower-music').disabled = $('clean-voice').disabled;
   $('mark-beats').disabled = asset?.missing || cleaning;
   $('detach-audio').hidden = independent || !asset?.hasAudio;
+  $('separate-row').hidden = !asset?.hasAudio;
+  $('separate-sound').disabled = asset?.missing || track.locked || clip.muted && !independent || Boolean(clipWork);
+  if (!$('separate-sound').matches(':focus')) paintSeparate();
   $('detach-audio').disabled = asset?.missing || track.locked || clip.muted;
   const fades = clipFades(clip);
   for (const field of $('audio-fade-fields').querySelectorAll('[data-fade]')) {
@@ -2390,6 +2394,57 @@ function detachAudio() {
     : `The sound of ${list.length} clips is on its own row, and each moves with its picture. ${shortcutKeys.label('ungroup')} unlinks them.`);
 }
 
+// Keeps only the voice or the music of the chosen clips, or puts both on rows of their own. Several clips are done one after another.
+async function separateSound(keep) {
+  const chosen = chosenEntries();
+  const usable = ({ clip, track }) => { const asset = assets.get(clip.assetId); return asset?.hasAudio && !asset.missing && !track.locked && !isFrozen(clip) && !(track.kind === 'video' && clip.muted) && ['video', 'audio'].includes(track.kind); };
+  // A picture that is chosen together with its own sound row is not meant twice.
+  const list = chosen.filter((entry) => usable(entry) && (keep !== 'all' || entry.clip.work?.only));
+  if (!list.length) { flash(keep === 'all' ? 'This is the whole sound already.' : 'Select an unlocked clip with sound. When the sound of a video has its own row, select that.', true); paintSeparate(); return; }
+  if (clipWork) { flash('Another clip is being worked on. Wait for it, or press Cancel at the bottom left.', true); paintSeparate(); return; }
+  if (allEntries.length + list.length * 2 > clipLimit) { flash('This project has reached its clip limit.', true); return; }
+  if (list.some(({ clip }) => { const { assetId } = workRange(clip); return !project.items.includes(assetId) || assets.get(assetId)?.missing; })) { flash('The original file of this clip is missing.', true); return; }
+  const currentGeneration = generation;
+  const ready = [];
+  clipWork = { id: list[0].clip.id, label: 'Separating voice and music', part: 0 };
+  paintClipWork();
+  renderInspector();
+  try {
+    for (const [index, { clip }] of list.entries()) {
+      const range = workRange(clip);
+      Object.assign(clipWork, { id: clip.id, part: 0, label: `Separating voice and music${list.length > 1 ? ` ${index + 1} of ${list.length}` : ''}` });
+      const parts = [];
+      for (const work of separateWork(clip, keep)) {
+        const { imported: [copy], errors } = work ? await bridge.work(range.assetId, range.in, range.out, work) : { imported: [], errors: [] };
+        if (work && !copy) throw new Error(errors[0]);
+        if (currentGeneration !== generation) return;
+        if (copy && (!assets.has(copy.id) || assets.get(copy.id).missing)) assets.set(copy.id, copy);
+        if (copy) loadArt(assets.get(copy.id));
+        parts.push({ work, ...(copy && { copy: assets.get(copy.id) }) });
+      }
+      ready.push({ id: clip.id, range, work: JSON.stringify(clip.work), parts });
+    }
+    let next = project;
+    const made = [];
+    for (const { id, range, work, parts } of ready) {
+      const now = findEntry(id);
+      const mine = now && workRange(now.clip);
+      if (!now || now.track.locked || JSON.stringify(now.clip.work) !== work || mine.assetId !== range.assetId || mine.in < range.in - 0.001 || mine.out > range.out + 0.001) continue;
+      const { next: changed, ids } = withSeparated(next, id, parts, range);
+      next = changed;
+      made.push(...ids);
+    }
+    if (!made.length) { flash('The clip changed in the meantime. Please try again.', true); return; }
+    commit(next, made[0], time, new Set(made));
+    flash({ voice: 'Only the voice is left. The music is gone.', music: 'Only the music and sounds are left. The voice is gone.', both: 'Voice and music are on rows of their own. Mute, delete or change each one.', all: 'The whole sound is back.' }[keep]);
+  } catch (error) { if (!/cancelled/i.test(message(error))) flash(message(error), true); }
+  finally { clipWork = undefined; status('Ready'); paintClipWork(); renderInspector(); }
+}
+function paintSeparate() {
+  const entry = currentEntry();
+  $('separate-sound').value = entry?.clip.work?.only ?? 'all';
+}
+
 // The range is a part of the timeline that can be exported alone.
 function setRange(range) {
   const { range: old, ...plain } = project;
@@ -2978,7 +3033,7 @@ function menuFacts(clipId, captionId) {
   const files = (list) => new Set(list.map((item) => item.clip.assetId)).size;
   return { ...facts, kind: track.kind === 'audio' ? 'audio' : track.kind === 'video' && !asset?.id.startsWith('shape-') ? 'video' : 'item',
     media: Boolean(asset), missing: Boolean(asset?.missing), frozen, video: asset?.kind === 'video' && !frozen, runs: asset ? asset.kind !== 'image' && !frozen : false,
-    sound: Boolean(asset?.hasAudio), muted: Boolean(clip.muted), talks: !asset?.id.startsWith('sound-'), file: Boolean(asset?.own),
+    sound: Boolean(asset?.hasAudio), muted: Boolean(clip.muted), separated: Boolean(clip.work?.only), talks: !asset?.id.startsWith('sound-'), file: Boolean(asset?.own),
     onMain: track.id === mainTrackId, compound: Boolean(compoundOf(project, clip.assetId)), cameras: Boolean(clip.cams), locked: Boolean(track.locked), inside: availableSplit(entry), shots: cutMenu.offers('shots', clipId),
     look: copiedLook && { fits: lookFits(track, clip), parts: Object.keys(partKeys).filter((part) => partKeys[part].some((key) => copiedLook.values[key] !== undefined)) },
     recordings: files(there.filter((item) => assets.get(item.clip.assetId).hasAudio)), pictures: files(there.filter((item) => item.track.kind === 'video' && assets.get(item.clip.assetId).kind === 'video')),
@@ -3069,7 +3124,7 @@ function runMenu(choice) {
     transcript: () => { editingLibrary.select('talk'); talkPanel.openAt(entry.clip.id); },
     'sound-effects': () => claudeChat.request(`Add fitting sound effects to ${chosenInWords()}. Look at what happens in the picture first, then place a few sounds exactly at the moments where something happens. Do not cut or move anything.`),
     'sound-maker': () => { editingLibrary.select('audio'); editingLibrary.showAudio('maker'); ($('maker-form').hidden ? $('maker-key') : $('maker-text')).focus(); },
-    align: cutMenu.align, 'on-beat': () => cutMenu.toBeats(entry.clip.id),
+    separate: () => separateSound(part), align: cutMenu.align, 'on-beat': () => cutMenu.toBeats(entry.clip.id),
     'read-aloud': () => selectedCaptions.size && !selectedClips.size ? readCaptions(project.captions.filter(({ id }) => selectedCaptions.has(id)))
       : readAloud(chosenEntries().filter((item) => item.track.kind === 'title' && !stickerEntry(item)).map(({ clip, start }) => ({ text: clip.text.replaceAll('\n', ' '), start }))),
     'open-compound': () => openCompound(), cameras: createCameras, 'switch-cameras': () => toggleCameras(entry.clip.id), 'save-preset': ownPresets.save, trim: () => trimDialog.open(entry, assets.get(entry.clip.assetId)),
@@ -4135,6 +4190,7 @@ $('record').addEventListener('click', record);
 $('mark-beats').addEventListener('click', markBeats);
 $('cuts-to-beats').addEventListener('click', () => cutMenu.toBeats(selected));
 $('detach-audio').addEventListener('click', detachAudio);
+$('separate-sound').addEventListener('change', ({ target }) => { target.blur(); separateSound(target.value).finally(paintSeparate); });
 $('save-cover').addEventListener('click', async () => {
   pause();
   status('Saving the cover image…', true);

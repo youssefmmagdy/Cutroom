@@ -8,6 +8,7 @@ const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs')
 const { renderGraphic, renderStill } = require('./render.cjs');
 const { checkProject, speaks } = require('../renderer/check-up.js');
 const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, projectRate, workClip, workRange } = require('../renderer/project-model.js');
+const { separateChoices, separateWork } = require('../renderer/separate.js');
 const { sounds } = require('../renderer/sound-library.js');
 const { shapesIn, videoTemplates } = require('../renderer/templates.js');
 const { shapesOf, soundsIn } = require('../renderer/moves.js');
@@ -224,6 +225,28 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     improve_clip: ({ id, revision, stabilize, reduce_noise: noise, reduce_flicker: flicker, smooth_slow_motion: smooth, remove_background: person }) => rework(id, revision,
       (work) => ({ ...work, ...(stabilize !== undefined && { steady: stabilize }), ...(noise !== undefined && { noise }),
         ...(flicker !== undefined && { flicker }), ...(smooth !== undefined && { smooth: smooth ? 2 : undefined }), ...(person !== undefined && { person }) }), 'Improve the picture of a clip'),
+    async separate_audio({ id, revision, keep }) {
+      if (!Object.hasOwn(separateChoices, keep ?? '')) throw new Error('keep must be voice, music, both or all.');
+      const { project: current } = await project();
+      const track = current.tracks.find(({ clips }) => clips.some((item) => item.id === id && item.assetId));
+      const clip = track?.clips.find((item) => item.id === id);
+      const range = clip && workRange(clip);
+      if (!clip || clip.freeze !== undefined || !media().get(range.assetId)?.hasAudio) throw new Error(`There is no clip with sound and the id "${id}".`);
+      if (track.kind === 'video' && clip.muted) throw new Error('The sound of this video is off. When it has its own row, use the id of that sound.');
+      if (media().get(range.assetId).missing) throw new Error('The original file of this clip is missing.');
+      if (keep === 'all' && !clip.work?.only) return { revision, note: 'This is the whole sound already.' };
+      return begin('clip', async (advance, controller) => {
+        const parts = [];
+        const copies = [];
+        for (const work of separateWork(clip, keep)) {
+          const { imported: [copy], errors } = work ? await workMedia(range.assetId, range.in, range.out, work, controller, advance) : { imported: [], errors: [] };
+          if (work && !copy) throw new Error(errors[0]);
+          if (copy) copies.push(copy);
+          parts.push({ work, copy: copy?.id });
+        }
+        return ask('edit', { revision, summary: 'Separate voice and music', edits: [{ do: 'separate', id, parts }], assets: copies });
+      });
+    },
     // Following and matching run in the editor window, which knows what is on screen where.
     follow: ({ revision, ...task }) => begin('follow', () => ask('follow', { revision, task })),
     retouch_faces: ({ revision, ...task }) => begin('faces', () => ask('faces', { revision, task })),

@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { base, ffmpeg, imageFormat, inputs, progressReader, run, toSdr } = require('./media.cjs');
 const { feed, matteSize, personMatte } = require('./people.cjs');
+const { separate } = require('./separate.cjs');
 const { cleanWork } = require('../renderer/project-model.js');
 
 const videoOut = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-bf', '0', '-g', '15', '-pix_fmt', 'yuv420p'];
@@ -108,12 +109,30 @@ async function personPhoto(asset, folder, { signal, advance }) {
   return file;
 }
 
-const workLimit = { smooth: 120, person: 300, any: 600 };
+const workLimit = { smooth: 120, person: 300, any: 600, only: 3600 };
+
+// Voice and music come out of the same work, so both files are kept.
+async function separated(asset, from, to, { only, reverse }, folder, options) {
+  if (!asset.hasAudio) throw new Error('This clip has no sound.');
+  if (to - from > workLimit.only) throw new Error('This works for clips of up to an hour. Split this one first.');
+  const place = path.join(folder, createHash('sha256').update(`apart 1 ${Boolean(reverse)} ${asset.fingerprint} ${from.toFixed(4)} ${to.toFixed(4)}`).digest('hex').slice(0, 16));
+  const name = safeName(path.parse(asset.name).name).slice(0, 60);
+  const fileOf = (part) => path.join(place, `${name} (${part}).m4a`);
+  if (await exists(fileOf(only))) return fileOf(only);
+  await fs.mkdir(place, { recursive: true });
+  const staging = await fs.mkdtemp(path.join(place, 'work-'));
+  try {
+    const made = await separate(asset, from, to, staging, { ...options, reverse });
+    for (const part of ['voice', 'music']) await fs.rename(made[part], fileOf(part));
+  } finally { await fs.rm(staging, { recursive: true, force: true }).catch(() => {}); }
+  return fileOf(only);
+}
 
 // Makes a copy of one part of a file with everything in `work` done to it. The same request finds the same copy again.
 async function workedCopy(asset, from, to, wanted, folder, { signal, advance = () => {} } = {}) {
   const work = cleanWork(wanted);
   if (!work || !Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to <= from) throw new Error('This clip cannot be changed this way.');
+  if (work.only) return separated(asset, from, to, work, folder, { signal, advance });
   const video = asset.kind === 'video';
   if (asset.kind === 'image') {
     if (!work.person) throw new Error('A photo cannot be changed this way.');

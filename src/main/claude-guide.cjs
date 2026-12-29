@@ -126,6 +126,7 @@ These are habits of other people, and the user's own taste comes first. Never te
 
 ## Repairing and following
 - improve_clip steadies a shaking camera, calms grain and flicker, and makes slow motion smooth. Use it when you see the problem or the user names it, not by default. It keeps the cut as it is.
+- separate_audio takes the voice and the music of a recording apart, for example to remove music that plays behind somebody who talks. A little can stay behind, so tell the user to listen to it.
 - follow ties a name, an arrow or a blur to a person or thing that moves, or keeps someone in the middle of a tall frame. Choose a spot with edges or a pattern, such as a face or a logo, at a moment when it is clearly visible.
 
 - A person can be found without a spot: follow with part "head" or a hand ties a sticker or a name to them, and what "frame" with part "person" keeps them in the middle.

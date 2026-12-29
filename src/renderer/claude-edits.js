@@ -25,6 +25,7 @@ import { cleanCount, usualCount } from './counting.js';
 import { cutsToBeats, lineUp, swapMedia } from './cut-tools.js';
 import { cameraOf, switchCamera } from './cameras.js';
 import { clipLimit, cutTimes } from './cuts.js';
+import { withSeparated } from './separate.js';
 
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
@@ -161,7 +162,7 @@ function describeClip({ clip, track, start, end }, assets, compounds) {
     fade_in: clip.fadeIn || undefined, fade_out: clip.fadeOut || undefined,
     transform: Object.keys(changed).length ? changed : undefined,
     color: Object.entries(neutralColor).some(([key, value]) => color[key] !== value) ? color : undefined, grade: clip.grade,
-    mask: clip.mask && { ...mask, ...(follow && { follows_something: true }) }, follows_something: clip.follow && true, blend: clip.blend, cutout: clip.key, outline: clip.outline, faces: clip.face && (({ key, ...face }) => face)(clip.face), background_removed: clip.work?.person, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop, motion_blur: clip.motionBlur });
+    mask: clip.mask && { ...mask, ...(follow && { follows_something: true }) }, follows_something: clip.follow && true, blend: clip.blend, cutout: clip.key, outline: clip.outline, faces: clip.face && (({ key, ...face }) => face)(clip.face), background_removed: clip.work?.person, separated: clip.work?.only, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop, motion_blur: clip.motionBlur });
 }
 
 const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), ...(cue.off && { off: true }), text: cue.text,
@@ -232,7 +233,7 @@ const editFields = {
   replace_media: ['id', 'asset', 'source_in'],
   line_up: ['id', 'to', 'shift'],
   switch_camera: ['id', 'camera', 'at', 'to'],
-  work: ['id', 'copy', 'work', 'face'],
+  work: ['id', 'copy', 'work', 'face'], separate: ['id', 'parts'],
   lower_under_speech: ['id', 'speech', 'to', 'fade'],
   set_markers: ['times', 'beats'],
   set_canvas: ['width', 'height', 'background', 'fps'],
@@ -782,6 +783,13 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       if (turned.face) turned.face = cleanFace({ ...turned.face, key: face });
       project = withClips(project, track.id, track.clips.map((item) => item.id === clip.id ? turned : item));
       return [];
+    },
+    separate({ id: wanted, parts }) {
+      open(find(wanted).track);
+      if (!Array.isArray(parts) || !parts.length) fail('Use the separate_audio tool. It makes the new files first.');
+      const { next, ids } = withSeparated(project, wanted, parts.map(({ work, copy }) => ({ work: cleanWork(work), ...(copy && { copy: assets.get(copy) ?? fail('Use the separate_audio tool. It makes the new files first.') }) })));
+      project = next;
+      return ids;
     },
     // Music steps back for speech: ordinary volume points, down before each stretch and up after it.
     lower_under_speech({ id: wanted, speech, to, fade }) {
