@@ -65,7 +65,7 @@ export const moreVoices = {
   television: ['Television', `highpass=f=230,lowpass=f=6200,equalizer=f=780:t=q:w=1.6:g=6,equalizer=f=2400:t=q:w=2:g=-5,${squash(0.1, 4, 1.4)},${end}`, 'devices'],
   gramophone: ['Gramophone', under("aevalsrc='(gt(random(0),0.9997)*(random(1)*2-1)*1.4+(random(2)*2-1)*0.02)':s=48000,highpass=f=700", 0.7, `highpass=f=330,lowpass=f=2900,equalizer=f=1500:t=q:w=2:g=6,${wobble(0.75, 0.3)},asoftclip=type=tanh:threshold=0.6`), 'devices'],
   cassette: ['Cassette', under('anoisesrc=color=pink:amplitude=0.06:seed=3:sample_rate=48000,highpass=f=2500', 0.6, `highpass=f=70,lowpass=f=6800,equalizer=f=120:t=q:w=1:g=3,${wobble(0.9, 0.16)},${wobble(6.5, 0.05)},asoftclip=type=tanh:threshold=0.55`), 'devices'],
-  earphone: ['From an earphone', `highpass=f=1700,highpass=f=1300,lowpass=f=9000,equalizer=f=4200:t=q:w=2:g=6,volume=2,${end}`, 'devices'],
+  earphone: ['From an earphone', `highpass=f=1300,lowpass=f=9000,equalizer=f=4200:t=q:w=2:g=6,volume=2,${end}`, 'devices'],
   helmet: ['In a helmet', `${kept('highpass=f=120,lowpass=f=2100,aecho=0.8:0.8:3|5|8:0.6|0.45|0.3,equalizer=f=430:t=q:w=2:g=6,volume=0.8')},${end}`, 'devices'],
   answering: ['Answering machine', `highpass=f=300,lowpass=f=3000,acrusher=samples=7:bits=6:mix=0.75,${squash(0.08, 5, 1.6)},${end}`, 'devices']
 };
