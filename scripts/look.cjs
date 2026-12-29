@@ -68,6 +68,8 @@ if (!process.versions.electron) {
       for (const end = Date.now() + time; Date.now() < end; await wait(120)) { const value = await js(`return ${code}`); if (value) return value; }
       throw new Error(`This never came true: ${code}`);
     };
+    // The app ignores clicks until it has started, and on a busy computer that takes a while.
+    await until(`document.getElementById('status-text')?.textContent !== 'Opening editor…'`, 60000);
     const shot = async (name, box) => { await wait(200); const file = path.join(shots, `${name}.png`); fs.writeFileSync(file, (await window.webContents.capturePage(box)).toPNG()); console.log('picture', file); };
     const key = (keyCode, modifiers = []) => { for (const type of keyCode.length === 1 ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) window.webContents.sendInputEvent({ type, keyCode, modifiers }); };
     const mouse = (type, x, y, more = {}) => window.webContents.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, ...more });
@@ -76,9 +78,14 @@ if (!process.versions.electron) {
     const open = async (file) => {
       const name = file && JSON.parse(fs.readFileSync(file, 'utf8')).project.name;
       if (file) pick(file);
-      if (await js(`return document.body.classList.contains('at-home')`)) await js(file ? `document.querySelector('[data-home="open"]').click()` : `document.querySelector('[data-home="sample"]').click()`);
-      else { await js('document.activeElement?.blur()'); key('o', ['control']); }
-      await until(`!document.body.classList.contains('at-home') && document.querySelector('.timeline-clip') && ${name ? `document.getElementById('project-name').textContent === ${JSON.stringify(name)}` : 'true'}`);
+      const begin = async () => {
+        if (await js(`return document.body.classList.contains('at-home')`)) await js(file ? `document.querySelector('[data-home="open"]').click()` : `document.querySelector('[data-home="sample"]').click()`);
+        else { await js('document.activeElement?.blur()'); key('o', ['control']); }
+      };
+      const opened = `!document.body.classList.contains('at-home') && document.querySelector('.timeline-clip') && ${name ? `document.getElementById('project-name').textContent === ${JSON.stringify(name)}` : 'true'}`;
+      // While the app is busy a click is lost, so it is tried again. A second one changes nothing while a project opens.
+      await begin();
+      await until(opened, 8000).catch(async () => { await begin(); await until(opened, 60000); });
       await wait(1500);
     };
     try {
