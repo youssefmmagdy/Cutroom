@@ -7,7 +7,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 - Install **Cutroom-Setup-1.33.0-x64.exe**, then open Cutroom from the Start menu.
 - The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB) and the part that takes voice and music apart (68 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
-- To rebuild the Windows installer, run `npm run package`.
+- To rebuild the Windows installer, run `npm run package`. It stops when the installer grows over 150 MB. Then try the finished program, unseen and unheard: `node scripts/check-packed.mjs "dist/win-unpacked/Cutroom.exe"`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
 
 ## Make your first edit

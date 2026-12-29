@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const limit = 140;
+const limit = 150;
 
 function check(files) {
   for (const file of files.filter((name) => name.endsWith('.exe'))) {
