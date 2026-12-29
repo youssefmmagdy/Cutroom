@@ -47,6 +47,7 @@ const { createReferences } = require('./references.cjs');
 const { drawPart, tidyParts } = require('./compounds.cjs');
 const { createEmoji, isEmojiFile } = require('./animated-emoji.cjs');
 const { createFonts } = require('./online-fonts.cjs');
+const { usedParts } = require('./online-parts.cjs');
 const { fontsIn } = require('../renderer/font-library.js');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
@@ -844,6 +845,19 @@ let emojiStore;
 const emoji = () => { emojiStore ??= createEmoji({ folder: path.join(app.getPath('userData'), 'animated-emoji'), fetch: net.fetch, url: onlineSource('emoji') }); return emojiStore; };
 let fontStore;
 const onlineFonts = () => { fontStore ??= createFonts({ folder: path.join(app.getPath('userData'), 'online-fonts'), fetch: net.fetch, url: onlineSource('fonts') }); return fontStore; };
+// Everything that is loaded one by one. The page "Optional parts" shows these, see online-sources.js.
+const onlineStores = { emoji, fonts: onlineFonts };
+const onlineUsage = async () => Object.fromEntries(await Promise.all(Object.entries(onlineStores).map(async ([id, store]) => [id, await store().usage()])));
+// Removes what no project of this computer uses. `texts` is what the window has open.
+async function cleanOnline(id, texts) {
+  if (!Object.hasOwn(onlineStores, id ?? '') || !Array.isArray(texts) || !texts.every((text) => typeof text === 'string')) throw new Error('Invalid request.');
+  if (clipJob || exportsList.busy) throw new Error('Wait for the current work to finish.');
+  const folder = app.getPath('userData');
+  const used = await usedParts({ fontNames: (await onlineFonts().names()), versions: path.join(folder, 'versions'), folders: [projectDirectory, path.join(folder, 'own-presets')],
+    projects: [...recent.map(({ file }) => file), path.join(folder, 'brand.json'), captionPresetFile],
+    texts: [...texts, JSON.stringify([...assets.values()].map(({ file }) => file ?? ''))] });
+  return onlineStores[id]().clean(used[id]);
+}
 async function loadFont(name) {
   let last = 0;
   await onlineFonts().get(name, (fraction) => { if (Date.now() - last > 80) { last = Date.now(); tell('online-fonts:news', { name, fraction }); } });
@@ -865,7 +879,7 @@ function needExtra(ids, what) {
   if (ready) return ready;
   const why = `${what} needs a one-time download. After that it works without internet.`;
   tell('extras:needed', { ids, why });
-  throw new Error(`${why} Press Download in the Downloads window (${ids.map((id) => inWords(sizeOf(packs[id]))).join(' or ')}), then try again.`);
+  throw new Error(`${why} Press Download in the window “Optional parts” (${ids.map((id) => inWords(sizeOf(packs[id]))).join(' or ')}), then try again.`);
 }
 
 // Captions and exports both need the whole computer, so they take turns.
@@ -1190,6 +1204,8 @@ function connect() {
   handle('emoji:get', async (code) => { await emoji().get(code); return true; });
   handle('emoji:add', async (code) => importPaths([await emoji().get(code)]));
   handle('fonts:list', installedFonts);
+  handle('online:usage', onlineUsage);
+  handle('online:clean', cleanOnline);
   handle('online-fonts:list', () => onlineFonts().names());
   handle('online-fonts:get', loadFont);
   handle('media:relink', async (id, minimumDuration) => {

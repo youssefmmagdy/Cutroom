@@ -44,3 +44,22 @@
 .font-row progress { width: 52px; height: 5px; accent-color: var(--lime); }
 .font-notice { position: fixed; left: 50%; bottom: 38px; z-index: 40; display: flex; align-items: center; gap: 8px; max-width: min(760px, calc(100vw - 32px)); padding: 8px 10px 8px 14px; translate: -50%; border: 1px solid #5a6345; border-radius: 9px; background: #232819; box-shadow: 0 8px 24px #0008; font-size: 12px; }
 .font-notice .button { flex: none; }
+
+/* The window "Optional parts". */
+#downloads-dialog[open] { display: flex; flex-direction: column; width: min(620px, 92vw); max-height: min(760px, calc(100vh - 32px)); overflow: hidden; }
+#downloads-dialog .dialog-note { margin-bottom: 0; }
+#downloads-note { margin: 8px 0; }
+#downloads-note:empty { min-height: 0; margin: 6px 0; }
+.parts-body { min-height: 0; padding-right: 4px; overflow-y: auto; scrollbar-width: thin; }
+.parts-body h3 { margin: 14px 0 7px; font-size: 12px; font-weight: 600; }
+#sources-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+#sources-list li { display: flex; gap: 9px; align-items: center; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: #181d16; }
+#sources-list div { flex: 1; min-width: 0; }
+#sources-list strong, #sources-list span { display: block; }
+#sources-list span, #notices { color: var(--muted); font-size: 12px; line-height: 1.45; }
+#sources-list span { margin-top: 3px; }
+#sources-list .button { height: 30px; font-size: 12px; }
+.parts-body div span + span { font-size: 11px; }
+#notices { margin-top: 12px; }
+#notices summary { cursor: pointer; }
+#notices ul { margin: 7px 0 0; padding: 0 0 0 16px; user-select: text; }

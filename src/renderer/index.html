@@ -38,7 +38,7 @@
         <button role="menuitem" data-project="find-missing"><i data-icon="library"></i>Find missing files…</button>
         <button role="menuitem" data-project="brand"><i data-icon="palette"></i>Brand kit…</button>
         <button role="menuitem" data-project="sample"><i data-icon="play-square"></i>Open sample project</button>
-        <button role="menuitem" data-project="downloads"><i data-icon="save"></i>Downloads…</button>
+        <button role="menuitem" data-project="downloads"><i data-icon="save"></i>Optional parts…</button>
         <button role="menuitem" data-project="log"><i data-icon="info"></i>Show the error log</button>
       </div>
     </div>
@@ -71,7 +71,7 @@
         <div class="home-actions">
           <input id="project-search" type="search" placeholder="Search" aria-label="Search projects" autocomplete="off" spellcheck="false" hidden>
           <button class="button secondary claude-button" type="button" data-claude-app><i data-icon="sparkles"></i>Claude or Codex</button>
-          <button class="button secondary" data-home="downloads"><i data-icon="save"></i>Downloads</button>
+          <button class="button secondary" data-home="downloads"><i data-icon="save"></i>Optional parts</button>
           <button class="button secondary" data-home="open"><i data-icon="folder"></i>Open project</button>
         </div>
       </div>
@@ -1145,11 +1145,16 @@
   </dialog>
 
   <dialog id="downloads-dialog">
-    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="save"></i></span><h2>Downloads</h2>
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="save"></i></span><h2>Optional parts</h2>
       <button class="icon-button dialog-close" type="button" data-close="downloads-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
-    <p class="dialog-note">Big parts of Cutroom that you download only if you want them. They stay on this computer and then work without internet. You can close this window and go on editing while a download runs.</p>
-    <ul id="downloads-list"></ul>
+    <p class="dialog-note">Parts of Cutroom that you load only if you want them. They stay on this computer and then work without internet. You can close this window and go on editing while a download runs.</p>
     <p id="downloads-note" role="status"></p>
+    <div class="parts-body">
+      <ul id="downloads-list"></ul>
+      <h3>Loaded one by one, when you use them</h3>
+      <ul id="sources-list"></ul>
+      <details id="notices"><summary>What Cutroom is made with, and the licenses</summary><ul></ul></details>
+    </div>
   </dialog>
 
   <dialog id="rename-dialog">

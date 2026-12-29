@@ -1,10 +1,19 @@
-// The window with the big parts of Cutroom that are downloaded only when a person wants them.
+// The window "Optional parts": the big parts of Cutroom that are downloaded only when a person wants them, and what is loaded one by one.
+import { inKilobytes } from './font-library.js';
+import { notices, onlineSources } from './online-sources.js';
+
 const $ = (id) => document.getElementById(id);
 
-export function createDownloads({ bridge, message, flash, confirm }) {
+// `open` gives texts with everything the window has open, `removed` is told what went.
+export function createDownloads({ bridge, message, flash, confirm, open: opened, removed }) {
   const dialog = $('downloads-dialog');
   const list = $('downloads-list');
   const note = $('downloads-note');
+  $('notices').querySelector('ul').replaceChildren(...notices.map(([name, license, page]) => {
+    const line = document.createElement('li');
+    line.textContent = `${name}: ${license}. ${page}`;
+    return line;
+  }));
   let wanted;
   let fraction = 0;
 
@@ -38,19 +47,52 @@ export function createDownloads({ bridge, message, flash, confirm }) {
     say(`${name}: removed.`);
   }
 
+  // What a part is for, and where it comes from.
+  function words({ name, detail, source, license }, size) {
+    const text = document.createElement('div');
+    const heading = document.createElement('strong');
+    heading.textContent = name;
+    text.append(heading);
+    for (const line of [`${detail} ${size}`, source && `From ${source}. ${license}.`]) {
+      if (!line) continue;
+      const element = document.createElement('span');
+      element.textContent = line;
+      text.append(element);
+    }
+    return text;
+  }
+
+  async function tidy({ id, name, one, more }) {
+    if (!await confirm(`Remove unused ${more}?`, `This removes all ${more} that no project on this computer uses. You can load them again later.`)) return;
+    say(`Looking through your projects…`);
+    const gone = await bridge.onlineParts('clean', id, opened());
+    removed(id, gone);
+    say(gone.count ? `${name}: ${gone.count} ${gone.count === 1 ? one : more} removed, ${inKilobytes(gone.bytes)} free again.` : `${name}: nothing to remove. Your projects use all of them.`);
+  }
+
+  async function refreshSources() {
+    const usage = await bridge.onlineParts('usage');
+    $('sources-list').replaceChildren(...onlineSources.map((source) => {
+      const { count, bytes } = usage[source.id] ?? { count: 0, bytes: 0 };
+      const row = document.createElement('li');
+      row.dataset.source = source.id;
+      row.append(words(source, count ? `On this computer: ${count} ${count === 1 ? source.one : source.more}, ${inKilobytes(bytes)}.` : 'None on this computer yet.'));
+      if (count) row.append(button('Remove unused', 'secondary', () => tidy(source)));
+      return row;
+    }));
+  }
+
   async function refresh() {
+    await Promise.all([refreshPacks(), refreshSources()]);
+  }
+  async function refreshPacks() {
     const packs = await bridge.extras('list');
     const working = packs.some(({ busy }) => busy);
     list.replaceChildren(...packs.map((pack) => {
       const row = document.createElement('li');
       row.dataset.pack = pack.id;
       row.classList.toggle('wanted', Boolean(wanted?.includes(pack.id)) && !pack.ready);
-      const text = document.createElement('div');
-      const name = document.createElement('strong');
-      name.textContent = pack.name;
-      const detail = document.createElement('span');
-      detail.textContent = `${pack.detail} ${pack.size}.`;
-      text.append(name, detail);
+      const text = words(pack, `${pack.size}.`);
       row.append(text);
       if (pack.busy) {
         const bar = document.createElement('progress');
@@ -61,7 +103,7 @@ export function createDownloads({ bridge, message, flash, confirm }) {
         row.append(button('Stop', 'secondary', () => bridge.extras('stop')));
       } else if (pack.ready) {
         const ready = document.createElement('em');
-        ready.textContent = 'Ready';
+        ready.textContent = 'On this computer';
         row.append(ready);
         if (pack.own) row.append(button('Remove', 'secondary', () => remove(pack)));
       } else {

@@ -202,8 +202,10 @@ export function createEmojiCards({ bridge, add, drag, flash, message }) {
     });
     paintBar();
     paint();
-    bridge.emoji('list').then((list) => { here = new Set(list); if (part.isConnected) paint(); }).catch(() => {});
+    reload();
   }
 
-  return { show };
+  // After files were removed.
+  const reload = () => bridge.emoji('list').then((list) => { here = new Set(list); if (part?.isConnected) paint(); }).catch(() => {});
+  return { show, reload };
 }

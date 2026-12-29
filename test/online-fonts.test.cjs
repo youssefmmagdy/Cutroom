@@ -101,8 +101,8 @@ test('the fonts of a project are found wherever they stand, and the AI hears whi
 // Any font file of Windows takes the place of Bangers here, so the test needs no internet.
 const windows = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'Fonts', 'impact.ttf');
 test('preview and export draw a text with the same file, and with the replacement without it', { skip: !existsSync(windows) }, async (t) => {
-  const { exports } = await fixtures(t);
   const draw = async (font, there) => {
+    const { exports } = await fixtures(t);
     const { file } = onlineFonts.get('Bangers').files[0];
     const job = { captions: [], transitions: [], canvas: { mode: 'custom', width: 640, height: 240 }, time: 0.5, fps: 10,
       tracks: [{ id: 'a'.repeat(32), kind: 'title', name: 'T', clips: [{ id: 't1', start: 0, in: 0, out: 1, text: 'Handmade 24', preset: 'hook', appearance: { style: 'plain', font, animation: 'none', color: '#ffffff', layout: { scale: 260, x: 50, y: 50, alignment: 5 } } }] }, { id: 'main', kind: 'video', name: 'V', clips: [] }] };

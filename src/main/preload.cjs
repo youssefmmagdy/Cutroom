@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   presets: (action, ...args) => ipcRenderer.invoke(`presets:${['list', 'save', 'open', 'rename', 'remove'].includes(action) ? action : 'none'}`, ...args),
   references: (action, ...args) => ipcRenderer.invoke(`references:${['list', 'save', 'rename', 'remove'].includes(action) ? action : 'none'}`, ...args),
   onlineFonts: (action, name) => ipcRenderer.invoke(`online-fonts:${['list', 'get'].includes(action) ? action : 'none'}`, name),
+  onlineParts: (action, id, texts) => ipcRenderer.invoke(`online:${['usage', 'clean'].includes(action) ? action : 'none'}`, id, texts),
   onFont: (callback) => listen('online-fonts:news', callback),
   emoji: (action, code) => ipcRenderer.invoke(`emoji:${['list', 'get', 'add'].includes(action) ? action : 'none'}`, code),
   fonts: () => ipcRenderer.invoke('fonts:list'),

@@ -71,6 +71,7 @@ import { createBrandPanel } from './brand-panel.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
+import { onlineFonts } from './font-library.js';
 import { createFontLoader, createFontNotice, createFontPicker } from './font-picker.js';
 import { createEmojiCards } from './emoji-cards.js';
 import { stickers } from './sticker-library.js';
@@ -3955,6 +3956,8 @@ async function findMissing() {
 $('find-missing').addEventListener('click', findMissing);
 
 const downloads = createDownloads({ bridge, message, flash,
+  open: () => [JSON.stringify(wholeProject()), ...Object.values(localStorage)],
+  removed(id, { names }) { if (id === 'fonts') { fontLoader.gone(names); fontNotice.paint(); fontPicker.paint(); } else emojiCards.reload(); },
   confirm: async (heading, question) => await confirmChoice({ heading, question, discard: 'Remove', canSave: false }) === 'discard' });
 
 const fontLoader = createFontLoader({ bridge, changed() { titleEditor.refreshFonts(); captionPanel.refreshFonts(); fontPicker.paint(); refresh(); } });
@@ -4973,7 +4976,9 @@ async function initialize() {
   overlay?.addEventListener('geometrychange', windowGeometry);
   refresh();
   if (!bridge) { status('Open Cutroom using the desktop launcher.'); return; }
-  bridge.fonts().then(async (names) => { registerFonts(await reachableFonts(names)); titleEditor.refreshFonts(); captionPanel.refreshFonts(); }).catch(() => {})
+  bridge.fonts().then(async (names) => { registerFonts(await reachableFonts(names)); titleEditor.refreshFonts(); captionPanel.refreshFonts(); }).catch(() => {});
+  // All fonts of Windows take seconds. Whether a project misses one of the list is known at once.
+  bridge.fonts().then(async (names) => registerFonts(await reachableFonts(names.filter((name) => onlineFonts.has(name))))).catch(() => {})
     .finally(async () => { await fontLoader.known; fontsKnown = true; fontNotice.paint(); });
   bridge.onCaptionProgress(captionPanel.setProgress);
   bridge.onExports(exportPanel.show);
