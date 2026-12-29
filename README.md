@@ -248,6 +248,26 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - The picture button under the preview saves the current frame as a cover image.
 - **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type, strength and opacity at the top right, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
 
+### The look of texts
+
+A title has these settings under its styles, and captions have them in **Appearance**. Each part is folded and off until you turn it on. All of it looks the same in the exported video, and Arabic letters stay joined everywhere.
+
+- **Shadow**, **Glow** and **Gradient** each have their own colors and sizes. A gradient takes two or three colors in any direction.
+- **Lines** sets the alignment, the space between lines and the width of the text. You can also drag the handle at the side of the text in the preview to choose where its lines break.
+- **Curved text** bends the text up or down, from a light arch to nearly a full circle. With a width of its own a curved text keeps several lines. Long text gets smaller, so it stays inside the picture.
+- In the animation tab, **Moves** decides whether the text comes, goes or repeats as a whole, by letter, by word or by line. Set how long it takes, how much the parts overlap, and where it starts: at the start, the end, the middle, or mixed. Arabic starts from the right. A text of more than 160 letters moves by word.
+
+### Shapes for product demos
+
+**Stickers** starts with **Pointers and shapes**: arrows that draw themselves, lines, boxes, frames, rings, a click ring, markers, numbered steps, speech bubbles, a spotlight and a magnifier. Click one to add it at the playhead. A shape is moved, resized, turned, animated and given keyframes like a text.
+
+- Drag the points on the shape in the preview: both ends of an arrow and the point that bends it, the tip of a speech bubble, the sides of a box, a spotlight or a magnifier.
+- At the top right are its fill, line, dashes, round corners, arrow heads and size. Shadow, glow, gradient and opacity work as for a text.
+- **Drawing itself** sets how many seconds a shape takes to draw itself, and to go away again. At 0 it is there at once.
+- **Spotlight** makes everything around a place darker. **Magnifier** enlarges the videos and pictures under it, not the texts.
+- A numbered step and a speech bubble grow with their words. A step with Arabic words has its number on the right.
+- The AI can do all of this too. Ask it, for example, to point an arrow at a button when you talk about it.
+
 ## Automatic captions
 
 Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. The first time, Cutroom asks you to download speech recognition. Then it transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane. Every word gets its own time from the speech engine, so the marks sit on the voice. This takes longer than in earlier versions, one to two times as long as the video.
