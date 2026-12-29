@@ -883,6 +883,10 @@ progress::-webkit-progress-value { background: var(--lime); border-radius: 5px; 
 @media (prefers-reduced-motion: reduce) { .ai-pointer { transition: none; } @keyframes ai-land { from { opacity: 1; } } }
 #downloads-dialog { width: min(500px, 92vw); }
 #downloads-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+#downloads-dialog #downloads-list { max-height: 56vh; overflow-y: auto; }
+.downloads-more { flex: 1; min-width: 0; font-size: 12px; }
+.downloads-more summary { cursor: pointer; color: var(--muted); }
+.downloads-more ul { display: grid; gap: 7px; margin: 9px 0 0; padding: 0; list-style: none; }
 #downloads-list li { display: flex; gap: 9px; align-items: center; padding: 11px; border: 1px solid var(--line); border-radius: 7px; background: #181d16; }
 #downloads-list .wanted { border-color: var(--lime); }
 #downloads-list div { flex: 1; min-width: 0; }
@@ -1199,8 +1203,8 @@ input.hue-slider { background: var(--turn); }
 .speech .button, #translate-go, #title-speak { width: 100%; margin-top: 9px; }
 .translate-way { display: grid; gap: 5px; margin-top: 9px; }
 .translate-way[hidden] { display: none; }
-#translate-key { margin-top: 9px; font-size: 11px; color: var(--lime); }
-#translate-key[hidden] { display: none; }
+:is(#translate-key, #translate-download) { margin-top: 9px; font-size: 11px; color: var(--lime); }
+:is(#translate-key, #translate-download)[hidden] { display: none; }
 #caption-second-language { width: 100%; margin-bottom: 9px; }
 .card-frame { position: relative; width: 100%; }
 /* The texts of a card cost nothing while the card is out of view. */

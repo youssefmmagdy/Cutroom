@@ -125,7 +125,7 @@ function checkedLines(lines) {
 }
 
 // The calls of the window. `ai` is { ways(), ask }, `hear(project, signal, advance)` answers with English captions, `offline` is the
-// translator on this computer with { ways(), translate }.
+// translator on this computer with { ways(), get, translate }.
 function connectTranslator({ handle, tell, ai, hear, offline, inUse = () => {} }) {
   let job;
   handle('translate:ways', async () => ({ ai: await ai.ways(), speech: hear.ready(), offline: await offline.ways() }));
@@ -152,6 +152,7 @@ function connectTranslator({ handle, tell, ai, hear, offline, inUse = () => {} }
     } finally { job = undefined; }
   });
   handle('translate:stop', () => job?.abort());
+  handle('translate:get', ({ from, to } = {}) => offline.get(from, to));
   return { stop: () => job?.abort(), get busy() { return Boolean(job); } };
 }
 

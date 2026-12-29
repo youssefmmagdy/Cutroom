@@ -7,6 +7,7 @@ export function createDownloads({ bridge, message, flash, confirm }) {
   const note = $('downloads-note');
   let wanted;
   let fraction = 0;
+  let more = false;
 
   function button(label, kind, work) {
     const element = document.createElement('button');
@@ -41,7 +42,7 @@ export function createDownloads({ bridge, message, flash, confirm }) {
   async function refresh() {
     const packs = await bridge.extras('list');
     const working = packs.some(({ busy }) => busy);
-    list.replaceChildren(...packs.map((pack) => {
+    const rows = packs.map((pack) => {
       const row = document.createElement('li');
       row.dataset.pack = pack.id;
       row.classList.toggle('wanted', Boolean(wanted?.includes(pack.id)) && !pack.ready);
@@ -71,7 +72,21 @@ export function createDownloads({ bridge, message, flash, confirm }) {
         row.append(start);
       }
       return row;
-    }));
+    });
+    // The translator has many languages. Only those somebody uses or asked for, and the first one, have a place of their own.
+    const others = rows.filter((_, index) => { const { id, group, ready, busy, started } = packs[index]; return group && packs.find((pack) => pack.group === group).id !== id && !ready && !busy && !started && !wanted?.includes(id); });
+    const fold = document.createElement('details');
+    fold.className = 'downloads-more';
+    fold.open = more;
+    fold.addEventListener('toggle', () => { more = fold.open; });
+    const title = document.createElement('summary');
+    title.textContent = `More languages for the offline translator (${others.length})`;
+    const inside = document.createElement('ul');
+    inside.append(...others);
+    fold.append(title, inside);
+    const place = document.createElement('li');
+    place.append(fold);
+    list.replaceChildren(...rows.filter((row) => !others.includes(row)), ...(others.length ? [place] : []));
   }
 
   bridge.onExtras('progress', (news) => {

@@ -15,6 +15,7 @@ const form = `
   <p class="layer-hint" id="translate-hint"></p>
   <button type="button" class="button secondary" id="translate-go">Translate</button>
   <button type="button" class="text-button" id="translate-key" hidden>Connect Claude or ChatGPT</button>
+  <button type="button" class="text-button" id="translate-download" hidden>Download the offline translator</button>
   <div class="caption-progress-row" id="translate-row" hidden><progress id="translate-progress" max="1" value="0" aria-label="Translation progress"></progress><button type="button" id="translate-stop" class="button secondary">Stop</button></div>`;
 
 // Which captions the language is wanted for. Two languages cannot be read one word at a time, so those become short lines first.
@@ -46,7 +47,7 @@ export function createCaptionTranslation({ bridge, project, commit, flash, messa
   $('caption-translate').insertAdjacentHTML('beforeend', form);
   const [language, place, way, hint, go, row, bar] = ['language', 'place', 'way', 'hint', 'go', 'row', 'progress'].map((name) => $(`translate-${name}`));
   languageOptions(language, { chosen: localStorage.getItem('translate-language') ?? 'en' });
-  let ways = { ai: [], speech: false, offline: [] };
+  let ways = { ai: [], speech: false, offline: {} };
   let working;
   let advance;
   let shown;
@@ -55,6 +56,11 @@ export function createCaptionTranslation({ bridge, project, commit, flash, messa
   async function refresh() { try { ways = await bridge.translate('ways'); } catch {} paint(); }
   const spoken = () => { const captions = project().captions.filter(({ text }) => text.trim()); return captions.length && canHear() && captions.filter(({ words }) => words?.length).length >= captions.length / 2; };
   const sourceOf = (captions) => arabicShare(captions.map(({ text }) => text).join(' ')) > 0.5 ? 'ar' : ['de', 'en'].includes(project().captionLanguage) ? project().captionLanguage : 'en';
+  // Whether the offline translator is ready for two languages, or could be after a download.
+  function offline(from, to) {
+    const wanted = [from, to].filter((id) => id !== 'en').map((id) => ways.offline[id]);
+    return from === to || wanted.includes(undefined) ? undefined : wanted.every(Boolean) ? 'ready' : 'missing';
+  }
   // Every way for this language, the best one first.
   function waysFor(to, captions = project().captions, heard = spoken()) {
     const from = sourceOf(captions);
@@ -62,9 +68,9 @@ export function createCaptionTranslation({ bridge, project, commit, flash, messa
     const model = ways.ai.includes(wished) ? wished : ways.ai[0];
     return [...(model ? [{ id: 'ai', name: `${family(model)}, best`, service: family(model), model }] : []),
       ...(to === 'en' && ways.speech && heard && from !== 'en' ? [{ id: 'speech', name: 'Speech recognition, on this computer' }] : []),
-      ...(from !== to && ways.offline.includes(`${from}-${to}`) ? [{ id: 'offline', name: 'Offline translator, on this computer', from }] : [])];
+      ...(offline(from, to) === 'ready' ? [{ id: 'offline', name: 'Offline translator, on this computer', from }] : [])];
   }
-  const nothing = (to) => `${languageNames[to]} needs a translator. Connect Claude or ChatGPT with your own API key in the AI chat.${to === 'en' && !ways.speech ? ' For speech, the download “Captions, best quality” can also translate into English without internet.' : ''} You can also type every translation yourself.`;
+  const nothing = (to) => `${languageNames[to]} needs a translator. Connect Claude or ChatGPT with your own API key in the AI chat: they understand dialect best, above all Egyptian Arabic.${ways.offline[to] === false || to === 'en' && ways.offline.ar === false ? ' Or download the offline translator: it is free and needs no internet, but its translations are simpler.' : ''}${to === 'en' && !ways.speech ? ' For speech, the download “Captions, best quality” can also translate into English without internet.' : ''} You can also type every translation yourself.`;
   const about = { ai: ({ service }, count) => `${many(count, 'caption goes', 'captions go')} to ${service}, paid with your API key.`, speech: (_way, count) => `Listens to the video again and writes ${many(count, 'caption')} in English. Nothing leaves this computer. Claude or ChatGPT understand dialect better.`,
     offline: (_way, count) => `${many(count, 'caption')}, translated on this computer. Claude or ChatGPT understand dialect better, above all Egyptian Arabic.` };
 
@@ -78,6 +84,7 @@ export function createCaptionTranslation({ bridge, project, commit, flash, messa
     const chosen = list.find(({ id }) => id === way.value) ?? list[0];
     $('translate-way-row').hidden = list.length < 2;
     $('translate-key').hidden = Boolean(ways.ai.length);
+    $('translate-download').hidden = offline(sourceOf(now.captions), language.value) !== 'missing';
     go.disabled = !chosen || busy();
     const all = place.value === 'second' && now.captionSecond === language.value && now.captions.every(({ second }) => second);
     go.textContent = all ? 'Translate all again' : 'Translate';
@@ -124,6 +131,8 @@ export function createCaptionTranslation({ bridge, project, commit, flash, messa
   go.addEventListener('click', run);
   $('translate-stop').addEventListener('click', stop);
   $('translate-key').addEventListener('click', () => connect());
+  $('translate-download').addEventListener('click', () => bridge.translate('get', { from: sourceOf(project().captions), to: language.value }));
+  $('downloads-dialog').addEventListener('close', refresh);
   language.addEventListener('change', () => { localStorage.setItem('translate-language', language.value); paint(); });
   for (const field of [place, way]) field.addEventListener('change', paint);
   $('caption-translate').addEventListener('toggle', () => { if ($('caption-translate').open) { paint(); refresh(); } });

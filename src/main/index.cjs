@@ -1014,7 +1014,7 @@ function connectChat(call) {
   const working = async () => Object.entries(await status()).flatMap(([, { models, ending }]) => ending ? models : []);
   const hear = async (project, controller, advance) => (await listen(validatedProject(project, assets), 'auto', controller, ({ fraction }) => advance(fraction), true)).captions;
   const translator = connectTranslator({ handle, tell, ai: { ways: working, ask: createAsker({ fetch: net.fetch, urls, key }) }, hear: Object.assign(hear, { ready: () => extras().has('speech') }), inUse: busyCheck,
-    offline: createOfflineTranslator({ extras }) });
+    offline: createOfflineTranslator({ extras, need: (ids, why) => tell('extras:needed', { ids, why }) }) });
   window.webContents.on('did-start-loading', () => { chat.fresh(); translator.stop(); });
 }
 

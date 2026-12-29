@@ -114,8 +114,8 @@ test('the calls of the window: one at a time, checked, stopped, and the way that
   let release;
   const way = connectTranslator({ handle: (name, run) => { calls[name] = run; }, tell: (...news) => told.push(news),
     ai: { ways: async () => ['gpt-6.2-sol'], ask: ({ signal: stop }) => new Promise((resolve, reject) => { release = resolve; stop.addEventListener('abort', () => reject(new Error('aborted'))); }) },
-    hear: Object.assign(async (_project, _controller, advance) => { advance(0.5); return [{ text: 'Hello there', start: 0, end: 2 }]; }, { ready: () => true }), offline: { ways: async () => [] } });
-  assert.deepEqual(await calls['translate:ways'](), { ai: ['gpt-6.2-sol'], speech: true, offline: [] });
+    hear: Object.assign(async (_project, _controller, advance) => { advance(0.5); return [{ text: 'Hello there', start: 0, end: 2 }]; }, { ready: () => true }), offline: { ways: async () => ({ ar: false }) } });
+  assert.deepEqual(await calls['translate:ways'](), { ai: ['gpt-6.2-sol'], speech: true, offline: { ar: false } });
   const running = calls['translate:run']({ way: 'ai', to: 'en', model: 'gpt-6.2-sol', lines: lines(2) });
   await assert.rejects(calls['translate:run']({ way: 'ai', to: 'en', lines: lines(2) }), /Another translation/);
   calls['translate:stop']();
