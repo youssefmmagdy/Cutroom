@@ -1475,7 +1475,15 @@ input.hue-slider { background: var(--turn); }
 .shape-points [data-point=bend] { background: var(--lime); }
 .shape-points :is([data-point=left], [data-point=right]) { cursor: ew-resize; }
 .shape-points :is([data-point=top], [data-point=bottom]) { cursor: ns-resize; }
-#title-frame.is-line { border-color: transparent; box-shadow: none; }
+/* The frame of a text stands a little outside, so that its handles do not cover the first and the last letter. */
+#title-frame { --away: calc(6px / var(--preview-zoom, 1)); border-color: transparent; box-shadow: none; outline: calc(1px / var(--preview-zoom, 1)) solid #ddff9ce0; outline-offset: calc(var(--away) - 1px); }
+#title-frame .picture-corner:is(.top-left, .bottom-left) { left: calc(-5px - var(--away)); }
+#title-frame .picture-corner:is(.top-right, .bottom-right) { right: calc(-5px - var(--away)); }
+#title-frame .picture-corner:is(.top-left, .top-right) { top: calc(-5px - var(--away)); }
+#title-frame .picture-corner:is(.bottom-left, .bottom-right) { bottom: calc(-5px - var(--away)); }
+#title-frame .picture-side.at-left { left: calc(-4px - var(--away)); }
+#title-frame .picture-side.at-right { right: calc(-4px - var(--away)); }
+#title-frame.is-line { outline: none; }
 #title-frame.is-line :is(.picture-corner, .picture-turn) { display: none; }
 .title-overlay .shape-hit { cursor: grab; touch-action: none; }
 .shape-color { display: flex; align-items: center; gap: 10px; }

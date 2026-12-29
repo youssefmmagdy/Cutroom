@@ -9,12 +9,15 @@ const samples = [['basalt', 'Basalt coast.mp4', 16.8], ['surf', 'Atlantic surf.m
 const sources = samples.map(([sampleKey, name, duration]) => ({ id: `sample-${sampleKey}`, name, duration, kind: 'video', width: 1920, height: 1080, fps: 30, sampleRate: 48000, hasAudio: true, sample: true, missing: false, sampleKey }));
 const row = (id, kind, name, clips) => ({ id, kind, name, locked: false, hidden: false, muted: false, clips });
 
+// The format of the version that is looked at. A project of an older one would be saved as a new file.
+const formatOf = (app = path.join(__dirname, '..')) => Number(/projectVersion = (\d+)/.exec(fs.readFileSync(path.join(app, 'src/main/index.cjs'), 'utf8'))[1]);
+
 // A project of the bundled videos: two seconds for each clip, with captions, texts and sounds in proportion.
-function bigProject({ clips = 160, captions = Math.min(100, Math.round(clips * 0.8)), titles = Math.round(clips / 6), sounds = Math.round(clips / 6), name = `Clips ${clips}` } = {}) {
+function bigProject({ clips = 160, captions = Math.min(100, Math.round(clips * 0.8)), titles = Math.round(clips / 6), sounds = Math.round(clips / 6), name = `Clips ${clips}`, version = formatOf() } = {}) {
   const seconds = clips * 2;
   const spread = (count, make) => Array.from({ length: count }, (_, index) => make(index, index * seconds / count, seconds / count));
   const from = (index) => (index % 6) + 0.2;
-  return { version: 11, position: seconds / 2, sources, project: { name, items: sources.map(({ id }) => id), tracks: [
+  return { version, position: seconds / 2, sources, project: { name, items: sources.map(({ id }) => id), tracks: [
     row(randomUUID(), 'title', 'Titles', spread(titles, (index, start, room) => ({ id: randomUUID(), start, in: 0, out: Math.min(3, room * 0.8), text: `Title ${index + 1}`, appearance: { style: 'classic', layout: { scale: 120, x: 50, y: 30, alignment: 5 } } }))),
     row('main', 'video', 'Main video', spread(clips, (index) => ({ id: randomUUID(), assetId: sources[index % 3].id, in: from(index), out: from(index) + 2, volume: 1, muted: false }))),
     row('a1', 'audio', 'Audio 1', spread(sounds, (index, start, room) => ({ id: randomUUID(), assetId: sources[index % 3].id, start, in: 0.2, out: 0.2 + Math.min(4, room * 0.8), volume: 0.5, muted: false })))
@@ -25,10 +28,10 @@ function bigProject({ clips = 160, captions = Math.min(100, Math.round(clips * 0
 
 const middle = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 
-module.exports = async ({ js, open, key, wait, data, options }) => {
+module.exports = async ({ js, open, key, wait, data, options, root }) => {
   for (const clips of (options.sizes ?? '3,100,160').split(',').map(Number)) {
     const file = path.join(data, `clips-${clips}.cutroom`);
-    fs.writeFileSync(file, JSON.stringify(bigProject({ clips })));
+    fs.writeFileSync(file, JSON.stringify(bigProject({ clips, version: formatOf(root) })));
     await open(file);
     await wait(Number(options.rest ?? 1200));
     await js(`document.getElementById('play').click()`);
