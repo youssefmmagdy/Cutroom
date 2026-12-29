@@ -249,7 +249,7 @@ const captionPanel = createCaptionPanel({
     const source = assets.get(clip.assetId);
     return source?.hasAudio && !source.missing && !track.muted && !clip.muted && highestValue(clip, 'volume') > 0;
   }),
-  parseTime: parseTrim, formatTime: trimTime, aspect: canvasAspect, guides,
+  parseTime: parseTrim, formatTime: trimTime, aspect: canvasAspect, guides, connect: () => claudeChat.toggle(true),
   updateInspector: () => { renderInspector(); paintPictureControls(); }, updateTrack: () => timeline.render(state())
 });
 const titleEditor = createTitleEditor({ guides, remove: removeItem, rehearse, selection: currentEntry, update: replaceClip, select, pause,
@@ -1951,15 +1951,6 @@ function readCaptions(cues) {
   return readAloud(cues.map((cue) => ({ text: cue.text.replaceAll('\n', ' '), start: cue.start,
     room: Math.max(0.3, Math.min(...cues.filter(({ start }) => start > cue.start + 0.05).map(({ start }) => start), Infinity) - cue.start) })));
 }
-
-// Translation goes through the AI chat, which knows the timeline and writes the result into it.
-$('translate-language').append(...['English', 'Arabic', 'French', 'German', 'Spanish', 'Italian', 'Portuguese', 'Turkish', 'Russian', 'Hindi', 'Chinese', 'Japanese', 'Korean', 'Dutch', 'Polish', 'Indonesian'].map((name) => new Option(name)));
-$('translate-go').addEventListener('click', () => {
-  const language = $('translate-language').value;
-  claudeChat.request($('translate-place').value === 'replace'
-    ? `Translate every caption into ${language}. Replace the text of each caption and leave its times and its look as they are. Translate the meaning, in the way people really speak, and keep each caption short enough to read in its time.`
-    : `Translate every caption into ${language} and add the translation as text on a track of its own named "${language}", smaller and right below each caption, at the same times. Leave the captions as they are. Translate the meaning, in the way people really speak, and keep each line short enough to read in its time.`);
-});
 
 // Runs a longer job that shows its progress in the status bar and can be cancelled there.
 async function longWork(id, label, work) {

@@ -215,12 +215,12 @@ function sceneOf(project, assets, size, fps, length) {
   const canvas = canvasSize(project, assets);
   const [width, height] = exportSize(canvas, size);
   const { duration, entries } = evaluate(project);
-  const { tracks, transitions, captions = [], captionStyle, captionLayout, captionAppearance } = project;
+  const { tracks, transitions, captions = [], captionStyle, captionLayout, captionAppearance, captionShow } = project;
   const { background } = project.canvas ?? defaultCanvas;
   const used = new Set(entries.map(({ clip }) => clip.assetId));
   return { width, height, frames: Math.max(1, length ? Math.ceil(length * fps - 0.001) : Math.round(duration * fps)),
     assets: new Map([...assets].filter(([id]) => used.has(id))),
-    project: { tracks, transitions, captions, captionStyle, captionLayout, captionAppearance, background, width: canvas[0], height: canvas[1] } };
+    project: { tracks, transitions, captions, captionStyle, captionLayout, captionAppearance, captionShow, background, width: canvas[0], height: canvas[1] } };
 }
 
 async function loudness(file, filters, signal) { return (await loudnessReport(file, filters, signal)).loudness; }

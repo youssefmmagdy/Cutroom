@@ -7,6 +7,8 @@ import { styleGroups, textEffects } from './text-effects.js';
 import { moreBubbles } from './text-bubbles.js';
 import { cleanTextLooks, partKinds, wrapLimits } from './text-looks.js';
 import { changedText, partsIn, textLoops, textMoves } from './text-moves.js';
+import { besideSecond, cleanSecondLook, usualSecond } from './caption-second.js';
+import { cleanLines, lineAt, stackLines } from './caption-lines.js';
 
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
@@ -173,6 +175,7 @@ export function normalizeCaptionAppearance(appearance) {
   const loop = cleanTextLoop(appearance?.loop);
   const mark = appearance?.highlight === true && appearance.highlightKind !== 'color' && Object.hasOwn(wordMarks, appearance.highlightKind ?? '') && appearance.highlightKind;
   const markColor = hexColor(appearance?.highlightColor);
+  const second = cleanSecondLook(appearance?.second, validFont);
   const keywords = cleanKeyWords(appearance?.keywords);
   const shape = appearance?.bubble?.shape ?? '';
   const bubble = Object.hasOwn(textBubbles, shape) && { shape, color: hexColor(appearance.bubble.color) ?? textBubbles[shape].color };
@@ -189,7 +192,7 @@ export function normalizeCaptionAppearance(appearance) {
     ...(opacity !== undefined && opacity !== 1 && { opacity }), ...((spacing || spacing === 0 && preset.spacing) && { spacing }), ...(loop && { loop }),
     ...(appearance?.underline === true && { underline: true }), ...(Object.hasOwn(letterCases, appearance?.letters ?? '') && { letters: appearance.letters }),
     ...(bubble && { bubble }), ...(appearance?.highlight === true && { highlight: true }), ...(mark && { highlightKind: mark }),
-    ...(markColor && { highlightColor: markColor }), ...(keywords.length && { keywords }), ...cleanTextLooks(appearance) };
+    ...(markColor && { highlightColor: markColor }), ...(keywords.length && { keywords }), ...cleanTextLooks(appearance), ...cleanLines(appearance), ...(second && { second }) };
 }
 
 // Roughly the part of the picture a caption covers, in percent. `aspect` is the canvas width over its height.
@@ -213,23 +216,25 @@ export function textArea(text, appearance, aspect) {
   return { left: from, right: from + wide, top, bottom, size };
 }
 
+// Both languages take room, whichever of them is above.
+const everyWord = ({ text, second }) => second ? `${text}\n${second}` : text;
 const boxesTouch = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 const sameTime = (a, b) => a.start < b.end - 0.002 && b.start < a.end - 0.002;
 
 // Whether two captions are on screen together and cover each other.
 export function captionsCollide(a, b, defaults, aspect) {
-  return sameTime(a, b) && boxesTouch(captionBox(a.text, a.appearance ?? defaults, aspect), captionBox(b.text, b.appearance ?? defaults, aspect));
+  return sameTime(a, b) && boxesTouch(captionBox(everyWord(a), a.appearance ?? defaults, aspect), captionBox(everyWord(b), b.appearance ?? defaults, aspect));
 }
 
 // Moves a caption up, or down when there is no room above, until it covers none of the captions shown at the same time.
 export function clearCaption(cue, captions, defaults, aspect) {
   const look = cue.appearance ?? defaults;
   const taken = captions.filter((other) => other.id !== cue.id && sameTime(cue, other))
-    .map((other) => captionBox(other.text, other.appearance ?? defaults, aspect));
+    .map((other) => captionBox(everyWord(other), other.appearance ?? defaults, aspect));
   for (const up of [true, false]) {
     let { y } = look.layout;
     for (let step = 0; step <= taken.length; step++) {
-      const box = captionBox(cue.text, { ...look, layout: { ...look.layout, y } }, aspect);
+      const box = captionBox(everyWord(cue), { ...look, layout: { ...look.layout, y } }, aspect);
       if (step && (box.top < 0 || box.bottom > 100)) break;
       const hits = taken.filter((other) => boxesTouch(box, other));
       if (!hits.length) return y === look.layout.y ? cue : { ...cue, appearance: normalizeCaptionAppearance({ ...look, layout: { ...look.layout, y } }) };
@@ -308,9 +313,29 @@ function spokenNow(words, elapsed, kind) {
   return { lit: word, ...(kind === 'grow' && { swell: elapsed - word.start < 0.04 ? 0.5 : 1 }) };
 }
 
+// The same text in stacked lines. It is made once for each text and look.
+const stacks = new WeakMap();
+function stackedItem(item, look) {
+  const { left, right } = captionPlacement(look.layout);
+  const room = (100 - left - right) / (captionStyles[look.style].size * look.layout.scale) * 0.96;
+  const key = `${look.stack} ${room.toFixed(2)} ${look.letters} ${look.keywords}`;
+  if (stacks.get(item)?.key !== key) {
+    const places = keyRanges(item.text, look.keywords);
+    const { text, lines } = stackLines(item.text, look.stack, { room, letters: look.letters, isKey: ({ from }) => places.some((place) => place.from === from) });
+    stacks.set(item, { key, lines, item: { ...item, text, stacked: true } });
+  }
+  return stacks.get(item);
+}
+
 // Where a caption or title stands `elapsed` seconds after it starts. The preview draws this and the export
 // draws this, so equal states always give the same picture.
 export function textState(item, appearance, elapsed) {
+  if (item.other) return besideSecond(textState(item.own, appearance, elapsed), item);
+  if (appearance.stack && !item.stacked && !item.shape && !item.reveal) {
+    const { item: made, lines } = stackedItem(item, appearance);
+    const state = textState(made, appearance, elapsed);
+    return { ...state, text: state.text ?? made.text, lines };
+  }
   // A number that is still counting makes another text at every moment.
   const now = item.count ? countedText(item, elapsed) : item.text;
   if (now !== item.text) return { ...textState({ ...item, count: undefined, text: now }, appearance, elapsed), text: now };
@@ -328,7 +353,7 @@ export function textState(item, appearance, elapsed) {
     const changed = changedText(text, kind.change, progress, elapsed);
     if (changed !== text) return { ...textState({ ...item, settled: true, text: changed }, appearance, elapsed), text: changed };
   }
-  const accentFrom = text.indexOf('\n') < 0 ? text.length : text.indexOf('\n') + 1;
+  const accentFrom = item.stacked || text.indexOf('\n') < 0 ? text.length : text.indexOf('\n') + 1;
   let shown = text.length;
   if (item.reveal && elapsed < item.reveal - 0.000001) shown = accentFrom;
   if (animation === 'words') {
@@ -359,7 +384,7 @@ export function textState(item, appearance, elapsed) {
     const busy = typed && elapsed < typed || deleted && elapsed > total - deleted;
     if (busy || (elapsed - typed) % 1 < 0.5) cursor = typing.typing;
   }
-  const mark = appearance.highlight ? spokenNow(words.length ? words : sharedWords(item), elapsed, appearance.highlightKind) : {};
+  const mark = appearance.highlight && !item.calm ? spokenNow(words.length ? words : sharedWords(item), elapsed, appearance.highlightKind) : {};
   // One frame of head start, so the first frame of a caption is never empty.
   const length = item.end - item.start;
   const part = (kind, time, short, own) => movingTimes[kind] ? Math.min(1, Math.max(0, time / (own || Math.min(movingTimes[kind], length * 0.45)))) : easeOut(time / (own || short));
@@ -423,13 +448,18 @@ export function textMotion({ animation, entering, turn }, part = wholeText) {
 // States with the same key are the same picture. Only the movement of the whole text can differ.
 export const textKey = ({ shown, accentFrom, lit, swell, text = '', split, cursor }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}:${text}${split ? `:${split.level}` : ''}${cursor ? `:${cursor}` : ''}`;
 
+const lineLook = (lines, from) => { const line = lineAt(lines, from); return line ? { size: line.size, ...(line.big && { accent: true }) } : {}; };
 // The text cut where its look changes: accent line, highlighted word, key word, or still hidden.
-export function textRuns(text, { shown, accentFrom, lit }, keywords) {
-  const keys = keyRanges(text, keywords);
-  const cuts = [...new Set([0, text.length, shown, accentFrom, ...(lit ? [lit.from, lit.to] : []), ...keys.flatMap(({ from, to }) => [from, to])])]
+export function textRuns(text, { shown, accentFrom, lit, lines, other }, keywords) {
+  const inOther = (index) => Boolean(other && index >= other.from && index < other.to);
+  // The break between both languages belongs to the first of them.
+  const edges = other ? [other.from, other.to] : [];
+  const keys = keyRanges(text, keywords).filter(({ from }) => !inOther(from));
+  const cuts = [...new Set([0, text.length, shown, accentFrom, ...(lit ? [lit.from, lit.to] : []), ...edges, ...(lines ?? []).flatMap(({ from, to }) => [from, to]), ...keys.flatMap(({ from, to }) => [from, to])])]
     .filter((cut) => cut >= 0 && cut <= text.length).sort((a, b) => a - b);
   return cuts.slice(0, -1).map((from, index) => ({ from, to: cuts[index + 1],
-    hidden: from >= shown, accent: from >= accentFrom, lit: Boolean(lit && from >= lit.from && from < lit.to), key: keys.some((range) => from >= range.from && from < range.to) }));
+    hidden: from >= shown && !inOther(from), accent: from >= accentFrom && !inOther(from), lit: Boolean(lit && from >= lit.from && from < lit.to), key: keys.some((range) => from >= range.from && from < range.to),
+    ...(inOther(from) && { other: true }), ...lineLook(lines, from) }));
 }
 
 // A color that is seen beside the color of the text: yellow, white beside yellow letters, and red beside dark ones.

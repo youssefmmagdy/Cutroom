@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const { evaluate } = require('../src/renderer/project-model.js');
 
 let page;
-async function drawPreview({ tracks, captions = [], canvas, time, back = '#3c78a0', hits, destination }) {
+async function drawPreview({ tracks, captions = [], captionShow, canvas, time, back = '#3c78a0', hits, destination }) {
   const { width, height } = canvas;
   if (!page) {
     page = new BrowserWindow({ show: false, width: 800, height: 600, frame: false, webPreferences: { offscreen: { deviceScaleFactor: 1 }, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
@@ -17,6 +17,7 @@ async function drawPreview({ tracks, captions = [], canvas, time, back = '#3c78a
   const seen = await page.webContents.executeJavaScript(`(async () => {
     const { createTextBlock, reachFont } = await import('./text-layer.js');
     const { normalizeCaptionAppearance } = await import('./caption-styles.js');
+    const { drawnCaption } = await import('./caption-second.js');
     const stage = document.getElementById('stage');
     Object.assign(stage.style, { width: '${width}px', height: '${height}px', willChange: 'transform' });
     document.body.style.background = '${back}';
@@ -25,11 +26,12 @@ async function drawPreview({ tracks, captions = [], canvas, time, back = '#3c78a
       if (${time} < item.start || ${time} >= item.end) continue;
       const appearance = normalizeCaptionAppearance(item.appearance);
       await reachFont(appearance.font);
+      if (appearance.second?.font) await reachFont(appearance.second.font);
       await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load('700 20px "' + font + '"', item.text || 'a').catch(() => {})));
       const block = createTextBlock();
       block.element.style.zIndex = item.layer;
       stage.append(block.element);
-      block.paint(item, appearance, ${time} - item.start);
+      block.paint(drawnCaption(item, appearance, ${JSON.stringify(captionShow)}), appearance, ${time} - item.start);
     }
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
     // With hits, a step in pixels: the box around each text, and which text the mouse finds at every step.

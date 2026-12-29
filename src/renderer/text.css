@@ -81,3 +81,16 @@
 .shape-words { min-width: 0; unicode-bidi: plaintext; text-align: center; }
 .step-number { flex: none; width: 1.9em; line-height: 1.9; text-align: center; font-weight: 800; }
 .step-number + .shape-words { padding: 0 .55em; text-align: start; }
+/* Lines of several sizes, and a caption in two languages. No line is higher than its own letters need. */
+.caption-sized > .caption-motion, .caption-sized .caption-ink { line-height: 0; }
+.caption-sized .caption-run { line-height: var(--caption-line, 1.2); }
+.caption-sized .caption-run.caption-tall { line-height: max(var(--caption-line, 1.2), 1.32); }
+:where(.caption-sized .caption-ink:not(.caption-bare) > .caption-run, .caption-sized .caption-letters:not(.caption-over) > .caption-run) { -webkit-text-stroke-width: var(--caption-stroke); }
+:where(.caption-sized .caption-behind) > .caption-run { -webkit-text-stroke-width: var(--behind-stroke); }
+.caption-sized .caption-key { font-size: var(--caption-key-size); }
+.caption-sized .caption-tint, .caption-sized.caption-gradient .caption-ink { background-image: none; }
+.caption-sized .caption-tint > .caption-run:not(.caption-other, .caption-word, .caption-key) { background-image: var(--caption-fill); background-size: var(--caption-fill-size, auto); background-position: var(--caption-fill-place, 0 0); background-clip: text; }
+.caption-sized.caption-gradient .caption-run:not(.caption-other, .caption-word, .caption-key) { background-image: var(--caption-gradient); background-clip: text; }
+.caption-other { font-size: var(--caption-other-size); font-family: var(--caption-other-font), "Noto Sans Arabic", sans-serif; font-weight: var(--caption-other-weight); letter-spacing: normal; text-transform: none; color: var(--caption-other-color); -webkit-text-fill-color: currentcolor; }
+.caption-hollow .caption-other { -webkit-text-stroke: 0; }
+.caption-sized .caption-under > .caption-other { color: var(--caption-outline); }

@@ -17,7 +17,7 @@ export const skills = [
   { id: 'key-words', group: 'words', name: 'Color the key words', detail: 'One word or number that matters in each sentence',
     text: 'Mark the word or number that matters most in each sentence of my captions with a color: one at most in each caption, and none where it does not help.' },
   { id: 'second-language', group: 'words', name: 'Second language', detail: 'A smaller translation below the captions',
-    text: 'Add a translation of my captions below them, smaller and on a track of its own. Translate the meaning and not each word. Ask me first which language I want.' },
+    text: 'Give my captions a second language: put the translation into each caption, so that it stands smaller below the first line. Translate the meaning and not each word. Ask me first which language I want.' },
   { id: 'big-title', group: 'words', name: 'Big title behind me', detail: 'Large letters between the person and the background',
     text: 'Put a big title behind the person at the moment where it has the most effect. Suggest three short titles first, and make sure that it can still be read.' },
 

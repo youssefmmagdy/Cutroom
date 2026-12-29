@@ -77,9 +77,9 @@ function costOf(usage, model) {
 }
 
 // Answers from Claude, with the person's own Claude API key. https://platform.claude.com/docs/en/api/messages
-function createClaude({ fetch, url = 'https://api.anthropic.com', key, tell }) {
+function createClaude({ fetch, url = 'https://api.anthropic.com', key, tell, uses = tools, words = system, effort = 'medium' }) {
   const headers = (value) => ({ 'x-api-key': value, 'anthropic-version': '2026-10-21' });
-  const functions = tools.map(({ schema, ...tool }) => ({ ...tool, input_schema: schema, eager_input_streaming: true }));
+  const functions = uses.map(({ schema, ...tool }) => ({ ...tool, input_schema: schema, eager_input_streaming: true }));
 
   async function checkKey(value) {
     if (/^sk-ant-(oat|admin)/.test(value)) throw new ChatError('This is not an API key for apps. Create one at platform.claude.com, under API keys.');
@@ -98,8 +98,8 @@ function createClaude({ fetch, url = 'https://api.anthropic.com', key, tell }) {
     return converse({ fetch, name: 'Claude', url: `${url}/v1/messages`, signal, refused: refusedRequest,
       options: { headers: { ...headers(value), 'content-type': 'application/json', 'anthropic-beta': betas },
         body: JSON.stringify({ model, max_tokens: 64000, stream: true, fallbacks: 'default', cache_control: { type: 'ephemeral' },
-          thinking: { type: 'adaptive', display: 'updates' }, output_config: { effort: 'medium' }, tools: functions,
-          system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages: list }) },
+          thinking: { type: 'adaptive', display: 'updates' }, output_config: { effort }, ...(functions.length && { tools: functions }),
+          system: [{ type: 'text', text: words, cache_control: { type: 'ephemeral' } }], messages: list }) },
       take(event) {
         const block = content[event.index];
         if (event.type === 'message_start') message = event.message;
@@ -282,4 +282,25 @@ function createChat({ fetch, urls = {}, key, call, tell, folder, pause = (ms) =>
   return { send, stop, quiet: () => last, checkKey, fresh() { stop(); job = null; messages = []; said = []; current = null; cost = 0; }, history: () => messages };
 }
 
-module.exports = { companies, createChat };
+// One question outside of the chat, with its own instructions and without tools. The answer is { text, cost }.
+function createAsker({ fetch, urls = {}, key, pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
+  return async ({ system: words, text, model, signal }) => {
+    const company = Object.keys(companies).find((id) => companies[id].includes(model));
+    if (!company) throw new ChatError('Choose a model.');
+    const settings = { fetch, url: urls[company], key, tell() {}, effort: 'low' };
+    const answerer = company === 'claude' ? createClaude({ ...settings, uses: [], words }) : createOpenAI({ ...settings, tools: [], system: words });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const { text: answer, cost, problem } = await answerer.answerOnce([answerer.asked(text)], model, signal);
+        if (problem) throw new ChatError(problem);
+        return { text: answer, cost };
+      } catch (error) {
+        if (signal.aborted || !error.again || attempt === 3) throw error;
+        await Promise.race([pause(Math.min(60000, error.wait || 1500 * 2 ** attempt)), new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }))]);
+        signal.throwIfAborted();
+      }
+    }
+  };
+}
+
+module.exports = { companies, createAsker, createChat };

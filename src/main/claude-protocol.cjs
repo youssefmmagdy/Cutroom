@@ -1,7 +1,6 @@
 // The Model Context Protocol over newline-separated JSON: what Claude may call, and how answers are packed.
 // https://modelcontextprotocol.io/specification/2025-11-25
 const { catalog, editNames } = require('../renderer/claude-edits.js');
-const { captionLooks } = require('../renderer/caption-looks.js');
 const { lookKinds } = require('../renderer/look-search.js');
 const { skills } = require('../renderer/skills.js');
 const { guide, editHelp } = require('./claude-guide.cjs');
@@ -55,7 +54,7 @@ const tools = [
         name: text('Name of the new project, in the language of the video.'),
         edits: list({ type: 'object', properties: { do: { type: 'string', enum: editNames } }, required: ['do'], additionalProperties: true }, 'Edits for this short, as in edit_project, such as a first line with add_text, zooms and sounds. Their times start at 0 where the short starts.') },
       required: ['from', 'to', 'name'], additionalProperties: false }, 'The parts, each 2 seconds or longer. 20 to 60 seconds work best.'),
-      captions: { type: 'string', enum: [...Object.keys(captionLooks), 'keep', 'none'], description: 'A look from caption_looks, keep for the captions as they are, or none. Without it, captions that are there stay, and otherwise they are written from the transcript in the look "punch".' },
+      captions: { type: 'string', description: 'The id of a look from caption_looks (find_looks has all of them), keep for the captions as they are, or none. Without it, captions that are there stay, and otherwise they are written from the transcript in the look "punch".' },
       shape: { type: 'string', enum: ['upright', 'same'], description: 'upright (9:16) is the default. same keeps the shape of the long video.' } }, ['revision', 'parts']) },
   { name: 'import_media', title: 'Import files', annotations: writes,
     description: 'Adds video, audio or image files from this computer to the project library.',

@@ -5,7 +5,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 ## Open the app
 
 - Install **Cutroom-Setup-1.33.0-x64.exe**, then open Cutroom from the Start menu.
-- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB) and the part that takes voice and music apart (68 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
+- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB), the part that takes voice and music apart (68 MB) and the offline translator (26 to 79 MB for a language) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`. It stops when the installer grows over 150 MB. Then try the finished program, unseen and unheard: `node scripts/check-packed.mjs "dist/win-unpacked/Cutroom.exe"`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -305,7 +305,7 @@ A title has these settings under its styles, and captions have them in **Appeara
 
 Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. The first time, Cutroom asks you to download speech recognition. Then it transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane. Every word gets its own time from the speech engine, so the marks sit on the voice. This takes longer than in earlier versions, one to two times as long as the video.
 
-**Ready-made looks** change all captions with one click: **Punch**, **Word box**, **Bounce**, **Karaoke**, **One word**, **Typed**, **Marker**, **Neon**, **Film**, **Easy to read** and many more. There are 49, in groups with a search. **Show at once** chooses how much is on screen: whole lines, short lines, two or three words, or one word.
+**Ready-made looks** change all captions with one click: **Punch**, **Word box**, **Bounce**, **Karaoke**, **One word**, **Typed**, **Marker**, **Neon**, **Film**, **Easy to read** and many more. There are 203 in 15 groups with a search, and every card shows its own line in English and Arabic. **Show at once** chooses how much is on screen: whole lines, short lines, two or three words, or one word. A name and **Save** above the cards keep the look of your captions as a card of your own under **Mine**, in every project.
 
 Select a caption in the list or timeline. Text and valid timing changes appear as you type, and Cutroom saves them automatically. To turn one caption into two, place the text cursor between the parts and choose **Split at cursor**. Cutroom estimates the split time from the text.
 
@@ -317,10 +317,19 @@ Open **Appearance** to change the selected caption's alignment, scale, font, col
 
 Use **Regenerate** after changing cuts that affect speech timing. **Burn captions into the video** preserves each caption's appearance in the exported MP4. **Load SRT or VTT** replaces the captions with the ones from a file, also from older Arabic files. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
 
-## Reading aloud and translating
+### Two languages
+
+A caption can carry its translation as a second line. **Translate** in the captions panel fills it for all captions at once, or puts the translation in the place of the text. It shows how far it is, **Stop** keeps what is there, and one **Ctrl+Z** takes everything back. Pressing it again translates only the captions that are still missing. There are three ways, and the panel offers those that are ready:
+
+- **Claude or ChatGPT**, with your own API key from the AI chat. The best choice, above all for Egyptian Arabic and other spoken dialect. Only the text of the captions goes there.
+- **Speech recognition** listens to the video again and writes it in English, on this computer.
+- **Offline translator**, an optional free download for each of 15 languages. It works without internet and is simpler. Two languages without English go through English.
+
+**Translate new captions into** does the same right after captions are generated. You can also type or correct every translation yourself, below the text of the caption. **Languages in the video** shows both, only the first or only the second. **Second language** in **Appearance** sets the place, size, color and font of that line. Beside **Save SRT** you choose the languages of the file. Captions of one or two words become short lines when they get a second language.
+
+## Reading aloud
 
 - **Text to speech** in the Audio library reads a text with a voice of Windows and adds it at the playhead. **Read it aloud** on a text, and **Read aloud** in the captions panel, use the same voice. To add voices and languages, open the Windows settings, **Time & language**, **Speech**. The text stays on your computer.
-- **Translate** in the captions panel asks the AI chat to translate all captions, as a second line of text or in place of the first. It needs your own API key.
 
 ## Bundled sample
 
@@ -339,6 +348,8 @@ Use **Regenerate** after changing cuts that affect speech timing. **Burn caption
 The app bundles the Gyan.dev FFmpeg and FFprobe 9.1 Windows essentials binaries with their upstream license and build information under `resources/ffmpeg`. [Windows builds and sources](https://www.gyan.dev/ffmpeg/builds/) · [FFmpeg licensing](https://ffmpeg.org/legal.html)
 
 The caption engine bundles whisper.cpp and the Silero voice detector with their licenses under `resources/whisper`. The app downloads the Whisper Large V3 model (Q5_0, 1.08 GB) from Hugging Face and checks every byte. Downloads are in the `downloads` folder of the app data. [whisper.cpp release](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.6) · [Whisper model](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin) · [Silero model](https://huggingface.co/ggml-org/whisper-vad)
+
+The offline translator uses the Bergamot engine and the language models of Firefox by Mozilla (Mozilla Public License 2.0). The app downloads them from Mozilla, and the script that starts the engine from the source code of Firefox, and checks every byte. Nothing you translate leaves the computer. [Source of the engine and models](https://github.com/mozilla/translations)
 
 The tools for people and faces use MediaPipe by Google (Apache License 2.0) under `resources/vision`. The app downloads its models for segmentation, faces and poses from Google and checks every byte. They run on your graphics chip, in a hidden window without access to the network. Your videos stay on your computer, and the usage statistics MediaPipe would send to Google are blocked. [MediaPipe](https://github.com/google-ai-edge/mediapipe)
 

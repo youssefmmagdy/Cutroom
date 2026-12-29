@@ -440,5 +440,5 @@ export function createClaudeChat({ bridge, message, flash, seek, lastEdit, undoE
     box.scrollTop = box.scrollHeight;
   }
 
-  return { fresh, request, prepare };
+  return { fresh, request, prepare, toggle };
 }

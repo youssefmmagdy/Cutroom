@@ -59,7 +59,7 @@ test('downloads go on where they stopped, and only the right bytes are kept', as
 });
 
 test('every download is pinned to one exact file from its maker', () => {
-  for (const { files } of Object.values(packs)) for (const { name, url, size, sha256, holds } of files) {
+  for (const { files } of Object.values(packs).filter(({ group }) => !group)) for (const { name, url, size, sha256, holds } of files) {
     assert.match(url, /^https:\/\/(huggingface\.co\/ggerganov\/whisper\.cpp\/resolve\/[0-9a-f]{40}|storage\.googleapis\.com\/mediapipe-models|github\.com\/k2-fsa\/sherpa-onnx\/releases\/download)\//);
     assert.ok((holds ? url.endsWith('.tar.bz2') : url.endsWith(`/${name}`)) && size > 1e6);
     for (const part of holds ?? []) assert.ok(/^separate\/[\w.-]+$/.test(part.name) && part.from.endsWith(part.name.slice(8)) && part.size > 1e6 && /^[0-9a-f]{64}$/.test(part.sha256));

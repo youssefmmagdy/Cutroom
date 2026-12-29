@@ -1,11 +1,14 @@
 import { styleGroups } from './text-effects.js';
-import { cardFilter, drawWhenSeen, groupedOptions } from './style-cards.js';
+import { groupedOptions } from './style-cards.js';
 import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, moveGroups, captionPositions, captionStyles,
   captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
-import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
+import { createCaptionCards } from './caption-cards.js';
 import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
 import { shiftedWords } from './project-model.js';
 import { rewordCaption } from './transcript.js';
+import { drawnCaption, splitSecond } from './caption-second.js';
+import { createCaptionLanguages, hasSecond, languageOptions } from './caption-languages.js';
+import { createCaptionTranslation } from './caption-translate.js';
 import { findKeyWords } from './words.js';
 import { createLookSections, createPartRows } from './text-look-panel.js';
 import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
@@ -13,12 +16,13 @@ import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer
 const $ = (id) => document.getElementById(id);
 
 export function createCaptionPanel({ bridge, project, commit, commitCaptionInput, seek, flash, message, duration, canGenerate,
-  parseTime, formatTime, updateInspector, updateTrack, aspect, guides }) {
+  parseTime, formatTime, updateInspector, updateTrack, aspect, guides, connect }) {
   const panel = $('caption-panel');
   const list = $('caption-list');
   const editor = $('caption-edit');
   const generateButton = $('caption-generate');
   const language = $('caption-language');
+  const secondLanguage = $('caption-second-language');
   const progressBar = $('caption-progress');
   const overlay = $('caption-overlay');
   const frame = $('monitor-frame');
@@ -72,9 +76,6 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   highlight.add(new Option('Like the others', ''));
   for (const [id, label] of Object.entries(wordMarks)) highlight.add(new Option(label, id));
   rhythmButtons.append(...Object.entries(rhythms).map(([id, { name, detail }]) => Object.assign(document.createElement('button'), { type: 'button', value: id, textContent: name, title: detail })));
-  const lookCards = Object.entries(captionLooks).map(([id, look]) => ({ element: lookCard(id, look), group: look.group, words: `${look.name} ${look.detail} ${look.group}` }));
-  $('caption-looks').append(...lookCards.map(({ element }) => element));
-  $('caption-looks').before(cardFilter(lookCards, { what: 'looks', groups: ['Loud', 'Spoken word', 'Calm', 'Cards', 'Playful', 'Glow', 'Arabic'] }));
   const originalDefaults = normalizeCaptionAppearance();
   let cues;
   let selection = null;
@@ -107,52 +108,16 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   });
   $('caption-look-sections').append(partsFold);
 
-  // A card that shows its look on a few words, and plays them while the pointer is on it.
-  function lookCard(id, { name, detail, sample }) {
-    const card = Object.assign(document.createElement('button'), { type: 'button', title: detail, value: id });
-    const stage = Object.assign(document.createElement('span'), { className: 'text-stage' });
-    const block = createTextBlock();
-    const pieces = [...sample.matchAll(/\S+/g)];
-    const length = 0.4 + pieces.length * 0.45;
-    const item = { text: sample, start: 0, end: length, words: pieces.map((piece, index) => ({ from: piece.index, to: piece.index + piece[0].length, start: 0.1 + index * 0.45, end: 0.5 + index * 0.45 })) };
-    const look = captionLook(id, 1);
-    const appearance = normalizeCaptionAppearance({ ...look, layout: { scale: look.layout.scale * (sample.length > 6 ? 2.5 : 1.9), x: 50, y: 50, alignment: 5 } });
-    // The second word is the one that is said on the still picture.
-    const still = look.animation === 'words' ? length - 0.3 : 0.1 + 0.45 * Math.min(1, pieces.length - 1) + 0.2;
-    let turn = 0;
-    stage.append(block.element);
-    drawWhenSeen(stage, () => block.paint(item, appearance, still));
-    card.append(stage, Object.assign(document.createElement('small'), { textContent: name }));
-    const stop = () => { turn++; block.paint(item, appearance, still); };
-    const play = () => {
-      const mine = ++turn;
-      const from = performance.now();
-      const step = (now) => {
-        if (mine !== turn) return;
-        if (!card.isConnected) { stop(); return; }
-        block.paint(item, appearance, Math.max(0, now - from) / 1000 % length);
-        requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    };
-    for (const start of ['pointerenter', 'focus']) card.addEventListener(start, play);
-    for (const end of ['pointerleave', 'blur']) card.addEventListener(end, stop);
-    card.addEventListener('click', () => {
-      if (busy) return;
-      const current = project();
-      const next = applyCaptionLook(current, id, { aspect: aspect(), duration: duration() });
-      if (next.captions.length > 20000) { flash('That would be more than 20,000 captions. Choose a look with more words at once.', true); return; }
-      draft = undefined;
-      selection = null;
-      commit(next);
-      // Somebody who chooses a look wants to see it.
-      const [first] = next.captions;
-      const shown = next.captions.find(({ start, end }) => previewTime >= start && previewTime < end);
-      if (first && (!shown || previewTime < shown.start + 0.4)) { const { start, end } = shown ?? first; seek(Math.min(end - 0.05, start + 0.45)); }
-      flash(current.captions.length ? `${name}: every caption has this look now. Ctrl+Z brings the old one back.` : `${name}: your next captions get this look.`);
-    });
-    return card;
-  }
+  const languages = createCaptionLanguages({ project, commit, flash, cue: () => editingCue, look: () => draft ?? editingCue?.appearance ?? defaults, busy: () => busy,
+    replace: (cue, group) => replaceCue(cue, undefined, group), draft: (change) => previewAppearance(change), save: (change) => saveAppearance(change, 'change'), choose: (id) => select(id, false) });
+  const cards = createCaptionCards({ project, commit, aspect, duration, seek, flash, message, busy: () => busy, playhead: () => previewTime,
+    chosen() { draft = undefined; selection = null; },
+    presets: { save: (name, look, rhythm) => changePresets('save', name, look, rhythm), remove: (name) => changePresets('remove', name) } });
+  loadPresets();
+  const translation = createCaptionTranslation({ bridge, project, commit, flash, message, duration, connect, canHear: canGenerate,
+    busy: () => busy, setBusy(value) { busy = value; stopping = false; render(); } });
+  languageOptions(secondLanguage, { none: 'None', chosen: localStorage.getItem('caption-second-language') ?? '' });
+  secondLanguage.addEventListener('change', () => localStorage.setItem('caption-second-language', secondLanguage.value));
 
   function feedback(text, error = false) {
     $('caption-message').textContent = text;
@@ -205,7 +170,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     available = enabled;
     generateButton.disabled = busy || !enabled;
     generateButton.textContent = current.captions.length ? 'Regenerate' : 'Generate';
-    language.disabled = busy;
+    language.disabled = secondLanguage.disabled = busy;
+    translation.paint();
     list.hidden = !current.captions.length;
     $('caption-search').hidden = $('caption-rhythm').hidden = list.hidden;
     find.disabled = $('caption-replace').disabled = busy;
@@ -221,11 +187,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       $('caption-keywords-find').disabled = !cues.length;
     }
     for (const button of rhythmButtons.children) button.disabled = busy;
-    const chosen = JSON.stringify(defaults);
-    for (const card of $('caption-looks').children) {
-      card.disabled = busy;
-      card.setAttribute('aria-pressed', String(JSON.stringify(captionLook(card.value, aspect(), defaults)) === chosen));
-    }
+    cards.render();
     const currentCue = cues.find((cue) => cue.id === selection);
     if (!currentCue) selection = null;
     editor.hidden = !currentCue || busy;
@@ -246,6 +208,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     editDefaults.hidden = !editingCue;
     appearanceControls.disabled = busy;
     $('caption-replace-all').disabled = busy || !find.value || !list.children.length;
+    languages.render();
     paintControls();
     showTime(previewTime);
   }
@@ -253,7 +216,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   function paintList() {
     const rows = document.createDocumentFragment();
     for (const cue of cues) {
-      if (find.value && !cue.text.includes(find.value)) continue;
+      if (find.value && !cue.text.includes(find.value) && !cue.second?.includes(find.value)) continue;
       const row = document.createElement('button');
       row.type = 'button';
       row.dataset.cue = cue.id;
@@ -264,6 +227,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       label.dir = 'auto';
       label.textContent = cue.text;
       row.append(time, label);
+      if (cue.second) label.append(Object.assign(document.createElement('small'), { dir: 'auto', textContent: cue.second }));
       rows.append(row);
     }
     const scrollTop = list.scrollTop;
@@ -299,6 +263,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     positionPicker.value = layout.x === position.x && layout.y === position.y ? String(position.alignment) : '';
     paintStyle(styleSample, appearance);
     paintLooks(appearance);
+    languages.paintLook(appearance);
     partsFold.querySelector('.layer-hint').hidden = parts.map((part) => part.render(appearance)).some(Boolean);
     for (const { key, input, min, max, output } of layoutControls) {
       input.value = layout[key];
@@ -323,7 +288,9 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const previous = editingCue?.appearance ?? defaults;
     const next = normalizeCaptionAppearance({ ...(draft ?? previous), ...change });
     draft = undefined;
-    const every = applyAll.checked || whole === 'all';
+    // `change` brings only this change to every caption.
+    const every = applyAll.checked || whole === 'all' || whole === 'change';
+    whole = whole !== 'change' && whole;
     if (JSON.stringify(previous) === JSON.stringify(next) && !(every && whole)) { paintControls(); showTime(previewTime); return; }
     if (every) commit(styleEveryCaption(project(), whole ? null : previous, next, aspect(), editingCue?.id));
     else if (editingCue) replaceCue({ ...editingCue, appearance: next });
@@ -416,7 +383,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
         visibleCues.set(cue.id, block);
       }
       if (overlay.children[index] !== block.element) overlay.insertBefore(block.element, overlay.children[index] ?? null);
-      block.paint(cue, appearance, time - cue.start);
+      block.paint(drawnCaption(cue, appearance, project().captionShow), appearance, time - cue.start);
     }
   }
 
@@ -424,6 +391,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     if (busy || !canGenerate()) return;
     const original = project();
     const selectedLanguage = language.value;
+    const into = secondLanguage.value;
     busy = true;
     stopping = false;
     $('caption-progress-row').hidden = false;
@@ -432,21 +400,34 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     render();
     feedback('Preparing timeline audio…');
     try {
+      // Whether somebody can translate is known before the long work begins.
+      const missing = into && await translation.ready(into);
+      if (missing) { feedback(missing, true); return; }
+      if (stopping) { feedback('Caption generation stopped.'); return; }
       const result = await bridge.generateCaptions(original, selectedLanguage);
       if (result.canceled) { feedback('Caption generation stopped.'); return; }
+      if (!result.captions.length) { feedback('No speech was detected in the enabled audio.'); return; }
+      // New captions keep the rhythm that the old ones had. Two languages need at least a short line.
+      let rhythm = rhythmOf(project().captions) ?? 'lines';
+      if (into && rhythms[rhythm]?.words) rhythm = 'short';
+      let captions = rhythm === 'lines' ? result.captions : inRhythm(result.captions, rhythm, duration());
+      let translated;
+      if (into) {
+        progressBar.value = 0;
+        feedback('Translating…');
+        translated = await translation.add(captions, into, (part) => { progressBar.value = part; if (!stopping) feedback(`Translating… ${Math.floor(part * 100)}%`); });
+        ({ captions } = translated);
+      }
       const current = project();
       if (current.tracks !== original.tracks) {
         feedback('The timeline changed. Generate again to caption the current edit.', true);
         return;
       }
-      if (!result.captions.length) { feedback('No speech was detected in the enabled audio.'); return; }
-      // New captions keep the rhythm that the old ones had.
-      const rhythm = rhythmOf(current.captions) ?? 'lines';
-      const captions = rhythm === 'lines' ? result.captions : inRhythm(result.captions, rhythm, duration());
       selection = captions[0].id;
-      commit({ ...current, captions, captionLanguage: selectedLanguage });
+      const { captionShow, captionSecond, ...rest } = current;
+      commit({ ...rest, captions, captionLanguage: selectedLanguage, ...(hasSecond(captions) && { captionSecond: into, ...(captionShow === 'second' && { captionShow }) }) });
       if (!panel.hidden) select(selection, true);
-      feedback(`${captions.length} ${captions.length === 1 ? 'caption' : 'captions'} generated.`);
+      feedback(`${captions.length} ${captions.length === 1 ? 'caption' : 'captions'} generated.${translated ? ` ${translated.told}` : ''}`, Boolean(translated?.problem));
       flash('Captions generated.');
     } catch (error) { feedback(message(error), true); }
     finally {
@@ -461,12 +442,13 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     if (!busy || stopping) return;
     stopping = true;
     $('caption-cancel').disabled = true;
+    if (translation.working) { translation.stop(); return; }
     feedback('Stopping caption generation…');
     bridge.cancelCaptions().catch((error) => feedback(message(error), true));
   }
 
   function setProgress({ fraction, phase }) {
-    if (!busy || stopping) return;
+    if (!busy || stopping || translation.working) return;
     progressBar.value = Math.max(progressBar.value, fraction);
     feedback(phase === 'audio' ? 'Preparing timeline audio…' : `Transcribing speech… ${Math.floor(progressBar.value * 100)}%`);
   }
@@ -496,10 +478,11 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     if (!wanted || busy) return;
     const current = project();
     if (rhythmOf(current.captions) === wanted) return;
-    const captions = inRhythm(current.captions, wanted, duration());
+    const captions = inRhythm(current.captions, wanted, duration(), current.captionShow);
     if (captions.length > 20000) { flash('That would be more than 20,000 captions. Choose more words at once.', true); return; }
     selection = captions.find(({ end }) => end > previewTime)?.id ?? null;
     commit({ ...current, captions });
+    if (rhythmOf(captions) !== wanted && rhythms[wanted].words && captions.some(({ second }) => second)) { flash('Two languages need a little time to be read, so these captions stay short lines.'); return; }
     flash(`${rhythms[wanted].name}: ${captions.length} ${captions.length === 1 ? 'caption' : 'captions'}. Ctrl+Z brings the old ones back.`);
   });
   animation.addEventListener('change', () => saveAppearance({ animation: animation.value }));
@@ -549,11 +532,11 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const replacement = $('caption-replace').value;
     let count = 0;
     const captions = current.captions.map((cue) => {
-      if (!cue.text.includes(find.value)) return cue;
-      const text = cue.text.split(find.value).join(replacement).trim();
-      if (text === cue.text) return cue;
+      const [text, second] = [cue.text, cue.second].map((line) => line?.split(find.value).join(replacement).trim());
+      if (text === cue.text && second === cue.second) return cue;
       count++;
-      return rewordCaption(cue, text);
+      const { second: old, ...rest } = text === cue.text ? cue : rewordCaption(cue, text);
+      return { ...rest, ...(second && { second }) };
     });
     if (captions.some((cue) => !cue.text || cue.text.length > 1000)) {
       feedback('Each caption must contain 1 to 1,000 characters after replacement.', true);
@@ -582,8 +565,15 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
       const result = await bridge.captionPresets('list');
       if (writingPreset) return;
       presets = result;
+      cards.showOwn(presets);
       paintPresets(presetPicker.value);
     } catch (error) { $('caption-preset-status').textContent = message(error); }
+  }
+
+  async function changePresets(...change) {
+    presets = await bridge.captionPresets(...change);
+    cards.showOwn(presets);
+    paintPresets(presetPicker.value);
   }
 
   async function writePreset(action) {
@@ -593,7 +583,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     writingPreset = true;
     paintPresetButtons();
     try {
-      presets = await bridge.captionPresets(action, name, editingCue?.appearance ?? defaults);
+      await changePresets(action, name, editingCue?.appearance ?? defaults, rhythmOf(project().captions));
       paintPresets(action === 'save' ? name : '');
       $('caption-preset-status').textContent = action === 'save' ? 'Preset saved.' : 'Preset deleted.';
     } catch (error) { $('caption-preset-status').textContent = message(error); }
@@ -717,13 +707,14 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const rounded = Math.round(estimate * 100) / 100;
     const boundary = rounded > cue.start && rounded < cue.end ? rounded : estimate;
     if (boundary <= cue.start || boundary >= cue.end) { feedback('Extend the caption before splitting it.', true); return; }
-    const following = { ...cue, id: crypto.randomUUID(), start: boundary, text: second };
+    const seconds = splitSecond(cue.second, place / cue.text.length);
+    const following = { ...cue, id: crypto.randomUUID(), start: boundary, text: second, ...seconds[1] };
     if (cue.words) {
       following.words = shiftedWords(cue.words.filter(({ from }) => from >= place), boundary - cue.start, cue.end - boundary, place);
       cue.words = shiftedWords(cue.words.filter(({ to }) => to <= first.length), 0, boundary - cue.start);
     }
     selection = following.id;
-    replaceCue({ ...cue, end: boundary, text: first }, following);
+    replaceCue({ ...cue, end: boundary, text: first, ...seconds[0] }, following);
     select(following.id, true);
     feedback('Caption split.');
   });
@@ -744,12 +735,12 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     } catch (error) { feedback(message(error), true); }
   });
   $('caption-srt').addEventListener('click', async () => {
-    try { if (await bridge.saveSubtitles(project())) flash('SRT saved.'); }
+    try { if (await bridge.saveSubtitles(project(), $('caption-srt-show').hidden ? 'both' : $('caption-srt-show').value)) flash('SRT saved.'); }
     catch (error) { feedback(message(error), true); }
   });
 
   return {
-    refreshFonts: () => fillFonts(fontPicker),
+    refreshFonts() { fillFonts(fontPicker); languages.refreshFonts(); },
     get opened() { return !panel.hidden; },
     get selection() { return selection; },
     get busy() { return busy; },

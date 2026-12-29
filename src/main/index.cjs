@@ -19,13 +19,15 @@ const { findBeats, saveRecording, workedCopy } = require('./clip-tools.cjs');
 const { useSeparator } = require('./separate.cjs');
 const { installedFonts } = require('./fonts.cjs');
 const { createActions } = require('./claude-actions.cjs');
-const { companies, createChat } = require('./claude-chat.cjs');
+const { companies, createAsker, createChat } = require('./claude-chat.cjs');
+const { connectTranslator } = require('./translate.cjs');
+const { createOfflineTranslator } = require('./offline-translator.cjs');
 const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
 const captionEngine = require('./captions.cjs');
 const subtitles = require('./subtitles.cjs');
 const { createTranscripts } = require('./transcripts.cjs');
-const { cuesOf } = require('../renderer/caption-rhythm.js');
+const { cuesOf, rhythms } = require('../renderer/caption-rhythm.js');
 const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/transcript.js');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
@@ -439,14 +441,14 @@ async function readCaptionPresets() {
     const presets = JSON.parse(await fs.readFile(captionPresetFile, 'utf8'));
     if (Array.isArray(presets)) return presets.slice(0, 100)
       .filter((entry) => typeof entry?.name === 'string' && entry.name.trim() && entry.name.length <= 40)
-      .map(({ name, appearance }) => ({ name, appearance: normalizeCaptionAppearance(appearance) }));
+      .map(({ name, appearance, rhythm }) => ({ name, appearance: normalizeCaptionAppearance(appearance), ...(Object.hasOwn(rhythms, rhythm ?? '') && { rhythm }) }));
   } catch (error) {
     if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
   }
   return [];
 }
 
-function captionPresets(action, name, appearance) {
+function captionPresets(action, name, appearance, rhythm) {
   if (action === 'list') return captionPresetQueue.then(readCaptionPresets);
   const label = typeof name === 'string' ? name.trim() : '';
   if (!label || label.length > 40 || !['save', 'remove'].includes(action)) throw new Error('Enter a preset name of up to 40 characters.');
@@ -454,7 +456,7 @@ function captionPresets(action, name, appearance) {
     const presets = (await readCaptionPresets()).filter((preset) => preset.name !== label);
     if (action === 'save') {
       if (presets.length >= 100) throw new Error('Delete a caption preset before saving another.');
-      presets.push({ name: label, appearance: normalizeCaptionAppearance(appearance) });
+      presets.push({ name: label, appearance: normalizeCaptionAppearance(appearance), ...(Object.hasOwn(rhythms, rhythm ?? '') && { rhythm }) });
     }
     presets.sort((a, b) => a.name.localeCompare(b.name));
     await writeText(captionPresetFile, JSON.stringify(presets));
@@ -848,14 +850,14 @@ function busyCheck() {
   if (exportsList.busy) throw new Error('Wait for the export to finish, then generate captions.');
 }
 
-async function listen(project, language, controller, advance) {
+async function listen(project, language, controller, advance, english) {
   busyCheck();
   const [{ name }] = packs[needExtra(['speech'], 'Speech recognition')].files;
   captionJob = controller;
   let done;
   captionsDone = new Promise((resolve) => { done = resolve; });
   try {
-    return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, model: extras().find(name), signal: controller.signal, advance });
+    return await captionEngine.generate({ project, assets: await checkedSources(project, true), language, model: extras().find(name), signal: controller.signal, advance, english });
   } finally { captionJob = null; done(); }
 }
 
@@ -1008,7 +1010,12 @@ function connectChat(call) {
     const pages = { 'openai-keys': 'https://platform.openai.com/api-keys', 'claude-keys': 'https://platform.claude.com/keys/api-keys', credits: 'https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers' };
     if (Object.hasOwn(pages, page ?? '')) return shell.openExternal(pages[page]);
   });
-  window.webContents.on('did-start-loading', () => chat.fresh());
+  // Captions are translated with the same key, without the chat.
+  const working = async () => Object.entries(await status()).flatMap(([, { models, ending }]) => ending ? models : []);
+  const hear = async (project, controller, advance) => (await listen(validatedProject(project, assets), 'auto', controller, ({ fraction }) => advance(fraction), true)).captions;
+  const translator = connectTranslator({ handle, tell, ai: { ways: working, ask: createAsker({ fetch: net.fetch, urls, key }) }, hear: Object.assign(hear, { ready: () => extras().has('speech') }), inUse: busyCheck,
+    offline: createOfflineTranslator({ extras, need: (ids, why) => tell('extras:needed', { ids, why }) }) });
+  window.webContents.on('did-start-loading', () => { chat.fresh(); translator.stop(); });
 }
 
 // Everything Claude and Codex can reach. It is off until the user presses Connect.
@@ -1343,14 +1350,14 @@ function connect() {
     if (cues.length > 20000) throw new Error('This file has more than 20,000 captions.');
     return cues;
   });
-  handle('captions:save', async (projectData) => {
+  handle('captions:save', async (projectData, show) => {
     const project = validatedProject(projectData, assets);
     const { duration } = evaluate(project);
     if (!project.captions.some((cue) => cue.start < duration)) throw new Error('There are no captions in the current timeline.');
     const result = await dialog.showSaveDialog(window, { title: 'Save captions as SRT',
       defaultPath: `${nameForFile(project.name)}.srt`, filters: [subtitleType] });
     if (result.canceled || !result.filePath) return null;
-    await writeText(withExtension(result.filePath, '.srt'), subtitles.srt(project.captions, duration));
+    await writeText(withExtension(result.filePath, '.srt'), subtitles.srt(project.captions, duration, ['first', 'second'].includes(show) ? show : 'both', project.captionAppearance));
     return true;
   });
   handle('export:run', async (projectData, options) => {

@@ -1,6 +1,7 @@
 import { moveIn, moveRound } from './clip-movement.js';
 import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds } from './preset-library.js';
 import { isNamedBackground } from './background-library.js';
+import { splitSecond } from './caption-second.js';
 import { blendGain, blendsOf, longer } from './sound-blend.js';
 import { carryKeys, clipAt, cropKeys, highestValue, valueNow } from './keyframes.js';
 
@@ -845,8 +846,9 @@ export function splitCaption(cue, position, id) {
   const offset = gap ? gap.index + gap[0].length : 0;
   const first = gap ? cue.text.slice(0, gap.index) : cue.text;
   const boundary = roundTime(position);
-  const left = { ...cue, end: boundary, text: first };
-  const right = { ...cue, id, start: boundary, text: cue.text.slice(offset) };
+  const seconds = splitSecond(cue.second, gap ? offset / cue.text.length : elapsed / (cue.end - cue.start));
+  const left = { ...cue, end: boundary, text: first, ...seconds[0] };
+  const right = { ...cue, id, start: boundary, text: cue.text.slice(offset), ...seconds[1] };
   if (cue.words) {
     left.words = shiftedWords(cue.words.filter((word) => word.to <= first.length), 0, boundary - cue.start);
     right.words = shiftedWords(cue.words.filter((word) => word.from >= offset), elapsed, cue.end - boundary, offset);
