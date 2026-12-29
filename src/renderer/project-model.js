@@ -86,6 +86,8 @@ export const sourceLimit = (clip, asset) => isFrozen(clip) ? stillLength : asset
 // The moment of the source file on screen. A frozen clip shows one frame for as long as it lasts.
 export const mediaTime = (entry, time) => entry.clip.freeze ?? sourceAt(entry, time);
 export const volumeLimit = 3;
+// Whether a clip shows a moving picture that plays.
+export const isMoving = (clip, asset) => Boolean(clip?.moving && asset?.moving);
 // `tall` is the height as a part of what the scale gives it, so 1 keeps the picture as it is.
 export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, tall: 1, angle: 0, opacity: 1, fit: 'fit',
   left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false });

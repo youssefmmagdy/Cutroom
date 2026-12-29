@@ -4,11 +4,12 @@ import { createTimeline, mediaDragType, retimeClip, timecode, timeFrom } from '.
 import { reachableFonts } from './text-layer.js';
 import { createAudioPreview } from './audio-preview.js';
 import { createPreviewZoom } from './preview-zoom.js';
+import { likeFirst } from './caption-languages.js';
 import { createCaptionPanel } from './caption-panel.js';
 import { captionPlacement, captionStyles, clearCaption, isSticker, defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance, registerFonts } from './caption-styles.js';
 import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, balancedColor, blendModes, canvasSize, cleanLoop, cleanMarkers,
   clipFades, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, sourceAfter, speedAt, speedLimits, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
-  evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
+  evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isMoving, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
   drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits,
   neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
   transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
@@ -26,6 +27,7 @@ import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
+import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
 import { createKeyframePanel } from './keyframe-panel.js';
 import { clipPose, createMotionCards } from './motion-cards.js';
@@ -70,6 +72,9 @@ import { createBrandPanel } from './brand-panel.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
+import { onlineFonts } from './font-library.js';
+import { createFontLoader, createFontNotice, createFontPicker } from './font-picker.js';
+import { createEmojiCards } from './emoji-cards.js';
 import { stickers } from './sticker-library.js';
 import { cleanShape, titleName, wholeShape } from './shape-items.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
@@ -346,7 +351,9 @@ const trimDialog = createTrimDialog({ artOf: (id) => artwork.get(id), proxy: (id
     flash('It is longer than the room on its row, so it has another row now.');
   } });
 
+const emojiCards = createEmojiCards({ bridge, flash, message, add: (code) => addEmoji(code), drag: (code, data) => editingLibrary.drag('emoji', code, data) });
 const editingLibrary = createEditingLibrary({
+  shown: { stickers: (tools) => emojiCards.show(tools) },
   extra: { templates: () => ownPresets.section() },
   change(type) {
     audioLibrary = type === 'audio';
@@ -389,7 +396,7 @@ const editingLibrary = createEditingLibrary({
   },
   drag(type, id, data) {
     const shape = type === 'stickers' && stickers[id].shape;
-    const kind = shape ? 'video' : { filters: 'filter', effects: 'effect', sounds: 'audio', transitions: 'transition' }[type] ?? 'title';
+    const kind = shape ? 'video' : { filters: 'filter', effects: 'effect', sounds: 'audio', transitions: 'transition', emoji: 'video' }[type] ?? 'title';
     const length = kind === 'audio' ? assets.get(soundAssets.get(id))?.duration ?? 1 : kind === 'transition' ? 0 : (type === 'texts' ? textTemplates : layerPresets[kind])?.[id]?.length ?? 3;
     data.setData(mediaDragType, '');
     data.effectAllowed = 'copy';
@@ -513,7 +520,7 @@ function renderMedia() {
       img.draggable = false;
       card.querySelector('.media-card-cover').prepend(img);
     }
-    card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
+    card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.moving ? 'Moving' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
     card.querySelector('.media-card-name').textContent = asset.name;
     const action = card.querySelector('.media-add');
     title(action, asset.missing ? `Locate ${asset.name}` : `Add ${asset.name} at the playhead`);
@@ -977,8 +984,14 @@ function renderInspector() {
   $('move-left').disabled = track.locked || index < 1;
   $('move-right').disabled = track.locked || index < 0 || index >= entries.length - 1;
   paintSpeed(clip.curve ? undefined : clipSpeed(clip));
-  $('speed-reset').disabled = track.locked || !clip.curve && clipSpeed(clip) === 1 && clip.preservePitch !== false;
+  $('speed-reset').disabled = track.locked || (isMoving(clip, asset) ? !clip.moving.pace && !clip.moving.once : !clip.curve && clipSpeed(clip) === 1 && clip.preservePitch !== false);
   $('speed-curve').hidden = asset?.kind === 'image';
+  $('moving-settings').hidden = !asset?.moving;
+  // The speed of a moving picture is its own. The clip keeps its length.
+  $('speed-row').hidden = $('speed-duration-row').hidden = isMoving(clip, asset);
+  $('moving-pace-row').hidden = !isMoving(clip, asset);
+  $('moving-play').value = !clip.moving ? 'still' : clip.moving.once ? 'once' : 'again';
+  paintMovingPace(clip.moving?.pace ?? 1);
   const workable = track.kind === 'video' && asset?.kind === 'video' && !isFrozen(clip) && (!asset.transparent || clip.work?.person);
   $('improve-settings').hidden = $('smooth-row').hidden = !workable;
   $('improve-settings').disabled = $('smooth-slow').disabled = track.locked || asset?.missing || Boolean(clipWork);
@@ -1134,6 +1147,17 @@ function paintFade(range, seconds) {
 }
 // Half speed is as far from normal as double speed is.
 const speedOf = (range) => Number((10 ** (range.valueAsNumber / 100)).toFixed(2));
+function paintMovingPace(pace) {
+  $('moving-pace').value = Math.log10(pace) * 100;
+  fillRange($('moving-pace'));
+  $('moving-pace').nextElementSibling.value = `${pace.toFixed(2)}×`;
+}
+function changeMoving(change) {
+  const entry = currentEntry();
+  if (!entry || entry.track.locked) return;
+  replaceClip(entry.clip, { moving: change && cleanMoving({ ...entry.clip.moving, ...change }) });
+  renderInspector();
+}
 function paintSpeed(speed) {
   $('speed').value = speed === undefined ? 0 : Math.log10(speed) * 100;
   fillRange($('speed'));
@@ -1278,6 +1302,8 @@ function refresh() {
   $('project-name').textContent = project.name;
   clearTimeout(faceCheck);
   faceCheck = setTimeout(checkFaces, 700);
+  clearTimeout(fontCheck);
+  if (fontsKnown) fontCheck = setTimeout(fontNotice.paint, 500);
   paintSaveStatus();
   $('undo').disabled = !undo.length;
   $('redo').disabled = !redo.length;
@@ -1470,7 +1496,9 @@ function newClip(asset) {
   // A video ends on a whole frame of the project, so the next clip starts on one too.
   const fps = projectRate(project, assets, asset);
   const whole = asset.kind === 'video' ? cleanTime(Math.floor(asset.duration * fps + 0.01) / fps) : 0;
-  return { id: crypto.randomUUID(), assetId: asset.id, in: 0, out: asset.kind === 'image' ? 3 : whole || asset.duration,
+  // A longer moving picture plays through once.
+  const shown = asset.moving ? cleanTime(clamp(asset.moving.length, 3, 10)) : 3;
+  return { id: crypto.randomUUID(), assetId: asset.id, in: 0, out: asset.kind === 'image' ? shown : whole || asset.duration, ...(asset.moving && { moving: {} }),
     volume: startingVolume(asset), muted: false };
 }
 
@@ -1536,6 +1564,7 @@ function applyLibraryItem(type, id, position) {
     if (id === 'custom') { canvasMenu(true); $('canvas-width').focus(); }
     return;
   }
+  if (type === 'emoji') { addEmoji(id, position).catch((error) => flash(message(error), true)); return; }
   if (type === 'filters' || type === 'effects') {
     addLayer(type === 'filters' ? 'filter' : 'effect', id, position);
     return;
@@ -1599,7 +1628,7 @@ async function applyTextTemplate(id, position) {
 let lastTemplate;
 async function applyVideoTemplate(id) {
   const usable = () => [...new Set(selectedSources.size ? selectedSources : project.items)].map((item) => assets.get(item))
-    .filter((asset) => asset && !asset.missing && !asset.made && asset.kind !== 'audio' && !asset.id.startsWith('shape-'));
+    .filter((asset) => asset && !asset.missing && !asset.made && asset.kind !== 'audio' && !asset.emoji && !asset.id.startsWith('shape-'));
   if (!usable().length) await performImport(() => bridge.import(false));
   const media = usable();
   if (!media.length) { flash('Import your videos or photos first, then choose a template.', true); return; }
@@ -1618,12 +1647,25 @@ async function applyVideoTemplate(id) {
   flash(`${name} is on the timeline. Press Space to watch it, or choose another template to swap it.`);
 }
 
+function placeSticker(asset, position) {
+  const clip = { ...newClip(asset), start: cleanTime(position?.time ?? time), transform: { ...defaultTransform, scale: 0.4 } };
+  const { next, track } = rowFor('video', [clip], position, { ...project, items: [...new Set([...project.items, asset.id])] });
+  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
+}
+// An animated emoji is a file like any other. It is loaded first if it is not on this computer yet.
+async function addEmoji(code, position) {
+  const currentGeneration = generation;
+  const { imported: [asset], errors } = await bridge.emoji('add', code);
+  if (!asset) throw new Error(errors[0] ?? 'This emoji could not be added.');
+  if (generation !== currentGeneration) return false;
+  if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
+  loadArt(assets.get(asset.id));
+  captionPanel.close();
+  placeSticker(assets.get(asset.id), position);
+  return true;
+}
 async function addShape(key, position) {
-  const place = (asset) => {
-    const clip = { ...newClip(asset), start: cleanTime(position?.time ?? time), transform: { ...defaultTransform, scale: 0.4 } };
-    const { next, track } = rowFor('video', [clip], position, { ...project, items: [...new Set([...project.items, asset.id])] });
-    commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
-  };
+  const place = (asset) => placeSticker(asset, position);
   const known = assets.get(`shape-${key}`);
   if (trial) { if (known) place(known); return; }
   const currentGeneration = generation;
@@ -1978,6 +2020,7 @@ $('face-touches').append(...Object.entries(faceTouches).map(([id, name]) => {
 }));
 async function facesOf(clip) {
   const asset = assets.get(clip.assetId);
+  if (isMoving(clip, asset)) throw new Error('This works for a video or a photo, not for a moving picture.');
   return (await bridge.findPeople(asset.id, faceRange(clip, asset))).key;
 }
 function faceFrom(clip, field) {
@@ -2047,7 +2090,7 @@ for (const [id, name] of Object.entries(behindPerson)) $('person-kind').add(new 
 $('person-cut').addEventListener('change', ({ target }) => reworkClip((work) => ({ ...work, person: target.checked }), cutLabel));
 async function cutPerson(clip) {
   const asset = assets.get(clip.assetId);
-  if (!asset || asset.missing || isFrozen(clip) || asset.id.startsWith('shape-') || asset.transparent || clip.work?.person) throw new Error('This works for a video or a photo with its background.');
+  if (!asset || asset.missing || isFrozen(clip) || isMoving(clip, asset) || asset.id.startsWith('shape-') || asset.transparent || clip.work?.person) throw new Error('This works for a video or a photo with its background.');
   const range = workRange(clip);
   const work = { ...clip.work, person: true };
   const { imported: [copy], errors } = await bridge.work(range.assetId, range.in, range.out, work);
@@ -2978,6 +3021,25 @@ function copySelection() {
   return { chosen, captions, main, anchor, end, compounds: project.compounds, transitions: project.transitions.filter(({ from, to }) => selectedClips.has(from) && selectedClips.has(to)) };
 }
 
+// Files that were copied in the Explorer after the last clips count as the newer copy.
+let copiedOutside = false;
+let copiedFile = '';
+async function lookOutside() {
+  const file = await bridge.copiedFile().catch(() => '');
+  if (file !== copiedFile) copiedOutside = Boolean(file);
+  copiedFile = file;
+}
+window.addEventListener('focus', lookOutside);
+lookOutside();
+document.addEventListener('paste', (event) => {
+  if (!event.clipboardData?.files.length || event.target.matches?.(typingField) || atHome || !ready) return;
+  event.preventDefault();
+  importFiles(Array.from(event.clipboardData.files));
+});
+function pasteHere() {
+  if (copiedOutside) bridge.pasteFiles();
+  else pasteClips();
+}
 function copyClips() {
   const keyed = keyEntry();
   if (keyed) return copyKey(keyed);
@@ -2985,6 +3047,7 @@ function copyClips() {
   const copy = copySelection();
   if (!copy) return;
   clipboard = copy;
+  copiedOutside = false;
   const count = copy.chosen.length + copy.captions.length;
   flash(`Copied ${count} ${count === 1 ? 'item' : 'items'}.`);
 }
@@ -3885,7 +3948,19 @@ async function findMissing() {
 $('find-missing').addEventListener('click', findMissing);
 
 const downloads = createDownloads({ bridge, message, flash,
+  open: () => [JSON.stringify(wholeProject()), ...Object.values(localStorage)],
+  removed(id, { names }) { if (id === 'fonts') { fontLoader.gone(names); fontNotice.paint(); fontPicker.paint(); } else emojiCards.reload(); },
   confirm: async (heading, question) => await confirmChoice({ heading, question, discard: 'Remove', canSave: false }) === 'discard' });
+
+const fontLoader = createFontLoader({ bridge, changed() { titleEditor.refreshFonts(); captionPanel.refreshFonts(); fontPicker.paint(); refresh(); } });
+const fontPicker = createFontPicker({ loader: fontLoader, message });
+for (const id of ['title-font', 'caption-font', 'brand-font']) fontPicker.dress($(id));
+fontPicker.dress($('caption-second-font'), likeFirst);
+const fontNotice = createFontNotice({ loader: fontLoader, project: () => wholeProject(), flash, message,
+  confirm: async (heading, question, yes) => await confirmChoice({ heading, question, discard: yes, canSave: false }) === 'discard' });
+// The fonts of Windows are known a moment after the start.
+let fontsKnown = false;
+let fontCheck;
 
 const claudePanel = createClaudePanel({ bridge, message, status });
 const lastClaudeEdit = () => undo.at(-1)?.claude && undo.at(-1).after === project ? undo.at(-1) : undefined;
@@ -4157,7 +4232,7 @@ bridge?.onClaude('ask', async ({ id, action, args }) => {
   bridge.claude('answer', id, answer);
 });
 
-const exportPanel = createExportPanel({ bridge, message, flash, chime, ready() {
+const exportPanel = createExportPanel({ bridge: { ...bridge, export: async (project, options) => await fontNotice.ready(project) ? bridge.export(project, options) : { canceled: true } }, message, flash, chime, ready() {
   if (levels.length) { flash('This is the inside of a compound clip. Go back to the whole video to export it.', true); return false; }
   const old = nextStale(project, assets);
   if (old) { flash(`“${old.name}” is still being drawn. Export when it is ready.`, true); notDrawn = undefined; redrawCompounds(); }
@@ -4217,7 +4292,7 @@ const actions = {
   split, 'remove-left': () => removeSide('in'), 'remove-right': () => removeSide('out'), 'mark-in': () => mark('in'), 'mark-out': () => mark('out'),
   'slip-back': () => slipSelected(-1), 'slip-on': () => slipSelected(1), freeze: freezeFrame, 'close-gap': () => closeGapAt(time), delete: removeClip,
   'select-all': () => selectAll(), 'select-after': () => selectAll(time), group: groupSelected, ungroup: ungroupSelected,
-  cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
+  cut: cutClips, copy: copyClips, paste: pasteHere, duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
   compound: createCompound, 'undo-compound': undoCompound, off: switchSelected, extract: detachAudio, 'range-start': () => markRange('start'), 'range-end': () => markRange('end'), 'range-around': rangeAround, 'range-clear': clearRange,
   'previous-key': () => keyframePanel.step(-1), 'next-key': () => keyframePanel.step(1), marker: toggleMarker, record,
   guides: () => guides.toggle(), scopes: () => scopes.toggle(), compare: () => compare.toggle(), cameras: () => toggleCameras(),
@@ -4499,6 +4574,9 @@ function changeSpeed(speed) {
 $('speed').addEventListener('input', () => paintSpeed(speedOf($('speed'))));
 $('speed').addEventListener('change', () => changeSpeed(speedOf($('speed'))));
 $('speed-duration').addEventListener('change', ({ target }) => { const clip = currentEntry()?.clip; if (clip) changeSpeed((clip.out - clip.in) / target.valueAsNumber); });
+$('moving-pace').addEventListener('input', () => paintMovingPace(speedOf($('moving-pace'))));
+$('moving-pace').addEventListener('change', () => changeMoving({ pace: speedOf($('moving-pace')) }));
+$('moving-play').addEventListener('change', ({ target }) => changeMoving(target.value === 'still' ? undefined : { once: target.value === 'once' }));
 $('change-pitch').addEventListener('click', () => {
   const entry = currentEntry();
   if (!entry || entry.track.locked) return;
@@ -4509,6 +4587,7 @@ $('speed-reset').addEventListener('click', () => {
   const entry = currentEntry();
   if (!entry || entry.track.locked) return;
   const { clip, start } = entry;
+  if (isMoving(clip, assets.get(clip.assetId))) return changeMoving({ pace: 1, once: false });
   replaceClip(clip, { speed: 1, curve: undefined, preservePitch: true }, start + clamp(sourceAt(entry, time), clip.in, clip.out) - clip.in);
   renderInspector();
 });
@@ -4862,6 +4941,7 @@ $('audio-fade-fields').addEventListener('input', ({ target }) => paintFade(targe
 // Every slider of the panel gets its number box, once all of them are there.
 addSteps($('inspector-content'));
 const uneven = { volume: { read: () => Math.max(-60, decibels(volumeOf($('volume')))), write: (number) => heightOf(number <= -60 ? 0 : 10 ** (number / 20)) * 1000 },
+  'moving-pace': { read: () => speedOf($('moving-pace')), write: (number) => Math.log10(clamp(number, ...movingLimits)) * 100 },
   speed: { read: () => speedOf($('speed')), write: (number) => Math.log10(clamp(number, ...speedLimits)) * 100 } };
 $('speed').dataset.step = '0.1';
 $('speed').step = $('volume').step = 'any';
@@ -4890,6 +4970,9 @@ async function initialize() {
   refresh();
   if (!bridge) { status('Open Cutroom using the desktop launcher.'); return; }
   bridge.fonts().then(async (names) => { registerFonts(await reachableFonts(names)); titleEditor.refreshFonts(); captionPanel.refreshFonts(); }).catch(() => {});
+  // All fonts of Windows take seconds. Whether a project misses one of the list is known at once.
+  bridge.fonts().then(async (names) => registerFonts(await reachableFonts(names.filter((name) => onlineFonts.has(name))))).catch(() => {})
+    .finally(async () => { await fontLoader.known; fontsKnown = true; fontNotice.paint(); });
   bridge.onCaptionProgress(captionPanel.setProgress);
   bridge.onExports(exportPanel.show);
   bridge.onClose(async () => {

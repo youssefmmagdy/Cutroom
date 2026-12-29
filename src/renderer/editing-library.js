@@ -48,8 +48,8 @@ const library = {
     ] }
 };
 
-// `extra` can add a part of its own at the top of a tab.
-export function createEditingLibrary({ change, apply, drag, sample, own, extra = {} }) {
+// `extra` can add a part of its own at the top of a tab, and `shown` can work on a tab once it is built.
+export function createEditingLibrary({ change, apply, drag, sample, own, extra = {}, shown = {} }) {
   const lookCards = createLookCards({ apply, drag, sample });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
@@ -214,6 +214,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own, extra =
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
     tools.hidden = !section.cards && !groups && !looks;
     tools.replaceChildren(...extra[type]?.() ?? [], ...groups ? showStickers(groups) : looks ? [...section.cards ? showSection(type, section) : [note(section.hint)], ...lookCards.show(looks === true ? type : looks)] : section.cards ? showSection(type, section) : []);
+    shown[type]?.(tools);
     change(type);
     if (type === 'audio') audio.open();
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -225,5 +226,5 @@ export function createEditingLibrary({ change, apply, drag, sample, own, extra =
   // The tabs and the groups stay in one row that scrolls sideways.
   createTabStrip(tablist);
   rollSideways(tablist.closest('.media-panel'), '.library-tabs, .look-groups');
-  return { stop: audio.stop, showOwnSounds: audio.setOwn, showAudio: audio.show, select: (type) => select(get('library-' + type)) };
+  return { drag, stop: audio.stop, showOwnSounds: audio.setOwn, showAudio: audio.show, select: (type) => select(get('library-' + type)) };
 }

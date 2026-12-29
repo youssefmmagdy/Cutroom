@@ -23,6 +23,9 @@ const looks = `
     <label class="check-setting"><input id="caption-second-bold" type="checkbox"> Bold</label>
   </div>`;
 
+// The font of the second line when it has none of its own.
+export const likeFirst = 'Like the first line';
+
 // `look` answers how the chosen caption looks now, `cue` which caption is open. `replace` puts a changed caption in, `save` a changed look.
 export function createCaptionLanguages({ project, commit, cue, look, busy, replace, draft, save, choose, flash }) {
   $('caption-text').insertAdjacentHTML('afterend', editor);
@@ -36,8 +39,9 @@ export function createCaptionLanguages({ project, commit, cue, look, busy, repla
   const show = $('caption-show').querySelector('.segments');
   show.append(...Object.entries({ both: 'Both', first: 'First', second: 'Second' }).map(([value, name]) => Object.assign(document.createElement('button'), { type: 'button', value, textContent: name, title: captionShows[value] })));
   $('caption-srt-show').append(...Object.entries(captionShows).map(([id, name]) => new Option(name, id)));
-  fillFonts(font);
-  font.prepend(new Option('Like the first line', ''));
+  const showFont = (name) => { if (name) chooseFont(font, name); else { font.value = ''; font.dispatchEvent(new Event('fontshown')); } };
+  const listFonts = (chosen) => { fillFonts(font); font.prepend(new Option(likeFirst, '')); showFont(chosen); };
+  listFonts('');
 
   let session;
   const write = () => {
@@ -83,7 +87,7 @@ export function createCaptionLanguages({ project, commit, cue, look, busy, repla
   });
 
   return {
-    refreshFonts() { const chosen = font.value; fillFonts(font); font.prepend(new Option('Like the first line', '')); font.value = chosen; },
+    refreshFonts() { listFonts(font.value); },
     render() {
       const { captions, captionShow = 'both' } = project();
       const two = hasSecond(captions);
@@ -98,7 +102,7 @@ export function createCaptionLanguages({ project, commit, cue, look, busy, repla
       const { place: at = 'below', size: percent = usualSecond.size, font: face = '', color: own, bold: heavy = appearance.bold } = appearance.second ?? {};
       place.value = at;
       if (size !== document.activeElement) size.value = percent;
-      if (face) chooseFont(font, face); else font.value = '';
+      showFont(face);
       same.checked = !own;
       color.value = own ?? appearance.color;
       bold.checked = heavy;

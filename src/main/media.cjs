@@ -10,6 +10,8 @@ const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = 
 const { blendFilters } = require('../renderer/sound-blend.js');
 const { isToneCode, toneFilters } = require('../renderer/sound-mix.js');
 const { blockLength, blockRate } = require('../renderer/scrub-sound.js');
+const { isEmojiFile, shownName } = require('./animated-emoji.cjs');
+const { movingSizes, readMoving } = require('../renderer/moving-pictures.js');
 const { sideFilter } = require('../renderer/sound-sides.js');
 const { levelFilter, soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
@@ -20,9 +22,9 @@ const ffmpeg = path.join(mediaDirectory, 'ffmpeg.exe');
 const ffprobe = path.join(mediaDirectory, 'ffprobe.exe');
 const audioExtensions = ['mp3', 'wav', 'm4a', 'aac', 'flac', 'ogg', 'opus', 'aiff', 'aif', 'wma'];
 const extensions = ['mp4', 'mov', 'm4v', 'mkv', 'webm', 'avi', 'mpg', 'mpeg', 'mts', 'm2ts',
-  ...audioExtensions, 'png', 'jpg', 'jpeg', 'webp'];
-const imageFormats = { png: 'png_pipe', jpg: 'jpeg_pipe', jpeg: 'jpeg_pipe', webp: 'webp_pipe' };
-const allowedFormats = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mp3,wav,aac,flac,ogg,aiff,asf,png_pipe,jpeg_pipe,webp_pipe';
+  ...audioExtensions, 'png', 'jpg', 'jpeg', 'webp', 'gif'];
+const imageFormats = { png: 'png_pipe', jpg: 'jpeg_pipe', jpeg: 'jpeg_pipe', webp: 'webp_pipe', gif: 'gif' };
+const allowedFormats = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpeg,mpegts,mp3,wav,aac,flac,ogg,aiff,asf,png_pipe,jpeg_pipe,webp_pipe,gif';
 const inputs = ['-protocol_whitelist', 'file,pipe', '-format_whitelist', allowedFormats];
 // A picture is read as the kind of picture its name says. FFmpeg would take a .jpg for a numbered series.
 const imageFormat = (file) => { const extension = path.extname(file).slice(1).toLowerCase(); return Object.hasOwn(imageFormats, extension) ? ['-f', imageFormats[extension]] : []; };
@@ -75,7 +77,51 @@ function rate(value) {
   return denominator > 0 && numerator > 0 ? numerator / denominator : 0;
 }
 
-async function inspect(file, sample, cache) {
+// The timing of a moving picture, or nothing for a still one.
+async function movingPicture(file, size) {
+  const handle = await fs.open(file);
+  let head;
+  try { head = (await handle.read(Buffer.alloc(65536), 0, 65536, 0)).buffer; } finally { await handle.close(); }
+  const moves = head.toString('latin1', 0, 3) === 'GIF' || head.toString('latin1', 8, 16) === 'WEBPVP8X' && head[20] & 2 || head[0] === 0x89 && head.includes('acTL');
+  if (!moves) return null;
+  const tooLarge = (why) => new Error(`This moving picture is too large (${why}). Make it smaller, or import it as a video.`);
+  if (size > movingSizes.bytes) throw tooLarge(`${Math.round(size / 1e6)} MB, at most ${movingSizes.bytes / 1e6} MB`);
+  const data = await fs.readFile(file);
+  const found = readMoving(data);
+  if (found && found.width * found.height > movingSizes.pixels) throw tooLarge(`${found.width} × ${found.height} points`);
+  if (found?.ends.length > movingSizes.frames) throw tooLarge(`${found.ends.length} pictures`);
+  return found && { ...found, data };
+}
+
+// FFmpeg cannot read moving WebP files, so it gets their first picture as a file of its own.
+async function firstPicture({ data, width, height, first }, file) {
+  if (await cached(file)) return file;
+  const parts = [data.subarray(first.from, first.to)];
+  if (parts[0].toString('latin1', 0, 4) === 'ALPH') {
+    const head = Buffer.alloc(18);
+    head.write('VP8X');
+    head.writeUInt32LE(10, 4);
+    head[8] = 0x10;
+    head.writeUIntLE(first.width - 1, 12, 3);
+    head.writeUIntLE(first.height - 1, 15, 3);
+    parts.unshift(head);
+  }
+  const start = Buffer.from('RIFF0000WEBP', 'latin1');
+  start.writeUInt32LE(4 + parts.reduce((sum, { length }) => sum + length, 0), 4);
+  const temp = `${file}.${randomUUID()}`;
+  try {
+    await fs.writeFile(`${temp}.webp`, Buffer.concat([start, ...parts]));
+    await run(ffmpeg, [...base, ...inputs, '-f', 'webp_pipe', '-i', `${temp}.webp`, '-vf', `format=rgba,pad=${width}:${height}:${first.x}:${first.y}:color=black@0`, '-frames:v', '1', '-update', '1', `${temp}.png`]);
+    await fs.rename(`${temp}.png`, file);
+    return file;
+  } finally { for (const kind of ['webp', 'png']) await fs.rm(`${temp}.${kind}`, { force: true }).catch(() => {}); }
+}
+
+// What FFmpeg reads for the still picture of a file.
+const stillFile = (asset) => asset.still ?? asset.file;
+
+// `opening` is for the files of a saved project: earlier versions took a moving PNG of any size as a still picture, so it stays one.
+async function inspect(file, sample, cache, opening = false) {
   const extension = typeof file === 'string' && path.extname(file).toLowerCase().slice(1);
   if (!extension || !path.isAbsolute(file) || !extensions.includes(extension)) {
     throw new Error('Choose a supported video, audio or image file.');
@@ -84,8 +130,12 @@ async function inspect(file, sample, cache) {
   const stat = await fs.stat(absolute);
   if (!stat.isFile()) throw new Error('The source is unavailable.');
   const image = Object.hasOwn(imageFormats, extension);
-  const result = await run(ffprobe, ['-v', 'error', ...inputs, ...(image ? ['-f', imageFormats[extension], '-show_frames'] : []),
-    '-show_streams', '-show_format', '-of', 'json', absolute]);
+  const moving = image ? await movingPicture(absolute, stat.size).catch((error) => { if (opening && extension === 'png') return null; throw error; }) : null;
+  const id = sample ? `sample-${sample}` : createHash('sha256').update(absolute).digest('hex').slice(0, 32);
+  const still = moving?.first && await firstPicture(moving, path.join(cache, `${createHash('sha256').update(`${id}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 24)}-first.png`))
+    .catch(() => { throw new Error('This moving picture is damaged and cannot be read.'); });
+  const result = await run(ffprobe, ['-v', 'error', ...inputs, ...(image ? [...imageFormat(still ?? absolute), '-show_frames', '-read_intervals', '%+#1'] : []),
+    '-show_streams', '-show_format', '-of', 'json', still ?? absolute]).catch((error) => { throw moving ? new Error('This moving picture is damaged and cannot be read.') : error; });
   const data = JSON.parse(result);
   const video = data.streams.find((stream) => stream.codec_type === 'video' && !stream.disposition?.attached_pic);
   const audio = data.streams.find((stream) => stream.codec_type === 'audio');
@@ -102,12 +152,11 @@ async function inspect(file, sample, cache) {
   const width = video ? Math.max(2, Math.round(video.width * sar)) : 0;
   const height = video?.height ?? 0;
   const clearWebm = (video?.tags?.alpha_mode ?? video?.tags?.ALPHA_MODE) === '1';
-  const id = sample ? `sample-${sample}` : createHash('sha256').update(absolute).digest('hex').slice(0, 32);
   const hdr = image ? undefined : hdrKinds[video?.color_transfer];
   // Copies of HDR videos from versions that did not know HDR are not used again.
   const fingerprint = createHash('sha256').update(`${id}:${stat.size}:${stat.mtimeMs}${hdr ? ':sdr' : ''}`).digest('hex').slice(0, 24);
   const publicInfo = {
-    id, name: path.basename(file), duration, kind: image ? 'image' : video ? 'video' : 'audio',
+    id, name: shownName(path.basename(file)), duration, kind: image ? 'image' : video ? 'video' : 'audio',
     width: rotated ? height : width, height: rotated ? width : height,
     fps: video && !image ? rate(video.avg_frame_rate) || rate(video.r_frame_rate) || 30 : 0,
     sampleRate: Number(audio?.sample_rate) || 0,
@@ -118,7 +167,8 @@ async function inspect(file, sample, cache) {
     voice: path.join(cache, `${fingerprint}-voice.m4a`), videoIndex: video?.index,
     audioIndex: audio?.index, square: Math.abs(sar - 1) < 0.001,
     accelerated: ['h264', 'hevc'].includes(video?.codec_name) && video.pix_fmt === 'yuv420p' && !hdr && !rotation && Math.abs(sar - 1) < 0.001,
-    ...(hdr && { hdr }),
+    ...(hdr && { hdr }), ...(still && { still }),
+    ...(moving && { moving: { frames: moving.ends.length, length: moving.length } }),
     transparent: /^(yuva|rgba|bgra|argb|abgr|gbrap)/.test(video?.pix_fmt ?? '') || clearWebm,
     // FFmpeg's usual VP8 and VP9 decoders drop the transparency of a WebM file.
     decoder: clearWebm ? { vp8: 'libvpx', vp9: 'libvpx-vp9' }[video.codec_name] : undefined,
@@ -134,7 +184,7 @@ const drawnPart = (asset) => /[\\/]graphics[\\/]compounds[\\/]/.test(asset.file 
 
 function publicAsset(asset) {
   const { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing } = asset;
-  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/](?:clips|compounds)[\\/]/.test(asset.file) && { made: true }), ...(drawnPart(asset) && { compound: true }), ...(asset.file && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && { own: true }),
+  return { id, name, duration, kind, width, height, fps, sampleRate, hasAudio, sample, missing, ...(asset.transparent && { transparent: true }), ...(asset.moving && { moving: asset.moving }), ...(asset.file && isEmojiFile(asset.file) && { emoji: true }), ...(asset.hdr && { hdr: asset.hdr }), ...(asset.file && /[\\/]graphics[\\/](?:clips|compounds)[\\/]/.test(asset.file) && { made: true }), ...(drawnPart(asset) && { compound: true }), ...(asset.file && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && { own: true }),
     preview: missing ? null : url(asset, 'original') };
 }
 
@@ -255,7 +305,7 @@ async function voicePreview(asset, variant) {
 async function smallPicture(asset, time) {
   const chunks = [];
   const at = asset.kind === 'image' ? [] : ['-ss', Math.max(0, Math.min(time, asset.duration - 0.1)).toFixed(3)];
-  await run(ffmpeg, [...base, ...workload, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-map', `0:${asset.videoIndex ?? 'v:0'}`, '-frames:v', '1',
+  await run(ffmpeg, [...base, ...workload, ...inputs, ...at, ...imageFormat(stillFile(asset)), '-i', stillFile(asset), '-map', `0:${asset.videoIndex ?? 'v:0'}`, '-frames:v', '1',
     '-vf', ['scale=96:96:flags=area', ...toSdr(asset), 'format=rgb24'].join(','), '-f', 'rawvideo', 'pipe:1'], { quiet: true, onOutput: (chunk) => chunks.push(chunk) });
   const data = Buffer.concat(chunks);
   if (data.length < 3) throw new Error('This frame could not be read.');
@@ -291,7 +341,7 @@ async function thumbnail(asset, cache, sampleDirectory) {
   const temp = `${file}.${randomUUID()}.jpg`;
   try {
     const capture = async (start) => run(ffmpeg, [...base, ...workload, ...inputs,
-      '-ss', start.toFixed(4), ...imageFormat(asset.file), '-i', asset.file, '-map', `0:${asset.videoIndex}`,
+      '-ss', start.toFixed(4), ...imageFormat(stillFile(asset)), '-i', stillFile(asset), '-map', `0:${asset.videoIndex}`,
       '-frames:v', '1', '-vf', ['scale=400:240:force_original_aspect_ratio=decrease:force_divisible_by=2', ...toSdr(asset)].join(','), '-q:v', '3', '-update', '1', temp]);
     await capture(asset.kind === 'image' ? 0 : Math.min(asset.duration * 0.14, 3));
     if (!(await cached(temp))) await capture(0);
@@ -308,6 +358,8 @@ async function projectCover({ file, at, hdr }, cache) {
   const cover = path.join(cache, `${createHash('sha256').update(`${file}:${stat.size}:${stat.mtimeMs}:${at}${hdr ? ':sdr' : ''}`).digest('hex').slice(0, 32)}-project.jpg`);
   if (await cached(cover)) return cover;
   const temp = `${cover}.${randomUUID()}.jpg`;
+  const moving = /\.webp$/i.test(file) && await movingPicture(file, stat.size);
+  if (moving) file = await firstPicture(moving, cover.replace(/\.jpg$/, '.png'));
   try {
     const capture = (start) => run(ffmpeg, [...base, ...workload, ...inputs, '-ss', start.toFixed(4), ...imageFormat(file), '-i', file, '-map', '0:v:0',
       '-frames:v', '1', '-vf', ['scale=480:480:force_original_aspect_ratio=increase:force_divisible_by=2', ...toSdr({ hdr })].join(','), '-q:v', '3', '-update', '1', temp]);
@@ -501,4 +553,4 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
 }
 
 module.exports = { extensions, audioExtensions, drawnPart, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, soundBlock, soundFile, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
-  base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, toSdr };
+  base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, stillFile, toSdr };

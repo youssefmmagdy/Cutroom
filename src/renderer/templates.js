@@ -198,7 +198,7 @@ export function addVideoTemplate(project, id, { media, assets, shapeAsset }) {
     // A cropped picture is a hair larger than the canvas, so rounding never leaves a line at its edge.
     if (['left', 'right', 'top', 'bottom'].some((edge) => transform[edge])) transform.scale = roundTime(transform.scale * 1.006);
     const move = template.moves[index % template.moves.length];
-    const clip = { id: newId(), assetId: asset.id, in: from, out: roundTime(from + length), volume: 1, muted: Boolean(asset.hasAudio), ...(speed !== 1 && { speed }), transform };
+    const clip = { id: newId(), assetId: asset.id, ...(asset.moving && { moving: {} }), in: from, out: roundTime(from + length), volume: 1, muted: Boolean(asset.hasAudio), ...(speed !== 1 && { speed }), transform };
     if (move === 'still') return clip;
     const [first, last] = (move === 'in' ? [1, 1.12] : [1.12, 1]).map((zoom) => roundTime(transform.scale * zoom));
     return { ...clip, keys: { scale: [{ time: clip.in, value: first }, { time: clip.out, value: last }] } };
