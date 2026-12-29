@@ -43,6 +43,22 @@ const inCorner = (right, low, circle) => (w, h) => {
   return [box(0, 0, w, h), box(right ? w - edge - side : edge, low ? h - lift - high : lift, side, high, circle ? { free: true, shape: 'circle' } : { free: true, round: 0.05 })];
 };
 
+// A whole screen of 16:9 with one or two speakers beside it. Where the canvas is not wide they stand below it.
+const besideScreen = (speakers) => (w, h) => {
+  const edge = 0.05;
+  const card = (x, y, across, down, more) => box(x, y, across, down, { free: true, round: 0.03, ...more });
+  if (!wide(w, h)) {
+    const [across, below] = [w - 2 * edge, (w - 2 * edge) * 9 / 16];
+    const [one, down] = [(across - (speakers - 1) * edge) / speakers, h - below - 3 * edge];
+    return [card(edge, edge, across, below, { whole: true }), ...Array.from({ length: speakers }, (_, index) => card(edge + index * (one + edge), below + 2 * edge, one, down))];
+  }
+  const side = w * 0.245;
+  const across = w - side - 3 * edge;
+  const down = Math.min(h - 2 * edge, across * 9 / 16);
+  const [top, one] = [(h - down) / 2, (down - (speakers - 1) * edge) / speakers];
+  return [card(edge, top, across, down, { whole: true }), ...Array.from({ length: speakers }, (_, index) => card(w - edge - side, top + index * (one + edge), side, one))];
+};
+
 const middleOf = (w, h, parts) => parts.map(([x, y, size, ratio, tilt]) => spot(x * w, y * h, size * ratio, size, { tilt, round: 0.02 }));
 
 const layout = (name, group, fits, count, detail, places) => ({ name, group, fits, count, detail, places });
@@ -110,18 +126,8 @@ export const layouts = Object.freeze({
     const screen = Math.min(w * 9 / 16, h * 0.62);
     return [box(0, h - screen, w, screen), box(0, 0, w, h - screen)];
   }),
-  screenBeside: layout('Speaker beside the screen', 'Speaker and screen', 'wide', 2, 'The whole screen left, the speaker right, with room around both', (w, h) => {
-    const [edge, side] = [0.05, w * 0.245];
-    const screen = w - side - 3 * edge;
-    const high = Math.min(h - 2 * edge, screen * 9 / 16);
-    return [box(edge, (h - high) / 2, screen, high, { free: true, whole: true, round: 0.03 }), box(w - edge - side, (h - high) / 2, side, high, { free: true, round: 0.03 })];
-  }),
-  screenAndTwo: layout('Screen and two speakers', 'Speaker and screen', 'wide', 3, 'The whole screen left, two speakers right', (w, h) => {
-    const [edge, side] = [0.05, w * 0.245];
-    const screen = w - side - 3 * edge;
-    const high = Math.min(h - 2 * edge, screen * 9 / 16);
-    return [box(edge, (h - high) / 2, screen, high, { free: true, whole: true, round: 0.03 }), ...[0, 1].map((row) => box(w - edge - side, (h - high) / 2 + row * (high + edge) / 2, side, (high - edge) / 2, { free: true, round: 0.03 }))];
-  }),
+  screenBeside: layout('Speaker beside the screen', 'Speaker and screen', 'wide', 2, 'The whole screen left, the speaker right, with room around both', besideScreen(1)),
+  screenAndTwo: layout('Screen and two speakers', 'Speaker and screen', 'wide', 3, 'The whole screen left, two speakers right', besideScreen(2)),
 
   slanted: layout('Slanted halves', 'Slanted', 'wide', 2, 'Left and right with a slanted line between them', slantedColumns(2, 12)),
   slantedRow: layout('Slanted, top and bottom', 'Slanted', 'upright', 2, 'Top and bottom with a slanted line between them', slantedRows(2, -12)),

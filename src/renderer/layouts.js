@@ -67,6 +67,17 @@ const angleOf = (value) => clean((value % 360 + 540) % 360 - 180);
 const placeKeys = ['x', 'y', 'scale', 'tall', 'angle', 'left', 'right', 'top', 'bottom'];
 const maskKeys = ['mask.x', 'mask.y', 'mask.width', 'mask.height', 'mask.angle', 'mask.round'];
 
+// The painter takes whole points of a source. In a small picture half a point is already a line of background, so the crop is made
+// of whole points here, and the picture covers its place with what is left.
+function wholePoints({ left, top, right, bottom }, asset, along, across, width, height) {
+  const [l, r] = [left, right].map((part) => Math.round(part * asset.width));
+  const [t, b] = [top, bottom].map((part) => Math.round(part * asset.height));
+  const [w, h] = [Math.max(1, asset.width - l - r), Math.max(1, asset.height - t - b)];
+  const part = (points, all) => points && roundTime((points + 0.01) / all);
+  return { left: part(l, asset.width), right: part(r, asset.width), top: part(t, asset.height), bottom: part(b, asset.height),
+    scale: roundTime(Math.max(along / w, across / h) / Math.min(width / w, height / h)) };
+}
+
 // Puts one clip into a box. Its own crop, size and movement of place give way; its color, opacity, mirroring and animations stay.
 export function intoBox(clip, asset, box, width, height) {
   const before = transformAt(clip, clip.in);
@@ -75,7 +86,7 @@ export function intoBox(clip, asset, box, width, height) {
   const [sourceWide, sourceHigh] = quarterTurn(quarter, asset.width, asset.height);
   if (box.whole) { const factor = Math.min(w / sourceWide, h / sourceHigh); [w, h] = [sourceWide * factor, sourceHigh * factor]; }
   const [along, across] = quarterTurn(quarter, w, h);
-  const crop = cropInto(asset, along, across, width, height, focusOf(before, quarter));
+  const crop = wholePoints(cropInto(asset, along, across, width, height, focusOf(before, quarter)), asset, along, across, width, height);
   const { opacity, flipX, flipY } = { ...defaultTransform, ...clip.transform };
   const transform = { ...defaultTransform, ...crop, x: clean(box.x / width - 0.5), y: clean(box.y / height - 0.5), angle: angleOf(quarter * 90 + box.tilt), opacity, flipX, flipY };
   // A mask that hides something, such as a face, stays on what it hides. Any other mask belonged to the old place.
