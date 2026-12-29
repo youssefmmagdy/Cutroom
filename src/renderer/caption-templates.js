@@ -52,8 +52,8 @@ const groups = {
     heavy: make('Heavy words', 'Every word falls down with weight', 'few', 'This is HEAVY', 'plain', 110, 'heavyWords', { font: 'Arial Black', letters: 'upper', stroke: 0.07, inParts: words(0.4, 0.45), ...spoken('#ffcf33') }),
     focus: make('Into focus', 'Every word becomes sharp', 'short', 'Now I see it', 'plain', 96, 'blur', { shadow: soft, inParts: words(0.5, 0.6), ...spoken('#ffe9a8') }),
     oneLime: make('One word, lime', 'One huge narrow word at a time', 'one', 'FAST', 'plain', 230, 'zoom', { font: 'Impact', color: '#b6ff3c', letters: 'upper', spacing: 0.02, stroke: 0.06 }),
-    oneBox: make('One word in a box', 'One dark word on yellow at a time', 'one', 'YES', 'plain', 165, 'grow', { font: 'Arial Black', color: dark, letters: 'upper', bubble: bubble('square', '#ffe14d') }),
-    oneSoft: make('One quiet word', 'One word at a time, without noise', 'one', 'slowly', 'plain', 150, 'fade', { font: 'Segoe UI', shadow: soft })
+    oneBox: make('One word in a box', 'One white word on blue at a time', 'one', 'YES', 'plain', 165, 'grow', { letters: 'upper', bubble: bubble('round', '#2f6bff') }),
+    oneSoft: make('One quiet word', 'One word at a time, without noise', 'one', 'slowly', 'plain', 160, 'fade', { font: 'Georgia', italic: true, color: '#fff3dc', shadow: soft })
   },
   Glow: {
     pinkGlow: make('Pink glow', 'White letters in pink light', 'few', 'Friday NIGHT out', 'plain', 110, 'pop', { glow: { color: '#ff2ea6', size: 0.55 }, ...spoken('#ff9ad5') }),
@@ -181,7 +181,7 @@ const groups = {
     arBlock: make('Arabic block', 'Lines of different sizes in white and orange', 'short', 'أول مرة في حياتي أشوف كده', 'plain', 92, 'slotLines', { stack: 'block', accent: '#ffb02e', stroke: 0.07, inParts: lines(0.4, 0.55) }),
     arGold: make('Arabic gold', 'Golden letters, one after another', 'few', 'من ذهب', 'goldBlock', 114, 'fade', { inParts: words(0.5, 0.6) }),
     arClear: make('Clear lines', 'Whole lines in plain letters', 'lines', 'كلام واضح وسهل', 'plain', 82, 'fade', { font: 'Tahoma', stroke: 0.05 }),
-    arKaraoke: make('Arabic karaoke', 'The line fills with color from the right', 'short', 'غني معايا الليلة', 'plain', 100, 'fade', { stroke: 0.06, ...spoken('#38d6ff', 'karaoke') }),
+    arKaraoke: make('Arabic karaoke', 'The line fills with color from the right', 'short', 'غني معايا الليلة', 'plain', 104, 'fade', { font: 'Tahoma', color: '#fff1cf', stroke: 0.07, outline: '#0c3a26', ...spoken('#ff9f1c', 'karaoke') }),
     arGlow: make('Night in Cairo', 'White letters in warm light', 'few', 'سهرة في القاهرة', 'plain', 108, 'flicker', { glow: { color: '#ff9a1f', size: 0.55 } }),
     arLantern: make('Lantern', 'Warm letters on a dark blue sky', 'short', 'رمضان كريم', 'lantern', 94, 'grow'),
     arMosaic: make('Mosaic', 'Letters of blue and green tiles', 'few', 'فن من زمان', 'mosaic', 112, 'rise', { inParts: words(0.45, 0.6) }),
