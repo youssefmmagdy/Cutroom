@@ -1,4 +1,5 @@
 // The library of transitions, effects and filters: cards with a picture of each look, which moves under the mouse.
+import { closerEffects, effectMoments, transitionMoments } from './card-moments.js';
 import { createCardPictures } from './card-pictures.js';
 import { playWhile } from './card-play.js';
 import { createCardQueue } from './card-queue.js';
@@ -33,8 +34,6 @@ function canvas(w = width, h = height) {
 // filters live from strong shapes and a big sky.
 const usual = ['headland', 'surf'];
 const underGroups = { 'Black and white': 'basalt', Night: 'basalt' };
-// A card of a transition rests in the middle, but there some of them are one plain color. These show more at another moment.
-const middles = { black: 0.3, white: 0.3 };
 // Seconds around a transition, before the way back begins.
 const pause = 0.5;
 // An effect fades from its end into its beginning, and what is over in a moment waits before that.
@@ -126,7 +125,7 @@ export function createLookCards({ apply, drag, sample }) {
   }
 
   // As many points as the screen shows. More would only fill the memory.
-  function put(target, share = 1) {
+  function put(target, share = 1, [closer = 1, x = 0.5, y = 0.5] = []) {
     const context = target.getContext('2d');
     if (share === 1) {
       const wide = Math.min(2 * width, Math.max(1, Math.round((target.clientWidth || width) * devicePixelRatio)));
@@ -135,7 +134,8 @@ export function createLookCards({ apply, drag, sample }) {
       context.imageSmoothingQuality = 'high';
     }
     context.globalAlpha = share;
-    context.drawImage(shared, 0, 0, target.width, target.height);
+    const [w, h] = [shared.width / closer, shared.height / closer];
+    context.drawImage(shared, (shared.width - w) * x, (shared.height - h) * y, w, h, 0, 0, target.width, target.height);
     context.globalAlpha = 1;
   }
 
@@ -163,14 +163,22 @@ export function createLookCards({ apply, drag, sample }) {
     // Long effects go on while they fade, short ones stand at their end.
     const round = length ? length + wait : all - fade;
     const at = time % round;
-    const show = (moment, share) => { drawLayer('effect', id, Math.min(moment, all - 0.001), all, sea); put(target, share); };
+    const show = (moment, share) => { drawLayer('effect', id, Math.min(moment, all - 0.001), all, sea); put(target, share, closerEffects[id]); };
     if (time < round || at >= fade) return show(at);
     show(round + at);
     show(at, at / fade);
   }
 
   // The moment that shows a look best while nothing moves.
-  const still = (type, id) => type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? pause + (middles[id] ?? 0.5) : type === 'filters' ? 0 : tables.effects[id].best ?? (tables.effects[id].length ?? 3) * 0.42;
+  function still(type, id) {
+    if (type === 'moves') return sampleOf(type, id).best;
+    if (type === 'texts') return textTemplates[id].length * 0.7;
+    if (type === 'templates') return Math.min(2.2, lengthOf(type, id) / 2);
+    if (type === 'transitions') return pause + (transitionMoments[id] ?? 0.5);
+    if (type === 'filters') return 0;
+    const { best, length = 3 } = effectPresets[id];
+    return best ?? length * (effectMoments[id] ?? 0.42);
+  }
 
   function animate(target, step) {
     const turn = ++moving;
