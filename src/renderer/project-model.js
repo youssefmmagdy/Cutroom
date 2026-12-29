@@ -585,7 +585,7 @@ export function evaluate(project) {
   const visuals = shown.filter(({ track }) => track.kind === 'video' || isLayerKind(track.kind));
   const titles = shown.filter(({ track }) => track.kind === 'title').reverse()
     .map(({ clip, start, end, row }) => ({ id: clip.id, start, end, text: clip.text, appearance: clip.appearance, row, layer: (tracks.length - row) * 2,
-      ...(clip.keys && { keys: clip.keys, in: clip.in }), ...(clip.count && { count: clip.count, in: clip.in }), ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }) }));
+      ...(clip.keys && { keys: clip.keys, in: clip.in }), ...(clip.count && { count: clip.count, in: clip.in }), ...(clip.reveal && { reveal: clip.reveal }), ...(clip.follow && { follow: clip.follow }), ...(clip.shape && { shape: clip.shape }) }));
   const duration = entries.reduce((end, entry) => Math.max(end, entry.end), 0);
   return { tracks, entries, pictures, visuals, titles, duration };
 }

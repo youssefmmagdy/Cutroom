@@ -1,3 +1,5 @@
+import { createShapeLayer, readsRight, stepNumber, wordLook } from './shape-layer.js';
+import { hasWords } from './shape-items.js';
 import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState, validFont } from './caption-styles.js';
 import { textAt } from './keyframes.js';
 import { createLayers } from './text-layers.js';
@@ -192,6 +194,7 @@ export function createTextBlock() {
   let layers;
   let last;
   let room = '';
+  let drawing;
   // A font that arrives late makes the letters wider, and then the copies have to be made again.
   let watcher;
   let width;
@@ -212,7 +215,13 @@ export function createTextBlock() {
   // `shift` is how far the text is from its place, in parts of the canvas, because of what it follows.
   function paint(item, appearance, elapsed, shift) {
     const { appearance: plain, move } = textAt({ ...item, appearance }, elapsed);
-    paintState(item, plain, textState(item, appearance, elapsed), move);
+    const state = textState(item, appearance, elapsed);
+    paintState(item, plain, state, move);
+    if (item.shape) {
+      const pose = textMotion(state);
+      drawing ??= createShapeLayer({ element, motion, ink });
+      drawing.paint(item, plain, elapsed, { angle: (move?.angle ?? plain.layout.angle ?? 0) * Math.PI / 180 + pose.angle, grow: (move?.grow ?? 1) * pose.scale });
+    } else if (drawing) { drawing.clear(); drawing = undefined; }
     const [x, y] = [(move?.x ?? 0) + (shift?.x ?? 0), (move?.y ?? 0) + (shift?.y ?? 0)].map((part) => part * 100);
     // One cqw is a hundredth of the stage.
     element.style.translate = x || y ? `${x}cqw calc(var(--caption-offset-y) + ${y}cqh)` : '';
@@ -222,8 +231,9 @@ export function createTextBlock() {
     motion.style.scale = shift && shift.scale !== 1 ? shift.scale : '';
   }
 
-  function paintState(item, appearance, state, move) {
-    const sticker = isSticker(item.text);
+  function paintState(item, whole, state, move) {
+    const appearance = item.shape ? wordLook(whole) : whole;
+    const sticker = isSticker(item.text) || Boolean(item.shape);
     if (look !== appearance || lone !== sticker) {
       look = appearance;
       lone = sticker;
@@ -232,6 +242,8 @@ export function createTextBlock() {
       const shape = sticker ? undefined : appearance.bubble;
       bubble = shape && drawBubble(shape);
       element.classList.toggle('has-bubble', Boolean(shape));
+      element.classList.toggle('caption-shaped', Boolean(item.shape));
+      if (item.shape) element.style.setProperty('--shape-room', `${appearance.layout.width ?? 60}cqw`);
       const [high, wide] = shape ? textBubbles[shape.shape].room : [0, 0];
       room = shape ? `${high}em ${wide}em` : '';
       ink.style.padding = room;
@@ -240,7 +252,7 @@ export function createTextBlock() {
     // A number that counts is part of the state. Digits of one width keep the text from trembling.
     const words = state.text ?? item.text;
     ink.classList.toggle('caption-counts', Boolean(item.count));
-    const key = `${words}\u0000${textKey(state)}`;
+    const key = `${words}\u0000${textKey(state)}${item.shape ? JSON.stringify(item.shape) : ''}`;
     if (drawn !== key) {
       drawn = key;
       if (isLayered(appearance)) {
@@ -253,6 +265,12 @@ export function createTextBlock() {
         layers?.clear();
         watch(false);
         ink.replaceChildren(...(bubble ? [bubble] : []), ...drawRuns(words, textRuns(words, state, appearance.keywords), state));
+        if (item.shape) {
+          const said = Object.assign(document.createElement('span'), { className: 'shape-words' });
+          said.append(...ink.childNodes);
+          ink.replaceChildren(...(item.shape.kind === 'step' ? [stepNumber(item)] : []), ...(words && hasWords(item.shape) ? [said] : []));
+          ink.classList.toggle('reads-left', !readsRight(words));
+        }
       }
     } else if (state.split) layers.move(state);
     last = [item, appearance, state, move];

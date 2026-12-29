@@ -10,11 +10,11 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   stage.style.width = `${width}px`;
   stage.style.height = `${height}px`;
   await reachFont(appearance.font);
-  await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load(`700 20px "${font}"`, item.text).catch(() => {})));
+  await Promise.all([appearance.font, 'Noto Sans Arabic'].map((font) => document.fonts.load(`700 20px "${font}"`, item.text || 'a').catch(() => {})));
   // A sticker is drawn in the middle of the page and put in its place afterwards. At the edge a part of it would be
   // missing when it moves into the picture.
   const { layout } = appearance;
-  const middle = isSticker(item.text) && layout.alignment === 5;
+  const middle = (isSticker(item.text) || Boolean(item.shape)) && layout.alignment === 5;
   const by = middle ? { x: (layout.x - 50) * width / 100, y: (layout.y - 50) * height / 100 } : undefined;
   const block = createTextBlock();
   stage.style.overflow = '';
@@ -34,7 +34,7 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   const bottom = Math.min(height, Math.ceil(Math.max(...boxes.map((box) => box.bottom)) + margin));
   if (right <= x || bottom <= y) return null;
   const box = motion.getBoundingClientRect();
-  return { x, y, width: right - x, height: bottom - y, em, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2, by };
+  return { x, y, width: right - x, height: bottom - y, em, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2, by, ...(item.shape && { ink: [ink.offsetWidth, ink.offsetHeight] }) };
 };
 
 window.drawGraphic = async ({ svg, width, height }) => {

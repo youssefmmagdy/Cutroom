@@ -56,3 +56,16 @@
 /* Being a little see-through makes the page finish a strip before it is cut. Otherwise its soft edge shows the outline through the letters. */
 .caption-cut { display: block; opacity: .999; }
 .caption-straight { white-space: pre; }
+/* A shape stands around the middle of its item, with its words in the middle too. One --shape-unit is a hundredth of the short side. */
+.caption-shaped > .caption-motion { display: flex; position: relative; justify-content: center; }
+.shape-holder { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.shape-picture { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.shape-picture path { stroke-linecap: round; stroke-linejoin: round; }
+.shape-hit { fill: transparent; pointer-events: all; }
+.shape-hit.is-line { fill: none; stroke: transparent; pointer-events: stroke; }
+.shape-lens { position: absolute; left: 0; top: 0; max-width: none; translate: -50% -50%; pointer-events: none; }
+.caption-shaped .caption-ink { display: flex; position: relative; flex: none; align-items: center; max-width: var(--shape-room); text-shadow: none; }
+.caption-shaped .reads-left { flex-direction: row-reverse; }
+.shape-words { min-width: 0; unicode-bidi: plaintext; text-align: center; }
+.step-number { flex: none; width: 1.9em; line-height: 1.9; text-align: center; font-weight: 800; }
+.step-number + .shape-words { padding: 0 .55em; text-align: start; }
