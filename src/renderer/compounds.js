@@ -1,6 +1,7 @@
 // Compound clips: several items of a timeline, drawn into one clip. What is inside stays in the project, so it can be opened,
 // changed and taken apart again. `project.compounds` lists all of them, also those inside others:
 // { id, name, assetId, length, project, stale }. A clip shows one through the file it was drawn into.
+import { movedBlend } from './sound-blend.js';
 import { onlyPart } from './cuts.js';
 import { addTrack, adjustRipple, clipLength, evaluate, isFrozen, mainTrackId, roomFor, roundTime, withClips } from './project-model.js';
 
@@ -120,6 +121,7 @@ export function takeApart(project, assets, clipId, apart = (cue) => cue) {
     cues.push(placed.id);
     next = { ...next, captions: [...next.captions, placed].sort((a, b) => a.start - b.start) };
   }
+  next = { ...next, tracks: next.tracks.map((row) => ({ ...row, clips: row.clips.map((one) => part.tracks.some(({ clips }) => clips.some(({ id }) => ids.get(id) === one.id)) ? movedBlend(one, ids) : one) })) };
   const [first, last] = [film[0]?.id, film.at(-1)?.id];
   next.transitions = [...project.transitions.map((edit) => ({ ...edit, ...(edit.from === clip.id && { from: last }), ...(edit.to === clip.id && { to: first }) })),
     ...part.transitions.map((edit) => ({ ...edit, from: ids.get(edit.from), to: ids.get(edit.to) }))];

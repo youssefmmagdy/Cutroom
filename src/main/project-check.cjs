@@ -4,12 +4,13 @@ const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAp
 const { cleanCount } = require('../renderer/counting.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
 const { cleanCams, cleanCurve, cleanFollow, cleanMarkers, cleanRange, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
-  mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+  mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, storedTransitions, transitionKinds, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { cleanGrade } = require('../renderer/color-grade.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { sounds } = require('../renderer/sound-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
 const { carried, compoundLimit } = require('../renderer/compounds.js');
+const { cleanBlend } = require('../renderer/sound-blend.js');
 const { cleanTone } = require('../renderer/sound-mix.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
@@ -105,6 +106,7 @@ function validatedProject(project, registry) {
     if (Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && asset.hasAudio) result.voiceEffect = clip.voiceEffect;
     if (clip.level === true && asset.hasAudio) result.level = true;
     if (asset.hasAudio && cleanTone(clip.tone)) result.tone = cleanTone(clip.tone);
+    if (cleanBlend(clip.blend) && asset.hasAudio) result.blend = cleanBlend(clip.blend);
     // Version 1.12 kept only reversed clips.
     const origin = clip.source ?? clip.reversed;
     const work = cleanWork(clip.reversed ? { reverse: true } : clip.work);
@@ -155,6 +157,8 @@ function validatedProject(project, registry) {
       muted: !isLayerKind(track.kind) && Boolean(track.muted),
       ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), clips };
   });
+  // A blend with a clip that is gone goes too.
+  for (const { clips } of tracks) for (const clip of clips) if (clip.blend && !clips.some(({ id }) => id === clip.blend.to)) delete clip.blend;
   const config = project.canvas ?? defaultCanvas;
   const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
   const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920, 'canvas width') / 2) * 2,
@@ -196,7 +200,7 @@ function validatedProject(project, registry) {
   }
   return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(range && { range }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
-    transitions: transitionWindows({ tracks, transitions }, registry).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })),
+    transitions: storedTransitions({ tracks, transitions }, registry),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
     captionLanguage: captionEngine.languages.has(project.captionLanguage) ? project.captionLanguage : 'auto',
     captionStyle: captionAppearance.style,

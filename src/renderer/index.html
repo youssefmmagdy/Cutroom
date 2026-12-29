@@ -451,6 +451,7 @@
               <label class="slider-row">Fade in <input type="range" data-fade="fadeIn" min="0" max="10" step=".1" data-step=".1"><output></output></label>
               <label class="slider-row">Fade out <input type="range" data-fade="fadeOut" min="0" max="10" step=".1" data-step=".1"><output></output></label>
             </div>
+            <label class="slider-row" id="blend-row" hidden>Crossfade <input type="range" id="sound-blend" min="0" max="2" step=".05" data-step=".05" aria-label="Crossfade into the next clip"><output></output></label>
           </details>
           <div class="check-row" id="level-row"><label><input id="level-sound" type="checkbox"> Normalize loudness</label><p>Brings this clip to the loudness that social apps play at.</p></div>
           <div class="check-row" id="separate-row">
@@ -969,6 +970,7 @@
         <label>Duration (s) <input id="transition-duration" type="number" min=".08" step="any" required></label>
       </div>
       <p class="dialog-note" id="transition-limit"></p>
+      <label class="export-caption-toggle" title="The sound of one clip runs over into the next, as long as the transition lasts"><input id="transition-sound" type="checkbox"> Blend the sound too</label>
       <div class="dialog-actions">
         <button class="button secondary" type="button" id="transition-remove">Remove</button>
         <button class="button secondary" type="button" id="transition-everywhere">Apply to every cut</button>

@@ -7,6 +7,7 @@ const { retimeAudio } = require('./retime-audio.cjs');
 const { logColor } = require('../renderer/camera-logs.js');
 const { valueAt } = require('../renderer/keyframes.js');
 const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = require('../renderer/project-model.js');
+const { blendFilters } = require('../renderer/sound-blend.js');
 const { isToneCode, toneFilters } = require('../renderer/sound-mix.js');
 const { levelFilter, soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
@@ -445,13 +446,13 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
       const samples = Math.round(clipLength(clip) * 48000);
       const delay = Math.round(clip.start * 48000);
       const fades = clipFades(clip);
-      const least = (side) => clip.smooth?.[side] ? Math.min(edge, clipLength(clip) / 4) : 0;
+      const least = (side) => clip.smooth?.[side] && !clip[side === 'in' ? 'blendIn' : 'blendOut'] ? Math.min(edge, clipLength(clip) / 4) : 0;
       const fadeIn = Math.round(Math.max(least('in'), fades.fadeIn) * 48000);
       const fadeOut = Math.min(samples - fadeIn, Math.round(Math.max(least('out'), fades.fadeOut) * 48000));
       const filters = ['asetpts=PTS-STARTPTS', 'aresample=48000', stereo, ...(curved.has(clip) ? [] : tempoFilters(clip)),
         `volume=${(levels.has(clip) ? 1 : clip.volume) * (clip.loud ?? 1)}`, 'apad', `atrim=end_sample=${samples}`,
         ...(fadeIn > 0 ? [`afade=t=in:ns=${fadeIn}`] : []),
-        ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), `adelay=${delay}S:all=1`];
+        ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), ...blendFilters(clip, samples), `adelay=${delay}S:all=1`];
       const ready = curved.get(clip);
       const input = `[${index + 1}:${voice || ready ? 0 : asset.audioIndex}]`;
       if (levels.has(clip)) {

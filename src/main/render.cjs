@@ -249,7 +249,7 @@ function frameRange(range, frames, fps) {
 
 // The sound of the timeline as one file, with the filters that bring it to its level. Nothing when it is silent.
 async function soundOf({ project, assets, staging, duration, from, length, loudnessTarget, signal, advance = () => {} }) {
-  const stems = audioStems(evaluate(project).entries, assets).filter((clip) => clip.start < from + length && clip.start + clipLength(clip) > from);
+  const stems = audioStems(evaluate(project).entries, assets, project.transitions).filter((clip) => clip.start < from + length && clip.start + clipLength(clip) > from);
   let mixed = await mixAudio({ stems, assets, staging, duration, signal, advance });
   if (!mixed) return {};
   if (from || length < duration - 0.0005) {
