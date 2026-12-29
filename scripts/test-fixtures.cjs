@@ -38,7 +38,7 @@ async function fixtures(t) {
     },
     // Exports several projects in one hidden run of the app's drawing engine.
     async exports(jobs) {
-      const files = jobs.map((job, index) => path.join(directory, `${index}.${job.still || job.preview ? 'png' : ['wav', 'mp3', 'gif', 'webm'].includes(job.format) ? job.format : 'mp4'}`));
+      const files = jobs.map((job, index) => path.join(directory, `${index}.${job.times ? 'json' : job.still || job.preview ? 'png' : ['wav', 'mp3', 'gif', 'webm'].includes(job.format) ? job.format : 'mp4'}`));
       const [list, answers] = [path.join(directory, 'jobs.json'), path.join(directory, 'answers')];
       await fs.writeFile(list, JSON.stringify(jobs.map((job, index) => ({ canvas, fps: 24, size: 'source', quality: 'high',
         ...job, assets: [...assets], destination: files[index] }))));

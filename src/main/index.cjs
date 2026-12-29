@@ -62,7 +62,7 @@ const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm:
   mkv: 'video/x-matroska', avi: 'video/x-msvideo', mpeg: 'video/mpeg', mpg: 'video/mpeg',
   mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', flac: 'audio/flac',
   ogg: 'audio/ogg', opus: 'audio/ogg', aiff: 'audio/aiff', aif: 'audio/aiff', wma: 'audio/x-ms-wma',
-  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 const assets = new Map();
 const analysis = new Map();
 const recentOutputs = new Set();
@@ -1128,6 +1128,15 @@ function connect() {
     return result.canceled ? { imported: [], errors: [] } : importPaths(result.filePaths);
   });
   handle('media:drop', importPaths);
+  // Which file was copied in the Explorer, if any. Its first name is enough to see that it is another one.
+  handle('media:copied', async () => {
+    const kind = 'electron application/osclipboard;format="FileNameW"';
+    if (!await clipboard.has(kind)) return '';
+    const name = await clipboard.read().then(([item]) => item.getType(kind)).then((blob) => blob.arrayBuffer()).catch(() => null);
+    return name ? Buffer.from(name).toString('utf16le').replace(/\0.*$/s, '') : 'files';
+  });
+  // The window gets the files of the clipboard with the event that this makes.
+  handle('media:paste', () => window.webContents.paste());
   handle('media:sound', soundAsset);
   handle('sounds:list', () => ownSounds().list());
   handle('sounds:add', async (halal) => {

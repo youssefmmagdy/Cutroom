@@ -9,7 +9,8 @@ import { drawnPart, hasWords, shapeParts, wholeShape } from './shape-items.js';
 import { createShapePainter, readsRight, shapeBox, wordLook, wordSize } from './shape-layer.js';
 import { barColor } from './text-layer.js';
 import { fitted, motionFilter, needsBox } from './text-moves.js';
-import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
+import { createMovies } from './moving-pictures.js';
+import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, isMoving, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
 // Large enough to stay sharp while zoomed in, small enough to move through memory quickly.
@@ -71,6 +72,7 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
   let cover;
   let paintCover;
   const pictures = new Map();
+  const openMovie = createMovies((id) => fetch(`render/${job}/image/${id}`).then(check).then((response) => response.arrayBuffer()));
   const drawings = new Map();
   // Floating point must not push a frame just before a cut that lands exactly on it.
   const timeAt = (frame) => frame / fps + 0.000001;
@@ -111,7 +113,8 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
     const controller = new AbortController();
     const picture = { controller, last: -1 };
     pictures.set(clip.id, picture);
-    if (asset.kind === 'image') {
+    if (isMoving(clip, asset)) picture.movie = openMovie(asset.id);
+    else if (asset.kind === 'image') {
       picture.ready = fetch(`render/${job}/image/${asset.id}`, { signal: controller.signal }).then(check).then((response) => response.blob())
         .then((blob) => createImageBitmap(blob)).then((image) => { picture.current = { image, width: image.width, height: image.height }; });
     } else {
@@ -146,11 +149,13 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
     const picture = pictures.get(id);
     pictures.delete(id);
     picture.controller.abort();
-    picture.current?.image.close();
+    if (picture.movie) picture.movie.release();
+    else picture.current?.image.close();
   }
 
   async function load(entry, frame) {
     const picture = pictures.get(entry.clip.id) ?? open(entry, frame);
+    if (picture.movie) { picture.current = await picture.movie.show(entry.clip, entry.clip.freeze ?? sourceAt(entry, timeAt(frame))); return; }
     if (picture.ready) { await picture.ready; return; }
     const target = picture.frozen ? 0 : Math.max(0, frame - picture.first);
     while (picture.last < target) { await picture.advance(); picture.last++; }

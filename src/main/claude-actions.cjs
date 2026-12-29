@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
-const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs');
+const { base, ffmpeg, imageFormat, inputs, run, stillFile, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
 const { findLooks } = require('../renderer/look-search.js');
 const { fitNote, musicWish, noFit } = require('../renderer/music-fit.js');
@@ -71,7 +71,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (asset) {
         const at = asset.kind === 'image' ? [] : ['-ss', Math.min(time, Math.max(0, asset.duration - 1.5 / (asset.fps || 30))).toFixed(3)];
         const fit = `scale='if(gt(iw,ih),min(${size},iw),-2)':'if(gt(iw,ih),-2,min(${size},ih))'`;
-        await run(ffmpeg, [...base, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-an', '-vf', [fit, ...toSdr(asset)].join(','), '-frames:v', '1', '-q:v', '4', file]);
+        await run(ffmpeg, [...base, ...inputs, ...at, ...imageFormat(stillFile(asset)), '-i', stillFile(asset), '-an', '-vf', [fit, ...toSdr(asset)].join(','), '-frames:v', '1', '-q:v', '4', file]);
       } else await renderStill({ ...current.project, assets: current.assets, time, size, quality: 0.82, destination: file });
       return { label: `${round(time)} s`, data: (await fs.readFile(file)).toString('base64') };
     } finally { await fs.rm(file, { force: true }).catch(() => {}); }

@@ -8,7 +8,7 @@ import { createCaptionPanel } from './caption-panel.js';
 import { captionPlacement, captionStyles, clearCaption, isSticker, defaultCaptionLayout, defaultCaptionStyle, normalizeCaptionAppearance, projectCaptionAppearance, registerFonts } from './caption-styles.js';
 import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, balancedColor, blendModes, canvasSize, cleanLoop, cleanMarkers,
   clipFades, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, sourceAfter, speedAt, speedLimits, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
-  evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
+  evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isMoving, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
   drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits,
   neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
   transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
@@ -26,6 +26,7 @@ import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
+import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { clipAt, dropKeys, editValues, highestValue, keyLimits, keysAt, moveKeys, putKeys, sameMoment, stillKeys, valueNow, withRest } from './keyframes.js';
 import { createKeyframePanel } from './keyframe-panel.js';
 import { clipPose, createMotionCards } from './motion-cards.js';
@@ -513,7 +514,7 @@ function renderMedia() {
       img.draggable = false;
       card.querySelector('.media-card-cover').prepend(img);
     }
-    card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
+    card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.moving ? 'Moving' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
     card.querySelector('.media-card-name').textContent = asset.name;
     const action = card.querySelector('.media-add');
     title(action, asset.missing ? `Locate ${asset.name}` : `Add ${asset.name} at the playhead`);
@@ -977,8 +978,14 @@ function renderInspector() {
   $('move-left').disabled = track.locked || index < 1;
   $('move-right').disabled = track.locked || index < 0 || index >= entries.length - 1;
   paintSpeed(clip.curve ? undefined : clipSpeed(clip));
-  $('speed-reset').disabled = track.locked || !clip.curve && clipSpeed(clip) === 1 && clip.preservePitch !== false;
+  $('speed-reset').disabled = track.locked || (isMoving(clip, asset) ? !clip.moving.pace && !clip.moving.once : !clip.curve && clipSpeed(clip) === 1 && clip.preservePitch !== false);
   $('speed-curve').hidden = asset?.kind === 'image';
+  $('moving-settings').hidden = !asset?.moving;
+  // The speed of a moving picture is its own. The clip keeps its length.
+  $('speed-row').hidden = $('speed-duration-row').hidden = isMoving(clip, asset);
+  $('moving-pace-row').hidden = !isMoving(clip, asset);
+  $('moving-play').value = !clip.moving ? 'still' : clip.moving.once ? 'once' : 'again';
+  paintMovingPace(clip.moving?.pace ?? 1);
   const workable = track.kind === 'video' && asset?.kind === 'video' && !isFrozen(clip) && (!asset.transparent || clip.work?.person);
   $('improve-settings').hidden = $('smooth-row').hidden = !workable;
   $('improve-settings').disabled = $('smooth-slow').disabled = track.locked || asset?.missing || Boolean(clipWork);
@@ -1134,6 +1141,17 @@ function paintFade(range, seconds) {
 }
 // Half speed is as far from normal as double speed is.
 const speedOf = (range) => Number((10 ** (range.valueAsNumber / 100)).toFixed(2));
+function paintMovingPace(pace) {
+  $('moving-pace').value = Math.log10(pace) * 100;
+  fillRange($('moving-pace'));
+  $('moving-pace').nextElementSibling.value = `${pace.toFixed(2)}×`;
+}
+function changeMoving(change) {
+  const entry = currentEntry();
+  if (!entry || entry.track.locked) return;
+  replaceClip(entry.clip, { moving: change && cleanMoving({ ...entry.clip.moving, ...change }) });
+  renderInspector();
+}
 function paintSpeed(speed) {
   $('speed').value = speed === undefined ? 0 : Math.log10(speed) * 100;
   fillRange($('speed'));
@@ -1470,7 +1488,9 @@ function newClip(asset) {
   // A video ends on a whole frame of the project, so the next clip starts on one too.
   const fps = projectRate(project, assets, asset);
   const whole = asset.kind === 'video' ? cleanTime(Math.floor(asset.duration * fps + 0.01) / fps) : 0;
-  return { id: crypto.randomUUID(), assetId: asset.id, in: 0, out: asset.kind === 'image' ? 3 : whole || asset.duration,
+  // A longer moving picture plays through once.
+  const shown = asset.moving ? cleanTime(clamp(asset.moving.length, 3, 10)) : 3;
+  return { id: crypto.randomUUID(), assetId: asset.id, in: 0, out: asset.kind === 'image' ? shown : whole || asset.duration, ...(asset.moving && { moving: {} }),
     volume: startingVolume(asset), muted: false };
 }
 
@@ -1987,6 +2007,7 @@ $('face-touches').append(...Object.entries(faceTouches).map(([id, name]) => {
 }));
 async function facesOf(clip) {
   const asset = assets.get(clip.assetId);
+  if (isMoving(clip, asset)) throw new Error('This works for a video or a photo, not for a moving picture.');
   return (await bridge.findPeople(asset.id, faceRange(clip, asset))).key;
 }
 function faceFrom(clip, field) {
@@ -2056,7 +2077,7 @@ for (const [id, name] of Object.entries(behindPerson)) $('person-kind').add(new 
 $('person-cut').addEventListener('change', ({ target }) => reworkClip((work) => ({ ...work, person: target.checked }), cutLabel));
 async function cutPerson(clip) {
   const asset = assets.get(clip.assetId);
-  if (!asset || asset.missing || isFrozen(clip) || asset.id.startsWith('shape-') || asset.transparent || clip.work?.person) throw new Error('This works for a video or a photo with its background.');
+  if (!asset || asset.missing || isFrozen(clip) || isMoving(clip, asset) || asset.id.startsWith('shape-') || asset.transparent || clip.work?.person) throw new Error('This works for a video or a photo with its background.');
   const range = workRange(clip);
   const work = { ...clip.work, person: true };
   const { imported: [copy], errors } = await bridge.work(range.assetId, range.in, range.out, work);
@@ -2987,6 +3008,25 @@ function copySelection() {
   return { chosen, captions, main, anchor, end, compounds: project.compounds, transitions: project.transitions.filter(({ from, to }) => selectedClips.has(from) && selectedClips.has(to)) };
 }
 
+// Files that were copied in the Explorer after the last clips count as the newer copy.
+let copiedOutside = false;
+let copiedFile = '';
+async function lookOutside() {
+  const file = await bridge.copiedFile().catch(() => '');
+  if (file !== copiedFile) copiedOutside = Boolean(file);
+  copiedFile = file;
+}
+window.addEventListener('focus', lookOutside);
+lookOutside();
+document.addEventListener('paste', (event) => {
+  if (!event.clipboardData?.files.length || event.target.matches?.(typingField) || atHome || !ready) return;
+  event.preventDefault();
+  importFiles(Array.from(event.clipboardData.files));
+});
+function pasteHere() {
+  if (copiedOutside) bridge.pasteFiles();
+  else pasteClips();
+}
 function copyClips() {
   const keyed = keyEntry();
   if (keyed) return copyKey(keyed);
@@ -2994,6 +3034,7 @@ function copyClips() {
   const copy = copySelection();
   if (!copy) return;
   clipboard = copy;
+  copiedOutside = false;
   const count = copy.chosen.length + copy.captions.length;
   flash(`Copied ${count} ${count === 1 ? 'item' : 'items'}.`);
 }
@@ -4226,7 +4267,7 @@ const actions = {
   split, 'remove-left': () => removeSide('in'), 'remove-right': () => removeSide('out'), 'mark-in': () => mark('in'), 'mark-out': () => mark('out'),
   'slip-back': () => slipSelected(-1), 'slip-on': () => slipSelected(1), freeze: freezeFrame, 'close-gap': () => closeGapAt(time), delete: removeClip,
   'select-all': () => selectAll(), 'select-after': () => selectAll(time), group: groupSelected, ungroup: ungroupSelected,
-  cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
+  cut: cutClips, copy: copyClips, paste: pasteHere, duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
   compound: createCompound, 'undo-compound': undoCompound, off: switchSelected, extract: detachAudio, 'range-start': () => markRange('start'), 'range-end': () => markRange('end'), 'range-around': rangeAround, 'range-clear': clearRange,
   'previous-key': () => keyframePanel.step(-1), 'next-key': () => keyframePanel.step(1), marker: toggleMarker, record,
   guides: () => guides.toggle(), scopes: () => scopes.toggle(), compare: () => compare.toggle(), cameras: () => toggleCameras(),
@@ -4508,6 +4549,9 @@ function changeSpeed(speed) {
 $('speed').addEventListener('input', () => paintSpeed(speedOf($('speed'))));
 $('speed').addEventListener('change', () => changeSpeed(speedOf($('speed'))));
 $('speed-duration').addEventListener('change', ({ target }) => { const clip = currentEntry()?.clip; if (clip) changeSpeed((clip.out - clip.in) / target.valueAsNumber); });
+$('moving-pace').addEventListener('input', () => paintMovingPace(speedOf($('moving-pace'))));
+$('moving-pace').addEventListener('change', () => changeMoving({ pace: speedOf($('moving-pace')) }));
+$('moving-play').addEventListener('change', ({ target }) => changeMoving(target.value === 'still' ? undefined : { once: target.value === 'once' }));
 $('change-pitch').addEventListener('click', () => {
   const entry = currentEntry();
   if (!entry || entry.track.locked) return;
@@ -4518,6 +4562,7 @@ $('speed-reset').addEventListener('click', () => {
   const entry = currentEntry();
   if (!entry || entry.track.locked) return;
   const { clip, start } = entry;
+  if (isMoving(clip, assets.get(clip.assetId))) return changeMoving({ pace: 1, once: false });
   replaceClip(clip, { speed: 1, curve: undefined, preservePitch: true }, start + clamp(sourceAt(entry, time), clip.in, clip.out) - clip.in);
   renderInspector();
 });
@@ -4871,6 +4916,7 @@ $('audio-fade-fields').addEventListener('input', ({ target }) => paintFade(targe
 // Every slider of the panel gets its number box, once all of them are there.
 addSteps($('inspector-content'));
 const uneven = { volume: { read: () => Math.max(-60, decibels(volumeOf($('volume')))), write: (number) => heightOf(number <= -60 ? 0 : 10 ** (number / 20)) * 1000 },
+  'moving-pace': { read: () => speedOf($('moving-pace')), write: (number) => Math.log10(clamp(number, ...movingLimits)) * 100 },
   speed: { read: () => speedOf($('speed')), write: (number) => Math.log10(clamp(number, ...speedLimits)) * 100 } };
 $('speed').dataset.step = '0.1';
 $('speed').step = $('volume').step = 'any';

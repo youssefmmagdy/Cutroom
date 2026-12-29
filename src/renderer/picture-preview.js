@@ -1,6 +1,7 @@
 import { keepButtons, turned } from './guides.js';
+import { createMovies } from './moving-pictures.js';
 import { createPainter } from './picture-painter.js';
-import { sourceAfter, speedAt, animatedProperties, continues, defaultTransform, isShown, mainTrackId, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
+import { sourceAfter, speedAt, animatedProperties, continues, defaultTransform, isMoving, isShown, mainTrackId, maskProperties, mustJump, pictureGeometry, pictureGroups, readyAhead, rollIn, sourceAt, transitionKinds } from './project-model.js';
 
 // Where a spot of the canvas falls inside a picture, from 0 to 1 on each side, or undefined when it is outside.
 export function spotInPicture(g, x, y) {
@@ -203,9 +204,19 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     }
   }
 
+  const openMovie = createMovies((address) => fetch(address).then((answer) => { if (!answer.ok) throw new Error('This file could not be read.'); return answer.arrayBuffer(); }));
+  // A clip can begin or stop to move while its picture is on screen.
+  function movieOf(player, clip) {
+    if (isMoving(clip, player.asset)) return player.movie ??= openMovie(player.asset.preview);
+    player.movie?.release();
+    player.movie = undefined;
+    return undefined;
+  }
+
   function release(id) {
     const player = players.get(id);
     players.delete(id);
+    player.movie?.release();
     if (player.element instanceof HTMLVideoElement && !player.guest) {
       player.element.pause();
       player.element.removeAttribute('src');
@@ -220,6 +231,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     element.crossOrigin = 'anonymous';
     const player = { id: clip.id, element, asset, failed: false, proxy: proxies.has(asset.preview) };
     players.set(clip.id, player);
+    if (image) movieOf(player, clip);
     const valid = () => players.get(player.id) === player;
     const redraw = () => { if (valid()) draw(); };
     const seekReady = () => { if (valid() && !moving) update(position, moving, override); };
@@ -316,13 +328,21 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     let waiting = false;
     const transition = transitionAt(position);
     const pictures = new Map();
-    for (const { clip } of [...visible, ...(transition ? [transition.left, transition.right] : [])]) {
+    for (const entry of [...visible, ...(transition ? [transition.left, transition.right] : [])]) {
+      const { clip } = entry;
       const asset = assets.get(clip.assetId);
       if (!asset || pictures.has(clip.id)) continue;
       const player = players.get(clip.id);
       if (asset.missing) issue = asset.compound ? 'This compound clip is not drawn yet.' : `Locate ${asset.name} to preview it.`;
-      else if (player?.failed) issue = `Unable to preview ${asset.name}.`;
-      else if (player) {
+      else if (player?.failed || player?.movie?.failed) issue = `Unable to preview ${asset.name}.`;
+      else if (player && movieOf(player, clip)) {
+        const { movie } = player;
+        const source = clip.freeze ?? (override?.entry.clip.id === clip.id ? override.sourceTime : sourceAt(entry, position));
+        player.waiting = !movie.try(clip, source, moving, () => { if (player.movie === movie && players.get(clip.id) === player && !moving) draw(); });
+        // While playing, a late picture is no reason to hold everything else.
+        if (movie.current && (moving || !player.waiting)) pictures.set(clip.id, movie.current);
+        else waiting = true;
+      } else if (player) {
         const image = player.element;
         const loaded = image instanceof HTMLVideoElement ? player.presented && image.readyState >= 2 : image.complete;
         const picture = loaded && { image, width: image.videoWidth || image.naturalWidth, height: image.videoHeight || image.naturalHeight };
@@ -403,8 +423,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   // Whether a picture shows something around a spot of it. Graphics are often mostly empty.
   let probe;
   function solidAt(id, g, asset, spot, reach) {
-    const image = players.get(id)?.element;
-    const [wide, high] = [image?.videoWidth || image?.naturalWidth, image?.videoHeight || image?.naturalHeight];
+    const { element, movie } = players.get(id) ?? {};
+    const image = movie?.current?.image ?? element;
+    const [wide, high] = [movie?.current?.width || image?.videoWidth || image?.naturalWidth, movie?.current?.height || image?.videoHeight || image?.naturalHeight];
     if (!wide || !high) return true;
     probe ??= Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d', { willReadFrequently: true });
     const [x, y] = [g.sx + (g.flipX ? 1 - spot.x : spot.x) * g.cw, g.sy + (g.flipY ? 1 - spot.y : spot.y) * g.ch];

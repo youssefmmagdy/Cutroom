@@ -10,6 +10,8 @@ contextBridge.exposeInMainWorld('cutroom', {
   sample: () => ipcRenderer.invoke('sample:load'),
   import: (audioOnly = false) => ipcRenderer.invoke('media:choose', audioOnly),
   importDropped: (files) => ipcRenderer.invoke('media:drop', files.map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
+  copiedFile: () => ipcRenderer.invoke('media:copied'),
+  pasteFiles: () => ipcRenderer.invoke('media:paste'),
   relink: (id, minimum) => ipcRenderer.invoke('media:relink', id, minimum),
   sound: (key) => ipcRenderer.invoke('media:sound', key),
   mySounds: () => ipcRenderer.invoke('sounds:list'),

@@ -6,10 +6,11 @@ import { readyShapes } from './shape-ready.js';
 import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, letterCases, normalizeCaptionAppearance, textBubbles,
   projectCaptionAppearance, titlePresets, wordMarks } from './caption-styles.js';
 import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers, cleanRange, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
-  colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isLayerKind,
+  colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isMoving, isLayerKind,
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
   cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
 import { logs } from './camera-logs.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
@@ -167,6 +168,7 @@ function describeClip({ clip, track, start, end }, assets, compounds) {
   const compound = compounds?.find(({ assetId }) => assetId === clip.assetId);
   return shorten({ ...item, asset: clip.assetId, name: compound?.name ?? asset?.name, compound_clip: compound && true,
     ...(clip.cams && track.kind === 'video' && { camera: cameraOf(clip) + 1, cameras: clip.cams.map(({ assetId }) => assetId) }), ...(isFrozen(clip) ? { frozen_frame_of_source_at: round(clip.freeze) } : { source_in: round(clip.in), source_out: round(clip.out) }),
+    moving: isMoving(clip, asset) ? { pace: 1, ...clip.moving } : undefined,
     speed: clip.curve || clipSpeed(clip) === 1 ? undefined : clipSpeed(clip),
     speed_curve: clip.curve?.map(({ time, speed }) => ({ at: round((time - clip.in) / (clip.out - clip.in)), speed })), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, clean_voice: clip.voice, tone: clip.tone, balance: clip.balance, sides: clip.sides, crossfade: clip.soundBlend?.duration, voice_effect: clip.voiceEffect, reversed: clip.work?.reverse, stabilize: clip.work?.steady, reduce_noise: clip.work?.noise, reduce_flicker: clip.work?.flicker, smooth_slow_motion: clip.work?.smooth ? true : undefined, muted: clip.muted || undefined,
     fade_in: clip.fadeIn || undefined, fade_out: clip.fadeOut || undefined,
@@ -198,8 +200,8 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
     transitions: project.transitions.map(({ from: left, to: right, kind, duration: length, sound }) => ({ after: left, before: right, kind, duration: length, blends_sound: Boolean(sound) })),
     ...(project.markers && { markers: project.markers.filter(({ time, beat }) => !beat && time >= from && time <= to).map(({ time, name }) => name ? { time, name } : time),
       beats: project.markers.filter(({ time, beat }) => beat && time >= from && time <= to).map(({ time }) => time) }),
-    media: project.items.map((id) => assets.get(id)).filter(Boolean).map(({ id, name, kind, duration: length, width: w, height: h, fps, hasAudio, missing, file }) =>
-      shorten({ asset: id, name, kind, file, duration: kind === 'image' ? undefined : round(length), size: kind === 'audio' ? undefined : `${w}x${h}`,
+    media: project.items.map((id) => assets.get(id)).filter(Boolean).map(({ id, name, kind, duration: length, width: w, height: h, fps, hasAudio, missing, file, moving }) =>
+      shorten({ asset: id, name, kind, moves_for: moving && round(moving.length), file, duration: kind === 'image' ? undefined : round(length), size: kind === 'audio' ? undefined : `${w}x${h}`,
         fps: kind === 'video' ? round(fps) : undefined, sound: kind === 'video' ? hasAudio : undefined, missing: missing || undefined }))
   };
 }
@@ -225,7 +227,7 @@ export function changesBetween(before, after) {
   return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
 }
 
-const clipFields = ['volume', 'tone', 'balance', 'sides', 'muted', 'speed', 'speed_curve', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur'];
+const clipFields = ['volume', 'tone', 'balance', 'sides', 'muted', 'speed', 'speed_curve', 'moving', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur'];
 const editFields = {
   caption_speech: ['from', 'to', 'rhythm'],
   add_captions: ['captions'],
@@ -449,6 +451,11 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       if (edit.voice_effect && !asset?.hasAudio) fail('voice_effect needs a clip with sound.');
       next.voiceEffect = edit.voice_effect ?? undefined;
     }
+    if (edit.moving !== undefined) {
+      if (!asset?.moving) fail('moving is only for GIF files and other moving pictures.');
+      if (edit.moving !== false) known(['pace', 'once'], edit.moving ?? {}, 'moving');
+      next.moving = edit.moving === false ? undefined : cleanMoving({ ...next.moving, ...(edit.moving?.pace !== undefined && { pace: number(edit.moving.pace, 'moving.pace', ...movingLimits) }), ...(edit.moving?.once !== undefined && { once: Boolean(edit.moving.once) }) });
+    }
     if (edit.preserve_pitch !== undefined) next.preservePitch = Boolean(edit.preserve_pitch);
     if (edit.fade_in !== undefined) next.fadeIn = number(edit.fade_in, 'fade_in');
     if (edit.fade_out !== undefined) next.fadeOut = number(edit.fade_out, 'fade_out');
@@ -657,7 +664,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       const { start, length } = main ? { start: 0, length: whole } : span(edit, whole);
       const out = roundTime(from + length * speed);
       if (out > sourceLimit({}, asset) + 0.002 && asset.kind !== 'image') fail(`${asset.name} has only ${round(whole)} seconds from there.`);
-      let clip = dress({ id: id(), assetId: asset.id, in: from, out: asset.kind === 'image' ? out : Math.min(out, asset.duration), volume: 1, muted: false, by: 'claude' }, edit, asset, 'video');
+      let clip = dress({ id: id(), assetId: asset.id, ...(asset.moving && { moving: {} }), in: from, out: asset.kind === 'image' ? out : Math.min(out, asset.duration), volume: 1, muted: false, by: 'claude' }, edit, asset, 'video');
       if (edit.speed_curve && edit.end !== undefined) fail('Leave end out with speed_curve. The curve decides how long the clip lasts.');
       clip = bend(clip, edit.speed_curve, asset);
       if (!project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };

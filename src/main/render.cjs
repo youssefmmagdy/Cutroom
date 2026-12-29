@@ -197,8 +197,8 @@ async function inPage(call, { project, assets, output, write, signal, advance = 
     if (signal?.aborted) cancel();
     window = await Promise.race([hiddenPage('export-page.html'), stopped]);
     window.webContents.once('render-process-gone', () => stop(new Error('The graphics driver stopped the export. Try again.')));
-    const list = [...assets].map(([id, { name, kind, duration, width, height, fps, transparent }]) =>
-      ({ id, name, kind, duration, width, height, fps, transparent }));
+    const list = [...assets].map(([id, { name, kind, duration, width, height, fps, transparent, moving }]) =>
+      ({ id, name, kind, duration, width, height, fps, transparent, moving }));
     await Promise.race([ask(window, call, { ...settings, job: id, project, assetList: list }), stopped]);
   } finally {
     job.stopped = true;

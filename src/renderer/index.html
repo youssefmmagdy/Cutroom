@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets cutroom://references; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets cutroom://references; media-src cutroom://media cutroom://sounds; font-src 'self'; connect-src cutroom://media; base-uri 'none'; form-action 'none'">
   <title>Cutroom</title>
   <link rel="stylesheet" href="text.css">
   <link rel="stylesheet" href="style.css">
@@ -528,8 +528,12 @@
           <div class="plain-rows">
             <label class="slider-row" id="speed-row">Speed <input id="speed" type="range" min="-100" max="100" step="1" list="speed-marks"><output></output></label>
             <datalist id="speed-marks"><option value="-100"><option value="-30"><option value="0"><option value="30"><option value="100"></datalist>
-            <div class="setting-row"><span>Duration</span><span class="number is-wide" data-unit="s"><input id="speed-duration" type="number" min=".001" step="any" max="100000" data-step=".1" aria-label="Duration"></span></div>
+            <div class="setting-row" id="speed-duration-row"><span>Duration</span><span class="number is-wide" data-unit="s"><input id="speed-duration" type="number" min=".001" step="any" max="100000" data-step=".1" aria-label="Duration"></span></div>
             <div class="setting-row" id="pitch-control" title="On, fast speech sounds higher and slow speech deeper"><span>Change audio pitch</span><button type="button" class="switch" role="switch" id="change-pitch" aria-checked="false" aria-label="Change audio pitch"><span></span></button></div>
+          </div>
+          <div class="plain-rows" id="moving-settings" hidden>
+            <label class="slider-row" id="moving-pace-row">Speed <input id="moving-pace" type="range" min="-100" max="100" step="1" list="speed-marks"><output></output></label>
+            <label class="setting-row" title="What this moving picture does for as long as the clip lasts">Play <select id="moving-play"><option value="again">Again and again</option><option value="once">Once, then hold the end</option><option value="still">Stand still</option></select></label>
           </div>
           <div id="smooth-row">
             <label class="check-setting"><input id="smooth-slow" type="checkbox"> Smooth slow motion</label>
