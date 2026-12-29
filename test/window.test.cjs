@@ -15,4 +15,5 @@ const passes = async (...check) => { const { code, words } = await checked(...ch
 
 test('the timeline works for clips that are out of view, and few of 480 are in the page', () => passes('check-timeline'));
 test('every tool on the timeline works far from the start and is one step of undo', () => passes('check-timeline-tools'));
+test('layouts and templates only add or move, are one step of undo, and look the same when saved', () => passes('check-layouts'));
 test('the preview quality is full again after stopping, keeps the strength of looks and never changes an export', () => passes('check-quality'));

@@ -2,6 +2,7 @@
 import { backgrounds } from './background-library.js';
 import { captionLooks } from './caption-looks.js';
 import { captionAnimations, captionExits, captionLoops, captionStyles } from './caption-styles.js';
+import { layouts } from './layout-library.js';
 import { moves } from './moves.js';
 import { clipLoops, clipMotions, effectPresets, filterPresets, transitionKinds } from './preset-library.js';
 import { textTemplates, videoTemplates } from './templates.js';
@@ -9,12 +10,14 @@ import { textTemplates, videoTemplates } from './templates.js';
 const quoted = (texts) => texts?.length ? `. Texts: ${texts.map((words) => `"${words.replaceAll('\n', ' / ')}"`).join(', ')}` : '';
 const plain = (table) => Object.fromEntries(Object.entries(table).map(([id, value]) => [id, { name: Array.isArray(value) ? value[0] : value.label ?? value.name ?? value }]));
 const withTexts = (table, textsOf) => Object.fromEntries(Object.entries(table).map(([id, item]) => [id, { ...item, more: quoted(textsOf(item)) }]));
+const shapeWords = { wide: ', for a wide video', upright: ', for an upright video', long: ', not for a square video' };
 const lists = {
   transitions: transitionKinds, effects: effectPresets, filters: filterPresets, backgrounds,
   clip_animations: plain(clipMotions), clip_repeats: plain(clipLoops),
   text_styles: plain(captionStyles), text_animations: plain(captionAnimations), text_exits: plain(captionExits), text_repeats: plain(captionLoops), caption_looks: captionLooks,
   text_templates: withTexts(textTemplates, ({ parts }) => parts.filter(({ text }) => text).map(({ text }) => text)),
-  moves: withTexts(moves, ({ texts }) => texts), video_templates: videoTemplates
+  moves: withTexts(moves, ({ texts }) => texts), video_templates: videoTemplates,
+  layouts: Object.fromEntries(Object.entries(layouts).map(([id, item]) => [id, { ...item, more: `. ${item.count} pictures${shapeWords[item.fits] ?? ''}` }]))
 };
 export const lookKinds = Object.freeze(Object.keys(lists));
 const wordsOf = (value) => String(value ?? '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);

@@ -39,8 +39,21 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 
 ## Start from a template
 
-- **Templates** in the library turns your videos and photos into a finished video: cuts in a steady rhythm, slow zooms, transitions, a look and text. Mark some media first to use only those, or it takes everything in the library. Choose another template right after to swap it. Everything it adds is a normal clip.
+- **Templates** in the library turns your videos and photos into a finished video. There are 52, in groups with a search: fast, calm, selling, social, travel, food, sport, family, Ramadan and Eid, business, before and after, top list, steps and quotes. Each has its own cuts, movements, transitions, look and texts, and many show several pictures at once. They fit wide, upright and square videos and never bring music. Mark some media first to use only those, or it takes everything in the library. The new clips start after what is on the timeline, and what is there stays as it is. Their sound is off. Choose another template right after to swap it. Everything it adds is a normal clip, so change the example words to your own.
 - **Text** has 148 text templates in groups with a search: titles, openings, chapters, names, places, quotes, lists, charts and numbers, sales, reviews, polls, chats, news, food, travel, sport, family, Ramadan and Eid, and endings. Each one is made of several texts and shapes on rows of their own, and you can change, move or delete every one of them. Rest the mouse on a card to see it move. Click one to add it at the playhead, or drag it to the timeline, then change the words.
+
+## Show several pictures at once
+
+**Layouts** in the library has 62 ready ones for two to nine videos or photos: halves and thirds, one large with small ones, grids, magazine pages, a speaker with a screen, slanted parts, circles, hearts, cards and loose photos. The small drawing on a card shows where each picture goes.
+
+- Select the clips with **Ctrl** and a click, then click a layout. Or right-click them and choose **Layout**. With nothing selected it takes the pictures at the playhead. If the number is wrong, Cutroom says how many it needs.
+- Clips that follow each other move to rows above the first one and start together with it. Nothing is cut and every clip keeps its sound, so mute the ones you don't want to hear. One **Undo** takes it all back.
+- The clips stay as long as they are. When one ends sooner, its place is empty from there on, and Cutroom tells you when.
+- **Gap** and **Roundness** work on every layout, also right after you chose one. Slanted parts, circles and hearts keep their own edges.
+- **Give every picture the next place** lets the pictures change places, until you like it.
+- Faces stay in the picture. To choose another part of a picture, use **Crop and flip** on the right.
+
+In our test nine videos at once played at about 50 pictures a second, but large ones skip some of their own pictures in the preview. The exported video has them all.
 
 ## Cut a talk like a text
 
@@ -200,7 +213,7 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 
 - Each edit arrives as one undo step. If you changed something since the AI last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
 - **Watch AI edits**, at the bottom right and at the top of the AI chat, chooses whether you see the work. While it is on, each edit is played back on the timeline: a pointer goes through one row at a time, says what it does there, and the preview shows that moment. The edit itself is already done, so the AI does not wait for the replay. Press **Skip** to see the result at once. Click, scroll or press a key in the editor to take over. While you are working yourself, the view stays where you are.
-- The AI searches the effects, filters, transitions, backgrounds, templates and animations by words, so you can ask in your own: “something like an old film”, “snow”, “a calm moving background”.
+- The AI searches the effects, filters, transitions, backgrounds, layouts, templates and animations by words, so you can ask in your own: “something like an old film”, “snow”, “a calm moving background”.
 - While it is off, edits land without a replay. In the AI chat, **Watch** next to an edit still plays that one.
 - The AI never replaces a file on disk. Exports and covers always go to new files.
 - The connection stays between Cutroom and the Claude and Codex apps of your Windows account, with no network port. What they read from the project, including the frames they look at, goes to Anthropic or OpenAI like anything else you share in a chat.
