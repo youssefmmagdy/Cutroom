@@ -18,6 +18,7 @@ import { createPicturePanel } from './picture-panel.js';
 import { addSteps, createChoiceCards, dressSlider, fillRange, say } from './setting-rows.js';
 import { createTabStrip, rollSideways } from './tab-strip.js';
 import { createScopes } from './scopes.js';
+import { createCompare } from './compare.js';
 import { createCameraPanel } from './camera-panel.js';
 import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
@@ -135,6 +136,8 @@ createPreviewZoom();
 createPanelSizes();
 const guides = createGuides({ aspect: canvasAspect });
 const scopes = createScopes({ picture: $('video') });
+const compare = createCompare({ redraw: () => redrawPreview() });
+picturePreview.setAround(compare.around);
 const cameraPanel = createCameraPanel({ now: () => ({ entry: cameraPiece(), project, assets }), playable: (asset, light) => picturePreview.playable(asset, light || undefined),
   coverOf: (id) => artwork.get(id)?.cover, lent: (video) => picturePreview.shows(video), choose: switchTo, sound: chooseSound, shift: moveCamera,
   opened: () => updatePreview(), closed: () => picturePreview.dropGuests(), seen: () => picturePreview.redraw() });
@@ -3323,6 +3326,9 @@ function seek(position, keepPlaying = false) {
   paintTime(keepPlaying);
 }
 
+// Draws the same moment again, also while it plays.
+function redrawPreview() { if (total) updatePreview(); }
+
 function notice(text) {
   const notice = $('preview-notice');
   if (notice.textContent === text) return;
@@ -4093,7 +4099,7 @@ const actions = {
   cut: cutClips, copy: copyClips, paste: () => pasteClips(), duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
   compound: createCompound, 'undo-compound': undoCompound, off: switchSelected, extract: detachAudio, 'range-start': () => markRange('start'), 'range-end': () => markRange('end'), 'range-around': rangeAround, 'range-clear': clearRange,
   'previous-key': () => keyframePanel.step(-1), 'next-key': () => keyframePanel.step(1), marker: toggleMarker, record,
-  guides: () => guides.toggle(), scopes: () => scopes.toggle(), cameras: () => toggleCameras(),
+  guides: () => guides.toggle(), scopes: () => scopes.toggle(), compare: () => compare.toggle(), cameras: () => toggleCameras(),
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
   undo: () => history(undo, redo), redo: () => history(redo, undo), import: () => performImport(() => bridge.import(audioLibrary)),

@@ -246,6 +246,15 @@
             </div>
           </div>
           <button type="button" class="icon-button" id="cameras-open" data-command="cameras" aria-pressed="false" aria-label="Cameras" title="Cameras" hidden><i data-icon="cameras"></i></button>
+          <div class="compare-holder">
+            <button type="button" class="icon-button" id="compare-open" data-command="compare" aria-pressed="false" aria-label="Before and after" title="Before and after: the picture without its color"><i data-icon="compare"></i></button>
+            <button type="button" class="icon-button compare-more" id="compare-more" aria-expanded="false" aria-controls="compare-menu" aria-label="How to compare" title="How to compare"><i data-icon="chevron-down"></i></button>
+            <div class="popup compare-menu" id="compare-menu" role="group" aria-label="Compare" hidden>
+              <label class="check-setting"><input type="radio" name="compare-how" value="whole"> The whole picture before its color</label>
+              <label class="check-setting"><input type="radio" name="compare-how" value="split"> Before and after, with a line between them</label>
+              <p class="setting-note">Leaves out color settings, LUTs, filters and adjustment layers. Only here in the preview, never in an export.</p>
+            </div>
+          </div>
           <button type="button" class="icon-button" id="scopes-open" data-command="scopes" aria-pressed="false" aria-label="Color scopes" title="Color scopes"><i data-icon="scope"></i></button>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
             <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (wheel down)" disabled><i data-icon="minus"></i></button>
@@ -285,6 +294,9 @@
             </div>
           </div>
           <div class="guides" id="guides" aria-hidden="true"></div>
+          <span class="compare-name" id="compare-before" hidden>Before</span>
+          <span class="compare-name is-after" id="compare-after" hidden>After</span>
+          <div class="compare-line" id="compare-line" role="slider" tabindex="0" aria-label="Line between before and after" aria-valuemin="0" aria-valuemax="100" title="Drag the line. Double-click puts it in the middle" hidden><span></span></div>
           <div class="preview-notice" id="preview-notice" hidden></div>
         </div>
         <div class="scopes" id="scopes" role="group" aria-label="Color scopes" hidden>

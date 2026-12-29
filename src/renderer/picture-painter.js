@@ -142,7 +142,10 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     alternateContext.drawImage(canvas, 0, 0);
   }
 
-  return function paint({ visible, backdrop = visible, position, transition, assets, width, height, background = '#000000', pictureOf, sourceTime }) {
+  // `plain` leaves out every color setting, grade and filter. `pick` shows only what one chosen color of a clip reaches. Both are
+  // for the preview.
+  return function paint({ visible, backdrop = visible, position, transition, assets, width, height, background = '#000000', pictureOf, sourceTime, plain = false, pick }) {
+    if (plain) visible = visible.filter(({ track }) => track.kind !== 'filter');
     const looks = new Map(visible.filter(({ track }) => isLayerKind(track.kind)).map((entry) => [entry, layerLook(entry, position)]));
     // A zoom above plain pictures is applied while drawing them, which keeps all the detail the source has.
     const views = new Map();
@@ -219,7 +222,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     // The picture of a clip. Log footage gets its normal colors here, so everything after this works on a normal picture. The graphics
     // chip cannot read the canvas it draws on, so with `apart` the picture is on another one.
     function normalPicture(entry, apart = false) {
-      const { log } = entry.clip.grade ?? {};
+      const { log } = !plain && entry.clip.grade || {};
       const picture = pictureOf(entry);
       if (!log || !picture) return picture;
       const normal = developPicture(picture, log);
@@ -253,10 +256,10 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     function stamp(entry, target, { g, color, mask, motion }, share = 1) {
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
-      const { log, ...finer } = clip.grade ?? {};
+      const { log, ...finer } = !plain && clip.grade || {};
       const graded = Object.keys(finer).length > 0;
       const picture = clip.face ? touchFaces(normalPicture(entry, true), clip.face, clip.freeze ?? sourceTime(entry)) : normalPicture(entry);
-      const stages = colorStages({ color });
+      const stages = plain ? [] : colorStages({ color });
       const { zoom, x, y } = views.get(entry) ?? view;
       const scale = { x: picture.width / asset.width, y: picture.height / asset.height };
       if (Math.min(Math.abs(motion.scale), Math.abs(motion.wide), Math.abs(motion.tall)) < 0.001) return;
