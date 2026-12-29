@@ -36,7 +36,7 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
 - freeze: at, length. Holds the frame at that moment of the main video. To hold the last frame of a shot, give a time just before its cut, not the cut itself. Everything after it moves along.
 - lower_under_speech: id (the music), speech: [[start, end], ...] on the timeline, as analyze gives it for the whole project (leave out what comes from the music itself, see the item column), [to 0-1 (part of its volume, 0.25 when left out)], [fade (seconds, 0.3)]. Makes ordinary volume points, which the user can move.
 - set_markers: [times: [second or {time, name}, ...]] the user's marks on the ruler, [beats: [...]]. Each list replaces the old one of its kind. A mark that stays where it was keeps its name. Named marks are chapters: the export window turns them into a list for YouTube, which wants the first one at 0, three or more, and 10 seconds or longer each. Read markers and beats in get_project: a marker is often the user pointing at the place they mean.
-- set_canvas: [width, height], [background: "#rrggbb" or "blur"], [fps: 24, 25, 30, 50 or 60, only when the user asks].
+- set_canvas: [width, height], [background (behind pictures that do not fill the frame): "#rrggbb", "blur", "blurLight", "blurStrong", or a gradient, pattern or moving one from find_looks], [fps: 24, 25, 30, 50 or 60, only when the user asks].
 - set_transition: after (id of a main clip), kind (null removes it), [duration], [sound: false keeps a hard cut in the sound; otherwise the sound blends too]. Needs no spare footage: a clip without any holds its first or last frame.
 - crossfade: id, [duration 0.02-2, 0.5 when left out, 0 removes it]. The sound of this clip runs over into the next clip that touches it on the same track. For music that changes, or a background that jumps at a cut.
 - set_loudness: [goal: social (-14 LUFS), podcast (-16), tv (-23) or none (as it is)], [peak -9 to -0.5 dB]. How loud the finished video is. The usual one is social. Change it only when the user says where the video will be shown.
@@ -56,6 +56,7 @@ You and the user work on the same timeline. Their cut and their changes come fir
 2. look at the whole video: about one frame a second at size 360, in groups of 12. Then look closer around cuts and key moments.
 3. analyze for speech runs, cuts and loudness.
 4. Say in a few lines what you plan: captions, zooms, sounds, color, cards. Ask only about things you cannot know, above all the exact words.
+   find_looks finds transitions, effects, filters, backgrounds, animations and templates by words, such as "rain", "warm film" or "countdown". The lists at the end only name their groups and a few examples. One look that fits beats five that do not.
 5. Edit in small, named steps: captions, then color, then zooms, then sounds, then cards. The user can undo each step alone.
 6. look at the frames you changed, at the start, the middle and the end of each item.
 7. check_video. Repair what you made, and tell the user what it says about their own footage.

@@ -1,7 +1,11 @@
 // Every filter, effect, transition and animation of Cutroom: its name, its group in the library and what it is for.
 // The painters in picture-painter.js, picture-effects.js and picture-transitions.js draw them.
+// The newer effects are in effect-library.js, the newer filters in filter-library.js.
 // `overlap` transitions show both shots at once, using spare footage on each side of the cut.
 // Where a clip has none left, its first or last frame stands still.
+import { moreEffects } from './effect-library.js';
+import { moreFilters } from './filter-library.js';
+
 export const transitionKinds = Object.freeze({
   dissolve: { name: 'Dissolve', group: 'Basic', detail: 'Blend adjacent shots', overlap: true },
   slide: { name: 'Slide left', group: 'Basic', detail: 'Push the next shot in', overlap: true },
@@ -101,7 +105,8 @@ export const filterPresets = Object.freeze({
   instant: { name: 'Instant photo', group: 'Retro', detail: 'Creamy, with soft blacks', swatch: '#efe0c4', color: { contrast: 0.88, saturation: 0.9, warmth: 0.25, light: 1.16, fade: 0.3, tint: 0.1 } },
   noir: { name: 'Noir', group: 'Black and white', detail: 'Hard light, deep black', swatch: '#4b4b4b', color: { contrast: 1.5, saturation: 0, light: 1.05 } },
   silver: { name: 'Silver', group: 'Black and white', detail: 'Soft greys', swatch: '#b9bcc0', color: { contrast: 0.92, saturation: 0, light: 1.18, fade: 0.2 } },
-  ink: { name: 'Blue ink', group: 'Black and white', detail: 'Greys with a cool tone', swatch: '#8492a8', color: { contrast: 1.12, light: 1.1, matrix: [[0.19, 0.64, 0.065], [0.205, 0.69, 0.07], [0.236, 0.79, 0.08]] } }
+  ink: { name: 'Blue ink', group: 'Black and white', detail: 'Greys with a cool tone', swatch: '#8492a8', color: { contrast: 1.12, light: 1.1, matrix: [[0.19, 0.64, 0.065], [0.205, 0.69, 0.07], [0.236, 0.79, 0.08]] } },
+  ...moreFilters
 });
 // Effects change the picture beneath them; `adjustable` effects scale with intensity.
 export const effectPresets = Object.freeze({
@@ -177,11 +182,12 @@ export const effectPresets = Object.freeze({
   open: { name: 'Curtain opens', group: 'Intro and outro', detail: 'Black slides away to both sides', adjustable: false, length: 1 },
   close: { name: 'Curtain closes', group: 'Intro and outro', detail: 'Black closes from both sides', adjustable: false, length: 1 },
   irisIn: { name: 'Circle opens', group: 'Intro and outro', detail: 'From a point to the picture', adjustable: false, length: 1 },
-  irisOut: { name: 'Circle closes', group: 'Intro and outro', detail: 'Down to a point, then black', adjustable: false, length: 1 }
+  irisOut: { name: 'Circle closes', group: 'Intro and outro', detail: 'Down to a point, then black', adjustable: false, length: 1 },
+  ...moreEffects
 });
 // Effects that keep moving for as long as they last. Their speed can be changed; the others run once from their start to their end.
 export const pacedEffects = new Set(['beat', 'handheld', 'sway', 'hop', 'jelly', 'glitch', 'film', 'leak', 'prism', 'rays', 'disco', 'strobe', 'vhs', 'projector', 'dust', 'colorSplit',
-  'blocks', 'noSignal', 'oldTv', 'tracking', 'slices', 'sparkles', 'snowfall', 'confetti', 'hearts', 'bokeh', 'rain', 'embers', 'petals', 'fireworks', 'waves']);
+  'blocks', 'noSignal', 'oldTv', 'tracking', 'slices', 'sparkles', 'snowfall', 'confetti', 'hearts', 'bokeh', 'rain', 'embers', 'petals', 'fireworks', 'waves', ...Object.keys(moreEffects).filter((id) => moreEffects[id].paced)]);
 export const paceLimits = Object.freeze([0.1, 4]);
 // How a clip comes in or goes out. The same list serves both ends.
 export const clipMotions = Object.freeze({ fade: 'Fade', grow: 'Grow', shrink: 'Shrink', pop: 'Pop', left: 'Slide, left side', right: 'Slide, right side',

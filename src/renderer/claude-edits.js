@@ -32,6 +32,7 @@ import { cleanBalance, sideKinds } from './sound-sides.js';
 import { cleanLoudness, goalOf, loudnessGoals, peakLimits } from './loudness-goals.js';
 import { roomPlaces, withRoom } from './room-tone.js';
 import { musicWish, noFit, withMusic } from './music-fit.js';
+import { shortList, unknownLook } from './look-search.js';
 
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
@@ -44,17 +45,17 @@ export const catalog = () => ({
   caption_looks: Object.fromEntries(Object.entries(captionLooks).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   caption_rhythms: Object.fromEntries(Object.entries(rhythms).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   word_highlights: wordMarks,
-  text_styles: Object.fromEntries(Object.entries(captionStyles).map(([id, { label }]) => [id, label])),
+  text_styles: shortList('text_styles'),
   text_animations: Object.keys(captionAnimations), text_exits: Object.keys(captionExits), text_repeats: Object.keys(captionLoops), voice_effects: Object.fromEntries(Object.entries(voiceEffects).map(([id, [name]]) => [id, name])),
   drawn_stickers: { asset: 'shape-<name>-<color>', names: shapeNames, colors: Object.keys(shapeInks) },
   mask_shapes: Object.keys(maskShapes), blend_modes: ['normal', ...Object.keys(blendModes).slice(1)], clip_animations: Object.keys(clipMotions), clip_repeats: Object.keys(clipLoops), speed_curves: Object.keys(speedCurves).filter((key) => key !== 'custom'), fonts: captionFonts, anchors: Object.keys(anchors), title_presets: Object.keys(titlePresets),
-  filters: Object.fromEntries(Object.entries(layerPresets.filter).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
-  effects: Object.fromEntries(Object.entries(layerPresets.effect).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
-  transitions: Object.fromEntries(Object.entries(transitionKinds).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
+  filters: shortList('filters'),
+  effects: shortList('effects'), backgrounds: shortList('backgrounds'),
+  transitions: shortList('transitions'),
   places: Object.keys(picturePlaces),
-  text_templates: Object.fromEntries(Object.entries(textTemplates).map(([id, { name, detail, parts }]) => [id, `${name}: ${detail}. Texts: ${parts.filter((part) => part.text).map((part) => `"${part.text.replaceAll('\n', ' / ')}"`).join(', ')}`])),
-  moves: Object.fromEntries(Object.entries(moves).map(([id, { name, detail, texts }]) => [id, `${name}: ${detail}${texts ? `. Texts: ${texts.map((text) => `"${text}"`).join(', ')}` : ''}`])),
-  video_templates: Object.fromEntries(Object.entries(videoTemplates).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
+  text_templates: shortList('text_templates'),
+  moves: shortList('moves'),
+  video_templates: shortList('video_templates'),
   mask_effects: Object.keys(maskEffects),
   sounds: Object.fromEntries(librarySounds.map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
 });
@@ -329,7 +330,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
   }
 
   function preset(kind, value) {
-    if (!Object.hasOwn(layerPresets[kind], value ?? '')) fail(`Unknown ${kind} "${value}". Use ${Object.keys(layerPresets[kind]).join(', ')}.`);
+    if (!Object.hasOwn(layerPresets[kind], value ?? '')) fail(`Unknown ${kind} "${value}". ${unknownLook(`${kind}s`, value)}`);
     return value;
   }
 
@@ -571,7 +572,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       return [clip.id];
     },
     add_text_template({ template, texts, ...edit }) {
-      if (!Object.hasOwn(textTemplates, template ?? '')) fail(`Unknown template "${template}". Use ${Object.keys(textTemplates).join(', ')}.`);
+      if (!Object.hasOwn(textTemplates, template ?? '')) fail(`Unknown template "${template}". ${unknownLook('text_templates', template)}`);
       if (texts !== undefined && !Array.isArray(texts)) fail('texts must be a list, one text for each text of the template.');
       const { start, length } = span(edit, textTemplates[template].length);
       const made = addTextTemplate(project, template, start, (key) => assets.get(`shape-${key}`), assets, length);
@@ -583,7 +584,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       return made.ids;
     },
     add_video_template({ template, assets: ids }) {
-      if (!Object.hasOwn(videoTemplates, template ?? '')) fail(`Unknown template "${template}". Use ${Object.keys(videoTemplates).join(', ')}.`);
+      if (!Object.hasOwn(videoTemplates, template ?? '')) fail(`Unknown template "${template}". ${unknownLook('video_templates', template)}`);
       if (!Array.isArray(ids) || !ids.length) fail('assets must be a list of videos and images from the library.');
       const media = ids.map((item) => assets.get(item) ?? fail(`There is no media with id "${item}".`));
       if (media.some(({ kind, missing }) => kind === 'audio' || missing)) fail('A video template takes only videos and images that are on this computer.');
@@ -930,7 +931,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
         });
         Object.assign(canvas, size, { mode: ready ?? 'custom' });
       }
-      if (background !== undefined) canvas.background = validBackground(background) ? background : fail('background must be a color such as #ffffff, or "blur".');
+      if (background !== undefined) canvas.background = validBackground(background) ? background : fail('background must be a color such as #ffffff, "blur" or an id that find_looks gives for backgrounds.');
       project = { ...project, canvas };
       if (fps !== undefined) project.fps = frameRates.includes(fps) ? fps : fail(`fps must be one of ${frameRates.join(', ')}.`);
       return [];
@@ -941,7 +942,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       if (index < 0 || !main[index + 1]) fail('after must be the id of a main clip that has another clip after it.');
       const transitions = project.transitions.filter(({ from }) => from !== after);
       if (kind != null) {
-        if (!Object.hasOwn(transitionKinds, kind)) fail(`Unknown transition "${kind}". Use ${Object.keys(transitionKinds).join(', ')}, or null to remove it.`);
+        if (!Object.hasOwn(transitionKinds, kind)) fail(`Unknown transition "${kind}". ${unknownLook('transitions', kind)} null removes it.`);
         number(duration, 'duration', 0.08, 2);
         const limit = transitionLimit(main[index], main[index + 1], kind, assets);
         if (limit < 0.08) fail('The clips beside this cut are too short for a transition.');

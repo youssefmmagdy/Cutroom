@@ -1,3 +1,4 @@
+import { createBackgroundPicker } from './background-picker.js';
 import { fillIcons, icon } from './icons.js';
 import { createTimeline, mediaDragType, retimeClip, timecode, timeFrom } from './timeline.js';
 import { reachableFonts } from './text-layer.js';
@@ -143,6 +144,8 @@ const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id)
 createQualityChoice($('preview-quality'), picturePreview);
 createPreviewZoom();
 createPanelSizes();
+const backgroundPicker = createBackgroundPicker({ select: $('canvas-fill'), colorRow: $('canvas-color-row'), color: $('canvas-color'), cards: $('canvas-cards'),
+  choose: (background) => commit({ ...project, canvas: { ...project.canvas, background } }) });
 const guides = createGuides({ aspect: canvasAspect });
 const scopes = createScopes({ picture: $('video') });
 const compare = createCompare({ redraw: () => redrawPreview(), bridge, sure: async (heading, question) => await confirmChoice({ heading, question, discard: 'Delete' }) === 'discard', flash: (note) => flash(note instanceof Error ? message(note) : note, note instanceof Error),
@@ -1299,9 +1302,7 @@ function refresh() {
   $('ripple-other').checked = project.rippleOthers;
   $('monitor-frame').style.setProperty('--aspect', aspect);
   const { background } = project.canvas;
-  $('canvas-fill').value = background === 'blur' ? 'blur' : 'color';
-  $('canvas-color-row').hidden = background === 'blur';
-  if (background !== 'blur') $('canvas-color').value = background;
+  backgroundPicker.show(background, !$('canvas-settings').hidden);
   $('text-stage').style.width = `${width}px`;
   $('text-stage').style.height = `${height}px`;
   fitText();
@@ -2675,7 +2676,8 @@ function renderLayerSettings(entry) {
   slide($('layer-opacity'), (clip.opacity ?? 1) * 100);
   $('layer-pace-row').hidden = track.kind !== 'effect' || !pacedEffects.has(clip.preset);
   paintPace((clip.pace ?? 1) * 100);
-  $('layer-ink-row').hidden = $('layer-edge-row').hidden = clip.preset !== 'progress';
+  $('layer-ink-row').hidden = !presets[clip.preset].whole;
+  $('layer-edge-row').hidden = clip.preset !== 'progress';
   $('layer-ink').value = clip.ink ?? progressInk;
   $('layer-edge').value = clip.edge ?? 'top';
   $('layer-settings').disabled = track.locked;
@@ -4379,10 +4381,6 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) zoomPoi
   if (type === 'pointerup' && point) changeZoom(entry, point);
   paintPictureControls();
 });
-$('canvas-fill').addEventListener('change', (event) => {
-  commit({ ...project, canvas: { ...project.canvas, background: event.target.value === 'blur' ? 'blur' : '#000000' } });
-});
-$('canvas-color').addEventListener('change', (event) => commit({ ...project, canvas: { ...project.canvas, background: event.target.value } }));
 $('transition-style').addEventListener('change', refreshTransitionLimit);
 $('transition-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -4454,6 +4452,7 @@ $('ripple-other').addEventListener('change', (event) => commit({ ...project, rip
 function canvasMenu(open) {
   $('canvas-settings').hidden = !open;
   $('canvas-button').setAttribute('aria-expanded', String(open));
+  if (project) backgroundPicker.show(undefined, open);
 }
 $('canvas-button').addEventListener('click', () => {
   const open = $('canvas-settings').hidden;

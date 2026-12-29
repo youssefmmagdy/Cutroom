@@ -72,7 +72,8 @@ function scene(evening) {
 
 export function createLookCards({ apply, drag, sample }) {
   const favorites = readFavorites();
-  const shared = canvas();
+  // Twice as many points as the card shows, so that fine dots and lines stay clear.
+  const shared = canvas(2 * width, 2 * height);
   const paint = createPainter(shared, { smoothing: 'medium' });
   let scenes;
   let pictures;
@@ -175,7 +176,7 @@ export function createLookCards({ apply, drag, sample }) {
   }
 
   // The moment that shows a look best while nothing moves.
-  const still = (type, id) => type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : (tables.effects[id].length ?? 3) * 0.42;
+  const still = (type, id) => type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : tables.effects[id].best ?? (tables.effects[id].length ?? 3) * 0.42;
 
   function play(target, type, id) {
     const turn = ++moving;
@@ -251,7 +252,7 @@ export function createLookCards({ apply, drag, sample }) {
       button.type = 'button';
       button.className = 'library-card';
       button.title = detail;
-      const art = canvas();
+      const art = canvas(2 * width, 2 * height);
       art.className = 'look-art';
       art.setAttribute('aria-hidden', 'true');
       waiting.set(art, id);

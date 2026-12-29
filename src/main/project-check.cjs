@@ -78,7 +78,7 @@ function validatedProject(project, registry) {
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset, ...animated(clip),
         intensity: bounded(clip.intensity, 0, 1, 1, 'intensity'), ...(clip.opacity !== undefined && { opacity: bounded(clip.opacity, 0, 1, 1, 'opacity') }),
         ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1, 'pace') }), ...(mask.shape && { mask }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
-        ...(clip.preset === 'progress' && { ...(/^#[a-f\d]{6}$/i.test(clip.ink) && { ink: clip.ink }), ...(clip.edge === 'bottom' && { edge: 'bottom' }) }),
+        ...(layerPresets[kind][clip.preset].whole && /^#[a-f\d]{6}$/i.test(clip.ink) && { ink: clip.ink }), ...(clip.preset === 'progress' && clip.edge === 'bottom' && { edge: 'bottom' }),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
           .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key], `zoom ${key}`)])) }) };
     }
@@ -174,7 +174,7 @@ function validatedProject(project, registry) {
   const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
   const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920, 'canvas width') / 2) * 2,
     height: Math.round(bounded(config.height, 16, 4096, 1080, 'canvas height') / 2) * 2,
-    background: validBackground(config.background) ? config.background.toLowerCase() : defaultCanvas.background };
+    background: validBackground(config.background) ? config.background.startsWith('#') ? config.background.toLowerCase() : config.background : defaultCanvas.background };
   const cueIds = new Set();
   function validateCue(cue) {
     if (!cue || !clipId(cue.id) || cueIds.has(cue.id) || !Number.isFinite(cue.start) || cue.start < 0 ||
