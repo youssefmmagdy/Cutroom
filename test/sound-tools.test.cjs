@@ -10,7 +10,9 @@ const media = require('../src/main/media.cjs');
 const { renderMovie } = require('../src/main/render.cjs');
 const { validatedProject } = require('../src/main/project-check.cjs');
 const { fitMusic, measureSides, roomTone } = require('../src/main/sound-tools.cjs');
-const { evaluate } = require('../src/renderer/project-model.js');
+const { createActions } = require('../src/main/claude-actions.cjs');
+const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
+const { evaluate, splitClip } = require('../src/renderer/project-model.js');
 const { fitNote, musicWish, withMusic } = require('../src/renderer/music-fit.js');
 const { roomPlaces, withRoom } = require('../src/renderer/room-tone.js');
 
@@ -188,4 +190,43 @@ test('sound without a steady beat fades out, and is not made longer', async (t) 
   assert.deepEqual((await fitMusic(asset, { from: 0, length: 80 })).pieces, []);
   const { left, right } = await measureSides(asset);
   near(left, right, 0.1);
+});
+
+test('the AI sets the sound the same way, and a blend mode of a picture is no crossfade', async () => {
+  const [film, song, room] = ['a', 'b', 'c'].map((letter) => letter.repeat(32));
+  const assets = new Map([[film, { id: film, name: 'talk.mp4', kind: 'video', fps: 30, width: 1080, height: 1920, duration: 60, hasAudio: true }], [song, { id: song, name: 'song.mp3', kind: 'audio', duration: 73, hasAudio: true }],
+    [room, { id: room, name: 'Room tone 0123456789ab.wav', kind: 'audio', duration: 30, hasAudio: true }]]);
+  const part = (id, from, to, more) => ({ id, assetId: film, in: from, out: to, volume: 1, muted: false, ...more });
+  const project = checked(make([{ id: 'd1', assetId: song, start: 0, in: 0, out: 73, volume: 0.3, muted: false }], [film, song], [part('a1', 0, 8), part('a2', 10, 16, { muted: true }), part('a3', 20, 30)]), assets);
+  const edit = (...edits) => { const { project: next } = applyEdits(project, assets, edits); return checked(next, assets); };
+  const next = edit({ do: 'change', id: 'a1', balance: -0.5, sides: 'left' }, { do: 'set_track', track: 'main', balance: 0.2, tone: { bass: 3 }, even_volume: true }, { do: 'set_loudness', goal: 'podcast', peak: -2 }, { do: 'change', id: 'a2', muted: false }, { do: 'crossfade', id: 'a1' },
+    { do: 'set_transition', after: 'a1', kind: 'dissolve' }, { do: 'set_transition', after: 'a2', kind: 'dissolve', sound: false });
+  assert.deepEqual([next.tracks[0].clips[0].balance, next.tracks[0].clips[0].sides], [-0.5, 'left']);
+  assert.deepEqual([next.tracks[0].balance, next.tracks[0].even], [0.2, true]);
+  assert.deepEqual(next.loudness, { goal: 'podcast', peak: -2 });
+  assert.deepEqual(next.transitions.map(({ sound: blends }) => blends), [true, undefined]);
+  const told = describeProject(next, assets);
+  assert.deepEqual(told.loudness, { goal: 'podcast', peak: -2 });
+  assert.deepEqual([told.tracks[0].balance, told.tracks[0].even_volume, told.tracks[0].items[0].sides], [0.2, true, 'left']);
+  assert.throws(() => edit({ do: 'crossfade', id: 'a3' }), /touches the next clip/);
+  assert.throws(() => edit({ do: 'set_loudness', goal: 'radio' }), /goal must be/);
+
+  const asked = [];
+  const wish = [];
+  const actions = createActions({ project: async () => ({ project, assets }), media: () => assets, announce() {}, roomSound: async (asset, variant) => { asked.push([asset.id, variant]); return assets.get(room); },
+    fitMusic: async (_, value) => { wish.push(value); return { pieces: [{ in: 0, out: 10 }, { in: 59, out: 73 }], speed: 1, steady: true, faded: false, bars: -20, join: 0.05 }; }, ask: async (_, { edits }) => ({ next: applyEdits(project, assets, edits) }) });
+  const filled = (await actions('fill_room_tone', { id: 'a1', revision: 1 })).next.project;
+  assert.deepEqual(asked, [[film, '']]);
+  assert.deepEqual(filled.tracks.at(-1).clips.map(({ assetId, start }) => [assetId, start]), [[room, 7.98]]);
+  const fitted = (await actions('fit_music', { id: 'd1', revision: 1 })).next.project;
+  assert.deepEqual(wish, [{ from: 0, length: 24 }]);
+  assert.equal(evaluate(fitted).entries.filter(({ track }) => track.kind === 'audio').at(-1).end, 24);
+  await assert.rejects(async () => actions('fit_music', { id: 'a1', revision: 1 }), /sound row/);
+
+  // Projects from before: the blend mode of an overlay stays, also when it is split.
+  const overlay = { id: 'ee', kind: 'video', name: 'Video 1', locked: false, hidden: false, muted: false, clips: [part('f1', 0, 6, { start: 0, blend: 'screen' })] };
+  const old = checked({ ...project, tracks: [overlay, ...project.tracks] }, assets);
+  assert.equal(old.tracks[0].clips[0].blend, 'screen');
+  const { next: split } = splitClip(old, evaluate(old).entries.find(({ clip }) => clip.id === 'f1'), assets.get(film), 3, 30);
+  assert.deepEqual(split.tracks[0].clips.map(({ blend }) => blend), ['screen', 'screen']);
 });

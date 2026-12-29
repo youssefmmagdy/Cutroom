@@ -41,7 +41,7 @@ export function createSoundPanel({ getProject, getEntries, getEntry, getAssets, 
     $('blend-row').hidden = !next;
     if (next && !blend.matches(':active')) {
       blend.max = Math.max(0.05, Math.floor(blendLimit(entry, next) * 20) / 20);
-      blend.value = drawn?.duration ?? (entry.clip.blend?.to === next.clip.id ? entry.clip.blend.duration : 0);
+      blend.value = drawn?.duration ?? (entry.clip.soundBlend?.to === next.clip.id ? entry.clip.soundBlend.duration : 0);
       blend.disabled = entry.track.locked || Boolean(drawn);
       $('blend-row').title = drawn ? 'The transition between these clips blends their sound. Click its sign on the cut to change it' : 'The sound runs over into the next clip on this row';
       paintBlend();
@@ -52,7 +52,7 @@ export function createSoundPanel({ getProject, getEntries, getEntry, getAssets, 
   blend.addEventListener('change', () => {
     const entry = getEntry();
     const next = partner(entry);
-    if (next) change(entry.clip, { blend: blend.valueAsNumber >= blendLimits[0] ? { to: next.clip.id, duration: blend.valueAsNumber } : undefined, ...(blend.valueAsNumber && entry.clip.fadeOut && { fadeOut: 0 }) });
+    if (next) change(entry.clip, { soundBlend: blend.valueAsNumber >= blendLimits[0] ? { to: next.clip.id, duration: blend.valueAsNumber } : undefined, ...(blend.valueAsNumber && entry.clip.fadeOut && { fadeOut: 0 }) });
   });
 
   balance.addEventListener('input', () => { paintBalance(); preview.setBalance(getEntry()?.clip.id, { balance: balance.value / 100 }); });
@@ -71,7 +71,7 @@ export function createSoundPanel({ getProject, getEntries, getEntry, getAssets, 
     const project = getProject();
     const starts = new Set([...wanted.values()].map(({ to }) => to));
     commit({ ...project, tracks: project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => wanted.has(clip.id) || starts.has(clip.id)
-      ? { ...clip, ...(wanted.has(clip.id) && { blend: wanted.get(clip.id), ...(clip.fadeOut && { fadeOut: 0 }) }), ...(starts.has(clip.id) && clip.fadeIn && { fadeIn: 0 }) } : clip) })) });
+      ? { ...clip, ...(wanted.has(clip.id) && { soundBlend: wanted.get(clip.id), ...(clip.fadeOut && { fadeOut: 0 }) }), ...(starts.has(clip.id) && clip.fadeIn && { fadeIn: 0 }) } : clip) })) });
     flash(wanted.size === 1 ? 'The sound runs over into the next clip. Change how long under Sound.' : `${wanted.size} crossfades were added.`);
   }
 

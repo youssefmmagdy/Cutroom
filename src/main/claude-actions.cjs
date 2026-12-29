@@ -6,6 +6,8 @@ const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
 const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
+const { fitNote, musicWish, noFit } = require('../renderer/music-fit.js');
+const { roomPlaces } = require('../renderer/room-tone.js');
 const { checkProject, speaks } = require('../renderer/check-up.js');
 const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, projectRate, workClip, workRange } = require('../renderer/project-model.js');
 const { separateChoices, separateWork } = require('../renderer/separate.js');
@@ -245,6 +247,30 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
           parts.push({ work, copy: copy?.id });
         }
         return ask('edit', { revision, summary: 'Separate voice and music', edits: [{ do: 'separate', id, parts }], assets: copies });
+      });
+    },
+    async fill_room_tone({ id, revision }) {
+      const { project: current, assets } = await project();
+      const plan = roomPlaces(current, assets, id);
+      if (plan.problem || !plan.places.length) throw new Error(plan.problem ?? 'This recording has no silent places between its clips.');
+      const asset = media().get(evaluate(current).entries.find(({ clip }) => clip.id === id).clip.assetId);
+      return begin('clip', async () => {
+        const room = await roomSound(asset, plan.variant);
+        if (!room) throw new Error('No quiet piece was found in this recording. Nobody may speak for at least half a second, and the room must be heard.');
+        return ask('edit', { revision, summary: 'Fill the silence with room tone', edits: [{ do: 'fill_room_tone', id, room: room.id }], assets: [room] });
+      });
+    },
+    async fit_music({ id, revision, from, to }) {
+      if ((from === undefined) !== (to === undefined)) throw new Error('Give both from and to, or neither.');
+      if (from !== undefined) { finite(from, 'from', 0, 1e5); finite(to, 'to', from + 1, 1e5); }
+      const { project: current, assets } = await project();
+      const wanted = musicWish(current, assets, id, from === undefined ? undefined : { start: from, end: to });
+      if (wanted.problem) throw new Error(wanted.problem);
+      const asset = media().get(wanted.chain[0].clip.assetId);
+      return begin('clip', async () => {
+        const plan = await fitMusic(asset, wanted.wish);
+        if (!plan.pieces.length) throw new Error(noFit);
+        return { ...await ask('edit', { revision, summary: 'Fit the music', edits: [{ do: 'fit_music', id, ...(from !== undefined && { from, to }), plan }], assets: [] }), result: fitNote(plan, wanted) };
       });
     },
     // Following and matching run in the editor window, which knows what is on screen where.

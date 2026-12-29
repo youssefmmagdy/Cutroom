@@ -115,7 +115,7 @@ function validatedProject(project, registry) {
     if (clip.level === true && asset.hasAudio) result.level = true;
     if (asset.hasAudio && cleanTone(clip.tone)) result.tone = cleanTone(clip.tone);
     if (asset.hasAudio) Object.assign(result, { ...(cleanBalance(clip.balance) && { balance: cleanBalance(clip.balance) }), ...(cleanSides(clip.sides) && { sides: clip.sides }) });
-    if (cleanBlend(clip.blend) && asset.hasAudio) result.blend = cleanBlend(clip.blend);
+    if (cleanBlend(clip.soundBlend) && asset.hasAudio) result.soundBlend = cleanBlend(clip.soundBlend);
     // Version 1.12 kept only reversed clips.
     const origin = clip.source ?? clip.reversed;
     const work = cleanWork(clip.reversed ? { reverse: true } : clip.work);
@@ -167,7 +167,7 @@ function validatedProject(project, registry) {
       ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), ...(['video', 'audio'].includes(track.kind) && rowSound(track)), clips };
   });
   // A blend with a clip that is gone goes too.
-  for (const { clips } of tracks) for (const clip of clips) if (clip.blend && !clips.some(({ id }) => id === clip.blend.to)) delete clip.blend;
+  for (const { clips } of tracks) for (const clip of clips) if (clip.soundBlend && !clips.some(({ id }) => id === clip.soundBlend.to)) delete clip.soundBlend;
   const config = project.canvas ?? defaultCanvas;
   const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
   const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920, 'canvas width') / 2) * 2,

@@ -978,7 +978,7 @@ export function splitClip(project, entry, asset, time, rate) {
   if (right.start !== undefined) right.start = roundTime(cutTime);
   const left = { ...clip, out: source, ...(clip.fadeOut && { fadeOut: 0 }) };
   delete left.motionOut;
-  delete left.blend;
+  delete left.soundBlend;
   for (const piece of [left, right]) if (clip.fadeIn || clip.fadeOut) Object.assign(piece, clipFades(piece));
   const next = withClips(project, track.id, track.clips.flatMap((item) => item.id === clip.id ? [left, right] : item));
   if (track.id === mainTrackId) next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: right.id } : edit);
@@ -998,7 +998,7 @@ export function freezeClip(project, entry, asset, time, length, rate) {
   const right = clip.out - source >= step - 0.000001
     ? { ...clip, id: left ? crypto.randomUUID() : clip.id, in: source, ...(left && fadeIn && { fadeIn: 0 }) } : null;
   if (left) delete left.motionOut;
-  if (right) for (const piece of [left, still]) delete piece?.blend;
+  if (right) for (const piece of [left, still]) delete piece?.soundBlend;
   if (left && right) delete right.motionIn;
   const main = track.id === mainTrackId;
   if (!main) {

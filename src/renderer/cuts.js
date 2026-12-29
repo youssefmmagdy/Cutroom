@@ -177,10 +177,10 @@ export function cutTimes(project, assets, wanted, { rate = 30, through = new Set
   }) };
   for (const track of project.tracks) if (track.clips.length) next = tidyRow(next, track.id);
   // Transitions stay on the cuts that are still there, and so do blends.
-  next.tracks = next.tracks.map((track) => track.clips.some(({ blend }) => blend) ? { ...track, clips: track.clips.map((clip) => {
-    const pieces = clip.blend && [...ids].find(([, list]) => list.includes(clip.id));
-    const to = pieces && pieces[1].at(-1) === clip.id && ids.get(clip.blend.to)?.[0];
-    return !clip.blend || to === clip.blend.to ? clip : { ...clip, blend: to ? { ...clip.blend, to } : undefined };
+  next.tracks = next.tracks.map((track) => track.clips.some(({ soundBlend }) => soundBlend) ? { ...track, clips: track.clips.map((clip) => {
+    const pieces = clip.soundBlend && [...ids].find(([, list]) => list.includes(clip.id));
+    const to = pieces && pieces[1].at(-1) === clip.id && ids.get(clip.soundBlend.to)?.[0];
+    return !clip.soundBlend || to === clip.soundBlend.to ? clip : { ...clip, soundBlend: to ? { ...clip.soundBlend, to } : undefined };
   }) } : track);
   next.transitions = (project.transitions ?? []).flatMap((edit) => {
     const [from, to] = [ids.get(edit.from)?.at(-1), ids.get(edit.to)?.[0]];

@@ -37,7 +37,7 @@ test('the preview and the export sound the same, with every sound tool', async (
   const [one, two, left] = found.map(({ id }) => id);
   const clip = (id, assetId, start, from, to, more) => ({ id, assetId, start, in: from, out: to, volume: 1, muted: false, ...more });
   const project = validatedProject({ name: 'Same sound', items: [one, two, left], captions: [], loudness: { goal: 'podcast' }, tracks: [{ id: 'main', kind: 'video', name: 'Main video', clips: [] },
-    { id: 'a1', kind: 'audio', name: 'Noise', balance: 0.4, volume: 0.8, tone: { bass: 6, clarity: -5, even: 0.3 }, clips: [clip('c1', one, 0, 1, 3.5, { blend: { to: 'c2', duration: 1.2 } }), clip('c2', two, 2.5, 2, 5, { volume: 0.6, fadeOut: 1 })] },
+    { id: 'a1', kind: 'audio', name: 'Noise', balance: 0.4, volume: 0.8, tone: { bass: 6, clarity: -5, even: 0.3 }, clips: [clip('c1', one, 0, 1, 3.5, { soundBlend: { to: 'c2', duration: 1.2 } }), clip('c2', two, 2.5, 2, 5, { volume: 0.6, fadeOut: 1 })] },
     { id: 'a2', kind: 'audio', name: 'One side', clips: [clip('c3', left, 0.3, 0, 4.5, { sides: 'left', balance: -0.5, volume: 0.9 })] }] }, assets);
   const folder = path.dirname(found[0].file);
   const file = path.join(folder, 'same.cutroom');

@@ -12,7 +12,7 @@ const slack = 0.05;
 export const cleanBlend = (blend) => typeof blend?.to === 'string' && /^[a-f0-9-]{1,48}$/.test(blend.to) && Number.isFinite(blend.duration)
   ? { to: blend.to, duration: roundTime(Math.max(blendLimits[0], Math.min(blendLimits[1], blend.duration))) } : undefined;
 // Copies of clips blend into copies of their neighbours. `ids` maps old ids to new ones.
-export const movedBlend = (clip, ids) => clip.blend ? { ...clip, blend: ids.has(clip.blend.to) ? { ...clip.blend, to: ids.get(clip.blend.to) } : undefined } : clip;
+export const movedBlend = (clip, ids) => clip.soundBlend ? { ...clip, soundBlend: ids.has(clip.soundBlend.to) ? { ...clip.soundBlend, to: ids.get(clip.soundBlend.to) } : undefined } : clip;
 
 export const assetSound = (clip, assets) => { const asset = assets.get(clip.assetId); return Boolean(asset?.hasAudio && !asset.missing && !isFrozen(clip) && !clip.muted); };
 
@@ -42,11 +42,11 @@ const before = ({ clip }) => Math.max(0, -elapsedAt(clip, 0));
 export function blendsOf(entries, transitions, assets, heard, goesOn) {
   const found = new Map();
   const drawn = soundTransitions(entries, transitions);
-  const lefts = entries.filter(({ clip }) => clip.blend || drawn.has(clip.id));
+  const lefts = entries.filter(({ clip }) => clip.soundBlend || drawn.has(clip.id));
   const set = (entry, value) => found.set(entry.clip.id, { ...found.get(entry.clip.id), ...value });
   for (const left of lefts) {
     const right = nextTouching(entries, left);
-    const wish = [drawn.get(left.clip.id), left.clip.blend].find((blend) => blend && blend.to === right?.clip.id);
+    const wish = [drawn.get(left.clip.id), left.clip.soundBlend].find((blend) => blend && blend.to === right?.clip.id);
     const length = wish && Math.min(wish.duration, blendLimit(left, right));
     if (!length || goesOn(left, right) || left.clip.fadeOut || right.clip.fadeIn) continue;
     const [first, second] = [heard(left), heard(right)];

@@ -9,7 +9,7 @@ const pitchRoom = 0.015;
 // Pieces that were fitted before belong together, so they are fitted again as one.
 function chainOf(entries, chosen) {
   const chain = [chosen];
-  const goesTo = (left, right) => right && right.clip.assetId === left.clip.assetId && left.clip.blend?.to === right.clip.id;
+  const goesTo = (left, right) => right && right.clip.assetId === left.clip.assetId && left.clip.soundBlend?.to === right.clip.id;
   for (let next = nextTouching(entries, chosen); goesTo(chain.at(-1), next); next = nextTouching(entries, next)) chain.push(next);
   for (let before; (before = entries.find((entry) => entry.track.id === chosen.track.id && Math.abs(entry.end - chain[0].start) < 0.002 && goesTo(entry, chain[0])));) chain.unshift(before);
   return chain;
@@ -46,7 +46,7 @@ export function withMusic(project, assets, { chain, start, end, speed }, plan) {
   const last = chain.at(-1).clip;
   // Rounded down, so the ending never needs more than the music has.
   const pace = Math.floor(Math.max(speedLimits[0], Math.min(speedLimits[1], speed * plan.speed)) * 1e4 + 1e-3) / 1e4;
-  const { id, blend, fadeIn, fadeOut, keys, speed: before, group, preservePitch, ...plain } = first;
+  const { id, soundBlend, fadeIn, fadeOut, keys, speed: before, group, preservePitch, ...plain } = first;
   const asset = assets.get(first.assetId);
   const clips = [];
   let at = start;
@@ -57,7 +57,7 @@ export function withMusic(project, assets, { chain, start, end, speed }, plan) {
     clips.push({ ...plain, id: index ? crypto.randomUUID() : id, start: roundTime(at), in: from, out, ...(pace !== 1 && { speed: pace }), ...(pace !== 1 && (preservePitch === false || Math.abs(pace - 1) <= pitchRoom) && { preservePitch: false }), ...(!index && group && { group }) });
     at = roundTime(at + (out - from) / pace);
   }
-  for (const [index, clip] of clips.entries()) if (clips[index + 1]) clip.blend = { to: clips[index + 1].id, duration: plan.pieces[index].same ? 0.02 : plan.join };
+  for (const [index, clip] of clips.entries()) if (clips[index + 1]) clip.soundBlend = { to: clips[index + 1].id, duration: plan.pieces[index].same ? 0.02 : plan.join };
   if (fadeIn) clips[0].fadeIn = Math.min(fadeIn, clipLength(clips[0]));
   const calm = plan.faded ? Math.max(last.fadeOut ?? 0, Math.min(3, (end - start) / 4)) : last.fadeOut;
   if (calm) clips.at(-1).fadeOut = roundTime(Math.min(calm, clipLength(clips.at(-1)) - (clips[0] === clips.at(-1) ? clips[0].fadeIn ?? 0 : 0)));

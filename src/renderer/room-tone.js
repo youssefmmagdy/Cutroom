@@ -13,7 +13,7 @@ const fromRoom = (asset, room) => { const [one, other] = [asset, room].map((file
 
 const median = (values) => [...values].sort((a, b) => a - b)[values.length >> 1];
 // Without the fades at the edges, which are places to fill.
-const loudness = (entry, time) => { const { clip, track, start } = entry; return track.muted || clip.muted || clip.off || isFrozen(clip) ? 0 : valueNow(clip, 'volume', sourceAt(entry, time)) * trackVolume(track) * audioGain({ ...clip, blend: undefined }, time - start); };
+const loudness = (entry, time) => { const { clip, track, start } = entry; return track.muted || clip.muted || clip.off || isFrozen(clip) ? 0 : valueNow(clip, 'volume', sourceAt(entry, time)) * trackVolume(track) * audioGain({ ...clip, soundBlend: undefined }, time - start); };
 
 // Where the recording of a clip is silent: { variant, places: [{ start, end, fadeIn, fadeOut }], volume, … } or { problem }.
 export function roomPlaces(project, assets, id) {
@@ -78,7 +78,7 @@ export function withRoom(project, assets, { places, volume, look, rowLook }, roo
     return ids.map((key, index) => {
       const part = index < count - 1 ? usable : length - usable * (count - 1);
       return { id: key, assetId: room.id, start: roundTime(start + index * usable), in: roundTime(from), out: roundTime(from + part), volume, muted: false, ...look,
-        ...(index === 0 && { fadeIn: roundTime(Math.min(fadeIn, length / 2)) }), ...(index === count - 1 && { fadeOut: roundTime(Math.min(fadeOut, length / 2)) }), ...(index < count - 1 && { blend: { to: ids[index + 1], duration: over } }) };
+        ...(index === 0 && { fadeIn: roundTime(Math.min(fadeIn, length / 2)) }), ...(index === count - 1 && { fadeOut: roundTime(Math.min(fadeOut, length / 2)) }), ...(index < count - 1 && { soundBlend: { to: ids[index + 1], duration: over } }) };
     });
   });
   return { ...next, tracks: next.tracks.map((track) => track.id === id ? { ...track, ...rowLook, clips } : track) };

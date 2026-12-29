@@ -2400,7 +2400,7 @@ function detachAudio() {
     added.push(piece.id);
     pieces.set(clip.id, piece.id);
   }
-  next = { ...next, tracks: next.tracks.map((track) => track.kind === 'audio' ? { ...track, clips: track.clips.map((clip) => clip.blend && added.includes(clip.id) ? movedBlend(clip, pieces) : clip) } : track) };
+  next = { ...next, tracks: next.tracks.map((track) => track.kind === 'audio' ? { ...track, clips: track.clips.map((clip) => clip.soundBlend && added.includes(clip.id) ? movedBlend(clip, pieces) : clip) } : track) };
   commit(next, added[0], time, new Set(added));
   flash(list.length === 1 ? `The sound is on its own row and moves with its picture. ${shortcutKeys.label('ungroup')} unlinks them.`
     : `The sound of ${list.length} clips is on its own row, and each moves with its picture. ${shortcutKeys.label('ungroup')} unlinks them.`);
@@ -2998,7 +2998,7 @@ function pasteClips(copy = clipboard, duplicate = false) {
   }
   const added = new Set(ids.values());
   next = withCompounds(next, copy.chosen.map(({ clip }) => clip), copy.compounds);
-  next = { ...next, tracks: next.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.blend && added.has(clip.id) ? movedBlend(clip, ids) : clip) })) };
+  next = { ...next, tracks: next.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.soundBlend && added.has(clip.id) ? movedBlend(clip, ids) : clip) })) };
   const transitions = [...next.transitions, ...copy.transitions.map((edit) => ({ ...edit, from: ids.get(edit.from), to: ids.get(edit.to) }))];
   commit({ ...next, transitions }, [...added][0] ?? null, at, added, addedCaptions);
 }

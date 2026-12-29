@@ -50,7 +50,7 @@ test('a crossfade keeps the level of two sounds, and a sound that goes on stays 
   await media.create('one', 'wav', noise(3));
   await media.create('two', 'wav', noise(8));
   await media.create('tone', 'wav', ['-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=10', '-c:a', 'pcm_s16le']);
-  const blend = (to, duration = 1) => ({ blend: { to, duration } });
+  const blend = (to, duration = 1) => ({ soundBlend: { to, duration } });
   const pair = (first, second) => rows([clip('a', 'one', 0, 2, 5, first), clip('b', 'two', 3, 3, 6, second)]);
   const goesOn = (more) => rows([clip('a', 'tone', 0, 1, 4, more), clip('b', 'tone', 3, 4, 7)]);
   const film = { tracks: [{ id: 'main', kind: 'video', name: 'Main video', clips: [clip('a', 'one', undefined, 2, 5), clip('b', 'two', undefined, 3, 6)] }] };
@@ -82,16 +82,16 @@ test('blends are kept, cleaned and lost at the right moments', () => {
   const asset = (name) => [name, { id: name, kind: 'audio', duration: 10, hasAudio: true }];
   const ids = ['a', 'b'].map((letter) => letter.repeat(32));
   const assets = new Map(ids.map(asset));
-  const project = { name: 'B', items: ids, captions: [], tracks: rows([clip('a', ids[0], 0, 2, 5, { blend: { to: 'b', duration: 9 } }), clip('b', ids[1], 3, 3, 6, { blend: { to: 'c', duration: 1 } })]).map((track, index) => index ? { ...track, id: 'f1' } : track) };
+  const project = { name: 'B', items: ids, captions: [], tracks: rows([clip('a', ids[0], 0, 2, 5, { soundBlend: { to: 'b', duration: 9 } }), clip('b', ids[1], 3, 3, 6, { soundBlend: { to: 'c', duration: 1 } })]).map((track, index) => index ? { ...track, id: 'f1' } : track) };
   const saved = validatedProject(project, assets);
-  assert.deepEqual(saved.tracks[1].clips.map(({ blend }) => blend), [{ to: 'b', duration: 2 }, undefined]);
+  assert.deepEqual(saved.tracks[1].clips.map(({ soundBlend }) => soundBlend), [{ to: 'b', duration: 2 }, undefined]);
   const stems = audioStems(evaluate(saved).entries, assets, []);
   assert.deepEqual(stems.map(({ start, in: from, out }) => [start, from, out]), [[0, 2, 6], [2, 2, 6]]);
   // Halfway both are at the same level, and their power adds up to one.
   near(audioGain(stems[0], 3) ** 2 + audioGain(stems[1], 1) ** 2, 1);
   near(audioGain(stems[0], 2.3) ** 2 + audioGain(stems[1], 0.3) ** 2, 1);
   const { next, right } = splitClip(saved, evaluate(saved).entries[0], assets.get(ids[0]), 1.5, 30);
-  assert.deepEqual(next.tracks[1].clips.map(({ id, blend }) => [id, blend?.to]).slice(0, 2), [['a', undefined], [right.id, 'b']]);
+  assert.deepEqual(next.tracks[1].clips.map(({ id, soundBlend }) => [id, soundBlend?.to]).slice(0, 2), [['a', undefined], [right.id, 'b']]);
   // A sound on its own row follows the transition of its picture.
   const film = [clip('v', ids[0], undefined, 2, 5, { group: 'g1', muted: true }), clip('w', ids[1], undefined, 3, 6, { group: 'g2', muted: true })];
   const linked = { tracks: [{ id: 'main', kind: 'video', clips: film }, { id: 'f1', kind: 'audio', clips: [clip('x', ids[0], 0, 2, 5, { group: 'g1' }), clip('y', ids[1], 3, 3, 6, { group: 'g2' })] }] };
