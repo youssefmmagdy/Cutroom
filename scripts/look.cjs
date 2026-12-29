@@ -3,6 +3,8 @@
 // node scripts/look.cjs <check.cjs> [seconds=60] [size=1680x1000] [shots=<folder>] [data=<folder>] [any=value ...]
 // Without data= the folder is a new one that goes away afterwards. Pictures from shot() go to <temp>/cutroom-shots/<check>.
 // The check exports async ({ js, until, shot, wait, key, mouse, pick, open, window, app, data, shots, options }) => { ... }
+// A mistake is told in words. Without this Electron opens an error window on the screen of the person at this computer.
+process.on('uncaughtException', (error) => { console.error(error); process.exit(1); });
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');

@@ -1,5 +1,7 @@
 // Runs exports inside Electron, where the drawing engine lives, without showing a window.
 // Reads one job per line and answers each with a line.
+// A mistake is told in words. Without this Electron opens an error window on the screen of the person at this computer.
+process.on('uncaughtException', (error) => { console.error(error); process.exit(1); });
 const { app, net, protocol } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
