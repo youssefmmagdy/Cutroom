@@ -468,7 +468,7 @@ export const drawnPainters = {
   streamers(context, source, { w, h, force, elapsed }) {
     context.lineCap = context.lineJoin = 'round';
     drift(w, h, elapsed, floor(8 + 20 * force), { seed: 820, speed: 0.2, swing: 0.03, small: 0.012, large: 0.02 }, (x, y, size, item, turn) => {
-      const points = Array.from({ length: 34 }, (_, index) => [x + sin(index * 0.75 + turn * 2) * size * 1.5 + size * index * 0.12 * sin(item), y - index * size * 0.42]);
+      const points = Array.from({ length: 18 }, (_, index) => [x + sin(index * 1.45 + turn * 2) * size * 1.5 + size * index * 0.24 * sin(item), y - index * size * 0.82]);
       line(context, points, party[item % 6], size * 0.72);
       line(context, points.map(([px, py]) => [px - size * 0.14, py - size * 0.1]), 'rgba(255,255,255,.35)', size * 0.16);
     });
@@ -519,8 +519,6 @@ export const drawnPainters = {
     drift(w, h, elapsed, floor(8 + 20 * force), { seed: 955, speed: 0.14, up: true, swing: 0.05, small: 0.02, large: 0.036 }, (x, y, size, item, turn) => {
       placed(context, x, y, 0.35 * sin(turn), 1, () => {
         const color = item % 3 ? party[item % 6] : '#ffffff';
-        context.shadowColor = 'rgba(0,0,0,.35)';
-        context.shadowBlur = size * 0.4;
         context.fillStyle = color;
         const pair = item % 2;
         for (const side of pair ? [0, 1] : [0]) {
@@ -719,12 +717,12 @@ export const drawnPainters = {
     const unit = min(w, h) / 100;
     digits(context, unit * 9, 700);
     context.textBaseline = 'top';
-    context.fillStyle = '#fff';
-    context.shadowColor = 'rgba(0,0,0,.7)';
-    context.shadowOffsetX = context.shadowOffsetY = unit * 0.5;
-    context.fillRect(unit * 7, unit * 8, unit * 2, unit * 7);
-    context.fillRect(unit * 11, unit * 8, unit * 2, unit * 7);
-    context.fillText('PAUSE', unit * 16, unit * 7.4);
+    for (const [color, off] of [['rgba(0,0,0,.7)', unit * 0.5], ['#fff', 0]]) {
+      context.fillStyle = color;
+      context.fillRect(unit * 7 + off, unit * 8 + off, unit * 2, unit * 7);
+      context.fillRect(unit * 11 + off, unit * 8 + off, unit * 2, unit * 7);
+      context.fillText('PAUSE', unit * 16 + off, unit * 7.4 + off);
+    }
   },
   dateStamp(context, source, { w, h, force }) {
     context.globalAlpha = 0.6 * force;

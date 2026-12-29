@@ -185,7 +185,7 @@ export const moreEffects = Object.fromEntries([
     roundedCard: ['Round corners', 'On a bright color run'],
     neonFrame: ['Neon frame', 'Two glowing tubes', keeps],
     goldFrame: ['Gold frame', 'As in a museum'],
-    flowers: ['Flowers', 'Blossoms in the corners', keeps],
+    flowers: ['Flowers', 'Blossoms in the corners'],
     tornPaper: ['Torn paper', 'A ripped white edge'],
     tapedPhoto: ['Taped photo', 'Stuck on with tape', fixed],
     notebook: ['Notebook', 'Clipped to a lined page', fixed],

@@ -122,6 +122,7 @@ const white = (context, w, h, amount) => { context.fillStyle = `rgba(255,255,255
 const done = ({ elapsed, length }) => clamp((elapsed + 1 / 60) / length);
 const mono = (context, size, weight = 700) => { context.font = `${weight} ${size}px Consolas, monospace`; };
 
+let bouquet;
 export const framePainters = {
   roundedCard(context, source, { w, h, force }) {
     context.fillStyle = ramp(context, 0, 0, w, h, ['#ff7a59', '#ff4f9a', '#7a5cff']);
@@ -143,8 +144,9 @@ export const framePainters = {
       context.beginPath();
       context.roundRect(unit * edge, unit * edge, w - 2 * unit * edge, h - 2 * unit * edge, unit * 4);
       context.strokeStyle = color;
-      for (const [blur, wide] of [[5, 2.6], [1.8, 1.7], [0.5, 1.2]]) { context.filter = `blur(${unit * blur}px)`; context.lineWidth = unit * wide; context.stroke(); }
-      context.filter = 'none';
+      // Many see-through lines look like a glow and are much faster than a blur.
+      for (let wide = 9; wide > 0.8; wide *= 0.76) { context.globalAlpha = on * (0.05 + 0.32 / wide ** 1.3); context.lineWidth = unit * wide; context.stroke(); }
+      context.globalAlpha = on;
       context.strokeStyle = core;
       context.lineWidth = unit * 0.55;
       context.stroke();
@@ -295,15 +297,21 @@ export const framePainters = {
     context.shadowBlur = unit * 1.2;
     context.strokeRect(edge, edge, w - 2 * edge, h - 2 * edge);
   },
-  flowers(context, source, { w, h, force, elapsed }) {
+  // Hundreds of petals are drawn once and kept.
+  flowers(target, source, { w, h, force }) {
+    const key = `${w} ${h} ${force}`;
+    if (bouquet?.key === key) { target.drawImage(bouquet.context.canvas, 0, 0); return; }
+    const context = document.createElement('canvas').getContext('2d');
+    Object.assign(context.canvas, { width: w, height: h });
+    bouquet = { key, context };
     const unit = min(w, h) / 100;
     const colors = [['#ff7fae', '#ffe27a'], ['#ffffff', '#ffc933'], ['#ffb347', '#a8431a'], ['#c79bff', '#ffe27a'], ['#ff5b6e', '#ffd9a0']];
     const spots = [];
     const arm = 5 + 4 * force;
-    for (const [cx, cy, right, down] of [[0, 0, 1, 1], [w, 0, -1, 1], [0, h, 1, -1], [w, h, -1, -1]]) for (let one = 0; one < 11; one++) {
+    for (const [corner, [cx, cy, right, down]] of [[0, 0, 1, 1], [w, 0, -1, 1], [0, h, 1, -1], [w, h, -1, -1]].entries()) for (let one = 0; one < 11; one++) {
       const side = one % 2;
       const way = one * arm * 0.55;
-      const off = 2 + 5 * chance(one * 3 + cx + cy) + (one < 3 ? 3 : 0);
+      const off = 2 + 5 * chance(one * 3 + corner * 41) + (one < 3 ? 3 : 0);
       spots.push([cx + right * unit * (side ? way : off), cy + down * unit * (side ? off : way), unit * (7.5 - one * 0.42), one + (cx ? 5 : 0) + (cy ? 9 : 0)]);
     }
     for (const [x, y, size, item] of spots) for (let part = 0; part < 3; part++) {
@@ -317,20 +325,22 @@ export const framePainters = {
       const [petal, heart] = colors[item % 5];
       context.save();
       context.translate(x, y);
-      context.rotate(item + 0.06 * sin(elapsed * 1.4 + item));
+      context.rotate(item);
       context.strokeStyle = 'rgba(80,20,40,.22)';
       context.lineWidth = size * 0.04;
+      context.beginPath();
       for (let part = 0; part < 6; part++) {
-        context.rotate(PI / 3);
-        context.beginPath();
-        context.ellipse(size * 0.52, 0, size * 0.46, size * 0.31, 0, 0, 2 * PI);
-        context.fillStyle = petal;
-        context.fill();
-        context.stroke();
+        const angle = part * PI / 3;
+        context.moveTo(cos(angle) * size * 0.98, sin(angle) * size * 0.98);
+        context.ellipse(cos(angle) * size * 0.52, sin(angle) * size * 0.52, size * 0.46, size * 0.31, angle, 0, 2 * PI);
       }
+      context.fillStyle = petal;
+      context.fill();
+      context.stroke();
       box(context, -size * 0.25, -size * 0.25, size * 0.5, size * 0.5, size * 0.25, heart);
       context.restore();
     }
+    target.drawImage(context.canvas, 0, 0);
   },
   tvSet(context, source, { w, h, elapsed }) {
     const unit = min(w, h) / 100;
@@ -356,7 +366,9 @@ export const framePainters = {
     inside(context, ix + edge, iy + edge, iw - 2 * edge, ih - 2 * edge, unit * 8, () => {
       fill(context, source, w, h, ix + edge, iy + edge, iw - 2 * edge, ih - 2 * edge);
       context.fillStyle = 'rgba(0,0,0,.16)';
-      for (let row = iy; row < iy + ih; row += unit * 0.9) context.fillRect(ix, row, iw, unit * 0.4);
+      context.beginPath();
+      for (let row = iy; row < iy + ih; row += unit * 0.9) context.rect(ix, row, iw, unit * 0.4);
+      context.fill();
       context.fillStyle = 'rgba(255,255,255,.07)';
       context.fillRect(ix, iy + (elapsed * 0.3 % 1.3 - 0.3) * ih, iw, ih * 0.25);
       context.fillStyle = ramp(context, ix, iy, ix + iw * 0.6, iy + ih, ['rgba(255,255,255,.26)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)']);
