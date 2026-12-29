@@ -719,6 +719,7 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .volume-line circle.chosen { fill: #ffb84d; }
 .drag-tip { position: fixed; z-index: 60; padding: 4px 8px; border-radius: 5px; background: #0f120eee; color: var(--text); font: 11px var(--mono); pointer-events: none; white-space: nowrap; }
 .drag-tip[hidden] { display: none; }
+#fit-part { margin-bottom: 12px; }
 .mixer-picker { position: relative; }
 .mixer-button { display: flex; align-items: center; gap: 6px; height: 27px; padding: 0 7px; border-radius: 5px; color: #c9d1c2; }
 .mixer-button i { width: 15px; height: 15px; }

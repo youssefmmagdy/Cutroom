@@ -44,7 +44,8 @@ export function musicWish(project, assets, id, range) {
 export function withMusic(project, assets, { chain, start, end, speed }, plan) {
   const { clip: first, track: { id: row } } = chain[0];
   const last = chain.at(-1).clip;
-  const pace = roundTime(Math.max(speedLimits[0], Math.min(speedLimits[1], speed * plan.speed)));
+  // Rounded down, so the ending never needs more than the music has.
+  const pace = Math.floor(Math.max(speedLimits[0], Math.min(speedLimits[1], speed * plan.speed)) * 1e4 + 1e-3) / 1e4;
   const { id, blend, fadeIn, fadeOut, keys, speed: before, group, preservePitch, ...plain } = first;
   const asset = assets.get(first.assetId);
   const clips = [];
