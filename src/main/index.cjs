@@ -46,6 +46,8 @@ const { busyPart, createOwnPresets } = require('./own-presets.cjs');
 const { createReferences } = require('./references.cjs');
 const { drawPart, tidyParts } = require('./compounds.cjs');
 const { createEmoji, isEmojiFile } = require('./animated-emoji.cjs');
+const { createFonts } = require('./online-fonts.cjs');
+const { fontsIn } = require('../renderer/font-library.js');
 const { createExtras, inWords, packs, sizeOf } = require('./extras.cjs');
 const { createSoundMaker } = require('./sound-maker.cjs');
 const { shapes } = require('../renderer/shape-library.js');
@@ -142,6 +144,9 @@ async function serve(request) {
   if (hostname === 'editor' && pathname.startsWith('/lut/')) {
     const key = pathname.slice(5);
     return validLutKey(key) ? streamFile(luts().fileOf(key), request, 'text/plain').catch(() => new Response(null, { status: 404 })) : new Response(null, { status: 404 });
+  }
+  if (hostname === 'editor' && pathname.startsWith('/font-files/')) {
+    try { return await streamFile(onlineFonts().fileOf(pathname.slice(12)), request, 'font/ttf'); } catch { return new Response(null, { status: 404 }); }
   }
   if (hostname === 'editor' && pathname.startsWith('/faces/')) {
     const key = pathname.slice(7);
@@ -837,6 +842,23 @@ const extras = () => { extraStore ??= createExtras({ folder: path.join(app.getPa
 const onlineSource = (name) => app.isPackaged || !process.env.CUTROOM_ONLINE_URL ? undefined : `${process.env.CUTROOM_ONLINE_URL}${name}/`;
 let emojiStore;
 const emoji = () => { emojiStore ??= createEmoji({ folder: path.join(app.getPath('userData'), 'animated-emoji'), fetch: net.fetch, url: onlineSource('emoji') }); return emojiStore; };
+let fontStore;
+const onlineFonts = () => { fontStore ??= createFonts({ folder: path.join(app.getPath('userData'), 'online-fonts'), fetch: net.fetch, url: onlineSource('fonts') }); return fontStore; };
+async function loadFont(name) {
+  let last = 0;
+  await onlineFonts().get(name, (fraction) => { if (Date.now() - last > 80) { last = Date.now(); tell('online-fonts:news', { name, fraction }); } });
+  tell('online-fonts:news', { ready: name });
+}
+const loadFonts = async (value) => { for (const name of fontsIn(value)) await loadFont(name); };
+// A video never gets another font than the one that was chosen.
+async function fontsThere(project) {
+  const wanted = fontsIn(project);
+  if (!wanted.size) return;
+  const here = new Set(await onlineFonts().names());
+  let missing = [...wanted].filter((name) => !here.has(name));
+  if (missing.length) { const own = new Set(await installedFonts()); missing = missing.filter((name) => !own.has(name)); }
+  if (missing.length) throw new Error(`This project uses ${missing.length === 1 ? 'a font that is' : 'fonts that are'} not on this computer: ${missing.join(', ')}. Load ${missing.length === 1 ? 'it' : 'them'} from the list of fonts, or choose another font, then export again.`);
+}
 // Any one of these parts is enough. Without one the window with the downloads opens.
 function needExtra(ids, what) {
   const ready = ids.find((id) => extras().has(id));
@@ -1036,10 +1058,11 @@ function connectClaude() {
     const project = validatedProject((await ask('project', { whole })).project, assets);
     return { project, assets: await checkedSources(project) };
   }
-  const call = createActions({ speak: speakText, voices, ask, keepProject, brand: { read: () => brand().read(), logo: brandLogo }, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, workMedia, findPeople, findBeats, speechOf, sidesOf, roomSound, fitMusic, wordsOf, wavesOf: (asset) => media.waveform(asset, cache), recentProjects: listRecent,
+  const call = createActions({ speak: speakText, voices, ask, keepProject, brand: { read: () => brand().read(), logo: brandLogo }, project: current, media: () => assets, importPaths, soundAsset, ownSounds: () => ownSounds().list(), shapeAsset, loadFonts, workMedia, findPeople, findBeats, speechOf, sidesOf, roomSound, fitMusic, wordsOf, wavesOf: (asset) => media.waveform(asset, cache), recentProjects: listRecent,
     graphicFolder: path.join(app.getPath('userData'), 'graphics'), announce: (state) => tell('claude:activity', state),
     transcribe: (project, language, advance, controller) => captionTimeline(project, language, controller, ({ fraction }) => advance(fraction)),
     async exportMovie(project, file, options, advance, controller) {
+      await fontsThere(project);
       await exportsList.add(file, { project, used: await checkedSources(project), options }, { controller, advance }).work;
     } });
   const link = createLink({ name: pipeName(), call, changed: () => tell('claude:link', link.status()) });
@@ -1167,6 +1190,8 @@ function connect() {
   handle('emoji:get', async (code) => { await emoji().get(code); return true; });
   handle('emoji:add', async (code) => importPaths([await emoji().get(code)]));
   handle('fonts:list', installedFonts);
+  handle('online-fonts:list', () => onlineFonts().names());
+  handle('online-fonts:get', loadFont);
   handle('media:relink', async (id, minimumDuration) => {
     const original = assets.get(id);
     if (!original?.missing || !Number.isFinite(minimumDuration) || minimumDuration < 0) return null;
@@ -1374,6 +1399,7 @@ function connect() {
   handle('export:run', async (projectData, options) => {
     const project = validatedProject(projectData, assets);
     const [name, extension] = exportFormats[options?.format] ?? exportFormats.mp4;
+    await fontsThere(project);
     const used = await checkedSources(project);
     const result = await dialog.showSaveDialog(window, { title: `Export ${name}`, defaultPath: `${nameForFile(project.name)}.${extension}`,
       filters: [{ name, extensions: [extension] }] });

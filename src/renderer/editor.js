@@ -71,6 +71,7 @@ import { createBrandPanel } from './brand-panel.js';
 import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
+import { createFontLoader, createFontNotice, createFontPicker } from './font-picker.js';
 import { createEmojiCards } from './emoji-cards.js';
 import { stickers } from './sticker-library.js';
 import { cleanShape, titleName, wholeShape } from './shape-items.js';
@@ -1299,6 +1300,8 @@ function refresh() {
   $('project-name').textContent = project.name;
   clearTimeout(faceCheck);
   faceCheck = setTimeout(checkFaces, 700);
+  clearTimeout(fontCheck);
+  if (fontsKnown) fontCheck = setTimeout(fontNotice.paint, 500);
   paintSaveStatus();
   $('undo').disabled = !undo.length;
   $('redo').disabled = !redo.length;
@@ -3954,6 +3957,15 @@ $('find-missing').addEventListener('click', findMissing);
 const downloads = createDownloads({ bridge, message, flash,
   confirm: async (heading, question) => await confirmChoice({ heading, question, discard: 'Remove', canSave: false }) === 'discard' });
 
+const fontLoader = createFontLoader({ bridge, changed() { titleEditor.refreshFonts(); captionPanel.refreshFonts(); fontPicker.paint(); refresh(); } });
+const fontPicker = createFontPicker({ loader: fontLoader, message });
+for (const id of ['title-font', 'caption-font', 'brand-font']) fontPicker.dress($(id));
+const fontNotice = createFontNotice({ loader: fontLoader, project: () => wholeProject(), flash, message,
+  confirm: async (heading, question, yes) => await confirmChoice({ heading, question, discard: yes, canSave: false }) === 'discard' });
+// The fonts of Windows are known a moment after the start.
+let fontsKnown = false;
+let fontCheck;
+
 const claudePanel = createClaudePanel({ bridge, message, status });
 const lastClaudeEdit = () => undo.at(-1)?.claude && undo.at(-1).after === project ? undo.at(-1) : undefined;
 const claudeChat = createClaudeChat({ bridge, message, flash, seek, lastEdit: lastClaudeEdit,
@@ -4224,7 +4236,7 @@ bridge?.onClaude('ask', async ({ id, action, args }) => {
   bridge.claude('answer', id, answer);
 });
 
-const exportPanel = createExportPanel({ bridge, message, flash, chime, ready() {
+const exportPanel = createExportPanel({ bridge: { ...bridge, export: async (project, options) => await fontNotice.ready(project) ? bridge.export(project, options) : { canceled: true } }, message, flash, chime, ready() {
   if (levels.length) { flash('This is the inside of a compound clip. Go back to the whole video to export it.', true); return false; }
   const old = nextStale(project, assets);
   if (old) { flash(`“${old.name}” is still being drawn. Export when it is ready.`, true); notDrawn = undefined; redrawCompounds(); }
@@ -4961,7 +4973,8 @@ async function initialize() {
   overlay?.addEventListener('geometrychange', windowGeometry);
   refresh();
   if (!bridge) { status('Open Cutroom using the desktop launcher.'); return; }
-  bridge.fonts().then(async (names) => { registerFonts(await reachableFonts(names)); titleEditor.refreshFonts(); captionPanel.refreshFonts(); }).catch(() => {});
+  bridge.fonts().then(async (names) => { registerFonts(await reachableFonts(names)); titleEditor.refreshFonts(); captionPanel.refreshFonts(); }).catch(() => {})
+    .finally(async () => { await fontLoader.known; fontsKnown = true; fontNotice.paint(); });
   bridge.onCaptionProgress(captionPanel.setProgress);
   bridge.onExports(exportPanel.show);
   bridge.onClose(async () => {

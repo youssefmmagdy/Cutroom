@@ -37,12 +37,14 @@ async function fixtures(t) {
       assets.set(id, await inspect(file, null, directory));
     },
     // Exports several projects in one hidden run of the app's drawing engine.
-    async exports(jobs) {
+    // `prepare` can put more files into the folder first.
+    async exports(jobs, prepare) {
       const files = jobs.map((job, index) => path.join(directory, `${index}.${job.times ? 'json' : job.still || job.preview ? 'png' : ['wav', 'mp3', 'gif', 'webm'].includes(job.format) ? job.format : 'mp4'}`));
       const [list, answers] = [path.join(directory, 'jobs.json'), path.join(directory, 'answers')];
       await fs.writeFile(list, JSON.stringify(jobs.map((job, index) => ({ canvas, fps: 24, size: 'source', quality: 'high',
         ...job, assets: [...assets], destination: files[index] }))));
       await Promise.all(files.map((file) => fs.rm(file, { force: true })));
+      await prepare?.(directory);
       const env = { ...process.env, CUTROOM_TEST: JSON.stringify({ jobs: list, answers }) };
       delete env.ELECTRON_RUN_AS_NODE;
       await promisify(execFile)(require('electron'), [path.join(__dirname, 'run-exports.cjs'),

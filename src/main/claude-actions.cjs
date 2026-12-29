@@ -45,7 +45,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, speechOf, sidesOf, roomSound, fitMusic, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, keepProject, brand, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, loadFonts, workMedia, findPeople, findBeats, speechOf, sidesOf, roomSound, fitMusic, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, keepProject, brand, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -150,6 +150,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const name of [videoTemplates[edit.template].open, videoTemplates[edit.template].close]) for (const key of shapesIn(name)) drawn.add(key);
       if (edit?.do === 'add_move') { for (const key of soundsIn(edit.move)) keys.add(key); for (const key of shapesOf(edit.move)) drawn.add(key); }
     }
+    await loadFonts?.(edits);
     for (const asset of await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)])) extra.set(asset.id, asset);
     const ready = [];
     for (const edit of list) {

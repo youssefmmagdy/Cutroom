@@ -10,6 +10,7 @@ import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
   cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+import { onlineFonts } from './font-library.js';
 import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
 import { logs } from './camera-logs.js';
@@ -84,7 +85,7 @@ function readLook(look, base) {
   if (look.animation !== undefined && !Object.hasOwn(captionAnimations, look.animation)) fail(`Unknown animation "${look.animation}". Use ${Object.keys(captionAnimations).join(', ')}.`);
   if (look.exit !== undefined && !Object.hasOwn(captionExits, look.exit)) fail(`Unknown exit "${look.exit}". Use ${Object.keys(captionExits).join(', ')}.`);
   if (look.anchor !== undefined && !Object.hasOwn(anchors, look.anchor)) fail(`Unknown anchor "${look.anchor}". Use ${Object.keys(anchors).join(', ')}.`);
-  if (look.font !== undefined && !installedFonts.has(look.font)) fail(`The font "${look.font}" is not on this computer. Use ${captionFonts.join(', ')}, or the exact name of another installed font.`);
+  if (look.font !== undefined && !installedFonts.has(look.font)) fail(onlineFonts.has(look.font) ? `The font "${look.font}" is not loaded yet.` : `The font "${look.font}" is not on this computer. Use ${captionFonts.join(', ')}, the exact name of another installed font, or one of these, which are loaded when you use them: ${[...onlineFonts.keys()].join(', ')}.`);
   if (look.repeat) {
     known(['kind', 'duration'], look.repeat, 'look.repeat');
     if (!Object.hasOwn(captionLoops, look.repeat.kind ?? '')) fail(`look.repeat.kind must be one of ${Object.keys(captionLoops).join(', ')}.`);

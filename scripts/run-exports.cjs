@@ -18,6 +18,8 @@ app.whenReady().then(async () => {
   const pages = path.join(__dirname, '../src/renderer');
   protocol.handle('cutroom', (request) => {
     const { pathname } = new URL(request.url);
+    // Fonts that a test calls loaded lie beside its jobs.
+    if (pathname.startsWith('/font-files/')) { const file = path.join(path.dirname(JSON.parse(process.env.CUTROOM_TEST).jobs), pathname); return fs.existsSync(file) ? new Response(fs.readFileSync(file)) : new Response(null, { status: 404 }); }
     if (pathname.startsWith('/files/')) return net.fetch(pathToFileURL(decodeURIComponent(pathname.slice(7))).href);
     return pathname.startsWith('/render/') ? serveRender(request) : net.fetch(pathToFileURL(path.join(pages, pathname)).href);
   });

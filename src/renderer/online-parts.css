@@ -20,3 +20,27 @@
 .emoji-status.error { color: #ffb4a8; }
 .emoji-credit { margin: 8px 0 14px; color: var(--muted); font-size: 11px; }
 .emoji-credit button { padding: 0; color: var(--lime); font-size: 11px; text-decoration: underline; }
+
+/* The list where a font is chosen. The <select> behind it keeps the value. */
+.font-native { display: none !important; }
+.font-button { min-width: 0; width: 100%; height: 30px; padding: 0 26px 0 10px; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; position: relative; background: #151813; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.font-button::after { content: ""; position: absolute; right: 11px; top: 9px; width: 6px; height: 6px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; rotate: 45deg; }
+.font-button:hover { background-color: var(--hover); }
+.setting-row > .font-button { flex: 1; }
+.font-panel { position: fixed; inset: auto; width: 300px; height: min(440px, calc(100vh - 24px)); margin: 0; padding: 10px; border: 1px solid #414738; border-radius: 10px; background: var(--panel); color: var(--text); box-shadow: 0 14px 40px #000a; }
+.font-panel:popover-open { display: flex; flex-direction: column; gap: 8px; }
+.font-panel .sticker-search { flex: none; }
+.font-panel .emoji-groups { flex: none; margin: 0; }
+.font-panel .emoji-status { margin: 0; }
+.font-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.font-list h3 { margin: 10px 4px 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.font-list h3:first-child { margin-top: 0; }
+.font-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 36px; padding: 0 8px; border-radius: 6px; font-size: 16px; content-visibility: auto; contain-intrinsic-height: 36px; }
+.font-row:hover, .font-row:focus-visible { background: var(--hover); }
+.font-row[aria-pressed=true] { background: #35402a; }
+.font-row svg { flex: none; overflow: visible; fill: currentcolor; fill-rule: evenodd; }
+.font-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.font-row small { flex: none; color: var(--muted); font-size: 10px; }
+.font-row progress { width: 52px; height: 5px; accent-color: var(--lime); }
+.font-notice { position: fixed; left: 50%; bottom: 38px; z-index: 40; display: flex; align-items: center; gap: 8px; max-width: min(760px, calc(100vw - 32px)); padding: 8px 10px 8px 14px; translate: -50%; border: 1px solid #5a6345; border-radius: 9px; background: #232819; box-shadow: 0 8px 24px #0008; font-size: 12px; }
+.font-notice .button { flex: none; }

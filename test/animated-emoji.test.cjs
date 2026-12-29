@@ -1,32 +1,15 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
-const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { ffmpeg } = require('../scripts/test-fixtures.cjs');
+const { standIn } = require('../scripts/stand-in.cjs');
 const { inspect, publicAsset, run } = require('../src/main/media.cjs');
 const { createEmoji } = require('../src/main/animated-emoji.cjs');
 const { packProject } = require('../src/main/pack.cjs');
 const { animatedEmoji, emojiCredit, emojiGroups, emojiText, withTone } = require('../src/renderer/emoji-library.js');
 
-// A stand-in for Google on this computer. `answers` holds what it says to each address.
-async function standIn(t) {
-  const answers = new Map();
-  const asked = [];
-  const server = http.createServer((request, response) => {
-    asked.push({ url: request.url, headers: request.headers });
-    const answer = answers.get(request.url);
-    if (!answer) { response.writeHead(404); response.end(); return; }
-    if (answer.cut) { response.writeHead(200, { 'content-length': answer.data.length }); response.write(answer.data.subarray(0, answer.cut)); setTimeout(() => response.destroy(), 30); return; }
-    response.writeHead(200, { 'content-length': answer.data.length });
-    response.end(answer.data);
-  });
-  await new Promise((done) => server.listen(0, '127.0.0.1', done));
-  const stop = () => new Promise((done) => { server.closeAllConnections(); server.close(done); });
-  t.after(stop);
-  return { answers, asked, stop, url: `http://127.0.0.1:${server.address().port}/` };
-}
 async function folderOf(t) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-emoji-'));
   t.after(() => fs.rm(folder, { recursive: true, force: true }));
