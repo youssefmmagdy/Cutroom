@@ -87,7 +87,7 @@ const languages = [...new Set(Object.keys(models).flatMap((pair) => pair.split('
 const translationPacks = Object.freeze(Object.fromEntries(languages.map((language) => {
   const pairs = Object.keys(models).filter((pair) => pair.split('-').includes(language));
   return [`translate-${language}`, { name: pairs.length > 1 ? `Offline translator: ${languageNames[language]} and English` : `Offline translator: English to ${languageNames[language]}`, group: 'translate',
-    detail: 'Translates captions without internet. The AI understands spoken dialect better.', files: [...engine, ...pairs.flatMap(filesOf)] }];
+    detail: 'Translates captions without internet. The AI understands spoken dialect better.', source: 'Mozilla Firefox Translations', license: 'Mozilla Public License 2.0', files: [...engine, ...pairs.flatMap(filesOf)] }];
 })));
 
 // The pairs from one language to another, or nothing when that is not possible.
