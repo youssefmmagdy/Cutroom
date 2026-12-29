@@ -5,7 +5,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 ## Open the app
 
 - Install **Cutroom-Setup-1.33.0-x64.exe**, then open Cutroom from the Start menu.
-- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB) and the part that takes voice and music apart (68 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
+- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB) and the part that takes voice and music apart (68 MB) are downloaded inside the app, the first time you use them or from **Optional parts** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`. It stops when the installer grows over 150 MB. Then try the finished program, unseen and unheard: `node scripts/check-packed.mjs "dist/win-unpacked/Cutroom.exe"`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -35,7 +35,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 HDR videos from phones are converted to ordinary colors, in the preview and in the export, so they do not look gray and pale.
 
-Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP stills, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
+Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP pictures, moving GIF, WebP and PNG pictures, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
 
 ## Start from a template
 
@@ -110,6 +110,15 @@ Every slider has a number box: click the number to type, or use its arrows. The 
 - **Motion blur** (in Animation) softens a clip while its animations and keyframes move it.
 
 The **Adjustment** filter is a layer without a look of its own. It has the same color tools as a clip and changes everything below it.
+
+### Moving pictures
+
+A GIF, a moving WebP or a moving PNG is a clip that plays. Import it with the button, drop it on the window, or paste a copied file with **Ctrl+V**. What is see-through stays see-through, also in an export without a background.
+
+- It repeats for as long as the clip lasts, so drag its edge to any length. In **Speed**, set how fast it plays, from 0.1 to 10 times, and whether it plays **again and again**, **once** and then stays on its last picture, or stands still.
+- Everything that works for a picture works here: place, size, masks, colors, blend modes, keyframes, animations. Finding faces and cutting out a person work only on pictures that stand still.
+- Pictures up to 60 MB, 4 million pixels and 6,000 single pictures can be used. For something larger, make a video of it first.
+- Projects from earlier versions look as before: their moving pictures stand still until you choose something else for **Play** in **Speed**.
 
 ## Selecting and navigating
 
@@ -290,6 +299,22 @@ A title has these settings under its styles, and captions have them in **Appeara
 - A text has 86 ways to come in, 80 to go out and 33 movements that repeat, in groups. Many move letter by letter, word by word or line by line by themselves.
 - In the animation tab, **Moves** decides whether the text comes, goes or repeats as a whole, by letter, by word or by line. Set how long it takes, how much the parts overlap, and where it starts: at the start, the end, the middle, or mixed. Arabic starts from the right. A text of more than 160 letters moves by word.
 
+### Animated emoji
+
+**Stickers** has a group **Animated emoji** with 881 moving emoji by Google, in groups, with skin tones, favorites and the last ones you used. The search field at the top finds them too, also without internet.
+
+- An arrow marks an emoji that is not on this computer yet. Rest the pointer on it, or go to it with the keyboard, and it is loaded and moves. Most have less than 500 KB. After that it works without internet.
+- Click one to add it at the playhead, or drag it to the timeline. It is an ordinary clip: size, place, keyframes, masks and speed work as for a picture. **Pack project** takes it along.
+- The license (CC BY 4.0) asks you to name Google where you publish the video. **Copy credit line** copies the words for the description.
+
+### Fonts
+
+The list where you choose a font for a text, the captions or the brand kit has 96 fonts from Google Fonts next to the ones of Windows, 38 of them Arabic. Every name is drawn in its own letters, and there are groups and a search.
+
+- A font with an arrow is not on this computer yet. Choose it, and it is loaded, checked and used at once. After that it works without internet.
+- When a project needs a font that is not here, Cutroom says so and offers to load it. Until then a similar one is shown. An export starts only when all fonts are there, so the video has the letters you chose.
+- All of them are free for every video (Open Font License or Apache License 2.0). The AI can choose them too.
+
 ### Shapes for product demos
 
 **Stickers** starts with **Pointers and shapes**: arrows that draw themselves, lines, boxes, frames, rings, a click ring, markers, numbered steps, speech bubbles, a spotlight and a magnifier. Click one to add it at the playhead. A shape is moved, resized, turned, animated and given keyframes like a text.
@@ -333,6 +358,12 @@ Use **Regenerate** after changing cuts that affect speech timing. **Burn caption
 ## Built-in sounds
 
 `scripts/generate-sounds.cjs` makes most of the sound effects in `assets/sounds` from code. All built-in sounds are generated, so there is nothing to license or credit. Run it again after a change: `node scripts/generate-sounds.cjs [name ...]`
+
+## Optional parts
+
+**Optional parts**, on the Projects page and in the project menu, lists everything that is not in the installer: what it is for, its size, where it comes from, its license, and whether it is on this computer. Big parts are downloaded and removed there. Animated emoji and fonts are loaded one by one when you use them, and **Remove unused** deletes those that no project on this computer uses. It looks through all projects Cutroom knows, their earlier versions, your templates and the brand kit. The same page lists what Cutroom is made with.
+
+For developers: `src/renderer/online-sources.js` holds the sources that give single files, and `onlineStores` in `src/main/index.cjs` their stores. One more source needs an entry in both. `node scripts/make-emoji-list.cjs` and `node scripts/make-font-list.cjs` make the two lists again. Emoji come from `fonts.gstatic.com`, fonts from one fixed state of `github.com/google/fonts` with a checksum for each file. Only the address of the file is sent.
 
 ## Media engine
 

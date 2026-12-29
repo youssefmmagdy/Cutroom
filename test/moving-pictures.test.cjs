@@ -46,6 +46,12 @@ test('the timing of all three kinds is read, and still or broken files are told 
   const large = path.join(folder, 'large.gif');
   await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:s=3000x3000:r=5:d=1', large]);
   await assert.rejects(inspect(large, null, folder), /too large \(3000 × 3000 points\)/);
+  // Version 1.33.0 took a moving PNG of any size as a still picture. Its projects still open.
+  const old = path.join(folder, 'old.png');
+  await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:s=3000x3000:r=5:d=1', '-f', 'apng', old]);
+  await assert.rejects(inspect(old, null, folder), /too large/);
+  const opened = await inspect(old, null, folder, true);
+  assert.deepEqual([opened.kind, opened.width, opened.moving], ['image', 3000, undefined]);
   const still = path.join(folder, 'still.gif');
   await run(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=red:s=30x30:r=5:d=0.2', still]);
   assert.equal((await inspect(still, null, folder)).moving, undefined);

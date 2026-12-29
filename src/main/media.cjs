@@ -120,7 +120,8 @@ async function firstPicture({ data, width, height, first }, file) {
 // What FFmpeg reads for the still picture of a file.
 const stillFile = (asset) => asset.still ?? asset.file;
 
-async function inspect(file, sample, cache) {
+// `opening` is for the files of a saved project: earlier versions took a moving PNG of any size as a still picture, so it stays one.
+async function inspect(file, sample, cache, opening = false) {
   const extension = typeof file === 'string' && path.extname(file).toLowerCase().slice(1);
   if (!extension || !path.isAbsolute(file) || !extensions.includes(extension)) {
     throw new Error('Choose a supported video, audio or image file.');
@@ -129,7 +130,7 @@ async function inspect(file, sample, cache) {
   const stat = await fs.stat(absolute);
   if (!stat.isFile()) throw new Error('The source is unavailable.');
   const image = Object.hasOwn(imageFormats, extension);
-  const moving = image ? await movingPicture(absolute, stat.size) : null;
+  const moving = image ? await movingPicture(absolute, stat.size).catch((error) => { if (opening && extension === 'png') return null; throw error; }) : null;
   const id = sample ? `sample-${sample}` : createHash('sha256').update(absolute).digest('hex').slice(0, 32);
   const still = moving?.first && await firstPicture(moving, path.join(cache, `${createHash('sha256').update(`${id}:${stat.size}:${stat.mtimeMs}`).digest('hex').slice(0, 24)}-first.png`))
     .catch(() => { throw new Error('This moving picture is damaged and cannot be read.'); });

@@ -645,7 +645,7 @@ async function sourcesOf(data, directory, look = true) {
     let asset;
     for (const candidate of candidates.filter(Boolean)) {
       try {
-        const found = await media.inspect(candidate, sampleKey, cache);
+        const found = await media.inspect(candidate, sampleKey, cache, true);
         if (found.kind === kind && !used.some((clip) => clip?.assetId === source.id && clip.out > sourceLimit(clip, found) + 0.002)) {
           asset = { ...found, id: source.id, ...(soundKey && { name: sounds[soundKey].name, soundKey }), ...(shapeKey && { name: shapes[shapeKey].name, shapeKey }) };
           break;
