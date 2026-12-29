@@ -19,8 +19,12 @@ if (!process.versions.electron) {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   const made = options.data ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-look-'));
+  // The run ends at once when the check is done. What it leaves in the temporary folder goes away with its data.
+  const temp = path.join(made || path.resolve(options.data), 'temp');
+  fs.mkdirSync(temp, { recursive: true });
+  Object.assign(env, { TEMP: temp, TMP: temp });
   // Without the -- Electron takes a second argument with a drive letter for a web address and ends at once.
-  spawn(require('electron'), [__filename, '--', ...words, ...(made ? [`data=${made}`] : [])], { env, stdio: 'inherit', windowsHide: true }).on('exit', async (code) => {
+  spawn(require('electron'), [__filename, '--', ...words, ...(options.shots ? [] : [`shots=${path.join(os.tmpdir(), 'cutroom-shots', path.basename(words[0], path.extname(words[0])))}`]), ...(made ? [`data=${made}`] : [])], { env, stdio: 'inherit', windowsHide: true }).on('exit', async (code) => {
     process.exitCode = code ?? 1;
     // Windows holds the files of an ended program for a moment.
     for (let turn = 0; made && turn < 20; turn++) try { fs.rmSync(made, { recursive: true, force: true }); return; } catch { await new Promise((resolve) => setTimeout(resolve, 500)); }
