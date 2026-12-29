@@ -9,7 +9,7 @@ import { fillRange } from './setting-rows.js';
 import { cleanShape, hasWords } from './shape-items.js';
 import { createShapePanel, createShapePoints } from './shape-panel.js';
 import { createLookSections, createPartRows } from './text-look-panel.js';
-import { chooseFont, createTextBlock, drawBubble, fillFonts } from './text-layer.js';
+import { chooseFont, createTextBlock, bubbleRoom, drawBubble, fillFonts } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
 const presetsKey = 'text-presets';
@@ -47,12 +47,14 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const sample = document.createElement('span');
     const words = Object.assign(document.createElement('i'), { textContent: shape ? 'Abc' : '⊘' });
     if (shape) words.prepend(drawBubble({ shape, color: textBubbles[shape].color }));
-    words.classList.toggle('is-light', Boolean(textBubbles[shape]?.line));
+    words.classList.toggle('is-light', Boolean(textBubbles[shape]?.line || textBubbles[shape]?.open || shape && lightOf(textBubbles[shape].color) <= 0.5));
+    if (shape) words.style.padding = bubbleRoom(shape);
     sample.append(words);
     button.append(sample, Object.assign(document.createElement('small'), { textContent: textBubbles[shape]?.label ?? 'None' }));
     return button;
   });
   $('title-bubble-cards').append(...bubbleCards);
+  $('title-bubble-cards').before(cardFilter(bubbleCards.map((element) => { const { group = '', label = 'None' } = textBubbles[element.dataset.bubble] ?? {}; return { element, group, words: `${label} ${group}` }; }), { what: 'bubbles', groups: ['Boxes', 'Speech', 'Frames', 'Signs', 'Paper'] }));
 
   // Looks that the user kept for other texts. They stay on this computer.
   function readPresets() {
@@ -369,7 +371,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     // White letters on a white bubble cannot be read, so the letters turn dark or light when they are too close to it.
     // The outline goes too: on a bubble it only makes them thicker. Without a bubble the style's own look comes back.
     const next = { ...before, bubble: shape ? { shape } : undefined };
-    const filled = shape && !textBubbles[shape].line;
+    const filled = shape && !textBubbles[shape].line && !textBubbles[shape].open;
     if (filled && alike(before.color, textBubbles[shape].color)) next.color = lightOf(textBubbles[shape].color) > 0.5 ? dark : '#ffffff';
     if (filled) next.stroke = 0;
     else if (before.bubble && before.stroke === 0) { next.stroke = undefined; if (before.color === dark) next.color = undefined; }

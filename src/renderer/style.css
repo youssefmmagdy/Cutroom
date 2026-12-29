@@ -1270,11 +1270,10 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 
 .bubble-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 9px 8px; margin-bottom: 8px; }
 .bubble-cards button { min-width: 0; padding: 0; color: var(--muted); text-align: center; }
-.bubble-cards button > span { display: grid; place-items: center; height: 54px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
+.bubble-cards button > span { overflow: hidden; display: grid; place-items: center; height: 54px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .bubble-cards i { position: relative; z-index: 0; padding: .3em .75em; color: #17131f; font-size: 13px; font-style: normal; font-weight: 750; }
 .bubble-cards [data-bubble=""] i { color: var(--muted); font-size: 22px; font-weight: 400; }
 .bubble-cards i.is-light { color: #fff; }
-.bubble-cards [data-bubble=burst] i { padding: .8em 1.1em; }
 .bubble-cards small { display: block; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
 .bubble-cards button:hover > span { border-color: #596d45; }
 .bubble-cards [aria-pressed=true] { color: var(--lime); }

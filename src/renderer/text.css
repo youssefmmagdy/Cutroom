@@ -29,10 +29,12 @@
 .has-bubble .caption-ink { display: inline-block; position: relative; z-index: 0; text-align: var(--caption-align); background-color: transparent; }
 .caption-bubble { position: absolute; z-index: -1; inset: 0; box-sizing: border-box; text-decoration: none; -webkit-text-stroke: 0; }
 .caption-bubble svg { position: absolute; display: block; overflow: visible; }
+.has-bubble.has-bubble.caption-rich .caption-ink { background: none; box-shadow: none; }
 .bubble-body { inset: 0; width: 100%; height: 100%; }
 .bubble-tail { top: calc(100% - .06em); width: .55em; height: .55em; }
 .bubble-tail.at-left { left: .75em; }
 .bubble-tail.at-right { right: .75em; }
+.bubble-tail.at-top { left: calc(50% - .275em); top: auto; bottom: calc(100% - .06em); }
 .bubble-tail.at-middle { left: calc(50% - .275em); }
 /* Texts with a shadow, glow or gradient of their own, on a bent line, or with parts that move alone. Copies of the whole line lie
    exactly on it, and each of them shows only its part. */

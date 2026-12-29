@@ -1,5 +1,5 @@
 import { styleGroups } from './text-effects.js';
-import { groupedOptions } from './style-cards.js';
+import { cardFilter, drawWhenSeen, groupedOptions } from './style-cards.js';
 import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, moveGroups, captionPositions, captionStyles,
   captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
 import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
@@ -72,7 +72,9 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   highlight.add(new Option('Like the others', ''));
   for (const [id, label] of Object.entries(wordMarks)) highlight.add(new Option(label, id));
   rhythmButtons.append(...Object.entries(rhythms).map(([id, { name, detail }]) => Object.assign(document.createElement('button'), { type: 'button', value: id, textContent: name, title: detail })));
-  $('caption-looks').append(...Object.entries(captionLooks).map(([id, look]) => lookCard(id, look)));
+  const lookCards = Object.entries(captionLooks).map(([id, look]) => ({ element: lookCard(id, look), group: look.group, words: `${look.name} ${look.detail} ${look.group}` }));
+  $('caption-looks').append(...lookCards.map(({ element }) => element));
+  $('caption-looks').before(cardFilter(lookCards, { what: 'looks', groups: ['Loud', 'Spoken word', 'Calm', 'Cards', 'Playful', 'Glow', 'Arabic'] }));
   const originalDefaults = normalizeCaptionAppearance();
   let cues;
   let selection = null;
@@ -118,8 +120,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     // The second word is the one that is said on the still picture.
     const still = look.animation === 'words' ? length - 0.3 : 0.1 + 0.45 * Math.min(1, pieces.length - 1) + 0.2;
     let turn = 0;
-    block.paint(item, appearance, still);
     stage.append(block.element);
+    drawWhenSeen(stage, () => block.paint(item, appearance, still));
     card.append(stage, Object.assign(document.createElement('small'), { textContent: name }));
     const stop = () => { turn++; block.paint(item, appearance, still); };
     const play = () => {

@@ -11,20 +11,20 @@ const watcher = new IntersectionObserver((seen) => {
   }
 }, { rootMargin: '100px' });
 
+export function drawWhenSeen(element, draw) { drawings.set(element, draw); watcher.observe(element); }
 export function styleCard(appearance, label, words = 'Text') {
   const button = Object.assign(document.createElement('button'), { type: 'button', title: label });
   const sample = Object.assign(document.createElement('span'), { className: 'caption-style-sample text-stage' });
   sample.setAttribute('aria-hidden', 'true');
   button.append(sample, Object.assign(document.createElement('small'), { textContent: label }));
   const { size, box } = captionStyles[appearance.style] ?? captionStyles.classic;
-  drawings.set(sample, () => {
+  drawWhenSeen(sample, () => {
     const block = createTextBlock();
     sample.append(block.element);
     // Every style is shown at the same size, whatever size it has in a video.
     const scale = (box || appearance.bubble ? 34 : 42) / size * (words.length > 4 ? 4 / words.length : 1);
     block.paint({ text: words, start: 0, end: 9 }, normalizeCaptionAppearance({ ...appearance, animation: 'none', exit: undefined, loop: undefined, layout: { scale, x: 50, y: 50, alignment: 5, width: 100 } }), 5);
   });
-  watcher.observe(sample);
   return button;
 }
 

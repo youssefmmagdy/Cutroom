@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
-const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textMotion, textState } = require('../src/renderer/caption-styles.js');
+const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textBubbles, textMotion, textState } = require('../src/renderer/caption-styles.js');
+const { captionLook, captionLooks } = require('../src/renderer/caption-looks.js');
 const { changedText, textLoops, textMoves } = require('../src/renderer/text-moves.js');
 
 // Many texts on one picture, each in a cell of its own, so one run looks at all of them.
@@ -128,4 +129,30 @@ test('every new way to go and to repeat is the same in the preview and in the ex
   const { exported } = cells[outs.indexOf('wipeRight')];
   assert.equal(faults([{ exported, shown: Buffer.concat([exported.subarray(6), exported.subarray(0, 6)]) }], ['moved'], { same: 0.1, moving: true }).length, 1);
   assert.deepEqual(faults(cells, [...outs, ...loops], { apart: 0, same: 0.1, least: 300, moving: true }), []);
+});
+
+test('every bubble has a form of its own and is the same in the export, also behind words that move', async (t) => {
+  const shapes = Object.entries(textBubbles);
+  assert.ok(shapes.length >= 35, `${shapes.length} bubbles`);
+  assert.equal(new Set(shapes.map(([, { label }]) => label)).size, shapes.length);
+  for (const [id, { group }] of shapes) assert.ok(group, id);
+  // One color for all, so that only the form counts.
+  const look = (shape, more) => ({ style: 'plain', stroke: 0, color: '#17131f', animation: 'none', bubble: { shape, color: '#ffffff' }, ...more });
+  const cells = await drawn(t, [...shapes.map(([shape]) => ({ text: 'Ag سلام', look: look(shape) })), ...shapes.map(([shape]) => ({ text: 'Ag سلام', look: look(shape, { animation: 'fade', inParts: { by: 'word', time: 0.5 } }) }))], 48);
+  const names = shapes.map(([id]) => id);
+  // Some speech bubbles differ only in the place of their tail.
+  assert.deepEqual(faults(cells.slice(0, names.length), names, { apart: 0.02, least: 300 }), []);
+  const moving = cells.slice(names.length);
+  assert.deepEqual(faults(moving, names, { apart: 0, least: 300, same: 0.05, moving: true }), []);
+  // The bubble behind moving words is not cut off anywhere.
+  assert.deepEqual(faults(moving.map(({ exported }, index) => ({ exported, shown: cells[index].exported })), names, { apart: 0, least: 300, same: 0.05, moving: true }), []);
+});
+
+test('every look for captions has a group, looks like no other, and is the same in the export', async (t) => {
+  const looks = Object.entries(captionLooks);
+  assert.ok(looks.length >= 35, `${looks.length} looks`);
+  assert.equal(new Set(looks.map(([, { name }]) => name)).size, looks.length);
+  for (const [id, { group, detail }] of looks) assert.ok(group && detail, id);
+  const cells = await drawn(t, looks.map(([id]) => ({ at: 0.8, length: 1.6, text: 'Ag سلام', look: { ...captionLook(id, 1), layout: undefined } })), 48);
+  assert.deepEqual(faults(cells, looks.map(([id]) => id), { apart: 0.12, least: 300, same: 0.06, moving: true }), []);
 });

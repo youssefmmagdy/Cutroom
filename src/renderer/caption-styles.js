@@ -3,6 +3,7 @@ import { cleanLoop, clipMotion, landing } from './project-model.js';
 import { countedText } from './counting.js';
 import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
 import { styleGroups, textEffects } from './text-effects.js';
+import { moreBubbles } from './text-bubbles.js';
 import { cleanTextLooks, partKinds, wrapLimits } from './text-looks.js';
 import { changedText, partsIn, textLoops, textMoves } from './text-moves.js';
 
@@ -107,19 +108,20 @@ export const letterCases = Object.freeze({ upper: 'uppercase', lower: 'lowercase
 // the whole of it as points from 0 to 100. `line` leaves the middle open. The room around the words is [up and down, sides].
 const burst = Array.from({ length: 32 }, (_, index) => { const [reach, angle] = [index % 2 ? 39 : 50, index * Math.PI / 16]; return [50 + Math.sin(angle) * reach, 50 - Math.cos(angle) * reach]; });
 export const textBubbles = Object.freeze({
-  round: { label: 'Rounded', room: [0.28, 0.5], corners: 0.4, color: '#ffffff' },
-  pill: { label: 'Pill', room: [0.25, 0.8], corners: 9, color: '#ffd84d' },
-  square: { label: 'Square', room: [0.25, 0.45], corners: 0, color: '#7dd3fc' },
-  speechLeft: { label: 'Speech, left', room: [0.3, 0.6], corners: 0.5, tail: 'left', color: '#ffffff' },
-  speechRight: { label: 'Speech, right', room: [0.3, 0.6], corners: 0.5, tail: 'right', color: '#5be38b' },
-  speechMiddle: { label: 'Speech, middle', room: [0.3, 0.6], corners: 0.5, tail: 'middle', color: '#ffffff' },
-  thought: { label: 'Thought', room: [0.35, 0.8], corners: 1.1, tail: 'thought', color: '#ffffff' },
-  frame: { label: 'Frame', room: [0.28, 0.5], corners: 0.15, line: true, color: '#ffffff' },
-  frameRound: { label: 'Round frame', room: [0.28, 0.75], corners: 9, line: true, color: '#ffd84d' },
-  slant: { label: 'Slanted', room: [0.25, 0.7], outline: [[7, 0], [100, 0], [93, 100], [0, 100]], color: '#ff5a5f' },
-  ribbon: { label: 'Ribbon', room: [0.25, 0.95], outline: [[0, 0], [100, 0], [94, 50], [100, 100], [0, 100], [6, 50]], color: '#ff5a8a' },
-  arrow: { label: 'Arrow', room: [0.25, 0.8], outline: [[0, 0], [90, 0], [100, 50], [90, 100], [0, 100]], color: '#8b7bff' },
-  burst: { label: 'Burst', room: [0.95, 1.4], outline: burst, color: '#ffe14d' }
+  round: { group: 'Boxes', label: 'Rounded', room: [0.28, 0.5], corners: 0.4, color: '#ffffff' },
+  pill: { group: 'Boxes', label: 'Pill', room: [0.25, 0.8], corners: 9, color: '#ffd84d' },
+  square: { group: 'Boxes', label: 'Square', room: [0.25, 0.45], corners: 0, color: '#7dd3fc' },
+  speechLeft: { group: 'Speech', label: 'Speech, left', room: [0.3, 0.6], corners: 0.5, tail: 'left', color: '#ffffff' },
+  speechRight: { group: 'Speech', label: 'Speech, right', room: [0.3, 0.6], corners: 0.5, tail: 'right', color: '#5be38b' },
+  speechMiddle: { group: 'Speech', label: 'Speech, middle', room: [0.3, 0.6], corners: 0.5, tail: 'middle', color: '#ffffff' },
+  thought: { group: 'Speech', label: 'Thought', room: [0.35, 0.8], corners: 1.1, tail: 'thought', color: '#ffffff' },
+  frame: { group: 'Frames', label: 'Frame', room: [0.28, 0.5], corners: 0.15, line: true, color: '#ffffff' },
+  frameRound: { group: 'Frames', label: 'Round frame', room: [0.28, 0.75], corners: 9, line: true, color: '#ffd84d' },
+  slant: { group: 'Signs', label: 'Slanted', room: [0.25, 0.7], outline: [[7, 0], [100, 0], [93, 100], [0, 100]], color: '#ff5a5f' },
+  ribbon: { group: 'Signs', label: 'Ribbon', room: [0.25, 0.95], outline: [[0, 0], [100, 0], [94, 50], [100, 100], [0, 100], [6, 50]], color: '#ff5a8a' },
+  arrow: { group: 'Signs', label: 'Arrow', room: [0.25, 0.8], outline: [[0, 0], [90, 0], [100, 50], [90, 100], [0, 100]], color: '#8b7bff' },
+  burst: { group: 'Signs', label: 'Burst', room: [0.95, 1.4], outline: burst, color: '#ffe14d' },
+  ...moreBubbles
 });
 export const spacingLimits = Object.freeze([-0.1, 1]);
 export const strokeLimit = 0.3;

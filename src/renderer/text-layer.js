@@ -114,8 +114,9 @@ export function paintStyle(element, appearance) {
 }
 
 // The shape behind a text, as an element that lies under its letters. The tail and the corners grow with the font.
+export const bubbleRoom = (shape) => { const { room: [high, wide, low = high], left = wide } = textBubbles[shape]; return `${high}em ${wide}em ${low}em ${left}em`; };
 export function drawBubble({ shape, color }) {
-  const { corners = 0, tail, outline, line } = textBubbles[shape];
+  const { corners = 0, tail, outline, line, look, draw, side } = textBubbles[shape];
   const bubble = document.createElement('span');
   bubble.className = 'caption-bubble';
   bubble.setAttribute('aria-hidden', 'true');
@@ -128,6 +129,12 @@ export function drawBubble({ shape, color }) {
     drawing.innerHTML = content;
     bubble.append(drawing);
   };
+  if (look || draw) {
+    if (look) Object.assign(bubble.style, look(color));
+    if (draw) svg('0 0 100 100', draw(color), 'bubble-body');
+    if (tail) svg('0 0 10 10', tail(color), `bubble-tail at-${side}`);
+    return bubble;
+  }
   if (outline) { svg('0 0 100 100', `<path d="M${outline.map((point) => point.map((value) => value.toFixed(2)).join(' ')).join('L')}Z"/>`, 'bubble-body'); return bubble; }
   bubble.style.borderRadius = `${corners}em`;
   if (line) bubble.style.border = `.09em solid ${color}`;
@@ -262,8 +269,7 @@ export function createTextBlock() {
       element.classList.toggle('has-bubble', Boolean(shape));
       element.classList.toggle('caption-shaped', Boolean(item.shape));
       if (item.shape) element.style.setProperty('--shape-room', `${appearance.layout.width ?? 70}cqw`);
-      const [high, wide] = shape ? textBubbles[shape.shape].room : [0, 0];
-      room = shape ? `${high}em ${wide}em` : '';
+      room = shape ? bubbleRoom(shape.shape) : '';
       ink.style.padding = room;
       drawn = undefined;
     }
