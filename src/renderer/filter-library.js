@@ -13,7 +13,7 @@ function gradeOf({ dark, middle, bright, curves, ...colors }) {
 const group = (name, items) => Object.entries(items).map(([id, [label, detail, color, grade]]) => [id, Object.freeze({ name: label, group: name, detail, color, ...(grade && { grade: gradeOf(grade) }) })]);
 const grey = { saturation: 0 };
 // Lifts the dark parts and leaves white white. Less contrast would make white grey.
-const pale = (lift) => ({ all: [[0, lift], [0.5, 0.5 + lift * 0.62], [1, 1]] });
+const pale = (lift) => ({ all: [[0, lift], [0.5, Number((0.5 + lift * 0.62).toFixed(4))], [1, 1]] });
 
 export const moreFilters = Object.fromEntries([
   ...group('Bright', {

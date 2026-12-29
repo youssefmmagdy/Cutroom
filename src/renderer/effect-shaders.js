@@ -51,10 +51,7 @@ const looks = {
     return vec4(length(c / vec2(.27, .34)) < 1. ? sum / 9. : pic(at), 1.); }` },
   ribbed: { code: `vec4 look(vec2 at) { float n = floor(ratio * 15. + .5), u = fract(at.x * n) - .5; at.x += (u * 2.6 + u * u * u * 5.) / n * 1.3 * force; vec4 c = first(at); return vec4(c.rgb * (1. + force * (.2 * u - .5 * pow(abs(u) * 2., 9.) * .5)), c.a); }` },
 
-  bulge: { code: `vec4 look(vec2 at) { vec2 q = even(at); float r = min(1., length(q) / .62); return first(back(q * (1. - force * (.62 + .1 * sin(t * 2.4)) * (1. - r) * (1. - r)))); }` },
-  pinch: { code: `vec4 look(vec2 at) { vec2 q = even(at); float r = min(1., length(q) / .75); return first(back(q * (1. + force * (1.5 + .3 * sin(t * 2.4)) * (1. - r) * (1. - r)))); }` },
   whirlpool: { code: `vec4 look(vec2 at) { vec2 q = even(at); float r = min(1., length(q) / .8); return first(back(turn(force * (3.4 + .8 * sin(t * 1.4)) * (1. - r) * (1. - r)) * q)); }` },
-  funMirror: { code: `vec4 look(vec2 at) { at.x = .5 + (at.x - .5) * (1. - .52 * force * sin(at.y * 7.5 + t * .9)); at.y += .05 * force * sin(at.y * 9. + 1. - t * .7); return first(at); }` },
   liquid: { code: `vec4 look(vec2 at) { vec2 p = even(at) * 2.1; vec2 go = vec2(clouds(p + t * .22), clouds(p + vec2(5.2, 1.3) - t * .18)) - .5; go = vec2(clouds(p + go * 2.4 + 8.), clouds(p + go * 2.4 - t * .1)) - .5; return first(back(even(at) + go * .62 * force)); }` },
   rings: { code: `vec4 look(vec2 at) { vec2 q = even(at); float r = length(q), h = sin(r * 40. - t * 6.) * exp(-r * 1.3); vec4 c = first(back(q + q / max(r, .02) * h * .028 * force)); return vec4(c.rgb * (1. + .24 * force * h), c.a); }` },
   brokenGlass: { code: `vec4 look(vec2 at) { vec2 q = even(at) - vec2(.1, -.08); float r = length(q), a = (atan(q.y, q.x) / 6.28318 + .5) * 13., s = floor(a), f = a - s, wob = (chance(vec2(s, 3)) - .5) * .7;

@@ -14,6 +14,8 @@ const { layerLook, validBackground } = require('../src/renderer/project-model.js
 const { validatedProject } = require('../src/main/project-check.cjs');
 const { tools } = require('../src/main/claude-protocol.cjs');
 
+const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
+
 const root = path.resolve(__dirname, '..');
 const project = (canvas) => ({ name: 'P', items: [], captions: [], transitions: [], canvas: { mode: 'square', width: 1080, height: 1080, background: '#000000', ...canvas }, tracks: [{ id: 'main', kind: 'video', name: 'Main', clips: [] }] });
 
@@ -106,4 +108,24 @@ test('every filter and background draws what it should', { timeout: 300000 }, as
   assert.equal(filters.results.length + others.results.length, Object.keys(filterPresets).length - 1 + Object.keys(backgrounds).length);
   judge(filters, { apart: 18, changes: 25 });
   judge(others, { apart: 18, changes: 25 });
+});
+
+test('a background and a filter with its own grade arrive in the finished file', async (t) => {
+  const f = await fixtures(t);
+  await f.create('grey', 'png', ['-f', 'lavfi', '-i', 'color=0x505050:s=80x48', '-frames:v', '1']);
+  const [wide, high] = [160, 96];
+  const clip = { id: 'c1', assetId: 'grey', in: 0, out: 1, volume: 1, transform: { x: 0, y: 0, scale: 0.5, tall: 1, angle: 0, opacity: 1, fit: 'fit', left: 0, top: 0, right: 0, bottom: 0 } };
+  const tracks = [{ id: 'main', kind: 'video', clips: [clip] }];
+  const filter = { id: 'l', kind: 'filter', clips: [{ id: 'f1', start: 0, in: 0, out: 1, preset: 'club', intensity: 1 }] };
+  const canvas = { mode: 'custom', width: wide, height: high };
+  const files = await f.exports([{ canvas: { ...canvas, background: 'blueStudio' }, tracks }, { canvas: { ...canvas, background: 'slidingStripes' }, tracks }, { canvas: { ...canvas, background: 'blueStudio' }, tracks: [filter, ...tracks] }]);
+  const [still, moving, graded] = await Promise.all(files.map((file) => encode(['-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'])));
+  const size = wide * high * 3;
+  const apart = (data, one, other) => { let sum = 0; for (let at = 0; at < size; at++) sum += Math.abs(data[one * size + at] - data[other * size + at]); return sum / size; };
+  const corner = [...still.subarray(6 * wide * 3 + 18, 6 * wide * 3 + 21)];
+  assert.ok(corner[2] > corner[0] + 30, `blue in the corner: ${corner}`);
+  assert.ok(apart(still, 0, 20) < 1.5 && apart(moving, 0, 20) > 5, `${apart(still, 0, 20)} ${apart(moving, 0, 20)}`);
+  // Violet dark: the grey picture in the middle gets more red and blue than green.
+  const at = (high / 2 * wide + wide / 2) * 3;
+  assert.ok(Math.min(graded[at], graded[at + 2]) > graded[at + 1] + 12, `${[...graded.subarray(at, at + 3)]}`);
 });

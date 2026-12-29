@@ -37,10 +37,7 @@ export const moreEffects = Object.fromEntries([
     censor: ['Hidden middle', 'Square dots over the middle only']
   }),
   ...group('Distortion', {
-    bulge: ['Bulge', 'The middle swells', keeps, carries],
-    pinch: ['Pinch', 'The middle is pulled in', keeps, carries],
     whirlpool: ['Whirlpool', 'The middle turns like water in a sink', keeps, carries],
-    funMirror: ['Funny mirror', 'Wide here, thin there', keeps, carries],
     liquid: ['Liquid', 'The picture flows like paint', keeps, carries],
     rings: ['Water rings', 'Rings run out from the middle', keeps, carries],
     brokenGlass: ['Broken glass', 'Cracks run out from one hit'],
