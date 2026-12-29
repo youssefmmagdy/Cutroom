@@ -139,7 +139,8 @@ createPreviewZoom();
 createPanelSizes();
 const guides = createGuides({ aspect: canvasAspect });
 const scopes = createScopes({ picture: $('video') });
-const compare = createCompare({ redraw: () => redrawPreview() });
+const compare = createCompare({ redraw: () => redrawPreview(), bridge, sure: async (heading, question) => await confirmChoice({ heading, question, discard: 'Delete' }) === 'discard', flash: (note) => flash(note instanceof Error ? message(note) : note, note instanceof Error),
+  listed: () => { if (project) renderInspector(); }, shot: referenceShot, match: matchReference });
 picturePreview.setAround(compare.around);
 const cameraPanel = createCameraPanel({ now: () => ({ entry: cameraPiece(), project, assets }), playable: (asset, light) => picturePreview.playable(asset, light || undefined),
   coverOf: (id) => artwork.get(id)?.cover, lent: (video) => picturePreview.shows(video), choose: switchTo, sound: chooseSound, shift: moveCamera,
@@ -1001,7 +1002,8 @@ function renderColor(entry) {
   $('color-auto').hidden = $('color-everywhere').hidden = !picture;
   for (const field of $('color-settings').querySelectorAll('[data-color]')) paintColor(field, colorAdjustments(clip)[field.dataset.color] * 100);
   const others = picture ? allEntries.filter((other) => other.track.kind === 'video' && other.clip.id !== clip.id && !assets.get(other.clip.assetId)?.missing && !other.clip.assetId.startsWith('shape-')) : [];
-  gradePanel.render(entry, others.map((other) => ({ id: other.clip.id, name: `${trimTime(other.start)} ${assets.get(other.clip.assetId).name}` })));
+  gradePanel.render(entry, [...others.map((other) => ({ id: other.clip.id, name: `${trimTime(other.start)} ${assets.get(other.clip.assetId).name}` })),
+    ...(picture ? compare.references.list.map(({ id, name }) => ({ id: `reference ${id}`, name, reference: true })) : [])]);
 }
 
 function paintColor(field, value) {
@@ -4634,7 +4636,8 @@ const gradePanel = createGradePanel({ getEntry: colorEntry, flash: (error) => fl
 
 // Makes a LUT that brings the selected clip to the color another clip shows.
 async function matchColor(otherId, mine = colorEntry()) {
-  const other = findEntry(otherId);
+  const reference = otherId.startsWith('reference ') && otherId.slice(10);
+  const other = reference || findEntry(otherId);
   if (!mine || !other) throw new Error('Choose two clips to match.');
   const look = async (entry, grade) => {
     const moment = clamp(time, entry.start + 0.05, Math.max(entry.start + 0.05, entry.end - 0.1));
@@ -4642,8 +4645,24 @@ async function matchColor(otherId, mine = colorEntry()) {
     return recolorPixels(pixels, { ...entry.clip, grade });
   };
   const { lut, ...own } = mine.clip.grade ?? {};
-  const [from, to] = await Promise.all([look(mine, own), look(other, other.clip.grade)]);
-  return bridge.saveLut({ ...matchGrid(from, to), title: `Like ${assets.get(other.clip.assetId).name}` });
+  const [from, to] = await Promise.all([look(mine, own), reference ? compare.references.pixels(reference) : look(other, other.clip.grade)]);
+  return bridge.saveLut({ ...matchGrid(from, to), title: `Like ${reference ? compare.references.nameOf(reference) : assets.get(other.clip.assetId).name}`.slice(0, 80) });
+}
+// The picture at the playhead with its color, to be kept for comparing. Texts would only be in the way.
+function referenceShot() {
+  if (!visuals.some(({ start, end, track }) => track.kind === 'video' && time >= start && time < end)) { flash('Move the playhead to a picture first.', true); return undefined; }
+  const minutes = `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}`;
+  return { name: `${project.name.slice(0, 45)} ${minutes}`, time, project: { ...project, captions: [], tracks: project.tracks.filter(({ kind }) => kind !== 'title') } };
+}
+async function matchReference(id) {
+  const entry = pictureEntry();
+  if (!entry) { flash('Select the clip that should take over its color first.', true); return; }
+  const lut = await matchColor(`reference ${id}`, entry);
+  await gradePanel.refreshLuts();
+  const now = findEntry(entry.clip.id);
+  if (!now || now.track.locked) return;
+  replaceClip(now.clip, { grade: { ...now.clip.grade, lut: { ...lut, strength: 1 } } });
+  flash('The clip has the color of the reference now. Under Adjust, LUTs and color match, you set how strong.');
 }
 $('color-settings').addEventListener('change', ({ target }) => {
   const entry = colorEntry();

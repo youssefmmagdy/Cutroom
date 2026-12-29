@@ -96,4 +96,4 @@ function createOwnPresets({ folder, write, read, draw }) {
   return { list, save, open, rename, remove, pictureOf: (id) => place(id, 'jpg') };
 }
 
-module.exports = { bestMoment, busyPart, createOwnPresets };
+module.exports = { bestMoment, busyPart, cleanName, createOwnPresets, validId };

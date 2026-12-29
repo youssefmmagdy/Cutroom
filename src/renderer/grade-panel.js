@@ -321,6 +321,7 @@ export function createGradePanel({ getEntry, draft, save, luts, flash, eye }) {
 
   list();
   return {
+    refreshLuts: list,
     // `others` are the clips whose color this one can take over.
     render(entry, others) {
       if (drag || turning) return;
@@ -335,7 +336,10 @@ export function createGradePanel({ getEntry, draft, save, luts, flash, eye }) {
       paintLut();
       $('match-row').hidden = !others.length;
       const chosen = $('match-choice').value;
-      $('match-choice').replaceChildren(...others.map(({ id, name }) => new Option(name, id)));
+      const [clips, references] = [false, true].map((kind) => others.filter(({ reference = false }) => reference === kind).map(({ id, name }) => new Option(name, id)));
+      const group = Object.assign(document.createElement('optgroup'), { label: 'Reference pictures' });
+      group.append(...references);
+      $('match-choice').replaceChildren(...clips, ...(references.length ? [group] : []));
       if (others.some(({ id }) => id === chosen)) $('match-choice').value = chosen;
       for (const [key, holder] of [['curves', 'curve-group'], ['wheels', 'wheel-group'], ['colors', 'single-group'], ['picks', 'pick-group'], ['lut', 'lut-group']]) $(holder).classList.toggle('in-use', Boolean(grade[key] || key === 'lut' && grade.log || key === 'curves' && grade.byColor));
     }

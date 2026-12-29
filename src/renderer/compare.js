@@ -1,13 +1,14 @@
-// Before and after: shows the preview without its color, whole or on the left of a line that can be dragged. Only the preview is
-// drawn this way. Exports, covers and pictures for the AI are drawn elsewhere and never see it.
+// Before and after: shows the preview without its color, whole or on the left of a line that can be dragged. A kept picture can
+// take the place of the one before. Only the preview is drawn this way. Exports, covers and pictures for the AI are drawn elsewhere and never see it.
 import { createPainter } from './picture-painter.js';
+import { createReferencePictures } from './reference-pictures.js';
 
 const $ = (id) => document.getElementById(id);
 const store = 'compare';
 const between = (value, low, high) => Math.max(low, Math.min(high, value));
 
-export function createCompare({ redraw }) {
-  let choice = { how: 'whole', line: 0.5 };
+export function createCompare({ redraw, ...tools }) {
+  let choice = { how: 'whole', line: 0.5, with: '' };
   try { choice = { ...choice, ...JSON.parse(localStorage.getItem(store)) }; } catch {}
   if (!['whole', 'split'].includes(choice.how)) choice.how = 'whole';
   choice.line = between(Number(choice.line) || 0.5, 0, 1);
@@ -25,10 +26,26 @@ export function createCompare({ redraw }) {
     return sheet;
   }
 
+  // The kept picture, whole in the middle of a canvas of this size.
+  let framed;
+  function reference({ width, height }, image) {
+    if (!image) return undefined;
+    if (framed?.image === image && framed.sheet.width === width && framed.sheet.height === height) return framed.sheet;
+    const sheet = Object.assign(document.createElement('canvas'), { width, height });
+    const context = sheet.getContext('2d');
+    const factor = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+    const [w, h] = [image.naturalWidth * factor, image.naturalHeight * factor];
+    context.fillRect(0, 0, width, height);
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(image, (width - w) / 2, (height - h) / 2, w, h);
+    framed = { image, sheet };
+    return sheet;
+  }
+
   // Lays a picture over everything left of the line.
-  function coverLeft(canvas, image) {
+  function coverLeft(canvas, image, part = choice.line) {
     const context = canvas.getContext('2d');
-    const width = Math.round(canvas.width * choice.line);
+    const width = Math.round(canvas.width * part);
     context.save();
     context.resetTransform();
     context.filter = 'none';
@@ -45,6 +62,13 @@ export function createCompare({ redraw }) {
   // Draws one group of pictures of the preview. `level` counts them, 0 is the lowest.
   function around(paint, canvas, scene, level) {
     if (!on) return paint(pick ? { ...scene, pick } : scene);
+    const other = references.shown;
+    if (other) {
+      paint(pick ? { ...scene, pick } : scene);
+      // Nothing of the project lies above the kept picture.
+      coverLeft(canvas, level ? undefined : reference(canvas, other.image), choice.how === 'whole' ? 1 : choice.line);
+      return;
+    }
     if (choice.how === 'whole') return paint({ ...scene, plain: true });
     paint(pick ? { ...scene, pick } : scene);
     coverLeft(canvas, paintBefore(level, canvas, scene));
@@ -63,6 +87,12 @@ export function createCompare({ redraw }) {
     line.hidden = !split;
     $('compare-before').hidden = !on;
     $('compare-after').hidden = !split;
+    const other = references.shown;
+    $('compare-before').textContent = other?.name ?? 'Before';
+    $('compare-after').textContent = other ? 'Now' : 'After';
+    $('compare-note').textContent = other ? 'Only here in the preview, never in an export.' : 'Leaves out color settings, LUTs, filters and adjustment layers. Only here in the preview, never in an export.';
+    // Texts lie on the picture as a page of their own.
+    $('text-stage').style.clipPath = on && other ? `inset(0 0 0 ${split ? choice.line * 100 : 100}%)` : '';
     for (const field of $('compare-menu').querySelectorAll('[name=compare-how]')) field.checked = field.value === choice.how;
     place();
   }
@@ -74,10 +104,18 @@ export function createCompare({ redraw }) {
   }
   function show(next) {
     on = next;
-    if (!on) others.length = 0;
+    if (!on) { others.length = 0; framed = undefined; }
     paint();
     redraw();
   }
+
+  const references = createReferencePictures({ ...tools, chosen: () => choice.with,
+    changed(id) {
+      if (id !== undefined) { set({ with: id }); if (id && !on) show(true); }
+      else { paint(); if (on) redraw(); }
+      references.paint();
+    } });
+  $('compare-with').addEventListener('change', ({ target }) => { set({ with: target.value }); if (!on) show(true); references.paint(); });
 
   line.addEventListener('pointerdown', (event) => {
     if (event.button) return;
@@ -111,7 +149,7 @@ export function createCompare({ redraw }) {
   paint();
 
   return {
-    around, toggle: () => show(!on),
+    around, references, toggle: () => show(!on),
     // Shows only what a chosen color reaches, or everything again.
     get pick() { return pick; },
     showPick(next) { if (JSON.stringify(next) === JSON.stringify(pick)) return; pick = next; redraw(); }

@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   shape: (key) => ipcRenderer.invoke('media:shape', key),
   brand: (action, change) => ipcRenderer.invoke(`brand:${['get', 'save', 'logo', 'asset'].includes(action) ? action : 'none'}`, change),
   presets: (action, ...args) => ipcRenderer.invoke(`presets:${['list', 'save', 'open', 'rename', 'remove'].includes(action) ? action : 'none'}`, ...args),
+  references: (action, ...args) => ipcRenderer.invoke(`references:${['list', 'save', 'rename', 'remove'].includes(action) ? action : 'none'}`, ...args),
   fonts: () => ipcRenderer.invoke('fonts:list'),
   artwork: (id) => ipcRenderer.invoke('media:artwork', id),
   strip: (id) => ipcRenderer.invoke('media:strip', id),
