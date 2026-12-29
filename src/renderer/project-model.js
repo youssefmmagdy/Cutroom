@@ -1,4 +1,5 @@
 import { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds } from './preset-library.js';
+import { blendGain, blendsOf, longer } from './sound-blend.js';
 import { carryKeys, clipAt, cropKeys, highestValue, valueNow } from './keyframes.js';
 
 export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds };
@@ -475,7 +476,7 @@ export function clipFades(clip) {
 export function audioGain(clip, elapsed) {
   const { fadeIn, fadeOut } = clipFades(clip);
   return Math.max(0, Math.min(1, fadeIn ? elapsed / fadeIn : 1,
-    fadeOut ? (clipLength(clip) - elapsed) / fadeOut : 1));
+    fadeOut ? (clipLength(clip) - elapsed) / fadeOut : 1)) * blendGain(clip, elapsed);
 }
 
 export function transitionLimit(left, right, kind, assets) {
@@ -495,7 +496,7 @@ export function transitionWindows(project, assets) {
   const track = project.tracks.find(({ id }) => id === mainTrackId);
   const entries = trackEntries(track);
   const indices = new Map(entries.map(({ clip }, index) => [clip.id, index]));
-  return (project.transitions ?? []).flatMap(({ from, to, kind, duration }) => {
+  return (project.transitions ?? []).flatMap(({ from, to, kind, duration, sound }) => {
     const index = indices.get(from);
     const left = entries[index];
     const right = entries[index + 1];
@@ -503,9 +504,12 @@ export function transitionWindows(project, assets) {
     const length = Math.min(duration, transitionLimit(left, right, kind, assets));
     if (length < 0.08) return [];
     const cut = left.end;
-    return [{ from, to, kind, duration: length, left, right, cut, start: cut - length / 2, end: cut + length / 2 }];
+    return [{ from, to, kind, duration: length, ...(sound === true && { sound }), left, right, cut, start: cut - length / 2, end: cut + length / 2 }];
   });
 }
+
+// The transitions that still fit, as they are stored. `sound` blends the sound of both clips too. Transitions from before that switch have none.
+export const storedTransitions = (project, assets) => transitionWindows(project, assets).map(({ from, to, kind, duration, sound }) => ({ from, to, kind, duration, ...(sound && { sound }) }));
 
 export function sequence(clips) {
   let start = 0;
@@ -687,16 +691,19 @@ export const trackVolume = (track) => track?.volume ?? 1;
 const soundGoesOn = (before, after) => {
   const [a, b] = [before.clip, after.clip];
   return continues(before, after) && !a.muted && !b.muted && !before.track.muted && !after.track.muted && trackVolume(before.track) === trackVolume(after.track) && !a.fadeOut && !b.fadeIn &&
-    ['voice', 'voiceEffect', 'tone', 'level'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
+    ['voice', 'voiceEffect', 'tone', 'level', 'balance', 'sides'].every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key])) && Math.abs(valueNow(a, 'volume', a.out) - valueNow(b, 'volume', b.in)) < 0.001;
 };
 
-export function audioStems(all, assets) {
+// Every sound of the timeline as it is played and exported. With the transitions, sounds that blend are a little longer than their clips.
+export function audioStems(all, assets, transitions) {
   const entries = all.filter(({ clip }) => !clip.off);
-  return entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && highestValue(clip, 'volume') > 0 &&
-    trackVolume(track) > 0 && assets.get(clip.assetId)?.hasAudio).map((entry) => ({ ...entry.clip, start: entry.start, ...(trackVolume(entry.track) !== 1 && { loud: trackVolume(entry.track) }),
+  const heard = ({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && highestValue(clip, 'volume') > 0 && trackVolume(track) > 0 && Boolean(assets.get(clip.assetId)?.hasAudio);
+  const blends = blendsOf(entries, transitions, assets, heard, soundGoesOn);
+  return entries.filter(heard).map((entry) => longer({ ...entry.clip, start: entry.start, ...(trackVolume(entry.track) !== 1 && { loud: trackVolume(entry.track) }),
+      ...(entry.track.balance && { rowBalance: entry.track.balance }), ...((entry.track.tone || entry.track.even) && { row: { tone: entry.track.tone, even: entry.track.even } }),
       trackId: entry.track.id,
       // Where a sound goes straight on in the next clip, nothing needs to be smoothed.
-      smooth: { in: !entries.some((other) => soundGoesOn(other, entry)), out: !entries.some((other) => soundGoesOn(entry, other)) } }));
+      smooth: { in: !entries.some((other) => soundGoesOn(other, entry)), out: !entries.some((other) => soundGoesOn(entry, other)) } }, blends.get(entry.clip.id) ?? {}));
 }
 
 export function canvasSize(project, assets) {
@@ -971,6 +978,7 @@ export function splitClip(project, entry, asset, time, rate) {
   if (right.start !== undefined) right.start = roundTime(cutTime);
   const left = { ...clip, out: source, ...(clip.fadeOut && { fadeOut: 0 }) };
   delete left.motionOut;
+  delete left.soundBlend;
   for (const piece of [left, right]) if (clip.fadeIn || clip.fadeOut) Object.assign(piece, clipFades(piece));
   const next = withClips(project, track.id, track.clips.flatMap((item) => item.id === clip.id ? [left, right] : item));
   if (track.id === mainTrackId) next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: right.id } : edit);
@@ -990,6 +998,7 @@ export function freezeClip(project, entry, asset, time, length, rate) {
   const right = clip.out - source >= step - 0.000001
     ? { ...clip, id: left ? crypto.randomUUID() : clip.id, in: source, ...(left && fadeIn && { fadeIn: 0 }) } : null;
   if (left) delete left.motionOut;
+  if (right) for (const piece of [left, still]) delete piece?.soundBlend;
   if (left && right) delete right.motionIn;
   const main = track.id === mainTrackId;
   if (!main) {

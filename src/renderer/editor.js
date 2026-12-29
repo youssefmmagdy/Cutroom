@@ -9,7 +9,7 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   clipFades, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, sourceAfter, speedAt, speedLimits, colorAdjustments, colorProperties, defaultCanvas, defaultTransform,
   evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
   drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits, neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime,
-  sequence, sourceAt, splitCaption, timedEntry, transformAt, transitionKinds, transitionLimit, transitionWindows, trimRoom,
+  sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions, transitionKinds, transitionLimit, trimRoom,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
 import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
@@ -30,6 +30,10 @@ import { createTitleEditor } from './title-editor.js';
 import { soundVariant, voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, heightOf, lowerUnder, speechOnTimeline, toneBands, toneTools, volumeAt } from './sound-mix.js';
 import { createMixer } from './mixer.js';
+import { movedBlend } from './sound-blend.js';
+import { createListening } from './listening.js';
+import { cleanLoudness, goalOf } from './loudness-goals.js';
+import { createSoundPanel } from './sound-panel.js';
 import { createVoiceRecorder } from './voice-recorder.js';
 import { createSpeedCurve } from './speed-curve.js';
 import { cleanGrade, matchGrid } from './color-grade.js';
@@ -128,7 +132,7 @@ fillIcons();
 
 let cleaning = false;
 const audioPreview = createAudioPreview($('audio-preview'), (id) => bridge.proxy(id), (id, variant) => bridge.voice(id, variant),
-  (name) => flash(`Unable to preview audio from ${name}.`, true));
+  (name) => flash(`Unable to preview audio from ${name}.`, true), (id, variant, number) => bridge.soundBlock(id, variant, number));
 const picturePreview = createPicturePreview($('video'), $('title-overlay'), (id) => bridge.proxy(id), notice,
   (name) => { if (!importBusy) status(name ? `Making a light preview copy of ${name}…` : 'Ready', Boolean(name)); });
 createPreviewZoom();
@@ -184,7 +188,7 @@ const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 let visuals = [];
 function state() {
   return { tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: project.markers ?? [], range: cleanRange(project.range, total), speedLines,
-    selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack, rate: rate(),
+    selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack, rate: rate(), solo: listening.alone,
     compounds: new Map(project.compounds?.map((entry) => [entry.assetId, entry])) };
 }
 
@@ -215,7 +219,7 @@ let dragItem = null;
 document.addEventListener('dragend', () => { dragItem = null; });
 
 const timeline = createTimeline({
-  state, seek, select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey, changeVolume, toggleVolumePoint, tip: showTip,
+  state, seek: (position) => listening.scrub(position), select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey, changeVolume, toggleVolumePoint, tip: showTip,
   openCaption: openTimelineCaption, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem, simulate,
   restorePreview: () => { seek(time); renderInspector(); },
   slip: slipBy, roll: (id, edge, at) => applyEdit(rollCut(project, assets, id, edge, at), selected),
@@ -948,6 +952,7 @@ function renderInspector() {
     field.max = Math.min(clipLength(clip), Math.max(10, fades[field.dataset.fade]));
     paintFade(field, fades[field.dataset.fade]);
   }
+  soundPanel.render(entry, asset);
   const index = entries.findIndex((item) => item.clip.id === clip.id);
   $('move-left').disabled = track.locked || index < 1;
   $('move-right').disabled = track.locked || index < 0 || index >= entries.length - 1;
@@ -1026,7 +1031,11 @@ function bothWays(clip, values, pair = ['x', 'y']) {
   return { ...clip, keys: { ...clip.keys, [other]: clip.keys[one].map(({ time: at }) => ({ time: at, value: valueNow(clip, other, at) })) } };
 }
 
-const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash,
+const soundPanel = createSoundPanel({ getProject: () => project, getEntries: () => allEntries, getEntry: () => currentEntry(), getAssets: () => assets, change: replaceClip, commit, flash, preview: audioPreview, bridge, status, message, getRange: () => cleanRange(project.range, total),
+  addAsset(asset) { if (!assets.has(asset.id)) assets.set(asset.id, asset); loadArt(assets.get(asset.id)); } });
+const listening = createListening({ preview: audioPreview, getProject: () => project, seek, getTime: () => time, awake: () => mixer.playing(), flash });
+const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash, solo: listening, setRowSound,
+  setGoal: (change) => commit({ ...project, loudness: cleanLoudness({ ...goalOf(project), ...change }) }),
   setTrack: (id, change) => commit({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, ...change } : track) }) });
 const keyframePanel = createKeyframePanel({ getEntry: () => captionPanel.opened ? undefined : currentEntry(), getTime: () => time, sourceOf: keyframeTime, seek,
   flash, change: (clip, next) => replaceClip(clip, { keys: undefined, ...next }), show: showValue });
@@ -1272,7 +1281,7 @@ function refresh() {
   $('text-stage').style.width = `${width}px`;
   $('text-stage').style.height = `${height}px`;
   fitText();
-  audioPreview.setTimeline(audioStems(allEntries, assets).map(timedEntry), assets);
+  audioPreview.setTimeline(audioStems(allEntries, assets, project.transitions).map(timedEntry), assets);
   mixer.projectChanged();
   visuals = evaluated.visuals;
   picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, drawnTransitions(project, assets), background, evaluated.titles);
@@ -1282,6 +1291,7 @@ function refresh() {
   renderInspector();
   captionPanel.render();
   timeline.render(state());
+  listening.render();
   talkPanel.update();
   checkPanel.update();
   paintTime(false);
@@ -1307,8 +1317,7 @@ function commit(nextProject, selection = selected, nextTime = time,
   if (trial) { Object.assign(trial, { next: nextProject, selection, group }); return; }
   if (navigating) return;
   if (nextProject.tracks !== project.tracks || nextProject.transitions !== project.transitions) {
-    nextProject = { ...nextProject, transitions: transitionWindows(nextProject, assets)
-      .map(({ from, to, kind, duration }) => ({ from, to, kind, duration })) };
+    nextProject = { ...nextProject, transitions: storedTransitions(nextProject, assets) };
   }
   if (!inputGroup && JSON.stringify(project) === JSON.stringify(nextProject)) return;
   pause();
@@ -1345,7 +1354,7 @@ let onTheRun = false;
 function commitPlaying(nextProject) {
   if (navigating) return;
   nextProject = keepTogether(project, nextProject);
-  nextProject = { ...nextProject, transitions: transitionWindows(nextProject, assets).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })) };
+  nextProject = { ...nextProject, transitions: storedTransitions(nextProject, assets) };
   if (!onTheRun) {
     undo.push(snapshot());
     if (undo.length > 100) undo.shift();
@@ -1511,7 +1520,7 @@ function applyLibraryItem(type, id, position) {
     const right = entries[entries.indexOf(cut) + 1];
     const duration = Math.min(project.transitions.find(({ from }) => from === cut.clip.id)?.duration ?? 0.5, transitionLimit(cut, right, id, assets));
     if (duration < 0.08) { flash('The clips beside this cut are too short for a transition.', true); return; }
-    commit({ ...project, transitions: [...project.transitions.filter(({ from }) => from !== cut.clip.id), { from: cut.clip.id, to: right.clip.id, kind: id, duration }] },
+    commit({ ...project, transitions: [...project.transitions.filter(({ from }) => from !== cut.clip.id), { from: cut.clip.id, to: right.clip.id, kind: id, duration, sound: project.transitions.find(({ from }) => from === cut.clip.id)?.sound ?? true }] },
       selected, position ? time : Math.max(0, cut.end - duration / 2));
     flash(`Added ${transitionKinds[id].name}. Click the sign on the cut to change it.`);
     return;
@@ -1828,7 +1837,7 @@ async function redrawCompounds() {
   for (const list of [undo, redo, ...levels.flatMap((level) => [level.undo, level.redo])]) for (const state of list) { state.project = change(state.project); if (state.after === before) state.after = after; }
   for (const level of levels) level.project = change(level.project);
   if (after !== before) {
-    project = { ...after, transitions: transitionWindows(after, assets).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })) };
+    project = { ...after, transitions: storedTransitions(after, assets) };
     revision++;
     refresh();
     scheduleSave();
@@ -2379,6 +2388,7 @@ function detachAudio() {
   if (allEntries.length + list.length > clipLimit) return flash('This project has reached its clip limit.', true);
   let next = project;
   const added = [];
+  const pieces = new Map();
   for (const { clip, track: home, start } of list) {
     const piece = { ...soundPart(clip), id: crypto.randomUUID(), start: cleanTime(start) };
     // The sound stays with its picture until the user unlinks it.
@@ -2388,7 +2398,9 @@ function detachAudio() {
     if (!track) ({ next, track } = addTrack(next, 'audio'));
     next = changeTrack(track.id, [...track.clips, piece], next);
     added.push(piece.id);
+    pieces.set(clip.id, piece.id);
   }
+  next = { ...next, tracks: next.tracks.map((track) => track.kind === 'audio' ? { ...track, clips: track.clips.map((clip) => clip.soundBlend && added.includes(clip.id) ? movedBlend(clip, pieces) : clip) } : track) };
   commit(next, added[0], time, new Set(added));
   flash(list.length === 1 ? `The sound is on its own row and moves with its picture. ${shortcutKeys.label('ungroup')} unlinks them.`
     : `The sound of ${list.length} clips is on its own row, and each moves with its picture. ${shortcutKeys.label('ungroup')} unlinks them.`);
@@ -2626,6 +2638,7 @@ function openCaptionTool(id) {
 function trackAction(id, action) {
   const track = project.tracks.find((lane) => lane.id === id);
   if (!track) return;
+  if (action === 'solo') return listening.toggle(id);
   if (action === 'remove') {
     if (!track.locked && !track.clips.length && id !== mainTrackId)
       commit({ ...project, tracks: project.tracks.filter((lane) => lane.id !== id) });
@@ -2983,9 +2996,10 @@ function pasteClips(copy = clipboard, duplicate = false) {
     for (const { id } of captions) addedCaptions.add(id);
     next = { ...next, captions: [...next.captions, ...captions].sort((a, b) => a.start - b.start) };
   }
-  next = withCompounds(next, copy.chosen.map(({ clip }) => clip), copy.compounds);
-  const transitions = [...next.transitions, ...copy.transitions.map((edit) => ({ ...edit, from: ids.get(edit.from), to: ids.get(edit.to) }))];
   const added = new Set(ids.values());
+  next = withCompounds(next, copy.chosen.map(({ clip }) => clip), copy.compounds);
+  next = { ...next, tracks: next.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => clip.soundBlend && added.has(clip.id) ? movedBlend(clip, ids) : clip) })) };
+  const transitions = [...next.transitions, ...copy.transitions.map((edit) => ({ ...edit, from: ids.get(edit.from), to: ids.get(edit.to) }))];
   commit({ ...next, transitions }, [...added][0] ?? null, at, added, addedCaptions);
 }
 
@@ -3124,7 +3138,7 @@ function runMenu(choice) {
     transcript: () => { editingLibrary.select('talk'); talkPanel.openAt(entry.clip.id); },
     'sound-effects': () => claudeChat.request(`Add fitting sound effects to ${chosenInWords()}. Look at what happens in the picture first, then place a few sounds exactly at the moments where something happens. Do not cut or move anything.`),
     'sound-maker': () => { editingLibrary.select('audio'); editingLibrary.showAudio('maker'); ($('maker-form').hidden ? $('maker-key') : $('maker-text')).focus(); },
-    separate: () => separateSound(part), align: cutMenu.align, 'on-beat': () => cutMenu.toBeats(entry.clip.id),
+    separate: () => separateSound(part), crossfade: () => soundPanel.crossfade(selectedClips.has(entry.clip.id) ? selectedClips : new Set([entry.clip.id])), align: cutMenu.align, 'on-beat': () => cutMenu.toBeats(entry.clip.id),
     'read-aloud': () => selectedCaptions.size && !selectedClips.size ? readCaptions(project.captions.filter(({ id }) => selectedCaptions.has(id)))
       : readAloud(chosenEntries().filter((item) => item.track.kind === 'title' && !stickerEntry(item)).map(({ clip, start }) => ({ text: clip.text.replaceAll('\n', ' '), start }))),
     'open-compound': () => openCompound(), cameras: createCameras, 'switch-cameras': () => toggleCameras(entry.clip.id), 'save-preset': ownPresets.save, trim: () => trimDialog.open(entry, assets.get(entry.clip.assetId)),
@@ -3191,6 +3205,7 @@ function editTransition(id, kind) {
   const existing = project.transitions.find(({ from }) => from === id);
   $('transition-style').value = kind ?? existing?.kind ?? 'dissolve';
   $('transition-duration').value = existing?.duration ?? 0.5;
+  $('transition-sound').checked = !existing || Boolean(existing.sound);
   $('transition-remove').hidden = !existing;
   refreshTransitionLimit();
   seek(transitionCut[0].end);
@@ -3200,10 +3215,11 @@ function editTransition(id, kind) {
 function applyTransitionEverywhere() {
   const kind = $('transition-style').value;
   const wanted = $('transition-duration').valueAsNumber || 0.5;
+  const sound = $('transition-sound').checked && { sound: true };
   const transitions = entries.slice(0, -1).flatMap((left, index) => {
     const right = entries[index + 1];
     const duration = Math.min(wanted, transitionLimit(left, right, kind, assets));
-    return duration < 0.08 ? [] : [{ from: left.clip.id, to: right.clip.id, kind, duration }];
+    return duration < 0.08 ? [] : [{ from: left.clip.id, to: right.clip.id, kind, duration, ...sound }];
   });
   commit({ ...project, transitions });
   $('transition-dialog').close();
@@ -3214,7 +3230,7 @@ function applyTransition(remove) {
   const [left, right] = transitionCut;
   const transitions = project.transitions.filter(({ from }) => from !== left.clip.id);
   if (!remove) transitions.push({ from: left.clip.id, to: right.clip.id, kind: $('transition-style').value,
-    duration: $('transition-duration').valueAsNumber });
+    duration: $('transition-duration').valueAsNumber, ...($('transition-sound').checked && { sound: true }) });
   commit({ ...project, transitions });
   $('transition-dialog').close();
 }
@@ -3431,7 +3447,7 @@ function cut(direction) {
 function step(direction) {
   // From between two frames, the first step goes to the nearest one on that side.
   const place = time * rate();
-  seek((direction > 0 ? Math.floor(place + 0.01) + 1 : Math.ceil(place - 0.01) - 1) / rate());
+  listening.scrub((direction > 0 ? Math.floor(place + 0.01) + 1 : Math.ceil(place - 0.01) - 1) / rate());
   timeline.updateTime(time, true);
 }
 
@@ -3523,6 +3539,7 @@ function setProject(result) {
 
 
   selectedSources.clear();
+  listening.reset();
   undo = [];
   redo = [];
   captionInputGroup = undefined;
@@ -4096,6 +4113,7 @@ const actions = {
   guides: () => guides.toggle(), scopes: () => scopes.toggle(), cameras: () => toggleCameras(),
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
+  'scrub-sound': () => listening.toggleScrub(),
   undo: () => history(undo, redo), redo: () => history(redo, undo), import: () => performImport(() => bridge.import(audioLibrary)),
   save: () => projectAction('save'), 'save-as': () => projectAction('save-as'), new: () => projectAction('new'), open: () => projectAction('open'), shortcuts: () => shortcutKeys.open()
 };
@@ -4645,12 +4663,22 @@ $('lower-music').addEventListener('click', async () => {
 });
 $('clean-voice').addEventListener('change', (event) => finishVoice({ voice: event.target.checked || undefined }));
 
+// The tone or the even volume of a whole row. Every recording in it is made ready first.
+async function setRowSound(id, change) {
+  const track = project.tracks.find((lane) => lane.id === id);
+  const row = { tone: track.tone, even: track.even, ...change };
+  const wanted = new Map(track.clips.filter((clip) => assets.get(clip.assetId)?.hasAudio && !assets.get(clip.assetId).missing && !isFrozen(clip)).map((clip) => { const variant = soundVariant({ ...clip, row }); return [`${clip.assetId} ${variant}`, [clip.assetId, variant]]; }));
+  status('Changing the sound…', true);
+  try { for (const [asset, variant] of wanted.values()) if (variant) await bridge.voice(asset, variant); } finally { status('Ready'); }
+  if (project.tracks.some((lane) => lane.id === id)) commit({ ...project, tracks: project.tracks.map((lane) => lane.id === id ? { ...lane, ...change } : lane) });
+}
+
 // The finished sound is made first, so the clip never plays without it.
 async function finishVoice(change) {
   const entry = currentEntry();
   if (!entry) return;
   const { id, assetId } = entry.clip;
-  const variant = soundVariant({ ...entry.clip, ...change });
+  const variant = soundVariant({ ...entry.clip, ...change, row: entry.track });
   if (!variant) return replaceClip(entry.clip, change);
   cleaning = $('clean-voice').disabled = $('level-sound').disabled = $('voice-settings').disabled = true;
   status(change.voice ? 'Cleaning the voice…' : 'Changing the sound…', true);

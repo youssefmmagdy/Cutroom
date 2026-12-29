@@ -27,13 +27,16 @@ export const voiceEffects = Object.freeze({
 // Brings a clip to the loudness that social apps play at. It comes last, after everything that changes the loudness.
 export const levelFilter = 'loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000';
 
+// What the row of a clip adds, after everything of the clip itself.
+export const rowVariant = (row) => [row?.even && 'roweven', toneCode(row?.tone).replace('t', 'r')];
+
 // Which finished sound a clip plays. Empty for the sound as it is in the file.
 export const soundVariant = (clip) => [clip.voice && 'clean', Object.hasOwn(voiceEffects, clip.voiceEffect ?? '') && clip.voiceEffect,
-  toneCode(clip.tone), clip.level && 'level'].filter(Boolean).join('-');
+  toneCode(clip.tone), clip.level && 'level', ...rowVariant(clip.row)].filter(Boolean).join('-');
 // These names become names of files, so only real ones pass.
 export function isSoundVariant(variant) {
   if (typeof variant !== 'string' || !variant) return false;
   const parts = variant.split('-');
-  for (const fits of [(part) => part === 'clean', (part) => Object.hasOwn(voiceEffects, part), isToneCode, (part) => part === 'level']) if (parts.length && fits(parts[0])) parts.shift();
+  for (const fits of [(part) => part === 'clean', (part) => Object.hasOwn(voiceEffects, part), (part) => isToneCode(part) && part[0] === 't', (part) => part === 'level', (part) => part === 'roweven', (part) => isToneCode(part) && part[0] === 'r']) if (parts.length && fits(parts[0])) parts.shift();
   return !parts.length;
 }

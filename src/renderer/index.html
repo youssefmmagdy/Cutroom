@@ -338,6 +338,8 @@
             <div class="popup mixer" id="mixer" role="group" aria-label="Mixer" hidden>
               <strong>Mixer</strong>
               <div id="mixer-tracks"></div>
+              <div class="mixer-goal"><label title="How loud the finished video is">Loudness goal <select id="mixer-goal"></select></label><label title="No moment of the finished video is louder than this">Highest peak <input id="mixer-peak" type="number" min="-9" max="-0.5" step=".5"> dB</label></div>
+              <dl class="mixer-result" id="mixer-result" hidden><div><dt>Loudness</dt><dd id="mixer-lufs"></dd></div><div><dt>Range</dt><dd id="mixer-range"></dd></div><div><dt>Highest peak</dt><dd id="mixer-top"></dd></div></dl>
               <label class="check-setting"><input id="mixer-like-export" type="checkbox"> Play as loud as the export</label>
               <p class="setting-note" id="mixer-loudness" role="status"></p>
             </div>
@@ -451,6 +453,12 @@
               <label class="slider-row">Fade in <input type="range" data-fade="fadeIn" min="0" max="10" step=".1" data-step=".1"><output></output></label>
               <label class="slider-row">Fade out <input type="range" data-fade="fadeOut" min="0" max="10" step=".1" data-step=".1"><output></output></label>
             </div>
+            <label class="slider-row" id="blend-row" hidden>Crossfade <input type="range" id="sound-blend" min="0" max="2" step=".05" data-step=".05" aria-label="Crossfade into the next clip"><output></output></label>
+          </details>
+          <details class="fold" data-fold="sides" id="sides-row">
+            <summary><span class="fold-name">Left and right</span></summary>
+            <label class="slider-row" title="Turns down the other side">Balance <input type="range" id="sound-balance" min="-100" max="100" step="1"><output></output></label>
+            <div class="setting-row" title="For recordings that are heard on one side only"><label for="sound-sides">Play</label><select id="sound-sides"><option value="">As recorded</option></select></div>
           </details>
           <div class="check-row" id="level-row"><label><input id="level-sound" type="checkbox"> Normalize loudness</label><p>Brings this clip to the loudness that social apps play at.</p></div>
           <div class="check-row" id="separate-row">
@@ -469,6 +477,15 @@
             <div class="setting-row"><span>Down to</span><span class="number" data-unit="%"><input id="lower-to" type="number" min="0" max="100" step="5" data-step="5" value="25" aria-label="Down to"></span></div>
             <div class="setting-row"><span>Fade</span><span class="number" data-unit="s"><input id="lower-fade" type="number" min=".05" max="3" step=".05" data-step=".05" value="0.3" aria-label="Fade"></span></div>
             <button type="button" class="button secondary wide-button" id="lower-music">Lower it under speech</button>
+          </details>
+          <details class="fold" data-fold="fill" id="fill-row">
+            <summary><span class="fold-name">Fit and fill</span></summary>
+            <div id="fit-part">
+              <p class="setting-note" id="fit-note"></p>
+              <button type="button" class="button secondary wide-button" id="fit-music">Fit to the video</button>
+            </div>
+            <p class="setting-note">For a voice: a quiet piece of this recording goes under its gaps and muted places, on a row of its own.</p>
+            <button type="button" class="button secondary wide-button" id="fill-room">Fill the silence with room tone</button>
           </details>
           <div class="button-row">
             <button type="button" class="button secondary" id="detach-audio" title="Put the sound on its own track">Detach audio</button>
@@ -913,7 +930,9 @@
       </div>
       <nav class="level-bar" id="level-bar" aria-label="Open compound clips" hidden></nav>
       <div class="timeline-options">
+        <button type="button" class="solo-sign" id="solo-sign" hidden><i data-icon="headphones"></i>Solo</button>
         <button class="icon-button is-on" id="snap" data-command="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
+        <button class="icon-button" id="scrub-sound" data-command="scrub-sound" aria-pressed="false" title="Sound while scrubbing" aria-label="Sound while scrubbing"><i data-icon="scrub"></i></button>
         <span class="action-divider"></span>
         <button class="icon-button" id="zoom-out" data-command="zoom-out" title="Zoom out from playhead, also Ctrl and mouse wheel" aria-label="Timeline zoom out"><i data-icon="minus"></i></button>
         <input type="range" id="zoom" min="0" max="100" step="0.1" value="34" aria-label="Timeline zoom">
@@ -969,6 +988,7 @@
         <label>Duration (s) <input id="transition-duration" type="number" min=".08" step="any" required></label>
       </div>
       <p class="dialog-note" id="transition-limit"></p>
+      <label class="export-caption-toggle" title="The sound of one clip runs over into the next, as long as the transition lasts"><input id="transition-sound" type="checkbox"> Blend the sound too</label>
       <div class="dialog-actions">
         <button class="button secondary" type="button" id="transition-remove">Remove</button>
         <button class="button secondary" type="button" id="transition-everywhere">Apply to every cut</button>
@@ -992,7 +1012,7 @@
         <div class="export-times" id="export-times" hidden><label>From <input id="export-from" inputmode="decimal" autocomplete="off" spellcheck="false"></label><label>to <input id="export-to" inputmode="decimal" autocomplete="off" spellcheck="false"></label></div>
       </div>
       <label class="export-caption-toggle" id="export-caption-row" hidden><input id="export-captions" type="checkbox" checked> Burn captions into the video</label>
-      <label class="export-caption-toggle" title="One steady change of level, aimed at -14 LUFS"><input id="export-loudness" type="checkbox" checked> Set the loudness for social media</label>
+      <label class="export-caption-toggle" id="export-loudness-row"><input id="export-loudness" type="checkbox" checked> <span id="export-loudness-name">Set the loudness for social media</span></label>
       <p class="export-summary" id="export-summary" role="status"></p>
       <p class="export-note" id="export-note" hidden></p>
       <p class="export-check" id="export-chapters" hidden><span></span><button type="button" class="text-button">Copy them</button></p>

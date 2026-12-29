@@ -64,6 +64,8 @@ const strokes = {
   'reverse': '<path d="M11 6 4 12l7 6V6Zm9 0-7 6 7 6V6Z"/>',
   'microphone': '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
   'flag': '<path d="M6 21V4h11l-2.5 4L17 12H6"/>',
+  'headphones': '<path d="M4 14.5V12a8 8 0 0 1 16 0v2.5"/><rect x="3" y="14" width="4.5" height="6.500" rx="1.5"/><rect x="16.5" y="14" width="4.5" height="6.500" rx="1.5"/>',
+  'scrub': '<path d="M12 3v18M4 10.500v3M8 7.500v9m8-9v9m4-6v3"/>',
   'magnet': '<path d="M4 12v-4a8 8 0 0 1 16 0v4h-5V8a3 3 0 0 0-6 0v4H4Zm0 3v4h5v-4m6 0v4h5v-4"/>',
   'link': '<path d="M10 14a4 4 0 0 0 5.7 0l3.2-3.2a4 4 0 0 0-5.7-5.7L12 6.3M14 10a4 4 0 0 0-5.7 0l-3.2 3.2a4 4 0 0 0 5.7 5.7L12 17.7"/>',
   'guides': '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16M3 9.3h18M3 14.7h18"/>',

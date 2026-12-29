@@ -7,7 +7,10 @@ const { retimeAudio } = require('./retime-audio.cjs');
 const { logColor } = require('../renderer/camera-logs.js');
 const { valueAt } = require('../renderer/keyframes.js');
 const { audioStems, clipFades, clipLength, clipSpeed, evaluate, sourceAfter } = require('../renderer/project-model.js');
+const { blendFilters } = require('../renderer/sound-blend.js');
 const { isToneCode, toneFilters } = require('../renderer/sound-mix.js');
+const { blockLength, blockRate } = require('../renderer/scrub-sound.js');
+const { sideFilter } = require('../renderer/sound-sides.js');
 const { levelFilter, soundVariant, voiceEffects } = require('../renderer/voice-effects.js');
 
 const mediaDirectory = process.resourcesPath && __dirname.includes('app.asar')
@@ -204,7 +207,7 @@ const voiceWork = new Map();
 // Every try with the equalizer leaves a file. Only the newest forty of a source stay; the others are made again when needed.
 async function forgetTones(asset) {
   const [folder, start] = [path.dirname(asset.voice), path.basename(asset.voice, '.m4a')];
-  const files = (await fs.readdir(folder)).filter((name) => name.startsWith(start) && /-t\d{14}(?:-level)?\.m4a$/.test(name));
+  const files = (await fs.readdir(folder)).filter((name) => name.startsWith(start) && /-[tr]\d{14}(?:-level|-roweven)*\.m4a$/.test(name));
   if (files.length <= 40) return;
   const dated = await Promise.all(files.map(async (name) => ({ file: path.join(folder, name), time: (await fs.stat(path.join(folder, name))).mtimeMs })));
   await Promise.allSettled(dated.sort((a, b) => b.time - a.time).slice(40).map(({ file }) => fs.rm(file, { force: true })));
@@ -217,21 +220,31 @@ async function finishedVoice(asset, variant) {
     // Each step works on the file of the steps before it: cleaned, then an effect, then the tone, then the loudness.
     const parts = variant.split('-');
     const step = parts.pop();
-    if (!['clean', 'level'].includes(step) && !isToneCode(step) && !Object.hasOwn(voiceEffects, step)) throw new Error('This voice effect does not exist.');
+    if (!['clean', 'level', 'roweven'].includes(step) && !isToneCode(step) && !Object.hasOwn(voiceEffects, step)) throw new Error('This voice effect does not exist.');
     const cleaned = parts.length ? await finishedVoice(asset, parts.join('-')) : null;
     const temp = `${file}.${randomUUID()}.m4a`;
     const filters = step === 'clean' ? voiceFilters(await noiseLevel(asset))
-      : `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,${step === 'level' ? levelFilter : isToneCode(step) ? toneFilters(step) : voiceEffects[step][1]}`;
+      : `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,${step === 'level' ? levelFilter : step === 'roweven' ? voiceEffects.even[1] : isToneCode(step) ? toneFilters(step) : voiceEffects[step][1]}`;
     try {
       await run(ffmpeg, [...base, ...workload, ...inputs, '-i', cleaned ?? asset.file, '-map', `0:${cleaned ? 0 : asset.audioIndex}`, '-vn', '-ac', '2',
         '-af', filters, '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', temp], { quiet: true });
       await fs.rename(temp, file);
-      if (/-t\d{14}/.test(variant)) await forgetTones(asset);
+      if (/[tr]\d{14}/.test(variant)) await forgetTones(asset);
     } finally { await fs.rm(temp, { force: true }).catch(() => {}); }
   })().finally(() => voiceWork.delete(file)));
   await voiceWork.get(file);
   return file;
 }
+
+// A few seconds of sound as numbers, for scrubbing. A finished sound that is not ready yet is replaced by the plain one.
+async function soundBlock(asset, variant, number) {
+  const voice = variant && await cached(voiceFile(asset, variant)) ? voiceFile(asset, variant) : '';
+  return run(ffmpeg, [...base, ...workload, ...inputs, '-ss', (number * blockLength).toFixed(3), '-t', (blockLength + 0.5).toFixed(3), '-i', voice || asset.file, '-map', `0:${voice ? 0 : asset.audioIndex}`,
+    '-vn', '-ac', '2', '-ar', String(blockRate), '-f', 's16le', 'pipe:1']);
+}
+
+// The file that holds a finished sound, or the plain one, and which of its streams.
+const soundFile = async (asset, variant) => variant ? { file: await finishedVoice(asset, variant), index: 0 } : { file: asset.file, index: asset.audioIndex };
 
 async function voicePreview(asset, variant) {
   await finishedVoice(asset, variant);
@@ -445,13 +458,13 @@ async function mixAudio({ stems, assets, staging, duration, signal, advance }) {
       const samples = Math.round(clipLength(clip) * 48000);
       const delay = Math.round(clip.start * 48000);
       const fades = clipFades(clip);
-      const least = (side) => clip.smooth?.[side] ? Math.min(edge, clipLength(clip) / 4) : 0;
+      const least = (side) => clip.smooth?.[side] && !clip[side === 'in' ? 'blendIn' : 'blendOut'] ? Math.min(edge, clipLength(clip) / 4) : 0;
       const fadeIn = Math.round(Math.max(least('in'), fades.fadeIn) * 48000);
       const fadeOut = Math.min(samples - fadeIn, Math.round(Math.max(least('out'), fades.fadeOut) * 48000));
-      const filters = ['asetpts=PTS-STARTPTS', 'aresample=48000', stereo, ...(curved.has(clip) ? [] : tempoFilters(clip)),
+      const filters = ['asetpts=PTS-STARTPTS', 'aresample=48000', stereo, ...sideFilter(clip), ...(curved.has(clip) ? [] : tempoFilters(clip)),
         `volume=${(levels.has(clip) ? 1 : clip.volume) * (clip.loud ?? 1)}`, 'apad', `atrim=end_sample=${samples}`,
         ...(fadeIn > 0 ? [`afade=t=in:ns=${fadeIn}`] : []),
-        ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), `adelay=${delay}S:all=1`];
+        ...(fadeOut > 0 ? [`afade=t=out:ss=${samples - fadeOut}:ns=${fadeOut}`] : []), ...blendFilters(clip, samples), `adelay=${delay}S:all=1`];
       const ready = curved.get(clip);
       const input = `[${index + 1}:${voice || ready ? 0 : asset.audioIndex}]`;
       if (levels.has(clip)) {
@@ -487,5 +500,5 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
   return duration;
 }
 
-module.exports = { extensions, audioExtensions, drawnPart, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
+module.exports = { extensions, audioExtensions, drawnPart, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, soundBlock, soundFile, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
   base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, toSdr };

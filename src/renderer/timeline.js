@@ -435,7 +435,7 @@ export function createTimeline(callbacks) {
     const actions = [
       ['locked', track.locked ? 'Unlock track' : 'Lock track', 'lock'],
       ...(track.kind !== 'audio' ? [['hidden', track.hidden ? 'Show track' : 'Hide track', 'eye']] : []),
-      ...(track.kind !== 'title' && !isLayerKind(track.kind) ? [['muted', track.muted ? 'Unmute track' : 'Mute track', track.muted ? 'volume-off' : 'volume']] : []),
+      ...(track.kind !== 'title' && !isLayerKind(track.kind) ? [['muted', track.muted ? 'Unmute track' : 'Mute track', track.muted ? 'volume-off' : 'volume'], ['solo', 'Solo: hear only this row', 'headphones']] : []),
       ['up', 'Move track up', 'arrow-up', !index],
       ['down', 'Move track down', 'arrow-down', index === state.tracks.length - 1],
       ...(track.id !== mainTrackId && !track.clips.length ? [['remove', 'Remove empty track', 'trash', track.locked]] : [])
@@ -447,6 +447,7 @@ export function createTimeline(callbacks) {
       button.title = label;
       button.setAttribute('aria-label', `${label} — ${track.name}`);
       if (action in track) button.setAttribute('aria-pressed', String(track[action]));
+      if (action === 'solo') button.setAttribute('aria-pressed', String(state.solo.has(track.id)));
       button.disabled = Boolean(disabled);
       button.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i>`;
       controls.append(button);

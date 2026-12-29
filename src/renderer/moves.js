@@ -186,7 +186,7 @@ export const moves = Object.freeze({
     const [left, right] = nearestCut(work);
     const duration = Math.min(0.4, transitionLimit(left, right, 'whip', work.assets));
     if (duration < 0.08) fail('The clips beside this cut are too short for a transition.');
-    work.next = { ...work.next, transitions: [...(work.next.transitions ?? []).filter(({ from }) => from !== left.clip.id), { from: left.clip.id, to: right.clip.id, kind: 'whip', duration }] };
+    work.next = { ...work.next, transitions: [...(work.next.transitions ?? []).filter(({ from }) => from !== left.clip.id), { from: left.clip.id, to: right.clip.id, kind: 'whip', duration, sound: true }] };
     sound(work, 'whoosh-fast', -0.12);
   }, { sounds: ['whoosh-fast'], best: -0.02, card: { at: 2 } }),
 
@@ -284,7 +284,7 @@ export const moves = Object.freeze({
     const list = mainEntries(work);
     const [before, last] = list.slice(-2);
     const duration = Math.min(0.5, transitionLimit(before, last, 'dissolve', work.assets));
-    if (duration >= 0.08) work.next = { ...work.next, transitions: [...(work.next.transitions ?? []), { from: before.clip.id, to: last.clip.id, kind: 'dissolve', duration }] };
+    if (duration >= 0.08) work.next = { ...work.next, transitions: [...(work.next.transitions ?? []), { from: before.clip.id, to: last.clip.id, kind: 'dissolve', duration, sound: true }] };
     work.at = roundTime(before.end - 0.6);
   }, { best: 0.6, card: { at: 0 } })
 });

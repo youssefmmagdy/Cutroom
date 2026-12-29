@@ -202,7 +202,7 @@ export function addVideoTemplate(project, id, { media, assets, shapeAsset }) {
     const left = entries[index];
     const kind = template.cuts[index % template.cuts.length];
     const duration = Math.min(template.cut, transitionLimit(left, right, kind, known));
-    return duration >= 0.08 ? [{ from: left.clip.id, to: right.clip.id, kind, duration }] : [];
+    return duration >= 0.08 ? [{ from: left.clip.id, to: right.clip.id, kind, duration, sound: true }] : [];
   })];
   const end = entries.at(-1).end;
   const layer = (kind, [preset, intensity]) => { ({ next } = put(next, kind, { id: newId(), start: roundTime(before), in: 0, out: roundTime(end - before), preset, intensity })); };

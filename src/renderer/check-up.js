@@ -6,6 +6,7 @@ import { joined, rest } from './cuts.js';
 import { clipAt } from './keyframes.js';
 import { canvasSize, clipFades, clipLength, defaultTransform, drawnTransitions, evaluate, isFrozen, isLayerKind, isShown, mainTrackId, pictureGeometry, roundTime, shownCaptions, sourceAfter, sourceAt, volumeLimit } from './project-model.js';
 import { lowerUnder, speechOnTimeline } from './sound-mix.js';
+import { oneSided } from './sound-sides.js';
 import { audible, spokenFile } from './transcript.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -28,9 +29,10 @@ const longest = 84;
 // Which files have speech that counts: videos, and voices that were recorded or made here.
 export const speaks = (asset) => asset.hasAudio && !asset.missing && !asset.soundKey && !asset.id.startsWith('sound-') && (asset.kind === 'video' || spokenFile.test(asset.name ?? ''));
 
+// `sides` holds how loud the left and the right side of a file are, in dB.
 // `runs` holds where each file has speech, `transcripts` its words, `peaksOf` its waves (100 values a second, up to 255).
 // `area` is the part of the picture that an app leaves free, when a person has chosen one app.
-export function checkProject(project, assets, { rate = 30, runs = new Map(), transcripts = new Map(), peaksOf = () => undefined, area, app } = {}) {
+export function checkProject(project, assets, { rate = 30, runs = new Map(), sides = new Map(), transcripts = new Map(), peaksOf = () => undefined, area, app } = {}) {
   const { entries, pictures, visuals, titles, duration } = evaluate(project);
   const main = entries.filter(({ track, clip }) => track.id === mainTrackId && !clip.off);
   const findings = [];
@@ -126,6 +128,14 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
     const open = uneven.filter(({ entry }) => !entry.track.locked);
     if (uneven.length) problem('levels', uneven.length === 1 ? 'One clip is much louder or quieter than the others' : `${uneven.length} clips are much louder or quieter than the others`, 'People reach for the volume when a voice jumps.', uneven.map(({ entry }) => placeOf(entry)),
       open.length ? { name: 'Make them even', clips: Object.fromEntries(open.map(({ entry: { clip }, level }) => [clip.id, { volume: roundTime(clamp(clip.volume * 10 ** ((usual - level) / 20), 0.02, volumeLimit)) }])) } : undefined);
+  }
+
+  // A microphone on one side only is heard in one ear.
+  const lopsided = heard.filter(({ clip }) => !clip.sides && !(clip.balance) && oneSided(sides.get(clip.assetId)));
+  if (lopsided.length) {
+    const open = lopsided.filter(({ track }) => !track.locked);
+    problem('sides', lopsided.length === 1 ? 'One clip is heard in one ear only' : `${lopsided.length} clips are heard in one ear only`, 'The recording has its sound on one side. With headphones the other ear hears nothing.', lopsided.map(placeOf),
+      open.length ? { name: 'Play it on both sides', clips: Object.fromEntries(open.map(({ clip }) => [clip.id, { sides: oneSided(sides.get(clip.assetId)) }])) } : undefined);
   }
 
   // The waves of what is heard, in steps of a twentieth of a second.

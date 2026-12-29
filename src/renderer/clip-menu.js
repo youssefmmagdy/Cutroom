@@ -47,7 +47,7 @@ const menus = {
   ],
   audio: [
     [...copying, ...looks, remove],
-    [item('edit', 'Edit', { items: [cutting, [item('reverse', 'Play backwards')]] }), ...listening, apart, item('align', 'Sync video and audio'), item('on-beat', 'Cuts on the beat')],
+    [item('edit', 'Edit', { items: [cutting, [item('reverse', 'Play backwards')]] }), item('crossfade', 'Crossfade'), ...listening, apart, item('align', 'Sync video and audio'), item('on-beat', 'Cuts on the beat')],
     together,
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'), ...files],
     [range, speedLines]
@@ -89,6 +89,7 @@ export function hindrance(id, facts) {
     'make-sound': () => '',
     extract: () => free || (!facts.sound || facts.frozen ? 'It has no sound.' : facts.missing ? 'Its file is missing.' : facts.muted ? 'Its sound is off already.' : ''),
     separate: () => free || (!facts.sound || facts.frozen ? 'It has no sound.' : facts.missing ? 'Its file is missing.' : facts.muted && kind === 'video' ? 'Its sound is off. Right-click the sound on its own row instead.' : ''),
+    crossfade: () => free || (facts.sound ? '' : 'It has no sound.'),
     align: () => facts.recordings > 1 ? free : recordings,
     'on-beat': () => media && facts.sound ? '' : 'It has no sound.',
     'read-aloud': () => facts.spoken ? free : 'Only for a text.',

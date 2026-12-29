@@ -218,18 +218,39 @@ function sceneOf(project, assets, size, fps, length) {
     project: { tracks, transitions, captions, captionStyle, captionLayout, captionAppearance, background, width: canvas[0], height: canvas[1] } };
 }
 
-async function loudness(file, filters, signal) {
+async function loudness(file, filters, signal) { return (await loudnessReport(file, filters, signal)).loudness; }
+// With `peaks` also the highest moment between two samples, in dB, and how far quiet and loud parts lie apart.
+async function loudnessReport(file, filters, signal, peaks) {
   let report = '';
-  await run(ffmpeg, ['-hide_banner', '-nostdin', '-i', file, '-af', [...filters, 'ebur128=framelog=quiet'].join(','), '-f', 'null', '-'],
+  await run(ffmpeg, ['-hide_banner', '-nostdin', '-i', file, '-af', [...filters, `ebur128=framelog=quiet${peaks ? ':peak=true' : ''}`].join(','), '-f', 'null', '-'],
     { signal, onDiagnostic: (data) => { report = (report + data).slice(-4000); } });
-  return Number(/I:\s+(-?[\d.]+) LUFS/.exec(report.slice(report.lastIndexOf('Integrated loudness')))?.[1]);
+  const end = report.slice(report.lastIndexOf('Integrated loudness'));
+  const number = (pattern) => Number(pattern.exec(end)?.[1]);
+  return { loudness: number(/I:\s+(-?[\d.]+) LUFS/), range: number(/LRA:\s+(-?[\d.]+) LU/), peak: number(/Peak:\s+(-?[\d.]+) dBFS/) };
+}
+
+// The limiter counts samples, and the sound between two of them can go a little higher. This much is left for that, in dB.
+const between = 1.7237 - 1;
+const peakFilter = (limit) => `alimiter=limit=${limit}:attack=3:release=80:level=0:latency=1`;
+// The filters for a goal of the project. With a peak limit of its own the highest moment is measured, and the limiter set lower if it has to be.
+async function finishing(file, { loudnessTarget, peakLimit }, signal) {
+  const sample = peakLimit === undefined ? undefined : 10 ** ((peakLimit - between) / 20);
+  const make = async (limit) => loudnessTarget ? loudnessFilters(file, loudnessTarget, signal, limit && peakFilter(limit.toFixed(4)))
+    : { filters: [limit ? peakFilter(limit.toFixed(4)) : limiter], gain: 0, ...(limit && { measured: await loudness(file, [], signal) }) };
+  let made = await make(sample);
+  for (let turn = 0, limit = sample; limit && turn < 2; turn++) {
+    const { peak } = await loudnessReport(file, made.filters, signal, true);
+    if (!(peak > peakLimit)) break;
+    limit *= 10 ** ((peakLimit - peak - 0.1) / 20);
+    made = await make(limit);
+  }
+  return made;
 }
 
 // One steady gain and a peak limiter, so quiet moments stay quiet.
-async function loudnessFilters(file, target, signal) {
-  const peaks = 'alimiter=limit=0.82:attack=3:release=80:level=0:latency=1';
+async function loudnessFilters(file, target, signal, peaks = peakFilter(0.82)) {
   const measured = await loudness(file, [], signal);
-  if (!Number.isFinite(measured) || measured < -50) return { filters: [limiter], measured: Number.isFinite(measured) ? measured : null, gain: 0 };
+  if (!Number.isFinite(measured) || measured < -50) return { filters: [peaks === peakFilter(0.82) ? limiter : peaks], measured: Number.isFinite(measured) ? measured : null, gain: 0 };
   let gain = Math.min(30, target - measured);
   // The limiter takes a little loudness away, so measure with it and make up for that.
   for (let pass = 0; pass < 2; pass++) {
@@ -248,8 +269,8 @@ function frameRange(range, frames, fps) {
 }
 
 // The sound of the timeline as one file, with the filters that bring it to its level. Nothing when it is silent.
-async function soundOf({ project, assets, staging, duration, from, length, loudnessTarget, signal, advance = () => {} }) {
-  const stems = audioStems(evaluate(project).entries, assets).filter((clip) => clip.start < from + length && clip.start + clipLength(clip) > from);
+async function soundOf({ project, assets, staging, duration, from, length, loudnessTarget, peakLimit, signal, advance = () => {} }) {
+  const stems = audioStems(evaluate(project).entries, assets, project.transitions).filter((clip) => clip.start < from + length && clip.start + clipLength(clip) > from);
   let mixed = await mixAudio({ stems, assets, staging, duration, signal, advance });
   if (!mixed) return {};
   if (from || length < duration - 0.0005) {
@@ -257,30 +278,31 @@ async function soundOf({ project, assets, staging, duration, from, length, loudn
     await run(ffmpeg, [...base, '-ss', from.toFixed(6), '-t', length.toFixed(6), '-i', mixed, '-c:a', 'pcm_f32le', '-rf64', 'auto', part], { signal });
     mixed = part;
   }
-  return { mixed, ...(loudnessTarget ? await loudnessFilters(mixed, loudnessTarget, signal) : { filters: [limiter] }) };
+  return { mixed, ...await finishing(mixed, { loudnessTarget, peakLimit }, signal) };
 }
 
 // How loud the timeline is, and how much louder or quieter the export makes it. The preview uses the same gain.
-async function measureSound({ assets, loudnessTarget, signal, ...project }) {
+async function measureSound({ assets, loudnessTarget, peakLimit, signal, ...project }) {
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const { duration } = evaluate(project);
   try {
-    const { mixed, measured = null, gain = 0 } = await soundOf({ project, assets, staging, duration, from: 0, length: duration, loudnessTarget, signal });
-    return { sound: Boolean(mixed), measured, gain };
+    const { mixed, filters, measured = null, gain = 0 } = await soundOf({ project, assets, staging, duration, from: 0, length: duration, loudnessTarget, peakLimit, signal });
+    // `after` is the finished sound: its loudness, its range and its highest peak.
+    return { sound: Boolean(mixed), measured: measured ?? null, gain, ...(mixed && { after: await loudnessReport(mixed, filters, signal, true) }) };
   } finally { await fs.rm(staging, { recursive: true, force: true }).catch(() => {}); }
 }
 
 const soundFormats = { wav: ['-c:a', 'pcm_s24le', '-rf64', 'auto'], mp3: ['-c:a', 'libmp3lame', '-b:a', '320k', '-id3v2_version', '3'] };
 
 // Only the sound of the timeline, for a podcast or another program.
-async function renderSound({ assets, format, fps = 30, range, loudnessTarget, part, destination, signal, advance, ...project }) {
+async function renderSound({ assets, format, fps = 30, range, loudnessTarget, peakLimit, part, destination, signal, advance, ...project }) {
   if (!Object.hasOwn(soundFormats, format)) throw new Error('Choose WAV or MP3.');
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.${format}`);
   const frames = Math.max(1, part ? Math.ceil(part * fps - 0.001) : Math.round(evaluate(project).duration * fps));
   const { first, last } = frameRange(range, frames, fps);
   try {
-    const { mixed, filters } = await soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length: (last - first) / fps, loudnessTarget, signal,
+    const { mixed, filters } = await soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length: (last - first) / fps, loudnessTarget, peakLimit, signal,
       advance: (part) => advance(part * 0.8) });
     if (!mixed) throw new Error('There is no sound in this part of the timeline.');
     await run(ffmpeg, [...base, '-i', mixed, '-af', [...filters, 'aresample=48000'].join(','), ...soundFormats[format], output], { signal });
@@ -303,8 +325,8 @@ async function writeGif({ video, fps, staging, output, packing }) {
 }
 
 // With a `part`, its length in seconds, the file is made to be edited further: nearly without loss, and without silence for a sound.
-async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, loudnessTarget, part, destination, signal, advance, ...wanted }) {
-  if (Object.hasOwn(soundFormats, format)) return renderSound({ ...wanted, assets, format, fps, range, loudnessTarget, part, destination, signal, advance });
+async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, loudnessTarget, peakLimit, part, destination, signal, advance, ...wanted }) {
+  if (Object.hasOwn(soundFormats, format)) return renderSound({ ...wanted, assets, format, fps, range, loudnessTarget, peakLimit, part, destination, signal, advance });
   const project = await readyFaces(wanted, assets, signal);
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const gif = format === 'gif';
@@ -322,7 +344,7 @@ async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, 
   signal?.addEventListener('abort', cancel, { once: true });
   if (signal?.aborted) cancel();
   try {
-    const sound = gif ? Promise.resolve({}) : soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length, loudnessTarget, signal: stop.signal });
+    const sound = gif ? Promise.resolve({}) : soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length, loudnessTarget, peakLimit, signal: stop.signal });
     const picture = inPage('renderVideo', { ...scene, output: video, fps, first, last, signal: stop.signal,
       bitrate: hevc ? Math.min(240e6, Math.max(bitrate * 3, width * height * fps * 0.5)) : bitrate,
       advance: (frame) => advance(Math.max(0, Math.min(1, (frame - first) / (last - first))) * drawn) });

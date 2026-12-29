@@ -1,6 +1,7 @@
 // The export window, and the list of exports that run while the editing goes on.
 import { icon } from './icons.js';
 import { chaptersOf } from './chapters.js';
+import { goalOf } from './loudness-goals.js';
 import { audioStems, canvasSize, evaluate, exportBytes, exportSize, gifShape, longestGif, projectRate } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,6 +61,9 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
     for (const name of ['size', 'fps', 'loudness']) if (gif || name === 'loudness') field(name).closest('label').hidden = Boolean(gif);
     const [width, height] = exportSize(canvas, gif ? gif.size : field('size').value);
     const part = field('part').value === 'all' ? { from: 0, to: total } : typedRange();
+    const { goal, target } = goalOf(project);
+    field('loudness-name').textContent = target === undefined ? 'Keep the loudness, with a limit for the peaks' : `Set the loudness for ${{ social: 'social media', podcast: 'a podcast', tv: 'TV' }[goal]}`;
+    field('loudness-row').title = target === undefined ? 'The project has no loudness goal. You choose one in the mixer' : `One steady change of level, aimed at ${target} LUFS. You choose the goal in the mixer`;
     const long = gif && part && part.to - part.from > longestGif + 0.01;
     const details = { width, height, fps: gif ? gif.fps : Number(field('fps').value), quality: field('quality').value, format };
     field('summary').textContent = part ? `${clock(part.to - part.from)} · ${sound ? 'sound only' : `${width} × ${height}`} · about ${inWords(exportBytes({ ...details, seconds: part.to - part.from }))}`

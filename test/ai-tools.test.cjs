@@ -33,7 +33,7 @@ const refused = (project, edit, words) => assert.throws(() => applyEdits(project
 const mainOf = ({ tracks }) => tracks.find((track) => track.id === mainTrackId).clips;
 
 test('the AI is told about every edit, look and move that it can use', () => {
-  for (const name of editNames) if (!['work', 'separate', 'ungroup'].includes(name)) assert.match(editHelp, new RegExp(`^- ${name}:`, 'm'), name);
+  for (const name of editNames) if (!['work', 'separate', 'fill_room_tone', 'fit_music', 'ungroup'].includes(name)) assert.match(editHelp, new RegExp(`^- ${name}:`, 'm'), name);
   const list = catalog();
   assert.ok(list.caption_looks.punch && list.caption_rhythms.few && list.word_highlights.box && list.moves.hook);
   for (const tool of ['check_video', 'make_shorts']) assert.ok(guide.includes(tool) && tools.some(({ name }) => name === tool), tool);

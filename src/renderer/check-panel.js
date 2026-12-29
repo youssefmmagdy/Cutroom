@@ -13,14 +13,16 @@ export function createCheckPanel({ bridge, now, go, repair, peaksOf, area }) {
   let timer;
   let waits = 0;
   const runs = new Map();
+  const sides = new Map();
   const transcripts = new Map();
   let findings = [];
   // Which place of a finding was looked at last, and what a person does not want to see.
   const steps = new Map();
   let hidden = new Set();
 
+  const sounding = () => { const { assets, allEntries } = now(); return [...new Set(audible(allEntries, assets).map(({ clip }) => clip.assetId))].filter((id) => assets.get(id)?.hasAudio && !assets.get(id).missing); };
   const talkers = () => { const { assets, allEntries } = now(); return [...new Set(audible(allEntries, assets).map(({ clip }) => clip.assetId))].map((id) => assets.get(id)).filter(speaks); };
-  const look = () => { const { project, assets, rate } = now(); return checkProject(project, assets, { rate, runs, transcripts, peaksOf, ...area() }); };
+  const look = () => { const { project, assets, rate } = now(); return checkProject(project, assets, { rate, runs, sides, transcripts, peaksOf, ...area() }); };
 
   // Speech is measured once for each file. The words are used when the Speech tab has them.
   async function listen() {
@@ -32,9 +34,14 @@ export function createCheckPanel({ bridge, now, go, repair, peaksOf, area }) {
       const speech = await bridge.speech(id).catch(() => []);
       if (turn === generation) runs.set(id, speech);
     }
+    for (const id of sounding()) {
+      if (sides.has(id) || turn !== generation) continue;
+      const loudness = await bridge.sides(id).catch(() => null);
+      if (turn === generation) sides.set(id, loudness);
+    }
     return turn === generation;
   }
-  const deaf = () => talkers().some(({ id }) => !runs.has(id));
+  const deaf = () => talkers().some(({ id }) => !runs.has(id)) || sounding().some((id) => !sides.has(id));
 
   function card(finding) {
     const { id, level, title, detail, places, fix } = finding;
@@ -81,7 +88,7 @@ export function createCheckPanel({ bridge, now, go, repair, peaksOf, area }) {
     const busy = deaf();
     $('check-sum').textContent = problems || tips ? [problems && many(problems, 'problem'), tips && many(tips, 'idea')].filter(Boolean).join(' and ') : busy ? '' : 'Nothing found. It is ready to export.';
     $('check-sum').classList.toggle('good', !problems && !tips);
-    $('check-note').textContent = busy ? 'Listening to the voices…' : '';
+    $('check-note').textContent = busy ? 'Listening to the sound…' : '';
     const away = findings.length - shown.length;
     $('check-again').hidden = !away;
     $('check-again').textContent = `Show ${away} hidden`;
@@ -133,7 +140,7 @@ export function createCheckPanel({ bridge, now, go, repair, peaksOf, area }) {
       $('check-tools').hidden = !open;
       if (open) { check(); update(); listen().then((same) => { if (same && open) check(); }); } else clearTimeout(timer);
     },
-    reset() { generation++; runs.clear(); transcripts.clear(); steps.clear(); hidden = new Set(); findings = []; clearTimeout(timer); if (open) update(); },
+    reset() { generation++; runs.clear(); sides.clear(); transcripts.clear(); steps.clear(); hidden = new Set(); findings = []; clearTimeout(timer); if (open) update(); },
     // How many problems and ideas there are, after everything was measured.
     async count() {
       const same = await listen();
