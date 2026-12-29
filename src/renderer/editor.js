@@ -390,7 +390,7 @@ const editingLibrary = createEditingLibrary({
   drag(type, id, data) {
     const shape = type === 'stickers' && stickers[id].shape;
     const kind = shape ? 'video' : { filters: 'filter', effects: 'effect', sounds: 'audio', transitions: 'transition' }[type] ?? 'title';
-    const length = kind === 'audio' ? assets.get(soundAssets.get(id))?.duration ?? 1 : kind === 'transition' ? 0 : (type === 'texts' ? textTemplates : layerPresets[kind])?.[id]?.length ?? 3;
+    const length = kind === 'audio' ? assets.get(soundAssets.get(id))?.duration ?? 1 : kind === 'transition' ? 0 : ({ texts: textTemplates, stickers }[type] ?? layerPresets[kind])?.[id]?.length ?? 3;
     data.setData(mediaDragType, '');
     data.effectAllowed = 'copy';
     if (kind === 'audio') bridge.sound(id).then((asset) => {
@@ -1508,7 +1508,7 @@ function addText(sticker, position) {
     text: sticker.text,
     appearance: { animation: 'none', ...sticker.look, layout: { scale: sticker.scale, x: 50, y: 46, alignment: 5 } }
   } : { text: 'Your text', appearance: { style: 'classic', font: brandPanel.font(), layout: { scale: 120, x: 50, y: 50, alignment: 5 } } };
-  const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: 3, text, preset: 'hook', ...(sticker?.figure && { shape: cleanShape(sticker.figure) }),
+  const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: sticker?.length ?? 3, text, preset: 'hook', ...(sticker?.count && { count: sticker.count }), ...(sticker?.figure && { shape: cleanShape(sticker.figure) }),
     appearance: normalizeCaptionAppearance(appearance) };
   const { next, track } = rowFor('title', [clip], position);
   if (!trial) captionPanel.close();

@@ -430,38 +430,29 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .remove-center .picture-remove { left: calc(50% - 35px); top: calc(50% - 11px); transform-origin: 35px 50%; }
 .is-main.turn-center .picture-turn, .is-mask .picture-turn, .is-mask .picture-remove, .is-main .picture-remove { display: none; }
 .sticker-search { width: 100%; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: #151813; color: var(--text); }
-.sticker-jumps { position: sticky; top: -14px; z-index: 2; display: flex; flex-wrap: wrap; gap: 2px; margin: 8px 0 12px; padding: 4px 0; background: var(--panel); }
+.sticker-head { position: sticky; top: -14px; z-index: 2; margin: 8px 0 12px; padding: 4px 0; background: var(--panel); }
+.sticker-head .look-groups { position: static; margin: 0; padding: 0; }
+.sticker-jumps { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 6px; }
+.sticker-jumps[hidden], .sticker-card[hidden], .ink-choice[hidden] { display: none; }
 .sticker-jumps button { width: 27px; height: 27px; padding: 0; border-radius: 5px; background: none; color: var(--text); font-size: 14px; overflow: hidden; white-space: nowrap; }
 .sticker-jumps button:hover { background: var(--hover); }
 #library-tools section { margin-bottom: 18px; scroll-margin-top: 48px; content-visibility: auto; contain-intrinsic-size: auto 260px; }
 .sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; }
 .sticker-grid.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .sticker { display: grid; place-items: center; min-width: 0; height: 42px; padding: 0; overflow: hidden; border-radius: 7px; background: #2a3025; font-size: 25px; cursor: grab; }
+.sticker-card { position: relative; display: grid; min-width: 0; }
+.sticker-card.row { grid-column: span 2; }
+.sticker-grid.wide .sticker-card.row { grid-column: auto; }
+.sticker-card .look-star { top: 1px; right: 1px; width: 16px; height: 16px; font-size: 10px; }
+.sticker-card:hover .look-star { opacity: 1; }
+.sticker .text-stage { position: relative; display: block; width: 100%; height: 100%; white-space: nowrap; pointer-events: none; }
 .sticker-grid.wide .sticker { height: 46px; background: #59604f; font-size: 14px; white-space: nowrap; }
 .sticker:hover { background: #45503a; }
 .shape-sticker svg { width: 30px; height: 30px; }
-.sticker-grid[data-ink=red] .shape-sticker:not([data-ink=red]), .sticker-grid[data-ink=yellow] .shape-sticker:not([data-ink=yellow]), .sticker-grid[data-ink=white] .shape-sticker:not([data-ink=white]),
-.sticker-grid[data-ink=green] .shape-sticker:not([data-ink=green]), .sticker-grid[data-ink=blue] .shape-sticker:not([data-ink=blue]), .sticker-grid[data-ink=black] .shape-sticker:not([data-ink=black]) { display: none; }
 .shape-sticker[data-ink=black] { background: #aeb5a6; }
 .ink-choice { display: flex; gap: 6px; margin: 0 0 8px; }
 .ink-choice button { width: 18px; height: 18px; padding: 0; border: 2px solid #0000; border-radius: 50%; outline: 1px solid #5b6351; }
 .ink-choice [aria-pressed=true] { outline: 2px solid var(--lime); }
-/* A sticker that moves shows its movement in the library. */
-.sticker[data-loop] .caption-ink { display: inline-block; animation: 1.6s infinite ease-in-out sticker-pulse; }
-.sticker[data-loop=sway] .caption-ink, .sticker[data-loop=pendulum] .caption-ink { animation-name: sticker-sway; }
-.sticker[data-loop=tremble] .caption-ink { animation: .3s infinite linear sticker-tremble; }
-.sticker[data-loop=hop] .caption-ink, .sticker[data-loop=float] .caption-ink { animation-name: sticker-hop; }
-.sticker[data-loop=turn] .caption-ink { animation: 3s infinite linear sticker-turn; }
-.sticker[data-loop=coin] .caption-ink { animation-name: sticker-coin; }
-.sticker[data-loop=blink] .caption-ink { animation: 1s infinite steps(1) sticker-blink; }
-@keyframes sticker-pulse { 50% { scale: 1.15; } }
-@keyframes sticker-sway { 25% { rotate: 14deg; } 75% { rotate: -14deg; } }
-@keyframes sticker-tremble { 25% { translate: 1px -1px; rotate: 3deg; } 75% { translate: -1px 1px; rotate: -3deg; } }
-@keyframes sticker-hop { 50% { translate: 0 -6px; } }
-@keyframes sticker-turn { to { rotate: 1turn; } }
-@keyframes sticker-coin { 50% { scale: -1 1; } }
-@keyframes sticker-blink { 55% { opacity: .15; } }
-@media (prefers-reduced-motion: reduce) { .sticker[data-loop] .caption-ink { animation: none; } }
 .text-styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 9px 8px; margin: 2px 0 11px; padding: 1px; }
 .text-styles button { min-width: 0; padding: 0; background: none; text-align: center; color: var(--muted); }
 .text-styles small { display: block; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
