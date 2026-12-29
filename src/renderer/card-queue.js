@@ -6,7 +6,8 @@ let going = false;
 
 function next() {
   const from = performance.now();
-  while (line.length && performance.now() - from < longest) line.shift()();
+  // A card that cannot be drawn does not hold up the others.
+  while (line.length && performance.now() - from < longest) try { line.shift()(); } catch (error) { console.error(error); }
   if (line.length) requestAnimationFrame(next);
   else going = false;
 }

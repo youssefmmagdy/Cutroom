@@ -2,6 +2,7 @@
 // The painters in picture-painter.js, picture-effects.js and picture-transitions.js draw them.
 // `overlap` transitions show both shots at once, using spare footage on each side of the cut.
 // Where a clip has none left, its first or last frame stands still.
+import { moreCurves } from './speed-library.js';
 import { moreLoops, moreMotions } from './clip-movement.js';
 import { moreTransitions } from './transition-library.js';
 
@@ -206,6 +207,7 @@ export const speedCurves = Object.freeze({
   flashOut: { name: 'Rush out', points: [[0, 1], [0.4, 1], [0.65, 4], [1, 6]] },
   slowDown: { name: 'Slow down', points: [[0, 2], [1, 0.4]] },
   speedUp: { name: 'Speed up', points: [[0, 0.5], [1, 3]] },
+  ...moreCurves,
   custom: { name: 'Your own', points: [[0, 1], [0.25, 1], [0.5, 1], [0.75, 1], [1, 1]] }
 });
 

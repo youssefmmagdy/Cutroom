@@ -443,7 +443,7 @@ function loadArt(asset) {
   bridge.artwork(asset.id).then((images) => {
     if (generation !== currentGeneration || assets.get(asset.id) !== asset) return;
     images.strip = null;
-    if (images.cover) Object.assign(images.picture = new Image(), { src: images.cover });
+    if (images.cover) Object.assign(images.picture = new Image(), { crossOrigin: 'anonymous', src: images.cover });
     artwork.set(asset.id, images);
     renderMedia();
     renderInspector();

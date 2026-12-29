@@ -11,7 +11,7 @@ const { lookKinds } = require('../src/renderer/clip-looks.js');
 const { transitionPainters } = require('../src/renderer/picture-transitions.js');
 const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textMotion, textState, validFont } = require('../src/renderer/caption-styles.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
-const { cleanLoop, cleanMarkers, clipMotion, cleanCurve, cleanWork, clipLength, elapsedAt, evaluate, layerLook, mainTrackId, presetCurve, sourceAfter, splitClip, trackEntries, workClip } = require('../src/renderer/project-model.js');
+const { cleanLoop, cleanMarkers, clipMotion, cleanCurve, cleanWork, clipLength, elapsedAt, evaluate, layerLook, mainTrackId, presetCurve, sourceAfter, speedAt, splitClip, trackEntries, workClip } = require('../src/renderer/project-model.js');
 const { shapes } = require('../src/renderer/shape-library.js');
 const { soundVariant, voiceEffects } = require('../src/renderer/voice-effects.js');
 const media = require('../src/main/media.cjs');
@@ -104,6 +104,10 @@ test('a reworked clip turns back into the clip it was, also after a trim', () =>
 });
 
 test('a speed curve is exact in both directions and survives a cut', () => {
+  // Each one is its own: at some moment it runs at a clearly different speed than any other.
+  const shapes = Object.entries(speedCurves).filter(([key]) => key !== 'custom').map(([key, { points }]) => [key, Array.from({ length: 41 }, (_, index) => Math.log2(speedAt({ curve: points.map(([time, speed]) => ({ time, speed })) }, index / 40)))]);
+  assert.ok(shapes.length >= 20);
+  for (const [index, [key, shape]] of shapes.entries()) for (const [other, second] of shapes.slice(0, index)) assert.ok(shape.reduce((sum, speed, at) => sum + Math.abs(speed - second[at]), 0) / 41 > 0.35, `${key} and ${other}`);
   for (const { points } of Object.values(speedCurves)) {
     const clip = { id: 'c', assetId: 'a', in: 2, out: 12 };
     clip.curve = presetCurve(clip, points);
