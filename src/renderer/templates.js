@@ -3,6 +3,8 @@
 // Everything they add is made of normal clips, so every part can be changed afterwards.
 import { normalizeCaptionAppearance } from './caption-styles.js';
 import { cleanCount, usualCount } from './counting.js';
+import { cleanShape } from './shape-items.js';
+import { moreTemplates } from './text-templates.js';
 import { addTrack, canvasSize, clipLength, mainTrackId, placePicture, roomFor, roundTime, sequence, transitionLimit, withClips } from './project-model.js';
 
 export const text = (words, y, size, look = {}, times = {}) => {
@@ -12,7 +14,8 @@ export const text = (words, y, size, look = {}, times = {}) => {
 export const drawing = (shape, x, y, scale, times = {}) => ({ shape, x, y, scale, ...times });
 
 // `at` is when a part comes in, `until` how long before the end it leaves. Without them it is there from start to end.
-// With `count` the number in its text counts to its value.
+// With `count` the number in its text counts to its value. A part with a `figure` is a drawn shape; with `fill` it is drawn for the
+// width and height of the picture, both in short sides, and keeps its place.
 export const textTemplates = Object.freeze({
   bigTitle: { name: 'Big title', group: 'Titles', length: 4, detail: 'A headline with a small line below it', parts: [
     text('YOUR TITLE', 44, 230, { style: 'classic', bold: true, animation: 'zoom', exit: 'fade' }),
@@ -36,10 +39,10 @@ export const textTemplates = Object.freeze({
   nameLine: { name: 'Name and job', group: 'Names', length: 4, detail: 'Bottom left, for the person who speaks', parts: [
     text('Your Name', 73, 160, { style: 'classic', bold: true, x: 8, align: 4, animation: 'left', exit: 'left' }),
     text('what you do', 85, 115, { style: 'boxed', x: 8, align: 4, animation: 'left', exit: 'left' }, { at: 0.2 })] },
-  breakingNews: { name: 'News bar', group: 'Names', length: 5, detail: 'A red label over a line of text', parts: [
+  breakingNews: { name: 'News bar', group: 'News', length: 5, detail: 'A red label over a line of text', parts: [
     text('BREAKING', 74, 120, { style: 'breaking', x: 6, align: 4, animation: 'left', exit: 'left' }),
     text('Write the news here', 87, 130, { style: 'card', x: 6, align: 4, animation: 'left', exit: 'left' }, { at: 0.25 })] },
-  place: { name: 'Place', group: 'Names', length: 4, detail: 'Where this was filmed', parts: [
+  place: { name: 'Place', group: 'Places', length: 4, detail: 'Where this was filmed', parts: [
     text('📍', 80, 180, { style: 'plain', x: 8, align: 4, animation: 'drop', exit: 'pop' }),
     text('Name of the place', 80, 145, { style: 'classic', x: 18, align: 4, animation: 'left', exit: 'fade' }, { at: 0.25 })] },
   account: { name: 'My account', group: 'Names', length: 4, detail: 'Your account name on glass', parts: [
@@ -52,14 +55,14 @@ export const textTemplates = Object.freeze({
     text('💬', 42, 200, { style: 'plain', x: 50, animation: 'bounce', exit: 'pop' }, { at: 0.25 }),
     text('🔁', 42, 200, { style: 'plain', x: 72, animation: 'bounce', exit: 'pop' }, { at: 0.5 }),
     text('Like, comment, share', 62, 140, { style: 'classic', animation: 'slide', exit: 'fade' }, { at: 0.7 })] },
-  chat: { name: 'Chat', group: 'Social', length: 4.5, detail: 'A question and an answer in bubbles', parts: [
+  chat: { name: 'Chat', group: 'Chat', length: 4.5, detail: 'A question and an answer in bubbles', parts: [
     text('Did you see this?', 36, 150, { style: 'bubble', x: 8, align: 4, animation: 'pop', exit: 'fade' }),
     text('Yes! It is amazing', 56, 150, { style: 'bubble', x: 92, align: 6, box: '#2f8cff', color: '#ffffff', animation: 'pop', exit: 'fade' }, { at: 1.2 })] },
-  sale: { name: 'Sale', group: 'Social', length: 4, detail: 'A price cut that nobody misses', parts: [
+  sale: { name: 'Sale', group: 'Selling', length: 4, detail: 'A price cut that nobody misses', parts: [
     text('SALE', 34, 190, { style: 'breaking', animation: 'drop', exit: 'pop' }),
     text('-50%', 56, 320, { style: 'comic', animation: 'zoom', exit: 'pop' }, { at: 0.35 }),
     text('only this week', 77, 140, { style: 'classic', animation: 'slide', exit: 'fade' }, { at: 0.7 })] },
-  price: { name: 'Old and new price', group: 'Social', length: 4, detail: 'The old price is crossed out', parts: [
+  price: { name: 'Old and new price', group: 'Selling', length: 4, detail: 'The old price is crossed out', parts: [
     text('$49', 40, 200, { style: 'classic', x: 32, animation: 'fade', exit: 'fade' }),
     drawing('cross-red', 32, 40, 0.2, { at: 0.6 }),
     text('$29', 46, 300, { style: 'gold', x: 66, animation: 'bounce', exit: 'pop' }, { at: 1 })] },
@@ -69,14 +72,14 @@ export const textTemplates = Object.freeze({
   percent: { name: 'Percent', group: 'Numbers', length: 4, detail: 'A share that fills up, with what it means', parts: [
     text('87%', 42, 400, { style: 'classic', bold: true, color: '#ffd83d', animation: 'zoom', exit: 'fade' }, { count: true }),
     text('did not know this', 63, 160, { style: 'classic', animation: 'fade', exit: 'fade' }, { at: 0.5 })] },
-  priceDrop: { name: 'Price drop', group: 'Numbers', length: 4, detail: 'The price runs down to the new one', parts: [
+  priceDrop: { name: 'Price drop', group: 'Selling', length: 4, detail: 'The price runs down to the new one', parts: [
     text('Now only', 30, 160, { style: 'classic', animation: 'slide', exit: 'fade' }),
     text('$29', 52, 400, { style: 'breaking', animation: 'drop', exit: 'pop' }, { at: 0.3, count: { from: 49, time: 1.6 } })] },
   countdown: { name: 'Countdown', group: 'Numbers', length: 5, detail: 'Five, four, three, two, one', parts: [
     text('0', 50, 400, { style: 'comic', animation: 'pop', exit: 'pop' }, { count: true })] },
   timer: { name: 'Timer', group: 'Numbers', length: 10, detail: 'A clock that runs in real seconds', parts: [
     text('0:10', 13, 190, { style: 'glass', animation: 'fade', exit: 'fade' }, { count: true })] },
-  question: { name: 'Question', group: 'Lists', length: 4, detail: 'A question on a card', parts: [
+  question: { name: 'Question', group: 'Questions', length: 4, detail: 'A question on a card', parts: [
     text('?', 27, 300, { style: 'block', animation: 'swing', exit: 'pop' }),
     text('Did you know this?', 56, 150, { style: 'card', animation: 'pop', exit: 'pop' }, { at: 0.3 })] },
   three: { name: 'Three points', group: 'Lists', length: 6, detail: 'A list that builds up line by line', parts: [
@@ -86,10 +89,10 @@ export const textTemplates = Object.freeze({
   ticks: { name: 'Done list', group: 'Lists', length: 5.5, detail: 'Lines that get a tick', parts: ['Easy to make', 'Ready in minutes', 'Looks great'].flatMap((line, index) => [
     text(line, 30 + 20 * index, 165, { style: 'classic', x: 26, align: 4, animation: 'fade', exit: 'fade' }, { at: 0.8 * index }),
     drawing('tick-green', 16, 30 + 20 * index, 0.13, { at: 0.8 * index + 0.35 })]) },
-  versus: { name: 'Before and after', group: 'Lists', length: 4, detail: 'Two labels, left and right', parts: [
+  versus: { name: 'Before and after', group: 'Product', length: 4, detail: 'Two labels, left and right', parts: [
     text('BEFORE', 16, 170, { style: 'tag', x: 26, animation: 'down', exit: 'fade' }),
     text('AFTER', 16, 150, { style: 'sticker', x: 74, animation: 'down', exit: 'fade' }, { at: 0.4 })] },
-  quote: { name: 'Quote', group: 'Lists', length: 5, detail: 'Somebody\'s words and their name', parts: [
+  quote: { name: 'Quote', group: 'Quotes', length: 5, detail: 'Somebody\'s words and their name', parts: [
     text('“Make it simple,\nbut make it count.”', 45, 155, { style: 'plain', font: 'Georgia', italic: true, animation: 'words', exit: 'fade' }),
     text('— a wise person', 68, 115, { style: 'gold', animation: 'fade', exit: 'fade' }, { at: 1.2 })] },
   thanks: { name: 'Thank you', group: 'Endings', length: 4, detail: 'A warm last word', parts: [
@@ -97,7 +100,8 @@ export const textTemplates = Object.freeze({
     text('for watching', 64, 120, { style: 'plain', spacing: 0.2, animation: 'fade', exit: 'fade' }, { at: 0.5 })] },
   next: { name: 'See you next time', group: 'Endings', length: 4, detail: 'An ending with your account name', parts: [
     text('See you next time', 42, 190, { style: 'sunset', animation: 'bounce', exit: 'pop' }),
-    text('@yourname', 60, 135, { style: 'glass', animation: 'slide', exit: 'fade' }, { at: 0.5 })] }
+    text('@yourname', 60, 135, { style: 'glass', animation: 'slide', exit: 'fade' }, { at: 0.5 })] },
+  ...moreTemplates
 });
 
 // `beats` counts beats for each clip, over and over. `moves` are slow zooms: in, out or still.
@@ -146,11 +150,15 @@ export function addTextTemplate(project, id, start, shapeAsset, assets, length =
   let next = project;
   const ids = [];
   const items = new Set(project.items);
-  for (const { text: words, shape, look, x, y, scale, at = 0, count } of parts) {
-    const from = roundTime(start + at * Math.min(1, length / usual));
-    const times = { id: newId(), start: from, in: 0, out: roundTime(start + length - from) };
+  const rows = {};
+  for (const { text: words, shape, look, x, y, scale, at = 0, until = 0, count, figure, fill } of parts) {
+    const pace = Math.min(1, length / usual);
+    const from = roundTime(start + at * pace);
+    const times = { id: newId(), start: from, in: 0, out: roundTime(start + length - until * pace - from) };
     let kind = 'title';
     let clip = { ...times, text: words, preset: 'hook', ...(look && { appearance: normalizeCaptionAppearance({ ...look, layout: { ...look.layout, y: row(look.layout.y), scale: look.layout.scale * size } }) }) };
+    if (fill) clip.appearance.layout = { ...look.layout };
+    if (figure) clip.shape = cleanShape(fill ? figure(width / Math.min(width, height), height / Math.min(width, height)) : figure);
     if (count) clip.count = count === true ? usualCount(words, clip.out) : cleanCount(count);
     if (shape) {
       const asset = shapeAsset(shape);
@@ -160,7 +168,8 @@ export function addTextTemplate(project, id, start, shapeAsset, assets, length =
       clip = { ...times, assetId: asset.id, volume: 1, muted: false, transform: { x: roundTime(x / 100 - 0.5), y: roundTime(row(y) / 100 - 0.5), scale: roundTime(scale * size), tall: 1, angle: 0, opacity: 1, fit: 'fit', left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false },
         motionIn: { kind: 'pop', duration: 0.35 }, motionOut: { kind: 'fade', duration: 0.2 } };
     }
-    ({ next } = put(next, kind, clip));
+    // Every part goes on a row below the part before it, also where rows are free already.
+    ({ next, track: rows[kind] } = put(next, kind, clip, kind === 'title' ? rows.title : undefined));
     ids.push(clip.id);
   }
   return { project: { ...next, items: [...items] }, ids };

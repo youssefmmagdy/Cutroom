@@ -16,6 +16,8 @@ function number(value, name, low, high) {
 const color = (value, name) => { if (!hexColor(value)) fail(`${name} must look like #ffc83d.`); };
 const oneOf = (value, choices, name) => { if (!Object.hasOwn(choices, value ?? '')) fail(`${name} must be one of ${listed(choices)}.`); };
 
+// `all` keeps a text whole when its movement would divide it by itself.
+const partWays = { ...partKinds, all: 'As one' };
 const partNames = { in_parts: 'inParts', out_parts: 'outParts', repeat_parts: 'loopParts' };
 export const lookMore = ['shadow', 'glow', 'gradient', 'align', 'line_spacing', 'wrap_width', 'curve', ...Object.keys(partNames)];
 
@@ -42,12 +44,12 @@ export function readMore(look, base = {}) {
     if (look[name] === null) { result[field] = undefined; continue; }
     const { by, seconds, overlap, order } = look[name];
     known(name === 'repeat_parts' ? ['by', 'overlap', 'order'] : ['by', 'seconds', 'overlap', 'order'], look[name], `look.${name}`);
-    if (by != null) oneOf(by, partKinds, `look.${name}.by`);
+    if (by != null) oneOf(by, partWays, `look.${name}.by`);
     if (order !== undefined) oneOf(order, partOrders, `look.${name}.order`);
     if (seconds !== undefined) number(seconds, `look.${name}.seconds`, 0.1, 10);
     if (overlap !== undefined) number(overlap, `look.${name}.overlap`, 0, 0.95);
     const next = { ...base[field], ...(by !== undefined && { by: by ?? undefined }), ...(seconds !== undefined && { time: seconds }), ...(overlap !== undefined && { overlap }), ...(order !== undefined && { order }) };
-    result[field] = { ...(next.by && name !== 'repeat_parts' && { time: usualParts.time }), ...next };
+    result[field] = { ...(next.by && next.by !== 'all' && name !== 'repeat_parts' && { time: usualParts.time }), ...next };
   }
   return result;
 }

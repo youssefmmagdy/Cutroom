@@ -131,7 +131,9 @@ export function createLayers({ element, motion, ink, drawRuns }) {
       if (bend && style.box && !style.box.image) { layer.style.opacity = style.box.opacity; layer.classList.add('caption-solid'); }
       layer.append(...bend ? strips(bend, () => [back.cloneNode(true)], ...everything) : [back]);
       motion.insertBefore(layer, null);
-      pieces = [{ back: true, element: layer, box, opacity: Number(layer.style.opacity || 1) }];
+      // Some bubbles reach out to the left by a share of the width of the text.
+      const reach = bubble && !bend ? (textBubbles[appearance.bubble.shape].reach ?? 0) * (box.x1 - box.x0) : 0;
+      pieces = [{ back: true, element: layer, box: reach ? { ...box, x0: box.x0 - reach } : box, opacity: Number(layer.style.opacity || 1) }];
     } else pieces = [];
     if (state.split) {
       counts = measured.counts;

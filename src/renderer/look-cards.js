@@ -4,6 +4,7 @@ import { effectPresets, filterPresets, transitionKinds } from './preset-library.
 import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, drawnTransitions, withClips } from './project-model.js';
 import { addMove, moves } from './moves.js';
 import { shapes } from './shape-library.js';
+import { closedStage } from './style-cards.js';
 import { addTextTemplate, addVideoTemplate, text, textTemplates, videoTemplates } from './templates.js';
 import { createTextBlock } from './text-layer.js';
 
@@ -107,7 +108,7 @@ export function createLookCards({ apply, drag, sample }) {
     const drawn = ({ clip }) => clip.assetId?.startsWith('shape-');
     paint({ assets, width, height, position: time, transition, sourceTime: ({ clip, start }) => clip.in + time - start, pictureOf: ({ clip }) => pictures.get(clip.assetId),
       visible: [...now.filter((entry) => !drawn(entry) && (isLayerKind(entry.track.kind) || entry.track.id !== crossing?.left.track.id)), ...(crossing ? [crossing.left, crossing.right] : [])] });
-    const stage = target.nextElementSibling;
+    const stage = target.nextElementSibling.shadowRoot?.firstChild ?? closedStage(target.nextElementSibling);
     const shown = new Set();
     for (const entry of now.filter(drawn)) {
       const { clip, start } = entry;
@@ -127,10 +128,13 @@ export function createLookCards({ apply, drag, sample }) {
     for (const title of titles.filter(({ start, end }) => time >= start && time < end)) {
       if (!blocks.has(title.id)) blocks.set(title.id, createTextBlock());
       const block = blocks.get(title.id);
+      // A drawn shape is measured on the page, so its block has to be there first.
+      if (title.shape && block.element.parentElement !== stage) stage.append(block.element);
       block.paint(title, title.appearance, time - title.start);
       shown.add(block.element);
     }
-    if (stage.children.length !== shown.size || [...stage.children].some((element) => !shown.has(element))) stage.replaceChildren(...shown);
+    const order = [...shown];
+    if (stage.children.length !== order.length || order.some((element, index) => stage.children[index] !== element)) stage.replaceChildren(...order);
   }
 
   const lengthOf = (type, id) => type === 'templates' || type === 'moves' ? sampleOf(type, id).duration : type === 'transitions' ? 2 : tables[type][id].length ?? 3;
@@ -235,12 +239,18 @@ export function createLookCards({ apply, drag, sample }) {
     let chosen = 'All';
 
     const waiting = new Map();
+    // Cards that came into view, drawn a few in each picture so that scrolling stays smooth.
+    const seenNow = [];
+    function drawSome() {
+      const from = performance.now();
+      while (seenNow.length && performance.now() - from < 8) { const target = seenNow.shift(); if (target.isConnected) draw(target, type, waiting.get(target), still(type, waiting.get(target))); }
+      if (seenNow.length) requestAnimationFrame(drawSome);
+    }
     const watcher = new IntersectionObserver((seen) => {
       for (const { isIntersecting, target } of seen) {
         if (!isIntersecting) continue;
         watcher.unobserve(target);
-        const id = waiting.get(target);
-        requestAnimationFrame(() => draw(target, type, id, still(type, id)));
+        if (seenNow.push(target) === 1) requestAnimationFrame(drawSome);
       }
     }, { rootMargin: '200px' });
 
@@ -260,7 +270,7 @@ export function createLookCards({ apply, drag, sample }) {
       label.textContent = name;
       const holdsText = inProjects.has(type);
       const stage = document.createElement('div');
-      stage.className = 'text-stage card-stage';
+      stage.className = 'card-stage';
       const frame = document.createElement('div');
       frame.className = 'card-frame';
       frame.append(art, stage);

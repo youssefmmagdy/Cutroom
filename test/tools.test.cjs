@@ -10,6 +10,7 @@ const { facePoints, facesAt, readFaces } = require('../src/renderer/face-points.
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
 const { canvasSize, cleanFace, cleanFollow, cleanOutline, cleanWork, faceRange, pictureLooks, defaultCanvas, evaluate, followShift, followedSpot, keepInFrame, legacyTracks, mainTrackId, maskAt, pictureGeometry, sourceSpot, transformAt, transitionKinds, withClips, filterPresets, effectPresets } = require('../src/renderer/project-model.js');
 const { shapes } = require('../src/renderer/shape-library.js');
+const { cleanShape } = require('../src/renderer/shape-items.js');
 const { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } = require('../src/renderer/templates.js');
 const lutFiles = require('../src/main/lut-files.cjs');
 const media = require('../src/main/media.cjs');
@@ -112,18 +113,31 @@ test('the tracker follows something that moves over a busy picture', async (t) =
 test('templates use only what exists and build complete projects', () => {
   for (const [id, { name, detail, group, parts, length }] of Object.entries(textTemplates)) {
     assert.ok(name && detail && group && length, id);
-    for (const { text, look, shape, at = 0 } of parts) {
+    for (const { text, look, shape, figure, fill, at = 0 } of parts) {
       assert.ok(at < length - 0.5, id);
       if (shape) { assert.ok(shapes[shape], `${id} ${shape}`); continue; }
+      if (figure) { const drawn = fill ? figure(1.8, 1) : figure; assert.ok(cleanShape(drawn).kind === drawn.kind && (!text || drawn.kind === 'step'), id); }
       const clean = normalizeCaptionAppearance(look);
+      if (look.bubble) assert.equal(clean.bubble?.shape, look.bubble.shape, `${id} "${text}" bubble`);
+      if (look.loop) assert.equal(clean.loop?.kind, look.loop.kind, `${id} "${text}" loop`);
       for (const field of ['style', 'font', 'animation', 'exit', 'color', 'box']) if (look[field]) assert.equal(clean[field], look[field], `${id} "${text}" ${field}`);
       assert.deepEqual(clean.layout, look.layout, id);
     }
     const { project, ids } = addTextTemplate(empty(), id, 3, shapeAsset, new Map());
     assert.equal(ids.length, parts.length);
     const all = evaluate(project).entries;
-    assert.ok(all.every(({ start, end }) => start >= 3 && Math.abs(end - 3 - length) < 0.001), id);
+    const early = Math.max(0, ...parts.map(({ until = 0 }) => until));
+    assert.ok(all.every(({ start, end }) => start >= 3 && end - 3 <= length + 0.001 && end - 3 >= length - early - 0.001), id);
+    // The first part lies on top, on an empty timeline and on one that has rows for texts already.
+    const later = addTextTemplate(project, id, 60, shapeAsset, new Map());
+    for (const [made, order] of [[project, ids], [later.project, later.ids]]) {
+      const rows = order.flatMap((clip) => { const row = made.tracks.findIndex(({ clips }) => clips.some((one) => one.id === clip)); return made.tracks[row].kind === 'title' ? [row] : []; });
+      assert.ok(rows.every((row, index) => !index || row > rows[index - 1]), `${id} ${rows}`);
+    }
+    assert.equal(later.project.tracks.length, project.tracks.length, `${id} uses the rows that are there`);
   }
+  assert.ok(Object.keys(textTemplates).length >= 100);
+  assert.equal(new Set(Object.values(textTemplates).map(({ name }) => name)).size, Object.keys(textTemplates).length, 'every name is there once');
   const short = { ...video, id: 's', duration: 0.7, width: 720, height: 1280 };
   const photo = { id: 'p', kind: 'image', width: 1000, height: 1500 };
   for (const [id, template] of Object.entries(videoTemplates)) {

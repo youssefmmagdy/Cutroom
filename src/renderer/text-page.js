@@ -23,7 +23,9 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   const around = item.shape ? undefined : block.area();
   if (state.split && block.layers?.pieces) return { ...layOutSheet(block, stage, appearance), area: around };
   const { ink, motion, layers, bounds } = block;
-  const boxes = [...bounds.getClientRects(), ...bounds === ink ? [...ink.children].flatMap((run) => [...run.getClientRects()]) : []]
+  const boxes = [...bounds.getClientRects(), ...bounds === ink ? [...ink.children].flatMap((run) => [...run.getClientRects()]) : [],
+    // A drawing behind the text can reach further the longer the text is.
+    ...[...block.element.querySelectorAll('.caption-bubble path')].map((path) => path.getBoundingClientRect())]
     .filter((box) => box.width && box.height);
   if (!boxes.length) return null;
   const em = parseFloat(getComputedStyle(motion).fontSize);

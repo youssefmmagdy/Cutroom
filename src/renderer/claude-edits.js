@@ -50,7 +50,8 @@ export const catalog = () => ({
   effects: Object.fromEntries(Object.entries(layerPresets.effect).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   transitions: Object.fromEntries(Object.entries(transitionKinds).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   places: Object.keys(picturePlaces),
-  text_templates: Object.fromEntries(Object.entries(textTemplates).map(([id, { name, detail, parts }]) => [id, `${name}: ${detail}. Texts: ${parts.filter((part) => part.text).map((part) => `"${part.text.replaceAll('\n', ' / ')}"`).join(', ')}`])),
+  // Only the texts: there are many templates, and their texts tell what each one is for.
+  text_templates: Object.fromEntries(Object.entries(textTemplates).map(([id, { name, parts }]) => [id, `${name}: ${parts.filter((part) => part.text).map((part) => part.text.replaceAll('\n', ' / ')).join(' | ')}`])),
   moves: Object.fromEntries(Object.entries(moves).map(([id, { name, detail, texts }]) => [id, `${name}: ${detail}${texts ? `. Texts: ${texts.map((text) => `"${text}"`).join(', ')}` : ''}`])),
   video_templates: Object.fromEntries(Object.entries(videoTemplates).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   mask_effects: Object.keys(maskEffects),
@@ -554,7 +555,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       const words = [...texts ?? []];
       const added = new Set(made.ids);
       const order = new Map(made.project.tracks.flatMap(({ clips }) => clips).filter((clip) => added.has(clip.id) && clip.text).map((clip) => [clip.id, clip]));
-      const said = new Map(made.ids.filter((item) => order.has(item)).map((item, index) => [item, words[index] === undefined ? order.get(item).text : text(words[index])]));
+      const said = new Map(made.ids.filter((item) => order.has(item)).map((item, index) => [item, words[index] == null ? order.get(item).text : text(words[index])]));
       project = { ...made.project, tracks: made.project.tracks.map((track) => ({ ...track, clips: track.clips.map((clip) => added.has(clip.id) ? { ...clip, by: 'claude', ...(said.has(clip.id) && { text: said.get(clip.id) }) } : clip) })) };
       return made.ids;
     },

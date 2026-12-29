@@ -1146,10 +1146,8 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .speech textarea { width: 100%; margin: 9px 0; resize: vertical; font: inherit; color: var(--text); background: #131612; border: 1px solid #3a4135; border-radius: 5px; padding: 5px; }
 .speech .button, .caption-translate .button, #title-speak { width: 100%; margin-top: 9px; }
 .card-frame { position: relative; width: 100%; }
-.card-stage { position: absolute; inset: 0; border-radius: 4px; pointer-events: none; }
-.card-stage .caption-positioned { font-size: calc(var(--caption-scale) * min(1cqh, 1cqw)); }
-.card-shape { position: absolute; translate: -50% -50%; }
-.card-shape svg { display: block; width: 100%; height: 100%; }
+/* The texts of a card cost nothing while the card is out of view. */
+.card-stage { position: absolute; inset: 0; border-radius: 4px; pointer-events: none; contain: strict; content-visibility: auto; }
 
 /* Guides, scopes, groups and shortcuts. */
 .guides-holder { position: relative; }

@@ -3,6 +3,8 @@ const { test } = require('node:test');
 const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
 const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textBubbles, textMotion, textState } = require('../src/renderer/caption-styles.js');
 const { captionLook, captionLooks } = require('../src/renderer/caption-looks.js');
+const { addTextTemplate, textTemplates } = require('../src/renderer/templates.js');
+const { moreTemplates } = require('../src/renderer/text-templates.js');
 const { changedText, textLoops, textMoves } = require('../src/renderer/text-moves.js');
 
 // Many texts on one picture, each in a cell of its own, so one run looks at all of them.
@@ -31,9 +33,9 @@ function compare(a, b, step = 60) {
 }
 // Each point as the middle of the 3 x 3 around it. A moving text falls between the points of the picture, where the preview draws
 // its letters anew and the export moves a finished picture: the edges differ by half a point, which is not to be seen.
-function softened(data) {
+function softened(data, across = wide) {
   const soft = Buffer.alloc(data.length);
-  const row = wide * 3;
+  const row = across * 3;
   for (let at = row + 3; at < data.length - row - 3; at++) {
     let sum = 0;
     for (const line of [-row, 0, row]) sum += data[at + line - 3] + data[at + line] + data[at + line + 3];
@@ -155,4 +157,28 @@ test('every look for captions has a group, looks like no other, and is the same 
   for (const [id, { group, detail }] of looks) assert.ok(group && detail, id);
   const cells = await drawn(t, looks.map(([id]) => ({ at: 0.8, length: 1.6, text: 'Ag سلام', look: { ...captionLook(id, 1), layout: undefined } })), 48);
   assert.deepEqual(faults(cells, looks.map(([id]) => id), { apart: 0.12, least: 300, same: 0.06, moving: true }), []);
+});
+
+test('text templates are drawn the same in the export, in both forms of the picture', async (t) => {
+  const { create, exports } = await fixtures(t);
+  await create('back', 'png', ['-f', 'lavfi', '-i', 'color=0x3c78a0:s=108x108:d=1', '-frames:v', '1']);
+  // Every third one, which takes in all groups. Wide and tall by turns.
+  const list = Object.keys(moreTemplates).filter((_, index) => index % 3 === 0).map((id, index) => ({ id, w: index % 2 ? 180 : 320, h: index % 2 ? 320 : 180 }));
+  const jobs = list.flatMap(({ id, w, h }) => {
+    const canvas = { mode: 'custom', width: w, height: h, background: '#3c78a0' };
+    const { project } = addTextTemplate({ canvas, items: [], tracks: [{ id: 'main', kind: 'video', clips: [{ id: 'b', assetId: 'back', in: 0, out: 30, volume: 1 }] }] }, id, 0, () => undefined, new Map());
+    // On a full frame, so that the preview and the export show the same moment.
+    const time = Math.floor(Math.max(textTemplates[id].length * 0.62, textTemplates[id].length - 1.05) * 2) / 2;
+    return [true, false].map((preview) => ({ ...(preview ? { preview } : { still: true }), time, canvas, tracks: project.tracks }));
+  });
+  const data = await Promise.all((await exports(jobs)).map(pixels));
+  const found = [];
+  for (const [index, { id, w }] of list.entries()) {
+    const [shown, exported] = [data[index * 2], data[index * 2 + 1]];
+    const { ink } = compare(shown, exported);
+    const { off } = compare(softened(shown, w), softened(exported, w));
+    if (ink < 900) found.push(`${id} shows ${ink} points`);
+    if (off / ink > 0.03) found.push(`${id} ${w}: ${(off / ink * 100).toFixed(1)} % differs from the export`);
+  }
+  assert.deepEqual(found, []);
 });

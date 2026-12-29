@@ -11,6 +11,26 @@ const watcher = new IntersectionObserver((seen) => {
   }
 }, { rootMargin: '100px' });
 
+// A place for texts that keeps to itself. The rules of the window look at everything that is added to the page, which takes
+// longer than the drawing of a text. They do not reach in here, so many cards can be drawn while the list scrolls.
+let textRules;
+export function closedStage(host) {
+  if (!textRules) {
+    textRules = new CSSStyleSheet();
+    const rules = [...document.styleSheets].find(({ href }) => href?.endsWith('/text.css')).cssRules;
+    textRules.replaceSync(`${[...rules].map(({ cssText }) => cssText).join('\n')}
+      .text-stage { position: absolute; inset: 0; }
+      .caption-positioned { font-size: calc(var(--caption-scale) * min(1cqh, 1cqw)); }
+      .card-shape { position: absolute; translate: -50% -50%; }
+      .card-shape svg { display: block; width: 100%; height: 100%; }`);
+  }
+  const root = host.attachShadow({ mode: 'open' });
+  root.adoptedStyleSheets = [textRules];
+  const stage = Object.assign(document.createElement('div'), { className: 'text-stage' });
+  root.append(stage);
+  return stage;
+}
+
 export function drawWhenSeen(element, draw) { drawings.set(element, draw); watcher.observe(element); }
 export function styleCard(appearance, label, words = 'Text') {
   const button = Object.assign(document.createElement('button'), { type: 'button', title: label });
