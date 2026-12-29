@@ -298,6 +298,8 @@
               <span class="picture-corner top-right" data-grip="scale"></span>
               <span class="picture-corner bottom-left" data-grip="scale"></span>
               <span class="picture-corner bottom-right" data-grip="scale"></span>
+              <span class="picture-side at-left" data-grip="width" title="Drag to set how wide the lines may get"></span>
+              <span class="picture-side at-right" data-grip="width" title="Drag to set how wide the lines may get"></span>
               <span class="picture-turn" data-grip="angle" title="Drag to turn it. It stops at every eighth of a turn, Ctrl turns freely"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8a8 8 0 0 0-14.500 2M5 16a8 8 0 0 0 14.500-2M19.500 3.500V8H15M4.500 20.500V16H9"/></svg></span>
               <button type="button" class="picture-remove" tabindex="-1" title="Remove it (Delete)" aria-label="Remove it">×</button>
             </div>
@@ -391,16 +393,18 @@
             <div class="setting-row"><span class="over" id="title-size-name">Font size</span><input type="range" data-twin="title-size" min="10" max="400" step="1" aria-label="Font size"><span class="number" data-unit="%"><input id="title-size" type="number" min="10" max="1200" step="1" aria-label="Font size" data-step="5"></span><span class="key-nav" data-keys="scale" data-name="font size"></span></div>
             <div class="setting-row" data-words><span>Pattern</span><span class="toggles"><label class="toggle" title="Bold"><input id="title-bold" type="checkbox" data-look="bold" aria-label="Bold"><b>B</b></label><label class="toggle" title="Underline"><input id="title-underline" type="checkbox" data-look="underline" aria-label="Underline"><u>U</u></label><label class="toggle" title="Italic"><input id="title-italic" type="checkbox" data-look="italic" aria-label="Italic"><em>I</em></label></span></div>
             <div class="setting-row" data-words><span>Case</span><span class="toggles is-joined" id="title-letters" role="group" aria-label="Case"><button type="button" class="toggle" data-letters="upper" title="All capitals">TT</button><button type="button" class="toggle" data-letters="lower" title="All small letters">tt</button><button type="button" class="toggle" data-letters="title" title="A capital at the start of each word">Tt</button></span></div>
-            <div class="setting-row"><label for="title-color">Color</label><input id="title-color" type="color" data-look="color"></div>
+            <div class="setting-row" id="title-color-row"><label for="title-color" id="title-color-name">Color</label><input id="title-color" type="color" data-look="color"></div>
             <div class="setting-row" data-words title="Every line after the first one"><label for="title-accent">Second line</label><input id="title-accent" type="color" data-look="accent"></div>
             <div class="setting-row" data-words><span class="over">Letter spacing</span><input type="range" data-twin="title-spacing" min="-10" max="100" step="1" aria-label="Letter spacing"><span class="number" data-unit="%"><input id="title-spacing" type="number" min="-10" max="100" step="1" aria-label="Letter spacing" data-look="spacing" data-percent></span></div>
             <div class="setting-row"><span class="over">Opacity</span><input type="range" data-twin="title-opacity" min="0" max="100" step="1" aria-label="Opacity"><span class="number" data-unit="%"><input id="title-opacity" type="number" min="0" max="100" step="1" aria-label="Opacity"></span><span class="key-nav" data-keys="opacity" data-name="opacity"></span></div>
           </div>
+          <div id="title-shape" hidden></div>
           <details class="fold" data-fold="title-stroke">
             <summary><span class="fold-name">Outline</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="title-stroke" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
             <div class="setting-row" title="On a glowing style this is the color of the glow"><label for="title-outline">Color</label><input id="title-outline" type="color" data-look="outline"></div>
             <div class="setting-row"><span class="over">Width</span><input type="range" data-twin="title-stroke" min="0" max="30" step="0.5" aria-label="Outline width"><span class="number" data-unit="%"><input id="title-stroke" type="number" min="0" max="30" step="0.5" aria-label="Outline width" data-look="stroke" data-percent></span></div>
           </details>
+          <div id="title-looks"></div>
           <details class="fold" data-fold="title-place" data-own-keys open>
             <summary><span class="fold-name">Position and rotation</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="title-place" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="x y angle" data-name="position and rotation"></span></span></summary>
             <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input id="title-x" type="number" min="-100" max="200" step=".1" aria-label="Position X"></span><span class="number" data-unit="%"><b>Y</b><input id="title-y" type="number" min="-100" max="200" step=".1" aria-label="Position Y"></span><span class="key-nav" data-keys="x y" data-name="position"></span></div>
@@ -441,6 +445,7 @@
             <label hidden>Loop <select id="title-loop"></select></label>
             <label>One round (s) <input id="title-loop-time" type="number" min=".2" max="10" step=".1"></label>
           </div>
+          <div class="title-parts" id="title-parts"></div>
         </fieldset>
         <fieldset class="clip-settings" id="title-speech" aria-label="Text to speech" hidden>
           <div class="plain-rows">
@@ -883,6 +888,7 @@
               <label>Second line size (%) <input id="caption-accent-scale" type="number" min="50" max="300" step="5"></label>
               <label class="check-setting"><input id="caption-accent-on" type="checkbox"> Color second line</label>
             </div>
+            <div class="caption-looks-more" id="caption-look-sections"></div>
             <div class="clip-fields">
               <label>Spoken word <select id="caption-highlight"></select></label>
               <label>Highlight color <input id="caption-highlight-color" type="color"></label>

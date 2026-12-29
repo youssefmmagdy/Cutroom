@@ -2,6 +2,7 @@
 const captionEngine = require('./captions.cjs');
 const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
 const { cleanCount } = require('../renderer/counting.js');
+const { cleanShape } = require('../renderer/shape-items.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
 const { cleanCams, cleanCurve, cleanFollow, cleanMarkers, cleanRange, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
   mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, storedTransitions, transitionKinds, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
@@ -84,14 +85,14 @@ function validatedProject(project, registry) {
     }
     if (kind === 'title') {
       if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || typeof clip.text !== 'string' ||
-          !clip.text.trim() || clip.text.length > 1000 || !Number.isFinite(clip.in) ||
+          !clip.text.trim() && !cleanShape(clip.shape) || clip.text.length > 1000 || !Number.isFinite(clip.in) ||
           !Number.isFinite(clip.out) || clip.out <= clip.in || !Number.isFinite(clip.start) || clip.start < 0 ||
           !Number.isSafeInteger(Math.round((clip.start + (clip.out - clip.in)) * 1e6)))
         throw new Error('This project has an invalid title.');
       clipIds.add(clip.id);
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, text: clip.text, ...animated(clip),
         preset: Object.hasOwn(titlePresets, clip.preset ?? '') ? clip.preset : 'hook',
-        ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }), ...(cleanCount(clip.count) && { count: cleanCount(clip.count) }),
+        ...reveal(clip, clip.out - clip.in), ...maker(clip), ...(cleanFollow(clip.follow) && { follow: cleanFollow(clip.follow) }), ...(cleanCount(clip.count) && { count: cleanCount(clip.count) }), ...(cleanShape(clip.shape) && { shape: cleanShape(clip.shape) }),
         appearance: normalizeCaptionAppearance(clip.appearance) };
     }
     const asset = registry.get(clip?.assetId);

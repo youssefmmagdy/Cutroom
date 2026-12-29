@@ -8,6 +8,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { closePages, renderMovie, renderStill, serveRender } = require('../src/main/render.cjs');
 const { drawPart } = require('../src/main/compounds.cjs');
+const { drawPreview } = require('./draw-preview.cjs');
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'cutroom', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }]);
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
@@ -19,10 +20,11 @@ app.whenReady().then(async () => {
     return pathname.startsWith('/render/') ? serveRender(request) : net.fetch(pathToFileURL(path.join(pages, pathname)).href);
   });
   const { jobs, answers } = JSON.parse(process.env.CUTROOM_TEST);
-  for (const { still, inside, assets, ...job } of JSON.parse(fs.readFileSync(jobs, 'utf8'))) {
+  for (const { still, inside, preview, assets, ...job } of JSON.parse(fs.readFileSync(jobs, 'utf8'))) {
     const common = { assets: new Map(assets), advance() {} };
     // The inside of a compound clip chooses its own kind of file.
     if (inside) fs.copyFileSync(await drawPart({ ...common, name: 'Part', project: inside, fps: job.fps, folder: path.dirname(job.destination) }), job.destination);
+    else if (preview) await drawPreview(job);
     else await (still ? renderStill : renderMovie)({ ...job, ...common });
   }
   await closePages();

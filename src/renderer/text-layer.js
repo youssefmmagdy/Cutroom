@@ -1,5 +1,15 @@
+import { createShapeLayer, readsRight, stepNumber, wordLook } from './shape-layer.js';
+import { hasWords } from './shape-items.js';
 import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState, validFont } from './caption-styles.js';
 import { textAt } from './keyframes.js';
+import { createLayers } from './text-layers.js';
+import { isLayered as hasLayers } from './text-looks.js';
+import { cutTo } from './text-layers.js';
+import { fitted, motionFilter, movesInParts, needsBox } from './text-moves.js';
+
+const isLayered = (look) => Boolean(captionStyles[look.style].rich || hasLayers(look) || movesInParts(look));
+// The color of a bar that sweeps over the text.
+export const barColor = (look) => look.highlightColor ?? captionHighlight(look.color);
 
 // Windows lists some fonts by a name that the page does not know, such as “Eras Bold ITC”. Their full name leads to them.
 const reached = new Map(captionFonts.map((name) => [name, true]));
@@ -68,7 +78,7 @@ export function paintStyle(element, appearance) {
   reachFont(appearance.font);
   set('font', `"${appearance.font}"`);
   set('font-style', appearance.italic ? 'italic' : 'normal');
-  set('line', style.lineHeight ?? 1.2);
+  set('line', appearance.line ?? style.lineHeight ?? 1.2);
   set('outline', style.hollow ? appearance.color : appearance.outline ?? style.outline);
   set('weight', appearance.bold ? style.weight ?? 700 : 400);
   set('stroke', `${(appearance.stroke ?? style.stroke) * 2}em`);
@@ -76,25 +86,37 @@ export function paintStyle(element, appearance) {
   set('shade', style.hollow ? 'none' : style.glow ? [0.04, 0.12, 0.3, 0.6].map((blur) => `0 0 ${blur}em ${outline}`).join(', ')
     : style.layers ? style.layers.map(([x, y, blur, color]) => `${x}em ${y}em ${blur}em ${color === 'outline' ? outline : color}`).join(', ')
       : `0 ${style.shadow}em ${style.blur ?? style.shadow}em #0f1214b8`);
-  const gradient = style.gradient && appearance.color === style.color;
+  const layered = isLayered(appearance);
+  element.classList.toggle('caption-layered', layered);
+  element.classList.toggle('caption-rich', Boolean(style.rich));
+  // The text stays around its place, only its lines go to one side. A bent text takes its place from its own size.
+  element.classList.toggle('caption-aligned', Boolean(appearance.align && !appearance.curve));
+  element.classList.toggle('caption-lined', Boolean(appearance.align && appearance.curve));
+  if (appearance.align) set('lines', appearance.align);
+  const gradient = !layered && style.gradient && appearance.color === style.color;
   set('gradient', gradient ? `linear-gradient(${style.gradient})` : 'none');
   set('underline', appearance.underline ? 'underline' : 'none');
   set('letters', letterCases[appearance.letters] ?? 'none');
   set('spacing', appearance.spacing ? `${appearance.spacing}em` : 'normal');
   properties.opacity = appearance.opacity ?? '';
   element.classList.toggle('caption-gradient', Boolean(gradient));
-  element.classList.toggle('caption-hollow', Boolean(style.hollow));
+  element.classList.toggle('caption-hollow', Boolean(style.hollow && !appearance.gradient));
   set('padding', `${style.box?.padding ?? 0}em`);
   set('radius', `${style.box?.radius ?? 0}em`);
   const alpha = style.box ? Math.round(255 * style.box.opacity).toString(16).padStart(2, '0') : '';
   set('box', style.box ? (appearance.box ?? style.box.color) + alpha : 'transparent');
+  if (style.box && layered) set('box-solid', appearance.box ?? style.box.color);
+  set('box-pick', style.box ? appearance.box ?? style.box.color : 'transparent');
+  set('box-image', style.box?.image ?? 'none');
+  set('box-edge', style.box?.edge ?? 'none');
   set('scale', style.size * appearance.layout.scale);
   element.classList.toggle('caption-whole', Boolean(style.box?.whole));
 }
 
 // The shape behind a text, as an element that lies under its letters. The tail and the corners grow with the font.
+export const bubbleRoom = (shape) => { const { room: [high, wide, low = high], left = wide } = textBubbles[shape]; return `${high}em ${wide}em ${low}em ${left}em`; };
 export function drawBubble({ shape, color }) {
-  const { corners = 0, tail, outline, line } = textBubbles[shape];
+  const { corners = 0, tail, outline, line, look, draw, side } = textBubbles[shape];
   const bubble = document.createElement('span');
   bubble.className = 'caption-bubble';
   bubble.setAttribute('aria-hidden', 'true');
@@ -107,6 +129,12 @@ export function drawBubble({ shape, color }) {
     drawing.innerHTML = content;
     bubble.append(drawing);
   };
+  if (look || draw) {
+    if (look) Object.assign(bubble.style, look(color));
+    if (draw) svg('0 0 100 100', draw(color), 'bubble-body');
+    if (tail) svg('0 0 10 10', tail(color), `bubble-tail at-${side}`);
+    return bubble;
+  }
   if (outline) { svg('0 0 100 100', `<path d="M${outline.map((point) => point.map((value) => value.toFixed(2)).join(' ')).join('L')}Z"/>`, 'bubble-body'); return bubble; }
   bubble.style.borderRadius = `${corners}em`;
   if (line) bubble.style.border = `.09em solid ${color}`;
@@ -144,6 +172,31 @@ function directed(text, from, to) {
   return result;
 }
 
+// The page elements of these runs. Each one knows its place in the text, and where it got a mark for the direction.
+function drawRuns(words, runs, state) {
+  const last = state.cursor && Math.max(0, runs.findLastIndex(({ hidden }) => !hidden));
+  return runs.map((run, index) => {
+    const span = document.createElement('span');
+    const letters = directed(words, run.from, run.to);
+    // A word that grows is drawn again above its place, so the words beside it stay where they are.
+    if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
+    else span.textContent = letters;
+    if (run.lit && state.swell) span.lastChild.style.scale = 1 + state.swell * Math.max(0.08, Math.min(0.2, 0.7 / letters.length));
+    span.classList.toggle('caption-deep', run.lit && rightToLeft.test(letters));
+    span.classList.toggle('caption-key', run.key);
+    span.classList.toggle('caption-grown', Boolean(run.lit && state.swell));
+    span.classList.toggle('caption-accent', run.accent);
+    span.classList.toggle('caption-word', run.lit);
+    span.classList.toggle('caption-unseen', run.hidden);
+    const marks = [];
+    for (let index = run.from; index < run.to; index++) if (letters[index - run.from + marks.length] === '\u200f' && words[index] !== '\u200f') marks.push(index);
+    // The typing cursor stands behind the last letter that is there, and takes no room.
+    if (index === last) span[run.hidden ? 'before' : 'append'](Object.assign(document.createElement('b'), { className: `caption-cursor is-${state.cursor}` }));
+    span.place = { from: run.from, to: run.to, marks };
+    return span;
+  });
+}
+
 // One caption or title on the text stage. `paint` draws it as it looks `elapsed` seconds after its start.
 export function createTextBlock() {
   const element = document.createElement('div');
@@ -158,11 +211,42 @@ export function createTextBlock() {
   let lone;
   let drawn;
   let bubble;
+  let layers;
+  let last;
+  let room = '';
+  let drawing;
+  // A font that arrives late makes the letters wider, and then the copies have to be made again.
+  let watcher;
+  let width;
+  // The box around the words. It is measured once for every drawing of the text.
+  let measured;
+  // Whether a cut, a pivot or a bar is set on the page.
+  let moved = false;
+  function watch(on) {
+    if (!on) { watcher?.disconnect(); watcher = undefined; return; }
+    const measure = () => ink.offsetWidth / parseFloat(getComputedStyle(ink).fontSize);
+    width = measure();
+    if (watcher) return;
+    watcher = new ResizeObserver(() => {
+      if (!element.isConnected || Math.abs(measure() - width) < 0.02) return;
+      drawn = undefined;
+      paintState(...last);
+    });
+    watcher.observe(motion);
+    watcher.observe(ink);
+  }
 
   // `shift` is how far the text is from its place, in parts of the canvas, because of what it follows.
   function paint(item, appearance, elapsed, shift) {
     const { appearance: plain, move } = textAt({ ...item, appearance }, elapsed);
-    paintState(item, plain, textState(item, appearance, elapsed), move);
+    const state = textState(item, appearance, elapsed);
+    paintState(item, plain, state, move);
+    if (item.shape) {
+      const { angle: leaning, scale: grown } = textMotion(state);
+      drawing ??= createShapeLayer({ element, motion, ink });
+      drawing.paint(item, plain, elapsed, { angle: (move?.angle ?? plain.layout.angle ?? 0) * Math.PI / 180 + leaning, grow: (move?.grow ?? 1) * grown });
+      pose(plain, state, move, drawing.box());
+    } else if (drawing) { drawing.clear(); drawing = undefined; }
     const [x, y] = [(move?.x ?? 0) + (shift?.x ?? 0), (move?.y ?? 0) + (shift?.y ?? 0)].map((part) => part * 100);
     // One cqw is a hundredth of the stage.
     element.style.translate = x || y ? `${x}cqw calc(var(--caption-offset-y) + ${y}cqh)` : '';
@@ -172,8 +256,9 @@ export function createTextBlock() {
     motion.style.scale = shift && shift.scale !== 1 ? shift.scale : '';
   }
 
-  function paintState(item, appearance, state, move) {
-    const sticker = isSticker(item.text);
+  function paintState(item, whole, state, move) {
+    const appearance = item.shape ? wordLook(whole) : whole;
+    const sticker = isSticker(item.text) || Boolean(item.shape);
     if (look !== appearance || lone !== sticker) {
       look = appearance;
       lone = sticker;
@@ -182,43 +267,84 @@ export function createTextBlock() {
       const shape = sticker ? undefined : appearance.bubble;
       bubble = shape && drawBubble(shape);
       element.classList.toggle('has-bubble', Boolean(shape));
-      const [high, wide] = shape ? textBubbles[shape.shape].room : [0, 0];
-      ink.style.padding = shape ? `${high}em ${wide}em` : '';
+      element.classList.toggle('caption-shaped', Boolean(item.shape));
+      if (item.shape) element.style.setProperty('--shape-room', `${appearance.layout.width ?? 70}cqw`);
+      room = shape ? bubbleRoom(shape.shape) : '';
+      ink.style.padding = room;
       drawn = undefined;
     }
     // A number that counts is part of the state. Digits of one width keep the text from trembling.
     const words = state.text ?? item.text;
     ink.classList.toggle('caption-counts', Boolean(item.count));
-    const key = `${words}\u0000${textKey(state)}`;
+    const key = `${words}\u0000${textKey(state)}${item.shape ? JSON.stringify(item.shape) : ''}`;
     if (drawn !== key) {
       drawn = key;
-      ink.replaceChildren(...(bubble ? [bubble] : []), ...textRuns(words, state, appearance.keywords).map((run) => {
-        const span = document.createElement('span');
-        const letters = directed(words, run.from, run.to);
-        // A word that grows is drawn again above its place, so the words beside it stay where they are.
-        if (run.lit && state.swell) span.append(...['caption-ghost', 'caption-swell'].map((name) => Object.assign(document.createElement('span'), { className: name, textContent: letters })));
-        else span.textContent = letters;
-        if (run.lit && state.swell) span.lastChild.style.scale = 1 + state.swell * Math.max(0.08, Math.min(0.2, 0.7 / letters.length));
-        span.classList.toggle('caption-deep', run.lit && rightToLeft.test(letters));
-        span.classList.toggle('caption-key', run.key);
-        span.classList.toggle('caption-grown', Boolean(run.lit && state.swell));
-        span.classList.toggle('caption-accent', run.accent);
-        span.classList.toggle('caption-word', run.lit);
-        span.classList.toggle('caption-unseen', run.hidden);
-        return span;
-      }));
-    }
+      measured = undefined;
+      if (isLayered(appearance)) {
+        layers ??= createLayers({ element, motion, ink, drawRuns });
+        ink.style.padding = room;
+        // What bends or moves in parts has to be measured first, and a text that is not in the page yet has no size.
+        if (!layers.build(item, words, appearance, state, bubble)) drawn = undefined;
+        watch(appearance.curve || state.split);
+      } else {
+        layers?.clear();
+        watch(false);
+        ink.replaceChildren(...(bubble ? [bubble] : []), ...drawRuns(words, textRuns(words, state, appearance.keywords), state));
+        if (item.shape) {
+          const said = Object.assign(document.createElement('span'), { className: 'shape-words' });
+          said.append(...ink.childNodes);
+          ink.replaceChildren(...(item.shape.kind === 'step' ? [stepNumber(item)] : []), ...(words && hasWords(item.shape) ? [said] : []));
+          ink.classList.toggle('reads-left', !readsRight(words));
+        }
+      }
+    } else if (state.split) layers.move(state);
+    last = [item, appearance, state, move];
+    if (!item.shape) pose(appearance, state, move);
+  }
+
+  // The box around the words in font sizes, from the corner of what moves.
+  function area() {
+    if (measured) return measured;
+    const size = parseFloat(getComputedStyle(motion).fontSize);
+    const around = motion.querySelector('.caption-bounds') ?? ink;
+    const inside = around.offsetParent === motion;
+    const [left, top] = [around.offsetLeft - (inside ? 0 : motion.offsetLeft), around.offsetTop - (inside ? 0 : motion.offsetTop)];
+    const box = { x0: left / size, y0: top / size, x1: (left + around.offsetWidth) / size, y1: (top + around.offsetHeight) / size };
+    // A font that is still on its way will change it.
+    if (box.x1 > box.x0 && drawn && document.fonts.status === 'loaded') measured = box;
+    return box;
+  }
+
+  let bar;
+  // Moves the whole text, or a shape in its own box.
+  function pose(appearance, state, move, box) {
     if (state.entering === 1 && !state.turn) {
       motion.style.opacity = motion.style.transform = motion.style.filter = '';
+      if (moved) { moved = false; motion.style.clipPath = motion.style.transformOrigin = ''; bar?.remove(); bar = undefined; }
       return;
     }
-    const { scale, wide, x, y, angle, blur, opacity } = textMotion(state);
+    const now = textMotion(state);
+    const { scale, wide, x, y, angle, opacity, high = 1, skew = 0 } = now;
     // The block itself may stand at an angle. The way it comes in is measured on the screen, so that angle is taken back.
     const lean = (move?.angle ?? appearance.layout.angle ?? 0) * Math.PI / 180;
     motion.style.opacity = opacity;
-    motion.style.filter = blur ? `blur(${blur}em)` : '';
-    motion.style.transform = `translate(${x * Math.cos(lean) + y * Math.sin(lean)}em, ${y * Math.cos(lean) - x * Math.sin(lean)}em) rotate(${angle}rad) scale(${scale * wide}, ${scale})`;
+    motion.style.filter = motionFilter(box ? { blur: now.blur } : now);
+    motion.style.transform = `translate(${x * Math.cos(lean) + y * Math.sin(lean)}em, ${y * Math.cos(lean) - x * Math.sin(lean)}em) rotate(${angle}rad) ${skew ? `matrix(1, 0, ${skew}, 1, 0, 0) ` : ''}scale(${scale * wide}, ${scale * high})`;
+    const special = needsBox(now);
+    if (!special && !moved) return;
+    moved = special;
+    const { right, down, pivot, clip, bar: over } = special ? fitted(now, box ?? area()) : {};
+    if (right || down) motion.style.transform += ` translate(${right}em, ${down}em)`;
+    motion.style.transformOrigin = pivot ? `${pivot[0]}em ${pivot[1]}em` : '';
+    motion.style.clipPath = clip ? cutTo(clip) : '';
+    if (!over) { bar?.remove(); bar = undefined; return; }
+    if (!bar) { bar = Object.assign(document.createElement('span'), { className: 'caption-bar' }); element.append(bar); }
+    const [left, top, until, bottom] = over;
+    Object.assign(bar.style, { background: barColor(appearance), left: `calc(${motion.offsetLeft}px + ${left}em)`, top: `calc(${motion.offsetTop}px + ${top}em)`, width: `${until - left}em`, height: `${bottom - top}em` });
   }
 
-  return { element, motion, ink, paint, paintState };
+  return { element, motion, ink, paint, paintState, area,
+    get layers() { return layers; },
+    // What the text covers, for the box around it.
+    get bounds() { return motion.querySelector('.caption-bounds') ?? ink; } };
 }

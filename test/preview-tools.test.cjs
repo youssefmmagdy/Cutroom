@@ -134,11 +134,11 @@ test('every animation card can be drawn at any moment and shows its movement at 
   const lists = [[titlePose, { in: captionAnimations, out: captionExits, loop: captionLoops }], [clipPose, { in: clipMotions, out: clipMotions, loop: clipLoops }]];
   for (const [pose, parts] of lists) for (const [part, kinds] of Object.entries(parts)) for (const kind of Object.keys(kinds)) {
     if (kind === 'none') continue;
-    const blinks = ['flicker', 'blink'].includes(kind);
+    const blinks = ['flicker', 'blink', 'brokenNeon', 'wordBlink', 'neonOn', 'accordion'].includes(kind);
     for (const time of [0, 0.1, 0.5, 1.1]) assert.ok(Object.values(pose(part, kind, time)).filter((value) => typeof value !== 'string').every(Number.isFinite), `${part} ${kind}`);
     const still = pose(part, kind, stillTime(pose, part, kind));
     assert.ok(still.opacity >= 0.4, `${part} ${kind}`);
-    const plain = still.x === 0 && still.y === 0 && still.scale === 1 && still.wide === 1 && still.tall === 1 && still.angle === 0 && still.blur === 0 && still.opacity === 1;
+    const plain = still.x === 0 && still.y === 0 && still.scale === 1 && still.wide === 1 && still.tall === 1 && still.angle === 0 && still.blur === 0 && still.opacity === 1 && !still.skew && !still.cut && (still.light ?? 1) === 1 && !still.fringe;
     assert.ok(!plain || blinks || still.text !== undefined, `${part} ${kind} does not look still`);
   }
 });

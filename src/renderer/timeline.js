@@ -1,3 +1,4 @@
+import { titleName } from './shape-items.js';
 import { cameraOf } from './cameras.js';
 import { createArt, framesHeight } from './timeline-art.js';
 import { icon } from './icons.js';
@@ -375,7 +376,7 @@ export function createTimeline(callbacks) {
     const title = track.kind === 'title';
     const layer = isLayerKind(track.kind) ? layerPresets[track.kind][clip.preset] : null;
     const compound = asset && state.compounds.get(clip.assetId);
-    const name = title ? clip.text : layer ? layer.name : compound?.name ?? asset.name;
+    const name = title ? titleName(clip) : layer ? layer.name : compound?.name ?? asset.name;
     const artwork = state.artwork.get(clip.assetId);
     const selected = state.selectedClips.has(clip.id);
     const independent = track.kind === 'audio';

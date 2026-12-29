@@ -4,6 +4,11 @@ import { readCube } from './color-grade.js';
 import { faceReach, loadFaces, loadLut, useFaces, useLuts } from './picture-chip.js';
 import { captionPlacement, normalizeCaptionAppearance, projectCaptionAppearance, textKey, textMotion, textState } from './caption-styles.js';
 import { keyTimes, textAt } from './keyframes.js';
+import { createComposer } from './text-pieces.js';
+import { drawnPart, hasWords, shapeParts, wholeShape } from './shape-items.js';
+import { createShapePainter, readsRight, shapeBox, wordLook, wordSize } from './shape-layer.js';
+import { barColor } from './text-layer.js';
+import { fitted, motionFilter, needsBox } from './text-moves.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
@@ -43,6 +48,9 @@ useFaces(async (key) => (await check(await fetch(`faces/${key}`))).arrayBuffer()
 const prepare = ({ project }) => Promise.all(project.tracks.flatMap(({ clips, hidden }) => hidden ? [] : clips.filter(({ off }) => !off).flatMap(({ grade, face }) => [...(grade?.lut ? [loadLut(grade.lut.key)] : []), ...(face ? [loadFaces(face.key).then(() => { if (!faceReach(face.key)) throw new Error('The faces of a clip could not be loaded. Open the Face tab of the clip and set it again.'); })] : [])])));
 
 // A `clear` scene has nothing behind its pictures.
+// The box around the words, measured from the middle of what moves.
+const fromMiddle = ({ area: { x0, y0, x1, y1 }, size }) => ({ x0: x0 - size.width / 2, y0: y0 - size.height / 2, x1: x1 - size.width / 2, y1: y1 - size.height / 2 });
+
 function createScene({ job, project, assetList, fps, width, height }, clear = false) {
   const assets = new Map(assetList.map((asset) => [asset.id, asset]));
   const { visuals, titles } = evaluate(project);
@@ -56,6 +64,10 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
   canvas.height = height;
   const paint = createPainter(canvas, { smoothing: 'high', clear });
   const context = canvas.getContext('2d', { alpha: clear });
+  const compose = createComposer();
+  const paintShape = createShapePainter(width, height);
+  // What a magnifier enlarges: the pictures under it, without the texts.
+  const plain = texts.some(({ item }) => item.shape?.kind === 'magnifier') ? Object.assign(document.createElement('canvas'), { width, height }).getContext('2d') : undefined;
   let cover;
   let paintCover;
   const pictures = new Map();
@@ -153,7 +165,7 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
     if (!drawings.has(key)) {
       const { item, appearance } = text;
       const detail = detailOf(item, appearance);
-      const work = fetch(`render/${job}/text`, { method: 'POST', body: JSON.stringify({ width: Math.round(width * detail), height: Math.round(height * detail), item, appearance: textAt({ ...item, appearance }, 0).appearance, state }) }).then(check)
+      const work = fetch(`render/${job}/text`, { method: 'POST', body: JSON.stringify({ width: Math.round(width * detail), height: Math.round(height * detail), item, appearance: item.shape ? wordLook(appearance) : textAt({ ...item, appearance }, 0).appearance, state }) }).then(check)
         .then(async (response) => {
           const box = JSON.parse(response.headers.get('x-text-box') || 'null');
           return box && { ...box, detail, image: await createImageBitmap(await response.blob()) };
@@ -170,6 +182,8 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
       const { item, appearance } = text;
       if (position < item.start || position >= item.end) return [];
       const state = textState(item, appearance, position - item.start);
+      // A shape is drawn here. Only its words come from the page of the texts.
+      if (item.shape) return [{ state, index, drawing: hasWords(item.shape) && (item.text.trim() || item.shape.kind === 'step') ? drawing(text, index, state) : undefined }];
       return state.shown ? [{ state, index, drawing: drawing(text, index, state) }] : [];
     });
   }
@@ -187,6 +201,7 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
     const [lowest, ...higher] = pictureGroups(visible, words.flatMap(({ index }) => texts[index].item.row === undefined ? [] : [texts[index].item]));
     paint({ ...scene, visible: lowest.visible });
     context.resetTransform();
+    plain?.drawImage(canvas, 0, 0);
     // Pictures above a text row go over that text.
     function coverUntil(row) {
       while (higher.length && higher[0].row > row) {
@@ -197,42 +212,90 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
         }
         paintCover({ ...scene, visible: higher.shift().visible });
         context.drawImage(cover, 0, 0);
+        plain?.drawImage(cover, 0, 0);
       }
     }
     for (const { state, drawing, index } of words) {
       coverUntil(texts[index].item.row ?? -1);
       const box = await drawing;
-      if (!box) continue;
       const { item, appearance } = texts[index];
+      if (!box && !item.shape) continue;
       const motion = textMotion(state);
       const shift = followShift(item.follow, position, { width: canvasWidth, height: canvasHeight, assets }, visible);
       const drawnLean = (appearance.layout.angle ?? 0) * Math.PI / 180;
       const { move } = textAt({ ...item, appearance }, position - item.start);
       const lean = move ? move.angle * Math.PI / 180 : drawnLean;
       const grow = move?.grow ?? 1;
-      const em = box.em / box.detail;
+      const unit = appearance.layout.scale / 100 * Math.min(width, height) / 100;
+      const em = item.shape ? wordSize(appearance) * unit : box.em / box.detail;
       // Keyframes turn and enlarge a text around the point that holds its place, its own movements around its middle.
       const { horizontal, left, right } = captionPlacement(appearance.layout);
-      const holdX = { left, center: (left + 100 - right) / 2, right: 100 - right }[horizontal] * width / 100;
+      const holdX = item.shape ? appearance.layout.x * width / 100 : { left, center: (left + 100 - right) / 2, right: 100 - right }[horizontal] * width / 100;
       const holdY = appearance.layout.y * height / 100;
-      const [offX, offY] = [box.centerX / box.detail - holdX, box.centerY / box.detail - holdY];
+      const [offX, offY] = item.shape ? [0, 0] : [box.centerX / box.detail - holdX, box.centerY / box.detail - holdY];
       const [middleX, middleY] = [offX * Math.cos(drawnLean) + offY * Math.sin(drawnLean), offY * Math.cos(drawnLean) - offX * Math.sin(drawnLean)];
       context.save();
       context.globalAlpha = motion.opacity * (move?.opacity ?? 1);
       context.imageSmoothingQuality = 'high';
-      if (motion.blur) context.filter = `blur(${motion.blur * em * grow}px)`;
+      const filter = motionFilter(item.shape ? { blur: motion.blur } : motion, em * grow, 'px');
+      if (filter) context.filter = filter;
       context.translate(holdX + (shift.x + (move?.x ?? 0)) * width, holdY + (shift.y + (move?.y ?? 0)) * height);
       context.rotate(lean);
       context.scale(grow, grow);
       context.translate(middleX, middleY);
       context.scale(shift.scale, shift.scale);
       context.rotate(-lean);
+      const [w, h] = (item.shape && box?.ink || [0, 0]).map((size) => size / box?.detail / unit || 0);
+      const drawn = item.shape && shapeParts(item.shape, drawnPart(wholeShape(item.shape), position - item.start, item.end - item.start),
+        { words: { w, h }, em: wordSize(appearance), rightward: readsRight(item.text), scale: appearance.layout.scale / 100 });
+      const cut = needsBox(motion) && (item.shape ? fitted(motion, shapeBox(drawn.bounds, wordSize(appearance))) : box.area && fitted(motion, fromMiddle(box)));
+      // The bar stays where it is while the text moves.
+      if (cut?.bar) {
+        const [left, top, until, bottom] = cut.bar.map((value) => value * em);
+        context.save();
+        context.globalAlpha = move?.opacity ?? appearance.opacity ?? 1;
+        context.filter = 'none';
+        context.rotate(lean);
+        context.fillStyle = barColor(appearance);
+        context.fillRect(left, top, until - left, bottom - top);
+        context.restore();
+      }
       context.translate(motion.x * em, motion.y * em);
-      context.rotate(lean + motion.angle);
-      context.scale(motion.scale * motion.wide, motion.scale);
-      context.rotate(-drawnLean);
-      context.scale(1 / box.detail, 1 / box.detail);
-      context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
+      context.rotate(lean);
+      if (cut?.pivot) context.translate(cut.pivot[0] * em, cut.pivot[1] * em);
+      context.rotate(motion.angle);
+      if (motion.skew) context.transform(1, 0, motion.skew, 1, 0, 0);
+      context.scale(motion.scale * motion.wide, motion.scale * (motion.high ?? 1));
+      if (cut?.pivot) context.translate(-cut.pivot[0] * em, -cut.pivot[1] * em);
+      if (cut) context.translate(cut.right * em, cut.down * em);
+      if (cut?.clip) {
+        context.beginPath();
+        for (const [left, top] of cut.clip) context.lineTo(left * em, top * em);
+        context.clip();
+      }
+      if (item.shape) {
+        const alpha = context.globalAlpha * (item.keys?.opacity ? 1 : appearance.opacity ?? 1);
+        context.globalAlpha = 1;
+        context.filter = 'none';
+        paintShape(context, drawn, { unit, em: wordSize(appearance) * unit, appearance, alpha, blur: motion.blur * em * grow, under: plain?.canvas });
+        if (box && drawn.words) {
+          context.globalAlpha = alpha * drawn.words;
+          if (motion.blur) context.filter = `blur(${motion.blur * em * grow}px)`;
+          context.rotate(-drawnLean);
+          context.scale(1 / box.detail, 1 / box.detail);
+          context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
+        }
+      } else if (box.pieces) {
+        // Letters, words or lines that move on their own.
+        const { canvas: parts, x, y } = compose(box, appearance, state);
+        context.globalAlpha *= item.keys?.opacity ? 1 : box.opacity;
+        context.scale(1 / box.detail, 1 / box.detail);
+        context.drawImage(parts, x, y);
+      } else {
+        context.rotate(-drawnLean);
+        context.scale(1 / box.detail, 1 / box.detail);
+        context.drawImage(box.image, box.x - box.centerX, box.y - box.centerY);
+      }
       context.restore();
     }
     coverUntil(-1);

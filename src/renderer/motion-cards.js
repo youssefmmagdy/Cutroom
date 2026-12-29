@@ -1,22 +1,29 @@
 // Animations as moving cards: In, Out and Loop, each with its own grid. The lists behind the cards keep the choice,
 // so a click does the same as choosing from a list.
-import { normalizeCaptionAppearance, textMotion, textState } from './caption-styles.js';
+import { captionStyles, normalizeCaptionAppearance, textMotion, textState } from './caption-styles.js';
 import { clipMotion } from './project-model.js';
 import { createChoiceCards } from './setting-rows.js';
+import { createTextBlock } from './text-layer.js';
+import { textLoops, textMoves } from './text-moves.js';
 
 const star = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.8 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.8Z"/></svg>';
 const nothing = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m5.700 5.700 12.600 12.600"/></svg>';
 const sample = 'ABC 123';
-const typed = ['words', 'type'];
+const typed = ['words', 'type', ...Object.keys(textMoves).filter((id) => !textMoves[id].at)];
 const shown = 3;
 // How long a card moves before it starts again. The end of it stands still.
 const cycle = 1.1;
 
+// A star moves as a whole, so it needs the movement without parts.
+const titleLook = (part, kind, parts = { by: 'all' }) => normalizeCaptionAppearance({ style: 'plain', animation: part === 'in' ? kind : 'none', exit: part === 'out' ? kind : 'none', ...(part === 'loop' && { loop: { kind } }),
+  ...(parts && { inParts: parts, outParts: parts, loopParts: parts }) });
+const sizeOf = (points) => points.reduce((sum, [x, y], index) => { const [right, down] = points[(index + 1) % points.length]; return sum + (x * down - right * y) / 2; }, 0);
 // Where the drawing on a card stands `time` seconds into its round. `x` and `y` are in sizes of the drawing.
 export function titlePose(part, kind, time) {
-  const look = normalizeCaptionAppearance({ animation: part === 'in' ? kind : 'none', exit: part === 'out' ? kind : 'none', ...(part === 'loop' && { loop: { kind } }) });
-  const state = textState({ text: sample, start: 0, end: shown }, look, part === 'out' ? Math.min(shown, shown - cycle + 0.2 + time) : time);
-  return { tall: 1, ...textMotion(state), ...(typed.includes(kind) && { text: sample.slice(0, state.shown) }) };
+  const state = textState({ text: sample, start: 0, end: shown }, titleLook(part, kind), part === 'out' ? Math.min(shown, shown - cycle + 0.2 + time) : time);
+  const { high, skew = 0, light = 1, fringe = 0, across = 0, down = 0, clip, pivot, bar, slot, ...pose } = textMotion(state);
+  return { ...pose, x: pose.x + across, y: pose.y + down, tall: high, skew, light, fringe, cut: clip ? 1 - Math.abs(sizeOf(clip)) : 0, ...(clip && { clip: clip.map((spot) => spot.map((side) => `${(side * 100).toFixed(1)}%`).join(' ')).join() }),
+    ...(typed.includes(kind) && { text: (state.text ?? sample).slice(0, state.shown) }) };
 }
 export function clipPose(part, kind, time) {
   const motion = { kind, duration: 0.7 };
@@ -30,10 +37,10 @@ export function stillTime(pose, part, kind) {
   let best = { time: 0, score: -1 };
   for (let step = 0; step <= 60; step++) {
     const time = step / 60 * cycle;
-    const { x, y, scale, wide, tall, angle, blur, opacity, text } = pose(part, kind, time);
+    const { x, y, scale, wide, tall, angle, blur, opacity, text, skew = 0, light = 1, fringe = 0, cut = 0 } = pose(part, kind, time);
     const size = [scale * wide, scale * tall].map(Math.abs);
-    if (opacity < 0.4 || Math.abs(x) > 0.7 || Math.abs(y) > 0.7 || Math.min(...size) < 0.25 || Math.max(...size) > 1.9 || text === '') continue;
-    const score = Math.abs(x) + Math.abs(y) + size.reduce((sum, side) => sum + Math.abs(side - 1), 0) + Math.abs(Math.sin(angle)) + blur * 3 + 1 - opacity + (text === undefined ? 0 : 1 - text.length / sample.length);
+    if (opacity < 0.4 || Math.abs(x) > 0.7 || Math.abs(y) > 0.7 || Math.min(...size) < 0.25 || Math.max(...size) > 1.9 || text === '' || cut > 0.75) continue;
+    const score = Math.abs(x) + Math.abs(y) + size.reduce((sum, side) => sum + Math.abs(side - 1), 0) + Math.abs(Math.sin(angle)) + blur * 3 + 1 - opacity + cut + Math.abs(skew) + Math.abs(light - 1) + Math.abs(fringe) * 3 + (text === undefined ? 0 : 1 - text.length / sample.length);
     if (score > best.score + 1e-6) best = { time, score };
   }
   return best.time;
@@ -61,10 +68,11 @@ export function createMotionCards(holder, parts, pose, chosen) {
   }
 
   function place(card, kind, time) {
-    const { x, y, scale, wide, tall, angle, blur, opacity, text } = pose(open.id, kind, time);
+    if (words.has(card)) return words.get(card)(time);
+    const { x, y, scale, wide, tall, angle, blur, opacity, skew = 0, clip } = pose(open.id, kind, time);
     const drawing = card.querySelector('i');
-    if (drawing.classList.contains('is-text')) drawing.textContent = text ?? sample;
-    drawing.style.transform = `translate(${x}em, ${y}em) rotate(${angle}rad) scale(${scale * wide}, ${scale * tall})`;
+    drawing.style.transform = `translate(${x}em, ${y}em) rotate(${angle}rad) matrix(1, 0, ${skew}, 1, 0, 0) scale(${scale * wide}, ${scale * tall})`;
+    drawing.style.clipPath = clip ? `polygon(${clip})` : '';
     drawing.style.opacity = opacity;
     drawing.style.filter = blur ? `blur(${blur}em)` : '';
   }
@@ -81,15 +89,38 @@ export function createMotionCards(holder, parts, pose, chosen) {
     requestAnimationFrame(step);
   }
 
-  // Words show their movement on letters, everything else on a star.
+  // Words show their movement on words, drawn as in the picture. Each one is drawn when it is seen for the first time.
+  const words = new WeakMap();
+  const watcher = new IntersectionObserver((seen) => {
+    for (const { isIntersecting, target } of seen) if (isIntersecting) { watcher.unobserve(target); words.get(target)?.(); }
+  }, { rootMargin: '120px' });
+  function drawWords(part, kind, card) {
+    const face = document.createElement('span');
+    const stage = Object.assign(document.createElement('i'), { className: 'text-stage' });
+    face.append(stage);
+    const own = (part === 'loop' ? textLoops : textMoves)[kind];
+    const long = own?.time ?? 0.9;
+    const still = !own ? stillTime(pose, part, kind) : part === 'loop' ? long * 0.36 : part === 'out' ? cycle - 0.2 - long * 0.45 : long * 0.45;
+    const look = { ...titleLook(part, kind, null), layout: { x: 50, y: 50, alignment: 5, scale: 21 / captionStyles.plain.size, width: 100 } };
+    const item = { text: sample, start: 0, end: shown };
+    let block;
+    words.set(card, (time = still) => {
+      if (!block) { block = createTextBlock(); stage.append(block.element); }
+      block.paint(item, look, part === 'out' ? Math.min(shown - 0.001, shown - cycle + 0.2 + time) : time);
+    });
+    watcher.observe(card);
+    return face;
+  }
+  // Everything else moves a star.
   function drawCard(value, name, card) {
     const part = open;
     const none = !value || value === 'none';
-    const face = document.createElement('span');
-    face.innerHTML = `<i${!none && letters() ? ' class="is-text"' : ''}>${none ? nothing : letters() ? sample : star}</i>`;
+    const wordy = !none && letters();
+    const face = wordy ? drawWords(part.id, value, card) : document.createElement('span');
+    if (!wordy) face.innerHTML = `<i>${none ? nothing : star}</i>`;
     if (none) return face;
-    const still = stillTime(pose, part.id, value);
-    queueMicrotask(() => place(card, value, still));
+    const still = wordy ? undefined : stillTime(pose, part.id, value);
+    if (!wordy) queueMicrotask(() => place(card, value, still));
     for (const start of ['pointerenter', 'focus']) card.addEventListener(start, () => play(card, value));
     for (const stop of ['pointerleave', 'blur']) card.addEventListener(stop, () => { turn++; place(card, value, still); });
     return face;
@@ -114,8 +145,9 @@ export function createMotionCards(holder, parts, pose, chosen) {
       button.setAttribute('aria-pressed', String(part === open));
       button.classList.toggle('is-set', Boolean(part.select.value) && part.select.value !== 'none');
       if (part.time) part.time.hidden = part !== open || !button.classList.contains('is-set');
+      if (part.more) part.more.hidden = part !== open || !button.classList.contains('is-set');
     });
-    const items = [...open.select.options].filter(({ value }) => !skipped || !typed.includes(value)).map(({ value, text }) => [value === 'none' ? '' : value, text]);
+    const items = [...open.select.options].filter(({ value }) => !skipped || !typed.includes(value) && value !== 'accordion').map((option) => [option.value === 'none' ? '' : option.value, option.text, option.parentElement.label]);
     choices.render({ items, group: `${open.id}${sticker ? '-sticker' : ''}`, value: open.select.value === 'none' ? '' : open.select.value });
   }
   return { render };

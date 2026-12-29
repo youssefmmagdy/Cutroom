@@ -4,6 +4,7 @@ import { createTabStrip, rollSideways } from './tab-strip.js';
 import { createLookCards } from './look-cards.js';
 import { shapeInks, shapes } from './shape-library.js';
 import { stickerGroups } from './sticker-library.js';
+import { shapeThumb } from './shape-layer.js';
 import { normalizeCaptionAppearance } from './caption-styles.js';
 import { paintStyle } from './text-layer.js';
 
@@ -132,6 +133,9 @@ export function createEditingLibrary({ change, apply, drag, sample, own, extra =
           button.className = 'sticker shape-sticker';
           button.dataset.ink = item.ink;
           button.innerHTML = shapes[item.shape].svg;
+        } else if (item.figure) {
+          button.className = 'sticker figure-sticker';
+          button.append(shapeThumb(item));
         } else {
           const ink = document.createElement('span');
           ink.className = 'caption-ink';

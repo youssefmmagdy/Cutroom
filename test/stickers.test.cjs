@@ -8,8 +8,8 @@ test('every sticker has its own id, a name and a look that exists', () => {
   const all = stickerGroups.flatMap(({ items }) => items);
   assert.ok(all.length > 400, `${all.length} stickers`);
   assert.equal(Object.keys(stickers).length, all.length, 'no sticker is there twice');
-  for (const { id, text, name, look, scale, shape } of all) {
-    assert.ok(text && name && !name.includes('undefined'), id);
+  for (const { id, text, name, look, scale, shape, figure } of all) {
+    assert.ok((text || figure) && name && !name.includes('undefined'), id);
     if (shape) { assert.ok(shapes[shape], id); continue; }
     assert.ok(Object.hasOwn(captionStyles, look.style), id);
     const appearance = normalizeCaptionAppearance({ ...look, layout: { scale } });

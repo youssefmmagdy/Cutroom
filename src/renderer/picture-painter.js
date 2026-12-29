@@ -9,6 +9,7 @@ import { developPicture, gradePicture, loadLut, touchFaces } from './picture-chi
 import { gradeWorks } from './color-tools.js';
 import { transitionPainters } from './picture-transitions.js';
 import { clipAt } from './keyframes.js';
+import { pictureDrawn } from './magnifier.js';
 import { blurSigma, chance, clipMotion, colorStages, followedMask, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
@@ -654,5 +655,6 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       }
       context.globalAlpha = 1;
     }
+    pictureDrawn(canvas);
   };
 }

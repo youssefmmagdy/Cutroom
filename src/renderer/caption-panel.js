@@ -1,10 +1,13 @@
-import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, captionPositions, captionStyles,
+import { styleGroups } from './text-effects.js';
+import { cardFilter, drawWhenSeen, groupedOptions } from './style-cards.js';
+import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, moveGroups, captionPositions, captionStyles,
   captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
 import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
 import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
 import { shiftedWords } from './project-model.js';
 import { rewordCaption } from './transcript.js';
 import { findKeyWords } from './words.js';
+import { createLookSections, createPartRows } from './text-look-panel.js';
 import { chooseFont, createTextBlock, fillFonts, paintStyle } from './text-layer.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,18 +61,20 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     input.max = max;
     return { key, input, min, max, output: input.nextElementSibling };
   });
-  for (const [id, style] of Object.entries(captionStyles)) stylePicker.add(new Option(style.label, id));
+  stylePicker.append(...groupedOptions(captionStyles, { order: Object.keys(styleGroups) }));
   fillFonts(fontPicker);
   const [exit, loop, angle, spacing, opacity] = ['exit', 'loop', 'angle', 'spacing', 'opacity'].map((name) => $(`caption-${name}`));
-  for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
+  exit.append(...groupedOptions(captionExits, { groupOf: moveGroups.out }));
   loop.add(new Option('None', ''));
-  for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
-  for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
+  loop.append(...groupedOptions(captionLoops, { groupOf: moveGroups.loop }));
+  animation.append(...groupedOptions(captionAnimations, { groupOf: moveGroups.in }));
   for (const { label, alignment } of captionPositions) positionPicker.add(new Option(label, alignment));
   highlight.add(new Option('Like the others', ''));
   for (const [id, label] of Object.entries(wordMarks)) highlight.add(new Option(label, id));
   rhythmButtons.append(...Object.entries(rhythms).map(([id, { name, detail }]) => Object.assign(document.createElement('button'), { type: 'button', value: id, textContent: name, title: detail })));
-  $('caption-looks').append(...Object.entries(captionLooks).map(([id, look]) => lookCard(id, look)));
+  const lookCards = Object.entries(captionLooks).map(([id, look]) => ({ element: lookCard(id, look), group: look.group, words: `${look.name} ${look.detail} ${look.group}` }));
+  $('caption-looks').append(...lookCards.map(({ element }) => element));
+  $('caption-looks').before(cardFilter(lookCards, { what: 'looks', groups: ['Loud', 'Spoken word', 'Calm', 'Cards', 'Playful', 'Glow', 'Arabic'] }));
   const originalDefaults = normalizeCaptionAppearance();
   let cues;
   let selection = null;
@@ -87,6 +92,21 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   let presets = [];
   let writingPreset = false;
 
+  // Shadow, glow, gradient, lines and the rest, folded in below the usual settings.
+  const looks = { name: 'caption', now: () => draft ?? editingCue?.appearance ?? defaults, draft: (look) => previewAppearance(look), save: (look) => saveAppearance(look) };
+  const paintLooks = createLookSections($('caption-look-sections'), looks);
+  const partsFold = Object.assign(document.createElement('details'), { className: 'fold' });
+  partsFold.dataset.fold = 'caption-parts';
+  partsFold.innerHTML = '<summary><span class="fold-name">Movement by letter, word or line</span></summary><p class="layer-hint">Choose an animation under In, Out or Repeat first.</p>';
+  const parts = Object.entries({ in: 'In', out: 'Out', loop: 'Repeat' }).map(([kind, name]) => {
+    const rows = createPartRows(kind, looks);
+    const box = document.createElement('div');
+    box.append(Object.assign(document.createElement('h4'), { textContent: name }), rows.element);
+    partsFold.append(box);
+    return { box, render(look) { const value = { in: look.animation, out: look.exit, loop: look.loop }[kind]; box.hidden = !value || value === 'none'; rows.render(look); return !box.hidden; } };
+  });
+  $('caption-look-sections').append(partsFold);
+
   // A card that shows its look on a few words, and plays them while the pointer is on it.
   function lookCard(id, { name, detail, sample }) {
     const card = Object.assign(document.createElement('button'), { type: 'button', title: detail, value: id });
@@ -100,8 +120,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     // The second word is the one that is said on the still picture.
     const still = look.animation === 'words' ? length - 0.3 : 0.1 + 0.45 * Math.min(1, pieces.length - 1) + 0.2;
     let turn = 0;
-    block.paint(item, appearance, still);
     stage.append(block.element);
+    drawWhenSeen(stage, () => block.paint(item, appearance, still));
     card.append(stage, Object.assign(document.createElement('small'), { textContent: name }));
     const stop = () => { turn++; block.paint(item, appearance, still); };
     const play = () => {
@@ -278,6 +298,8 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     const position = captionPositions.find(({ alignment }) => alignment === layout.alignment);
     positionPicker.value = layout.x === position.x && layout.y === position.y ? String(position.alignment) : '';
     paintStyle(styleSample, appearance);
+    paintLooks(appearance);
+    partsFold.querySelector('.layer-hint').hidden = parts.map((part) => part.render(appearance)).some(Boolean);
     for (const { key, input, min, max, output } of layoutControls) {
       input.value = layout[key];
       input.style.setProperty('--fill', `${(layout[key] - min) * 100 / (max - min)}%`);
@@ -357,7 +379,7 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
     select(target.closest('[data-cue]').dataset.cue, false);
     seek(previewTime);
     const anchor = (editingCue?.appearance ?? defaults).layout;
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor, box: guides.boxOf(target, frame) };
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, width, height, anchor, box: guides.boxOf(target.closest('[data-cue]'), frame) };
     frame.setPointerCapture(event.pointerId);
     overlay.classList.add('dragging');
   });

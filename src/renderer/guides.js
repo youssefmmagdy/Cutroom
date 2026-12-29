@@ -99,7 +99,7 @@ export function createGuides({ aspect }) {
     get free() { const area = safeArea(choice.area, aspect()); return area ? { area, app: safeAreas[choice.area].name } : {}; },
     // The text of a block in parts of the picture.
     boxOf(block, frame) {
-      const [ink, all] = [block.querySelector('.caption-ink') ?? block, frame].map((item) => item.getBoundingClientRect());
+      const [ink, all] = [block.querySelector('.caption-bounds') ?? block.querySelector('.caption-ink') ?? block, frame].map((item) => item.getBoundingClientRect());
       return { left: (ink.left - all.left) / all.width, right: (ink.right - all.left) / all.width, top: (ink.top - all.top) / all.height, bottom: (ink.bottom - all.top) / all.height };
     },
     toggle() { set(shows() ? { ...choice, area: 'none', thirds: false, center: false } : { ...before, snap: choice.snap }); },

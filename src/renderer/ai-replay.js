@@ -1,5 +1,6 @@
 // Plays an edit of the AI back on the timeline, one row at a time, so the user can see what it did.
 // The edit itself is already in the project. The replay only hides items until it reaches them, and moves the view.
+import { titleName } from './shape-items.js';
 import { layerPresets, mainTrackId, trackEntries } from './project-model.js';
 import { icon } from './icons.js';
 
@@ -17,7 +18,7 @@ const captionAt = (id) => `[data-caption=${JSON.stringify(id)}]`;
 
 function itemsOf(project, assets) {
   const clips = project.tracks.flatMap((track) => trackEntries(track).map(({ clip, start, end }) => {
-    const name = clip.text ? `“${short(clip.text)}”` : layerPresets[track.kind]?.[clip.preset]?.name ?? assets.get(clip.assetId)?.name ?? '';
+    const name = clip.shape ? titleName(clip) : clip.text ? `“${short(clip.text)}”` : layerPresets[track.kind]?.[clip.preset]?.name ?? assets.get(clip.assetId)?.name ?? '';
     return [clip.id, { id: clip.id, row: track.id, start, end, clip, name: `${kinds[track.kind] ?? 'item'} ${name}`.trim(), selector: clipAt(clip.id) }];
   }));
   const captions = project.captions.map((cue) => [cue.id, { id: cue.id, row: captionRow, start: cue.start, end: cue.end, clip: cue, name: `caption “${short(cue.text)}”`, selector: captionAt(cue.id) }]);
