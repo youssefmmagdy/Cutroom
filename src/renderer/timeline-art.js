@@ -49,7 +49,7 @@ function drawFilmstrip({ canvas, strip: { image, count }, clip, asset, width }, 
   const tile = tall * frame / image.naturalHeight * across;
   const before = from * across;
   for (let place = Math.floor(before / tile) * tile; place < before + pixels; place += tile) {
-    const time = clip.freeze ?? sourceAfter(clip, Math.min(length, (place + tile / 2) / (width * across) * length));
+    const time = clip.freeze ?? sourceAfter(clip, (place + tile / 2) / (width * across) * length);
     const index = Math.min(count - 1, Math.max(0, Math.floor(time / asset.duration * count)));
     context.drawImage(image, index * frame, 0, frame, image.naturalHeight, place - before, 0, tile, height);
   }
@@ -73,10 +73,10 @@ export function createArt() {
 
   function place(part) {
     const [from, to] = part.drawn;
-    // The frame of a clip takes a pixel on both sides, and the frames are fitted between them.
-    const fit = part.kind === 'strip' ? Math.max(0, part.width - 2) / part.width : 1;
-    part.canvas.style.left = `${from * fit}px`;
-    part.canvas.style.width = `${(to - from) * fit}px`;
+    // The border of a clip takes a pixel on both sides, and the frames are fitted between them.
+    const size = (x) => part.kind === 'strip' ? `${x / part.width * 100}%` : `${x}px`;
+    part.canvas.style.left = size(from);
+    part.canvas.style.width = size(to - from);
   }
 
   // Puts the picture of a clip that leaves the page aside.

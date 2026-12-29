@@ -138,7 +138,7 @@ export function createTimeline(callbacks) {
   let selectionFrame = 0;
   let lastPress;
   // What is in view. Asking the page for it would make it lay out everything again, in every picture while playing.
-  const view = { left: 0, width: 0 };
+  const view = { left: 0, width: 0, origin: 0 };
   // Only what lies between these two places of the timeline is in the page: what is in view, and a margin on both sides.
   let span = [0, 0];
   let rows = [];
@@ -159,6 +159,7 @@ export function createTimeline(callbacks) {
   function measure() {
     view.width = scroller.clientWidth - $('tracks').offsetWidth;
     view.left = scroller.scrollLeft;
+    view.origin = content.getBoundingClientRect().left + view.left;
   }
   const viewportWidth = () => { if (view.width <= 0) measure(); return view.width; };
   const margin = () => Math.max(300, view.width / 2);
@@ -170,8 +171,9 @@ export function createTimeline(callbacks) {
   }
 
   function drawPlayhead(time) {
-    // On a whole pixel of the screen, because it moves as a layer of its own.
-    $('playhead').style.transform = `translateX(${Math.round(xAt(time) * devicePixelRatio) / devicePixelRatio}px)`;
+    // It moves as a layer of its own, and that is sharp only on whole pixels of the screen.
+    const onScreen = (x) => Math.round(x * devicePixelRatio);
+    $('playhead').style.transform = `translateX(${(onScreen(view.origin + xAt(time)) - onScreen(view.origin)) / devicePixelRatio}px)`;
   }
 
   function updateTime(time, follow = false) {
