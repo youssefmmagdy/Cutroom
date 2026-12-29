@@ -224,6 +224,17 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 - The waves on the timeline show a hundred moments of every second. Zoom in to cut between two words.
 - In the export, a sound that starts or stops at a cut gets a fade of four thousandths of a second, so it does not click.
 
+### Sound tools for finer work
+
+- **Crossfades:** a transition between two clips blends their sound too. **Blend the sound too** in its window turns that off. Two touching sounds on any row run over into each other with **Crossfade** in the right-click menu, or with the **Crossfade** slider under **Audio**. The extra sound comes from the hidden part of both files. Where there is little of it the crossfade gets shorter, and where there is none the cut gets a short fade. Transitions from older projects keep their hard cut until you turn the switch on.
+- **Solo:** the headphones on a row, or in the mixer, let you hear only that row. You can choose several. It is only for listening: the export always has every row, and it is not saved. A sign above the timeline shows that it is on.
+- **Left and right:** **Balance** turns down the other side, for a clip here or for a whole row in the mixer. **Play** repairs recordings that are heard on one side only: the left or the right side for both ears, both mixed, or swapped. **Check** finds such clips and offers the repair.
+- **Sound while scrubbing:** you hear a short piece of sound while you drag the playhead or step through frames. The button beside snapping, or **Shift+S**, turns it off and on. Cutroom remembers it on this computer.
+- **Whole rows:** the button at the end of a row in the mixer opens its balance, its tone and **Even volume**, which brings everything on the row to one loudness. This comes after the settings of each clip.
+- **Loudness goal**, in the mixer: Social apps (−14 LUFS), Podcast (−16), TV (−23), or as it is. **Highest peak** is the limit that no moment goes over, usually −1 dB. The mixer shows the measured loudness, how much it changes, and the highest peak, compared with the goal.
+- **Fill the silence with room tone**, under **Fit and fill**: Cutroom looks for a quiet piece in the recording and lays it under its gaps and muted places, on a row called Room tone. Press it again after more cuts, and the old filling is replaced. A recording in which nobody pauses, or with complete silence between the words, has no room tone to take.
+- **Fit to the video**, in the same place, makes music on a sound row as long as the video, or as long as the range if there is one. The beginning and the ending stay, and whole bars in the middle go or come twice. What is left is made up with a speed change of 4 % at most. The result is ordinary clips. Without a steady beat, music that is too long fades out at the end, and music that is too short stays as it is. Cutroom only uses music that you have.
+
 ## Text, transitions, and adjustments
 
 - Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**. **Counting number** makes a number in a text count up or down: write “10,000 people” or “0:30” and tick the box. A 0 at the end makes a countdown.
