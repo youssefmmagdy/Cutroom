@@ -3,12 +3,13 @@ const captionEngine = require('./captions.cjs');
 const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAppearance } = require('../renderer/caption-styles.js');
 const { cleanCount } = require('../renderer/counting.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
-const { cleanCurve, cleanFollow, cleanMarkers, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
+const { cleanCams, cleanCurve, cleanFollow, cleanMarkers, cleanRange, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
   mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, transitionKinds, transitionWindows, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { cleanGrade } = require('../renderer/color-grade.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { sounds } = require('../renderer/sound-library.js');
 const { voiceEffects } = require('../renderer/voice-effects.js');
+const { carried, compoundLimit } = require('../renderer/compounds.js');
 const { cleanTone } = require('../renderer/sound-mix.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
@@ -34,16 +35,16 @@ function validatedProject(project, registry) {
   if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
   const used = new Set(items);
   const clipIds = new Set();
-  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }) });
-  function bounded(value, low, high, fallback) {
+  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }), ...(item.off === true && { off: true }) });
+  function bounded(value, low, high, fallback, name) {
     if (value === undefined) return fallback;
-    if (!Number.isFinite(value) || value < low || value > high) throw new Error('A clip or canvas setting is out of range.');
+    if (!Number.isFinite(value) || value < low || value > high) throw new Error(`A setting is out of range: ${name} must be a number from ${low} to ${high}.`);
     return value;
   }
   // The color of a clip, or of a layer that adjusts everything beneath it.
   function coloring(clip) {
     const color = clip.color && Object.fromEntries(Object.entries(colorProperties)
-      .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, neutralColor[key])]));
+      .map(([key, [low, high]]) => [key, bounded(clip.color[key], low, high, neutralColor[key], `color ${key}`)]));
     const grade = cleanGrade(clip.grade);
     return { ...(color && Object.entries(color).some(([key, value]) => value !== neutralColor[key]) && { color }), ...(grade && { grade }) };
   }
@@ -64,11 +65,11 @@ function validatedProject(project, registry) {
       // Follow and blur belong to the masks of pictures.
       const { mask: { follow, effect, strength, ...mask } = {} } = pictureLooks({ mask: clip.mask });
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset, ...animated(clip),
-        intensity: bounded(clip.intensity, 0, 1, 1), ...(clip.opacity !== undefined && { opacity: bounded(clip.opacity, 0, 1, 1) }),
-        ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1) }), ...(mask.shape && { mask }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
+        intensity: bounded(clip.intensity, 0, 1, 1, 'intensity'), ...(clip.opacity !== undefined && { opacity: bounded(clip.opacity, 0, 1, 1, 'opacity') }),
+        ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1, 'pace') }), ...(mask.shape && { mask }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
         ...(clip.preset === 'progress' && { ...(/^#[a-f\d]{6}$/i.test(clip.ink) && { ink: clip.ink }), ...(clip.edge === 'bottom' && { edge: 'bottom' }) }),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
-          .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key])])) }) };
+          .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key], `zoom ${key}`)])) }) };
     }
     if (kind === 'title') {
       if (!clip || !clipId(clip.id) || clipIds.has(clip.id) || typeof clip.text !== 'string' ||
@@ -92,11 +93,11 @@ function validatedProject(project, registry) {
     clipIds.add(clip.id);
     const result = { id: clip.id, assetId: clip.assetId, in: clip.in, out: clip.out, volume: clip.volume, muted: Boolean(clip.muted), ...maker(clip) };
     if (isFrozen(clip)) result.freeze = clip.freeze;
-    if (clip.speed !== undefined) result.speed = bounded(clip.speed, ...speedLimits, 1);
+    if (clip.speed !== undefined) result.speed = bounded(clip.speed, ...speedLimits, 1, 'speed');
     const curve = !isFrozen(clip) && asset.kind !== 'image' && cleanCurve(clip.curve);
     if (curve) { result.curve = curve; delete result.speed; }
     if (clip.fadeIn !== undefined || clip.fadeOut !== undefined) {
-      const fades = clipFades({ ...result, fadeIn: bounded(clip.fadeIn, 0, 1e6, 0), fadeOut: bounded(clip.fadeOut, 0, 1e6, 0) });
+      const fades = clipFades({ ...result, fadeIn: bounded(clip.fadeIn, 0, 1e6, 0, 'fade_in'), fadeOut: bounded(clip.fadeOut, 0, 1e6, 0, 'fade_out') });
       if (fades.fadeIn || fades.fadeOut) Object.assign(result, fades);
     }
     if (clip.preservePitch === false) result.preservePitch = false;
@@ -109,13 +110,15 @@ function validatedProject(project, registry) {
     const work = cleanWork(clip.reversed ? { reverse: true } : clip.work);
     if (work && origin && used.has(origin.assetId) && Number.isFinite(origin.in) && Number.isFinite(origin.out) && origin.in >= 0 && origin.out > origin.in)
       Object.assign(result, { source: { assetId: origin.assetId, in: origin.in, out: origin.out }, work });
+    if (cleanCams(clip.cams, (id) => used.has(id))) result.cams = cleanCams(clip.cams, (id) => used.has(id));
     if (clip.transform && kind === 'video') {
       const t = clip.transform;
-      result.transform = { x: bounded(t.x, -2, 2, 0), y: bounded(t.y, -2, 2, 0),
-        scale: bounded(t.scale, 0.05, 4, 1), tall: bounded(t.tall, 0.05, 20, 1), angle: bounded(t.angle, -360, 360, 0), opacity: bounded(t.opacity, 0, 1, 1),
+      const own = (key, low, high, fallback) => bounded(t[key], low, high, fallback, `transform ${key}`);
+      result.transform = { x: own('x', -2, 2, 0), y: own('y', -2, 2, 0),
+        scale: own('scale', 0.05, 4, 1), tall: own('tall', 0.05, 20, 1), angle: own('angle', -360, 360, 0), opacity: own('opacity', 0, 1, 1),
         fit: t.fit === 'fill' ? 'fill' : 'fit', flipX: Boolean(t.flipX), flipY: Boolean(t.flipY),
-        left: bounded(t.left, 0, 0.95, 0), top: bounded(t.top, 0, 0.95, 0),
-        right: bounded(t.right, 0, 0.95, 0), bottom: bounded(t.bottom, 0, 0.95, 0) };
+        left: own('left', 0, 0.95, 0), top: own('top', 0, 0.95, 0),
+        right: own('right', 0, 0.95, 0), bottom: own('bottom', 0, 0.95, 0) };
       if (result.transform.left + result.transform.right >= 1 || result.transform.top + result.transform.bottom >= 1)
         throw new Error('Crop must leave part of the picture visible.');
     }
@@ -127,7 +130,7 @@ function validatedProject(project, registry) {
       if (!Array.isArray(clip.keyframes) || clip.keyframes.length > 200 || clip.keyframes.some((point, index, all) => !Number.isFinite(point?.time) || index && point.time <= all[index - 1].time)) throw new Error('Invalid clip keyframes.');
       const old = fromKeyframes({ id: clip.id, assetId: clip.assetId, keyframes: clip.keyframes, transform: result.transform });
       if (old.transform) result.transform = old.transform;
-      for (const key of ['x', 'y', 'scale', 'opacity']) bounded(result.transform?.[key], ...keyLimits(result)[key], 0);
+      for (const key of ['x', 'y', 'scale', 'opacity']) bounded(result.transform?.[key], ...keyLimits(result)[key], 0, `transform ${key}`);
       keys = { ...keys, ...old.keys };
     }
     Object.assign(result, animated({ ...result, keys }, kind === 'audio', sourceLimit(clip, asset) + 0.002));
@@ -154,8 +157,8 @@ function validatedProject(project, registry) {
   });
   const config = project.canvas ?? defaultCanvas;
   const mode = ['source', 'portrait', 'landscape', 'square', 'social', 'custom'].includes(config.mode) ? config.mode : 'source';
-  const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920) / 2) * 2,
-    height: Math.round(bounded(config.height, 16, 4096, 1080) / 2) * 2,
+  const canvas = { mode, width: Math.round(bounded(config.width, 16, 4096, 1920, 'canvas width') / 2) * 2,
+    height: Math.round(bounded(config.height, 16, 4096, 1080, 'canvas height') / 2) * 2,
     background: validBackground(config.background) ? config.background.toLowerCase() : defaultCanvas.background };
   const cueIds = new Set();
   function validateCue(cue) {
@@ -178,7 +181,20 @@ function validatedProject(project, registry) {
     return false;
   })) throw new Error('This project has an invalid transition.');
   const markers = cleanMarkers(project.markers);
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(frameRates.includes(project.fps) && { fps: project.fps }),
+  const range = cleanRange(project.range);
+  // What is inside compound clips is a project like this one. Those that no clip shows any more go.
+  let compounds = [];
+  if (project.compounds !== undefined) {
+    if (!Array.isArray(project.compounds) || project.compounds.length > compoundLimit || project.compounds.some((entry) => !entry || !clipId(entry.id) || !assetId(entry.assetId) || !Array.isArray(entry.project?.tracks) || !entry.project.tracks.every((track) => Array.isArray(track?.clips))) ||
+        new Set(project.compounds.map(({ id }) => id)).size !== project.compounds.length) throw new Error('This project has invalid compound clips.');
+    compounds = carried({ compounds: project.compounds }, tracks).compounds.map((entry) => {
+      const { compounds: none, ...inside } = entry.project;
+      const name = String(entry.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Compound clip';
+      if (!used.has(entry.assetId) || !Array.isArray(inside.items) || inside.items.some((id) => !used.has(id))) throw new Error('A compound clip needs a file that is not part of this project.');
+      return { id: entry.id, name, assetId: entry.assetId, ...(entry.length > 0 && entry.length < 1e6 && { length: entry.length }), ...(entry.stale === true && { stale: true }), project: validatedProject({ ...inside, name }, registry) };
+    });
+  }
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(range && { range }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: transitionWindows({ tracks, transitions }, registry).map(({ from, to, kind, duration }) => ({ from, to, kind, duration })),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
@@ -204,11 +220,17 @@ function repairedProject(project, registry) {
   const plain = { id: mainTrackId, kind: 'video', name: 'Main video', clips: [] };
   const base = { name: typeof project.name === 'string' ? project.name : 'Untitled project', tracks: [plain],
     items: [...new Set(Array.isArray(project.items) ? project.items : [])].filter((id) => assetId(id) && registry.has(id)).slice(0, 500) };
-  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
+  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', range: '', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
     if (project[key] === undefined) continue;
     if (works({ ...base, [key]: project[key] })) base[key] = project[key];
     else if (name) left.push(name);
   }
+  // A compound clip whose inside is damaged stays as an ordinary video.
+  const insides = (Array.isArray(project.compounds) ? project.compounds : []).slice(0, compoundLimit);
+  const shows = (list) => ({ ...base, compounds: list, tracks: [plain, { id: 'c0', kind: 'video', name: 'Test', clips: list.flatMap(({ assetId: id }, index) => registry.get(id)?.kind === 'audio' ? [] : [{ id: `c${index + 1}`, assetId: id, start: index, in: 0, out: 0.05, volume: 1, muted: false }]) }] });
+  base.compounds = [];
+  for (const entry of insides) if (works(shows([...base.compounds, entry]))) base.compounds.push(entry); else left.push(`the inside of ${short(entry?.name) ? `“${short(entry.name)}”` : 'a compound clip'}`);
+  if (!base.compounds.length) delete base.compounds;
   // The whole item, or the item without its damaged setting, or nothing.
   function rescue(item, name, fits) {
     if (!item || typeof item !== 'object') { left.push(name); return null; }

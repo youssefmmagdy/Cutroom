@@ -30,9 +30,11 @@ export function addSteps(root) {
   for (const number of root.querySelectorAll('.number')) {
     if (number.querySelector('.steps')) continue;
     const field = number.querySelector('input');
-    number.append(arrows(field.getAttribute('aria-label'), (way) => {
+    // A field without a limit has none, and some fields are named by a label of their own.
+    const limit = (text, none) => text === '' ? none : Number(text);
+    number.append(arrows(field.getAttribute('aria-label') ?? field.labels[0]?.textContent.trim() ?? 'Value', (way) => {
       if (!Number.isFinite(field.valueAsNumber) || field.disabled) return;
-      field.value = Math.round(bound(field.valueAsNumber + way * Number(field.dataset.step ?? 1), Number(field.min), Number(field.max)) * 1000) / 1000;
+      field.value = Math.round(bound(field.valueAsNumber + way * Number(field.dataset.step ?? 1), limit(field.min, -Infinity), limit(field.max, Infinity)) * 1000) / 1000;
       tell(field, 'change');
     }));
   }
@@ -83,7 +85,7 @@ export function dressSlider(row, scale) {
     field.focus();
     field.select();
   });
-  row.append(arrows(name.textContent, (way) => set(shown() + way * Number(range.dataset.step ?? 1))));
+  row.append(arrows(name.textContent, (way) => set(shown() + way * Number(range.dataset.step ?? Math.max(1, Number(range.step) || 1)))));
 }
 
 // A grid of choices with a search field, a star on each card, and the ones with a star on their own when asked for.

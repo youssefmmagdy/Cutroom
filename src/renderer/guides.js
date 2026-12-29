@@ -88,7 +88,8 @@ export function createGuides({ aspect }) {
   const menu = (open) => { $('guides-menu').hidden = !open; $('guides-open').setAttribute('aria-expanded', String(open)); };
   $('guides-open').addEventListener('click', () => menu($('guides-menu').hidden));
   $('guides-menu').addEventListener('change', ({ target }) => set({ ...choice, [target.dataset.guide]: target.type === 'checkbox' ? target.checked : target.value }));
-  $('guides-menu').addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); menu(false); $('guides-open').focus(); } });
+  // After a click the focus is still on the button.
+  for (const part of [$('guides-menu'), $('guides-open')]) part.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !$('guides-menu').hidden) { event.stopPropagation(); menu(false); $('guides-open').focus(); } });
   document.addEventListener('pointerdown', (event) => { if (!event.target.closest('.guides-holder')) menu(false); }, true);
   paint();
 

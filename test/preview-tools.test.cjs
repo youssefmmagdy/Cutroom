@@ -10,6 +10,7 @@ const { pictureToGrab, spotInPicture } = require('../src/renderer/picture-previe
 const { cleanSizes } = require('../src/renderer/panel-sizes.js');
 const { colorPlace, colorScope, lightScope, rgbScope } = require('../src/renderer/scopes.js');
 const { chooseKey, cleanChoices, commands, keyName } = require('../src/renderer/shortcuts.js');
+const { timeFrom } = require('../src/renderer/timeline.js');
 
 test('SRT and VTT files are read as they come', () => {
   const cues = [{ id: 'a', start: 1, end: 2.5, text: 'أهلا\nبيكم' }, { id: 'b', start: 3.25, end: 4, text: 'two' }];
@@ -140,4 +141,21 @@ test('every animation card can be drawn at any moment and shows its movement at 
     const plain = still.x === 0 && still.y === 0 && still.scale === 1 && still.wide === 1 && still.tall === 1 && still.angle === 0 && still.blur === 0 && still.opacity === 1;
     assert.ok(!plain || blinks || still.text !== undefined, `${part} ${kind} does not look still`);
   }
+});
+
+test('a typed time is read in seconds, minutes and frames, and counts on from the playhead', () => {
+  const near = (text, wanted, now) => assert.ok(Math.abs(timeFrom(text, 30, now) - wanted) < 1e-9, text);
+  near('12.5', 12.5); near('12,5', 12.5); near('1:30', 90); near('1:30.25', 90.25); near('00:07:15', 7.5); near('1:00:00:00', 3600);
+  near('+5', 15, 10); near('-1:00', 0, 10); near(' - 2 ', 8, 10);
+  for (const text of ['', 'abc', '1:2:3:4:5', '--3', '1:']) assert.equal(timeFrom(text), undefined, text);
+});
+
+test('zoom has keys on every kind of keyboard, and no key does two things', () => {
+  const owner = (event) => Object.keys(commands).filter((id) => commands[id].slice(2).includes(keyName(event)));
+  assert.deepEqual(owner({ key: '+', ctrlKey: true, shiftKey: true, code: 'Equal' }), ['zoom-in']);
+  assert.deepEqual(owner({ key: '=', ctrlKey: true, code: 'Equal' }), ['zoom-in']);
+  assert.deepEqual(owner({ key: '-', ctrlKey: true, code: 'Minus' }), ['zoom-out']);
+  assert.deepEqual(owner({ key: 'Z', shiftKey: true, code: 'KeyZ' }), ['zoom-fit']);
+  const keys = Object.values(commands).flatMap((command) => command.slice(2));
+  assert.equal(new Set(keys).size, keys.length);
 });

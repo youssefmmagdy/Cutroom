@@ -1,13 +1,14 @@
 // The small cutting tools in the right-click menu and the Audio panel: shots, cuts on the beat, another file for a clip,
 // and two recordings that are lined up by their sound.
+import { cameraLimit, fileOf, inRowOrder, makeCameras, shareClock } from './cameras.js';
 import { cutsToBeats, lineUp, soundShift, splitAtShots, swapHindrance, swapMedia, ToolProblem } from './cut-tools.js';
 import { icon } from './icons.js';
-import { clipLength, elapsedAt, isFrozen, mainTrackId } from './project-model.js';
+import { clipLength, elapsedAt, isFrozen } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
 const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-// `now()` gives the project and what is selected. `apply(next, id)` makes a change that can be undone.
+// `now()` gives the project and what is selected. `apply(next, id, together)` makes a change that can be undone, and selects what is named.
 export function createCutMenu({ bridge, now, apply, flash, message, status, longWork, artOf, importMore }) {
   let swapped;
 
@@ -15,7 +16,9 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
   const present = (clip) => { const asset = now().assets.get(clip.assetId); return asset && !asset.missing ? asset : undefined; };
   const shotClips = () => chosen().filter(({ clip, track }) => track.kind === 'video' && !track.locked && !isFrozen(clip) && present(clip)?.kind === 'video');
 
-  // The two recordings among the selected clips, the one that stays first. Sound that was taken out of a video counts as its video.
+  // The first one stays where it is: on the main video, then on another picture row, then a sound.
+  const inOrder = (entries) => inRowOrder(now().project.tracks, entries);
+  // The recordings among the selected clips. Sound that was taken out of a video counts as its video.
   function recordings() {
     const files = new Map();
     for (const entry of chosen()) {
@@ -24,8 +27,7 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
       if (other && other.track.kind === entry.track.kind) return undefined;
       if (!other || entry.track.kind === 'video') files.set(entry.clip.assetId, entry);
     }
-    const rank = ({ track, start }) => (track.id === mainTrackId ? 0 : track.kind === 'video' ? 1e8 : 2e8) + start;
-    return files.size === 2 ? [...files.values()].sort((a, b) => rank(a) - rank(b)) : undefined;
+    return files.size > 1 ? inOrder(files.values()) : undefined;
   }
 
   // Whether an entry of the right-click menu makes sense for what is selected.
@@ -78,23 +80,74 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
   }
 
   const waveOf = async (id) => artOf(id)?.peaks?.length ? artOf(id).peaks : (await bridge.artwork(id)).peaks;
-  async function align() {
-    const pair = recordings();
-    if (!pair) return flash('Select two recordings of the same moment, such as a video and the sound of a microphone.', true);
-    status('Comparing the sound…', true);
-    try {
-      const waves = await Promise.all(pair.map(({ clip }) => waveOf(clip.assetId)));
+  // Compares the sound of files, each one read only once.
+  function listener() {
+    const waves = new Map();
+    const wave = (id) => { if (!waves.has(id)) waves.set(id, waveOf(id)); return waves.get(id); };
+    return async (first, second) => {
+      if (![first, second].every((id) => now().assets.get(id)?.hasAudio)) return undefined;
+      const both = await Promise.all([wave(first), wave(second)]);
       // The line at the bottom is drawn before the work starts.
       await new Promise((resolve) => { setTimeout(resolve, 30); });
-      const { shift, sure } = soundShift(...waves);
-      if (sure < 0.5) return flash('No common sound was found in these two. They need to be recordings of the same moment.', true);
+      return both.every((list) => list?.length) ? soundShift(...both) : undefined;
+    };
+  }
+  let comparing = false;
+  async function compared(work) {
+    if (comparing) return;
+    comparing = true;
+    status('Comparing the sound…', true);
+    try { await work(); }
+    catch (error) { flash(error instanceof ToolProblem ? error.message : message(error), true); }
+    finally { comparing = false; status('Ready'); }
+  }
+
+  const align = () => compared(async () => {
+    const list = recordings();
+    if (!list) return flash('Select two or more recordings of the same moment, such as a video and the sound of a microphone.', true);
+    const { shifts, how } = await shareClock(list, listener());
+    const [first, ...rest] = list;
+    const heard = rest.filter(({ clip }) => how.get(fileOf(clip)) === 'sound');
+    if (!heard.length) return flash(`No common sound was found in ${rest.length > 1 ? 'these recordings' : 'these two'}. They need to be recordings of the same moment.`, true);
+    const { assets } = now();
+    let { project: next } = now();
+    let last;
+    for (const { clip } of heard) { last = lineUp(next, assets, first.clip.id, clip.id, -shifts.get(fileOf(clip))); ({ next } = last); }
+    apply(next, last.id, list.map(({ clip }) => clip.id));
+    const lost = rest.length - heard.length;
+    if (lost) return flash(`${heard.length} of ${rest.length} lined up. In the ${lost > 1 ? 'others' : 'other one'} no common sound was found.`, true);
+    if (heard.length > 1) return flash(`All ${list.length} recordings are lined up. Only the first video is heard, and sounds of their own replace it.`);
+    flash(!last.sound ? 'Lined up. The second video is on its own row, without its sound. Remove parts of it to switch between the two.'
+      : last.covers ? 'Lined up. This sound replaces the sound of the video, and both are linked.' : 'Lined up and linked. The video keeps its own sound where this one has none.');
+  });
+
+  // The videos and the microphones that become one multi-camera clip.
+  function cameraClips() {
+    const there = inOrder(chosen().filter(({ clip }) => present(clip) && !isFrozen(clip)));
+    const pictures = there.filter(({ clip, track }) => track.kind === 'video' && present(clip).kind === 'video');
+    const files = new Set(pictures.map(({ clip }) => fileOf(clip)));
+    return { pictures, sounds: there.filter(({ clip, track }) => track.kind === 'audio' && !files.has(fileOf(clip))), count: files.size };
+  }
+  // Answers whether it was made.
+  async function cameras() {
+    let made;
+    await compared(async () => {
+      const { pictures, sounds, count } = cameraClips();
+      if (count < 2) throw new ToolProblem('Select two or more videos of the same moment first. Hold Ctrl and click them.');
+      if (count > cameraLimit) throw new ToolProblem(`A multi-camera clip has room for ${cameraLimit} cameras.`);
+      const ids = (list) => list.map(({ clip }) => clip.id);
+      const again = (list) => { const { allEntries } = now(); return list.map((id) => { const entry = allEntries.find(({ clip }) => clip.id === id); if (!entry) throw new ToolProblem('These clips were changed in the meantime. Try it again.'); return entry; }); };
+      const [first, others] = [ids(pictures), ids(sounds)];
+      const { shifts, how } = await shareClock([...pictures, ...sounds], listener());
       const { project, assets } = now();
-      const { next, id, sound, covers } = lineUp(project, assets, ...pair.map(({ clip }) => clip.id), shift);
-      apply(next, id);
-      flash(!sound ? 'Lined up. The second video is on its own row, without its sound. Remove parts of it to switch between the two.'
-        : covers ? 'Lined up. This sound replaces the sound of the video, and both are linked.' : 'Lined up and linked. The video keeps its own sound where this one has none.');
-    } catch (error) { flash(error instanceof ToolProblem ? error.message : message(error), true); }
-    finally { status('Ready'); }
+      made = makeCameras(project, assets, { pictures: again(first), sounds: again(others), shifts });
+      apply(made.next, made.id);
+      const unheard = made.cams.flatMap(({ assetId }, index) => ['place', 'start'].includes(how.get(assetId)) ? [{ number: index + 1, how: how.get(assetId) }] : []);
+      const names = unheard.map(({ number }) => number).join(' and ');
+      flash(unheard.length ? `One clip out of ${count} cameras. No common sound was found for camera ${names}, so ${unheard.length > 1 ? 'they were' : 'it was'} ${unheard.every((one) => one.how === 'place') ? 'taken as it lay on the timeline' : 'started together with the first one'}. The arrows on its picture move it by single frames.`
+        : `One clip out of ${count} cameras, lined up by their sound. Play the video and press 1 to ${count}, or click a camera, to switch.`, Boolean(unheard.length));
+    });
+    return Boolean(made);
   }
 
   function swapCard(asset, entry) {
@@ -150,5 +203,5 @@ export function createCutMenu({ bridge, now, apply, flash, message, status, long
   });
   $('swap-import').addEventListener('click', async () => { await importMore(); if ($('swap-dialog').open) fill(); });
 
-  return { offers, split, toBeats, align, openSwap };
+  return { offers, split, toBeats, align, cameras, openSwap };
 }

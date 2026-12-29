@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const { test } = require('node:test');
 const { encode, fixtures, probe } = require('../scripts/test-fixtures.cjs');
-const { makePreview } = require('../src/main/media.cjs');
+const { makePreview, measure } = require('../src/main/media.cjs');
+const { logColor } = require('../src/renderer/camera-logs.js');
 const { exportBytes, exportSize, gifShape } = require('../src/renderer/project-model.js');
 
 const main = (clips) => [{ id: 'main', kind: 'video', clips }];
@@ -47,6 +48,27 @@ test('an HDR clip keeps its colors in light copies and exports', async (t) => {
   // The left half is still blue and the right half still orange.
   assert.ok(after[(48 * 160 + 40) * 3 + 2] > after[(48 * 160 + 40) * 3] + 60);
   assert.ok(after[(48 * 160 + 120) * 3] > after[(48 * 160 + 120) * 3 + 2] + 60);
+});
+
+test('log footage gets normal colors in the picture and where a picture is measured', async (t) => {
+  const f = await fixtures(t);
+  // 24 fields of 40 by 40 points, each with its own color.
+  const color = (column, row) => [40 + 36 * column, 50 + 45 * row, 60 + 30 * ((column + 2 * row) % 6)];
+  await f.create('fields', 'png', ['-f', 'lavfi', '-i', "nullsrc=s=240x160:r=24:d=1,format=gbrp,geq=r='40+36*floor(X/40)':g='50+45*floor(Y/40)':b='60+30*mod(floor(X/40)+2*floor(Y/40),6)'", '-frames:v', '1', '-pix_fmt', 'rgb24']);
+  // The right half lies on a row of its own and comes from another camera.
+  const above = { ...clip('fields', 0, 1), id: 'above', start: 0, grade: { log: 'apple' }, transform: { x: 0.25, y: 0, scale: 1, angle: 0, opacity: 1, left: 0.5 } };
+  const [still] = await f.exports([{ still: true, time: 0.5, canvas: { mode: 'custom', width: 240, height: 160 }, tracks: [{ id: 'above', kind: 'video', clips: [above] }, ...main([{ ...clip('fields', 0, 1), grade: { log: 'slog3' } }])] }]);
+  const seen = await encode(['-i', still, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
+  for (let row = 0; row < 4; row++) for (let column = 0; column < 6; column++) {
+    const at = ((row * 40 + 20) * 240 + column * 40 + 20) * 3;
+    const wanted = logColor(column < 3 ? 'slog3' : 'apple')(color(column, row).map((value) => value / 255)).map((value) => Math.round(value * 255));
+    assert.ok(wanted.every((value, index) => Math.abs(value - seen[at + index]) <= 3), `field ${column} ${row}: ${[...seen.subarray(at, at + 3)]} and not ${wanted}`);
+  }
+  // “Auto” judges the light by the normal picture, not by the flat one.
+  const light = (change) => { let sum = 0; for (let field = 0; field < 24; field++) { const [r, g, b] = change(color(field % 6, Math.floor(field / 6)).map((value) => value / 255)); sum += 0.213 * r + 0.715 * g + 0.072 * b; } return sum / 24; };
+  const file = f.assets.get('fields');
+  assert.ok(Math.abs((await measure(file, 0)).mid - light((point) => point)) < 0.01);
+  assert.ok(Math.abs((await measure(file, 0, 'slog3')).mid - light(logColor('slog3'))) < 0.02, `${(await measure(file, 0, 'slog3')).mid} and not ${light(logColor('slog3'))}`);
 });
 
 test('fine 4K detail survives an export in 4K', async (t) => {
@@ -115,4 +137,46 @@ test('a GIF repeats, has no sound, and keeps the colors of the picture', async (
     const at = (48 * 320 + x) * 3 + part;
     assert.ok(Math.abs(before[at] - after[at]) <= 8, `${x}: ${before[at]} and ${after[at]}`);
   }
+});
+
+// How far two pictures are apart: on average, and the share of points where the difference can be seen.
+const apart = (one, other) => { let [sum, seen] = [0, 0]; for (let index = 0; index < one.length; index++) { const gap = Math.abs(one[index] - other[index]); sum += gap; if (gap > 24) seen++; } return [sum / one.length, seen / one.length]; };
+
+test('a compound clip looks and sounds like what is in it', async (t) => {
+  const f = await fixtures(t);
+  const code = ['-c:v', 'libx264', '-crf', '8', '-pix_fmt', 'yuv420p', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-c:a', 'aac'];
+  await Promise.all([['one', 'testsrc2', 330], ['two', 'smptebars', 660]].map(([id, picture, tone]) => f.create(id, 'mp4', ['-f', 'lavfi', '-i', `${picture}=s=640x360:r=30:d=3`, '-f', 'lavfi', '-i', `sine=f=${tone}:d=3`, ...code])));
+  const shared = { canvas: { mode: 'custom', width: 640, height: 360 }, fps: 30, transitions: [], captions: [] };
+  const row = (id, kind, clips) => ({ id, kind, name: id, clips });
+  const title = (id, start) => ({ id, start, in: 0, out: 2, text: 'Compound', preset: 'hook', transform: { x: 0, y: -0.2, scale: 1.4, angle: 0, opacity: 1 } });
+  const small = (id, start) => ({ ...clip('two', 0.5, 2.5), id, start, volume: 0.5, transform: { x: 0.25, y: 0.2, scale: 0.4, angle: 12, opacity: 0.8 } });
+  const caption = (id, start) => ({ id, start, end: start + 1.5, text: 'A caption here' });
+  const tone = (start) => ({ ...clip('two', 0, 2), start, id: 'tone' });
+  const film = [clip('one', 0, 2), { ...clip('two', 0.5, 2.5), id: 'later' }];
+  const transitions = [{ from: 'one', to: 'later', kind: 'dissolve', duration: 0.8 }];
+  // The main clips with everything over them, then pictures alone, then a sound alone.
+  const insides = [{ ...shared, transitions, captions: [caption('c1', 1)], tracks: [row('t', 'title', [title('t1', 1)]), row('v', 'video', [small('s1', 1)]), row('main', 'video', film)] },
+    { ...shared, captions: [caption('c2', 0.2)], tracks: [row('t', 'title', [title('t2', 0)]), row('v', 'video', [small('s2', 0)]), row('main', 'video', [])] },
+    { ...shared, tracks: [row('main', 'video', []), row('a', 'audio', [tone(0)])] }];
+  const parts = await f.exports(insides.map((inside, index) => ({ fps: 30, format: [undefined, 'webm', 'wav'][index], inside: { captionStyle: 'clean', captionLayout: {}, ...inside, items: ['one', 'two'] } })));
+  const seen = await Promise.all(parts.map(async (file) => (await probe(file)).streams.map(({ codec_name, width, nb_frames, duration }) => [codec_name, ...(width ? [width, nb_frames, duration && Number(duration).toFixed(1)] : [])].join(' ').trim())));
+  assert.deepEqual(seen, [['h264 640 120 4.0', 'aac'], ['vp9 640', 'opus'], ['pcm_s24le']]);
+  for (const [index, name] of ['whole', 'overlay', 'sound'].entries()) await f.adopt(name, parts[index]);
+  assert.deepEqual(['whole', 'overlay', 'sound'].map((name) => f.assets.get(name).duration.toFixed(1)), ['4.0', '2.0', '2.0']);
+  const [before, after] = [{ ...clip('one', 0, 1), id: 'before' }, { ...clip('one', 0, 3), id: 'after' }];
+  const direct = { ...shared, transitions, captions: [caption('c1', 2), caption('c2', 5.7)],
+    tracks: [row('t', 'title', [title('t1', 2), title('t2', 5.5)]), row('v', 'video', [small('s1', 2), small('s2', 5.5)]), row('main', 'video', [before, ...film, after]), row('a', 'audio', [tone(0)])] };
+  const through = { ...shared, tracks: [row('v', 'video', [{ ...clip('overlay', 0, 2), start: 5.5 }]), row('main', 'video', [before, clip('whole', 0, 4), after]), row('a', 'audio', [{ ...clip('sound', 0, 2), start: 0 }])] };
+  // Few frames, nearly without loss. The dissolve is left out, because it is a little further on in the middle of a longer frame.
+  const files = await f.exports([direct, through].flatMap((project) => [{ ...project, fps: 5, part: 8 }, { ...project, format: 'wav' }]));
+  await Promise.all([0.4, 1, 2.2, 2.4, 3.6, 4.8, 5.2, 5.6, 6.2, 7.4, 7.8].map(async (time) => {
+    const [average, visible] = apart(...await Promise.all([files[0], files[2]].map((file) => raw(file, time - 0.05))));
+    assert.ok(average < 3.6 && visible < 0.004, `${time}: ${average.toFixed(2)} on average, ${(visible * 100).toFixed(2)} % can be seen`);
+  }));
+  // The sound is as loud, and lies at the same moment.
+  const [one, other] = await Promise.all([files[1], files[3]].map(async (file) => { const data = await encode(['-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1']); return new Int16Array(data.buffer, data.byteOffset, data.length >> 1); }));
+  const sums = (from, to) => { let [error, first, second] = [0, 0, 0]; for (let at = Math.round(from * 48000); at < to * 48000; at++) { error += (one[at] - other[at]) ** 2; first += one[at] ** 2; second += other[at] ** 2; } return [Math.sqrt(error / first), Math.sqrt(second / first)]; };
+  for (const [from, to] of [[0.1, 4.9], [5.1, 5.45], [7.55, 7.9]]) assert.ok(sums(from, to)[0] < 0.05, `sound from ${from}: ${sums(from, to)[0].toFixed(3)}`);
+  // A see-through file keeps its times in whole thousandths of a second, so there only the loudness is compared.
+  assert.ok(Math.abs(sums(5.6, 7.4)[1] - 1) < 0.02, `${sums(5.6, 7.4)[1]}`);
 });

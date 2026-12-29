@@ -171,7 +171,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
   // What was heard so far: the words of each file, or those of all sounds together when only the mix was heard.
   let mix;
   let spoken = 'auto';
-  const printOf = (entries) => JSON.stringify(entries.map(({ clip: { assetId, in: from, out, volume, muted, speed, curve }, track, start }) => [assetId, from, out, volume, muted, speed, curve, track.muted, start]));
+  const printOf = (entries) => JSON.stringify(entries.map(({ clip: { assetId, in: from, out, volume, muted, off, speed, curve }, track, start }) => [assetId, from, out, volume, muted, off, speed, curve, track.muted, start]));
   async function heardWords() {
     const { project: current, assets } = await project();
     const { entries } = evaluate(current);
@@ -301,6 +301,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
         if (!asset || asset.kind === 'image' || asset.soundKey || asset.missing || !inside(start, end)) continue;
         const found = await measure(asset);
         const place = (time) => round(start + elapsedAt(clip, time));
+        if (clip.off) continue;
         if (track.kind === 'video' && !track.hidden) {
           cuts.push(round(start));
           if (!isFrozen(clip)) cuts.push(...found.cuts.filter((time) => time > clip.in + 0.02 && time < clip.out - 0.02).map(place));
@@ -354,7 +355,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     },
     async export_video({ file, size, fps, quality, hevc, from, to, captions, loudness, hide_tracks: hide = [], show_tracks: show = [] }) {
       await newFile(file, ['.mp4', '.wav', '.mp3', '.gif']);
-      const { project: current } = await project();
+      const { project: current } = await project({ whole: true });
       const kind = path.extname(file).toLowerCase().slice(1);
       const { duration } = evaluate(current);
       const range = from === undefined && to === undefined ? undefined : { from: finite(from ?? 0, 'from', 0, duration), to: finite(to ?? duration, 'to', 0, round(duration) + 0.05) };

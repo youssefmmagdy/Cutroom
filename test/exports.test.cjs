@@ -49,3 +49,20 @@ test('a stopped export leaves the list, and the next one goes on', async () => {
   assert.deepEqual(names, ['C:\\one.mp4', 'C:\\three.mp4']);
   assert.deepEqual(queue.list().map(({ name, state }) => [name, state]), [['three.mp4', 'done']]);
 });
+
+test('trouble with the file is told in plain words', async () => {
+  const problem = (code, message) => Object.assign(new Error(message), code && { code });
+  const told = async (error) => { const queue = createExports({ write: async () => { throw error; } }); await queue.add('C:\\out\\one.mp4', {}).work.catch(() => {}); return queue.list()[0].error; };
+  assert.match(await told(problem('EBUSY', "EBUSY: resource busy or locked, rename 'a' -> 'b'")), /did not let Cutroom write “one\.mp4”/);
+  assert.match(await told(problem(undefined, 'av_interleaved_write_frame(): No space left on device')), /^The disk is full/);
+  assert.equal(await told(problem(undefined, 'There is no sound in this part of the timeline.')), 'There is no sound in this part of the timeline.');
+});
+
+test('stopping everything ends after the unfinished files are tidied away', async () => {
+  let tidied = false;
+  const queue = createExports({ write: ({ signal }) => new Promise((resolve, reject) => { signal.addEventListener('abort', () => setTimeout(() => { tidied = true; reject(new Error('stopped')); }, 30)); }) });
+  for (const name of ['one', 'two']) queue.add('C:\\out\\' + name + '.mp4', {}).work.catch(() => {});
+  await tick();
+  await queue.stop();
+  assert.deepEqual([tidied, queue.list(), queue.busy], [true, [], false]);
+});

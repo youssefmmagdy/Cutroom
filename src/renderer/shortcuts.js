@@ -9,14 +9,19 @@ export const commands = {
   split: ['Cutting', 'Split at the playhead', 'Ctrl+B', 'S'], 'remove-left': ['Cutting', 'Remove what is left of the playhead', 'Q'], 'remove-right': ['Cutting', 'Remove what is right of the playhead', 'W'],
   'mark-in': ['Cutting', 'Start the clip at the playhead', 'I'], 'mark-out': ['Cutting', 'End the clip at the playhead', 'O'],
   'slip-back': ['Cutting', 'Show one frame earlier inside the clip', 'Alt+Left'], 'slip-on': ['Cutting', 'Show one frame later inside the clip', 'Alt+Right'],
-  freeze: ['Cutting', 'Freeze the frame at the playhead', 'F'], 'close-gap': ['Cutting', 'Close the gap at the playhead', 'Shift+Delete'], delete: ['Cutting', 'Remove what is selected', 'Delete'],
+  freeze: ['Cutting', 'Freeze the frame at the playhead', 'F'], 'close-gap': ['Cutting', 'Close the gap at the playhead', 'Shift+Delete'], off: ['Cutting', 'Deactivate what is selected, or activate it again', 'V'],
+  extract: ['Cutting', 'Extract the audio of a video', 'Ctrl+Shift+S'], delete: ['Cutting', 'Remove what is selected', 'Delete', 'Backspace'],
   'select-all': ['Selecting', 'Select everything', 'Ctrl+A'], 'select-after': ['Selecting', 'Select everything after the playhead', 'A'],
   group: ['Selecting', 'Group what is selected', 'Ctrl+G'], ungroup: ['Selecting', 'Ungroup, or unlink sound from its picture', 'Ctrl+Shift+G'],
+  compound: ['Selecting', 'Make a compound clip of what is selected', 'Alt+G'], 'undo-compound': ['Selecting', 'Take a compound clip apart', 'Alt+Shift+G'],
   cut: ['Copying', 'Cut', 'Ctrl+X'], copy: ['Copying', 'Copy', 'Ctrl+C'], paste: ['Copying', 'Paste', 'Ctrl+V'], duplicate: ['Copying', 'Duplicate', 'Ctrl+D'],
-  'copy-look': ['Copying', 'Copy the look of a clip', 'Ctrl+Shift+C'], 'paste-look': ['Copying', 'Paste the look', 'Ctrl+Shift+V'],
+  'copy-look': ['Copying', 'Copy the attributes (the look) of a clip', 'Ctrl+Shift+C'], 'paste-look': ['Copying', 'Paste the attributes', 'Ctrl+Shift+V'],
   'previous-key': ['Marks', 'Previous keyframe', '['], 'next-key': ['Marks', 'Next keyframe', ']'], marker: ['Marks', 'Add or remove a marker', 'M'], record: ['Marks', 'Record your voice / stop', 'R'],
-  guides: ['View', 'Show or hide the guides', 'G'], scopes: ['View', 'Show or hide the color scopes', 'V'],
-  undo: ['Project', 'Undo', 'Ctrl+Z'], redo: ['Project', 'Redo', 'Ctrl+Shift+Z', 'Ctrl+Y'], import: ['Project', 'Import media', 'Ctrl+I'], save: ['Project', 'Save', 'Ctrl+S'], 'save-as': ['Project', 'Save as', 'Ctrl+Shift+S'],
+  'range-start': ['Range', 'Start the range at the playhead', 'Shift+I'], 'range-end': ['Range', 'End the range at the playhead', 'Shift+O'], 'range-around': ['Range', 'Range around what is selected', 'Shift+X'], 'range-clear': ['Range', 'Remove the range', 'Alt+X'],
+  guides: ['View', 'Show or hide the guides', 'G'], scopes: ['View', 'Show or hide the color scopes', 'Shift+V'], cameras: ['View', 'Show or hide the cameras of a multi-camera clip', 'Shift+C'],
+  'zoom-in': ['View', 'Zoom in on the timeline', 'Ctrl+Plus', 'Ctrl+='], 'zoom-out': ['View', 'Zoom out of the timeline', 'Ctrl+-'], 'zoom-fit': ['View', 'Show the whole timeline', 'Shift+Z'],
+  snap: ['View', 'Snapping on or off', 'N'], fullscreen: ['View', 'Full screen preview', 'Ctrl+Shift+F'],
+  undo: ['Project', 'Undo', 'Ctrl+Z'], redo: ['Project', 'Redo', 'Ctrl+Shift+Z', 'Ctrl+Y'], import: ['Project', 'Import media', 'Ctrl+I'], save: ['Project', 'Save', 'Ctrl+S'], 'save-as': ['Project', 'Save as', 'Ctrl+Alt+S'],
   new: ['Project', 'New project', 'Ctrl+N'], open: ['Project', 'Open a project', 'Ctrl+O'], shortcuts: ['Project', 'Show this window', '?']
 };
 const usual = (id) => commands[id].slice(2);
@@ -33,15 +38,21 @@ export function keyName({ key, code = '', ctrlKey, metaKey, altKey, shiftKey }) 
   name = names[name.toLowerCase()] ?? (/^F\d{1,2}$/.test(name) ? name : name.length === 1 ? name.toUpperCase() : '');
   if (!name) return '';
   // Signs such as ? already need Shift on many keyboards.
-  const shifted = shiftKey && (name.length > 1 || /[A-Z]/.test(name));
+  const shifted = shiftKey && name !== 'Plus' && (name.length > 1 || /[A-Z]/.test(name));
   return `${ctrlKey || metaKey ? 'Ctrl+' : ''}${altKey ? 'Alt+' : ''}${shifted ? 'Shift+' : ''}${name}`;
 }
-const shown = (key) => key.replaceAll('+', ' ').replace(/\bLeft$/, '←').replace(/\bRight$/, '→').replace(/\bUp$/, '↑').replace(/\bDown$/, '↓');
+const shown = (key) => key.replaceAll('+', ' ').replace(/\bLeft$/, '←').replace(/\bRight$/, '→').replace(/\bUp$/, '↑').replace(/\bDown$/, '↓').replace(/\bPlus$/, '+');
 
 // Only real choices of the user are kept: a list of keys for a command that differs from the usual one.
 export function cleanChoices(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   return Object.fromEntries(Object.entries(value).filter(([id, keys]) => Object.hasOwn(commands, id) && Array.isArray(keys) && keys.length < 4 && keys.every((key) => typeof key === 'string' && key && key.length < 30)));
+}
+// The keys of a command now. A key that the user gave to another command is not a usual one any more, also when a new version brings it.
+export function keysFor(choices, id) {
+  if (choices[id]) return choices[id];
+  const taken = new Set(Object.values(choices).flat());
+  return usual(id).filter((key) => !taken.has(key));
 }
 // A key does one thing, so it leaves the command that had it.
 export function chooseKey(choices, id, key) {
@@ -56,7 +67,7 @@ export function createShortcuts() {
   try { choices = cleanChoices(JSON.parse(localStorage.getItem(place))); } catch {}
   let waiting;
   let note = '';
-  const keysOf = (id) => choices[id] ?? usual(id);
+  const keysOf = (id) => keysFor(choices, id);
   const label = (id) => keysOf(id).map(shown).join(' or ');
 
   // Buttons and menus show the key that works now.
@@ -64,7 +75,7 @@ export function createShortcuts() {
     for (const item of document.querySelectorAll('[data-command]')) {
       const text = label(item.dataset.command);
       const kbd = item.querySelector('kbd');
-      if (kbd) kbd.textContent = shown(keysOf(item.dataset.command)[0] ?? '');
+      if (kbd) { kbd.textContent = shown(keysOf(item.dataset.command)[0] ?? ''); kbd.hidden = !text; }
       else item.title = `${item.title.replace(/ \(.*\)$/, '')}${text ? ` (${text})` : ''}`;
     }
   }
@@ -148,6 +159,8 @@ export function createShortcuts() {
 
   return {
     label,
+    // The key that a menu shows beside an entry.
+    key: (id) => shown(keysOf(id)[0] ?? ''),
     open() { note = ''; waiting = undefined; render(); $('shortcuts-dialog').showModal(); },
     commandFor(event) { const key = keyName(event); return key && Object.keys(commands).find((id) => keysOf(id).includes(key)); }
   };

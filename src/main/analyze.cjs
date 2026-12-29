@@ -1,5 +1,5 @@
 // Measures a media file: where people speak, where the picture cuts, and how loud it is.
-const { spawn } = require('node:child_process');
+const { spawn } = require('./helpers.cjs');
 const { existsSync } = require('node:fs');
 const { base, ffmpeg, inputs, run } = require('./media.cjs');
 

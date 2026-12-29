@@ -221,9 +221,10 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     }
   }
 
-  async function listen() {
+  // With `only`, one file is heard instead of everything where somebody speaks.
+  async function listen(only) {
     const { assets } = now();
-    const parts = unheard(entries, transcripts, assets);
+    const parts = unheard(only ? entries.filter(({ clip }) => clip.assetId === only) : entries, transcripts, assets);
     if (!parts.length || listening) return;
     const turn = generation;
     listening = { started: Date.now() };
@@ -293,7 +294,10 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     if (!chosen) return;
     const { first, last } = chosen;
     const count = tokens.slice(first, last + 1).filter(({ sound }) => !sound).length;
-    $('talk-chosen-text').textContent = `${many(count, 'word')} · ${inSeconds(tokens[last].end - tokens[first].start)}`;
+    // A cut also takes the quiet beside the words, up to a breath.
+    const piece = pieceOf(chosen);
+    const [spoken, whole] = [tokens[last].end - tokens[first].start, piece.end - piece.start].map(inSeconds);
+    $('talk-chosen-text').textContent = `${many(count, 'word')} · ${spoken}${piece.end - piece.start > tokens[last].end - tokens[first].start + 0.15 && spoken !== whole ? `, ${whole} with the pause` : ''}`;
   }
 
   const pieceOf = ({ first, last }) => pieceAround(tokens, first, last, { loud: loudnessOf(entries, peaksOf), regions, duration: now().total, keep: settings.keep });
@@ -418,7 +422,7 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     if (list.length) run(list, `Cut ${many(list.length, 'piece')}. The video is ${inSeconds(list.reduce((sum, { start, end }) => sum + end - start, 0))} shorter. Ctrl+Z brings them back.`);
   });
   $('talk-clear').addEventListener('click', () => { marked.clear(); paintMarks(); });
-  $('talk-listen').addEventListener('click', listen);
+  $('talk-listen').addEventListener('click', () => listen());
   $('talk-stop').addEventListener('click', () => bridge.cancelCaptions());
   $('talk-language').addEventListener('change', ({ target }) => { language = target.value; transcripts.clear(); update(true); listenForPauses(); });
   $('talk-find').addEventListener('input', () => search());
@@ -448,6 +452,26 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
       language = $('talk-language').value;
       update(true);
       listenForPauses();
+    },
+    // Shows the words of one clip. When nobody has written them down yet, that starts at once.
+    async openAt(id) {
+      const { assetId } = now().allEntries.find(({ clip }) => clip.id === id)?.clip ?? {};
+      if (!assetId) return;
+      const turn = generation;
+      const show = () => {
+        const first = tokens.find(({ clip, sound }) => clip === id && !sound);
+        if (first) spans.get(first.name)?.scrollIntoView({ block: 'center' });
+      };
+      talks.set(assetId, true);
+      update(true);
+      listenForPauses();
+      const known = await bridge.words([assetId], language).catch(() => []);
+      if (turn !== generation || !open) return;
+      for (const [file, transcript] of known) transcripts.set(file, transcript);
+      update(true);
+      show();
+      await listen(assetId);
+      if (turn === generation && open) show();
     },
     // Another project was opened.
     reset() {

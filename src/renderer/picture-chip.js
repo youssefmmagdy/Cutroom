@@ -1,4 +1,5 @@
 // Reworks pictures on the graphics chip. The canvas it returns is good until the next call.
+import { colorChange, logLight } from './camera-logs.js';
 import { bakeGrade, gradeSize } from './color-grade.js';
 import { faceParts, facesAt, readFaces } from './face-points.js';
 
@@ -105,7 +106,7 @@ const ready = () => { chip ??= start(); return chip; };
 function gridOf(grade) {
   const { gl, grids, texture } = chip;
   const lut = grade.lut && luts.get(grade.lut.key);
-  const key = JSON.stringify([grade.curves, grade.wheels, grade.colors, lut ? grade.lut : null]);
+  const key = JSON.stringify([grade.log, grade.curves, grade.wheels, grade.colors, lut ? grade.lut : null]);
   if (!grids.has(key)) {
     gl.activeTexture(gl.TEXTURE1);
     const grid = texture(gl.TEXTURE_3D);
@@ -140,6 +141,48 @@ export function gradePicture(picture, grade, amount = 1) {
   gl.uniform1i(at('picture'), 0);
   gl.uniform1i(at('grid'), 1);
   gl.uniform1f(at('amount'), amount);
+  gl.disable(gl.BLEND);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  return { image: canvas, width: picture.width, height: picture.height };
+}
+
+// The same steps as in `logColor`, for a whole picture. `curve` gives the light for each value.
+const logShader = `#version 300 es
+precision highp float;
+in vec2 at; out vec4 color;
+uniform sampler2D picture, curve; uniform mat3 change;
+float light(float value) { return texture(curve, vec2((clamp(value, 0., 1.) * 1023. + .5) / 1024., .5)).r; }
+void main() {
+  vec4 seen = texture(picture, at);
+  vec3 plain = seen.a > 0. ? seen.rgb / seen.a : seen.rgb;
+  vec3 now = change * vec3(light(plain.r), light(plain.g), light(plain.b));
+  float luma = dot(now, vec3(.2126, .7152, .0722)), least = min(now.r, min(now.g, now.b));
+  if (least < 0.) now = luma <= 0. ? vec3(0.) : luma + (now - luma) * luma / (luma - least);
+  now = max(now, 0.);
+  now = mix(now, 1. - .5 * exp(1. - now / .5), step(.5, now));
+  now = mix(1.099 * pow(now, vec3(.45)) - .099, 4.5 * now, 1. - step(.018, now));
+  color = vec4(clamp(now, 0., 1.) * seen.a, seen.a);
+}`;
+
+// Gives a flat log picture normal colors.
+export function developPicture(picture, log) {
+  if (!ready()) return picture;
+  const { gl, canvas } = chip;
+  chip.size(picture.width, picture.height);
+  const { at } = chip.program('log', logShader);
+  chip.load(picture.image);
+  chip.curves ??= new Map();
+  gl.activeTexture(gl.TEXTURE1);
+  if (!chip.curves.has(log)) {
+    chip.curves.set(log, chip.texture(gl.TEXTURE_2D));
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, 1024, 1, 0, gl.RED, gl.FLOAT, Float32Array.from({ length: 1024 }, (_, step) => logLight(log, step / 1023)));
+  }
+  gl.bindTexture(gl.TEXTURE_2D, chip.curves.get(log));
+  gl.uniform1i(at('picture'), 0);
+  gl.uniform1i(at('curve'), 1);
+  const change = colorChange(log);
+  gl.uniformMatrix3fv(at('change'), false, [0, 1, 2].flatMap((column) => change.map((row) => row[column])));
   gl.disable(gl.BLEND);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
   return { image: canvas, width: picture.width, height: picture.height };

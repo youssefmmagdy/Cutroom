@@ -21,7 +21,8 @@ export function readClock(text) {
 const inWords = (bytes) => bytes >= 995e6 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 const timeLeft = (seconds) => seconds < 60 ? 'less than a minute left' : `about ${Math.round(seconds / 60)} min left`;
 
-export function createExportPanel({ bridge, message, flash, chime, current }) {
+// `ready` says whether the project can be exported now, and tells the user why when it cannot.
+export function createExportPanel({ bridge, message, flash, chime, ready, current }) {
   let scene;
   let sending = false;
   let chapters;
@@ -32,6 +33,7 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
   function range() {
     const { total, entries, selectedClips, markers, time } = scene;
     const part = field('part').value;
+    if (part === 'range') return { from: scene.range.start, to: scene.range.end };
     if (part === 'selected') {
       const chosen = entries.filter(({ clip }) => selectedClips.has(clip.id));
       return { from: Math.min(...chosen.map(({ start }) => start)), to: Math.min(total, Math.max(...chosen.map(({ end }) => end))) };
@@ -80,12 +82,14 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     if (chapters?.list.length) field('chapters').firstElementChild.textContent = chapters.problems[0] ?? `${chapters.list.length} chapters for the description on YouTube.`;
   }
 
-  function open() {
-    scene = current();
+  // `change` can give another scene, such as one with only the selected clips.
+  function open(change = (scene) => scene) {
+    if (!ready()) return;
+    scene = change(current());
     if (!scene.entries.length) return;
     const { project, assets, entries, selectedClips, markers, total } = scene;
     const canvas = canvasSize(project, assets);
-    field('name').textContent = project.name;
+    field('name').textContent = scene.title ?? project.name;
     field('preset').value = 'own';
     for (const option of field('size').options) {
       const [width, height] = exportSize(canvas, option.value);
@@ -99,8 +103,10 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     const parts = [...field('part').options];
     parts.find(({ value }) => value === 'selected').disabled = !entries.some(({ clip }) => selectedClips.has(clip.id));
     parts.find(({ value }) => value === 'marks').disabled = !markers.length;
-    field('part').value = 'all';
-    [field('from').value, field('to').value] = [clock(0), clock(total)];
+    parts.find(({ value }) => value === 'range').disabled = !scene.range;
+    field('part').value = scene.range ? 'range' : 'all';
+    const { from, to } = range();
+    [field('from').value, field('to').value] = [clock(from), clock(to)];
     field('captions').checked = true;
     paint();
     $('export-dialog').showModal();
@@ -211,9 +217,11 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     $('export-clear').hidden = active.length === list.length;
     // The rows stay while only a number changes, so a button is never replaced under the pointer.
     const rows = $('export-items');
-    const shape = list.map(({ id, state }) => id + state).join();
-    if (rows.dataset.shape !== shape) { rows.dataset.shape = shape; rows.replaceChildren(...list.map(row)); return; }
-    list.forEach((item, index) => {
+    // What is still to do comes first, then the newest file.
+    const shown = [...active, ...list.filter((item) => !active.includes(item)).reverse()];
+    const shape = shown.map(({ id, state }) => id + state).join();
+    if (rows.dataset.shape !== shape) { rows.dataset.shape = shape; rows.replaceChildren(...shown.map(row)); return; }
+    shown.forEach((item, index) => {
       if (item.state !== 'running') return;
       const fresh = row(item);
       rows.children[index].querySelector('span').textContent = fresh.querySelector('span').textContent;
@@ -226,7 +234,7 @@ export function createExportPanel({ bridge, message, flash, chime, current }) {
     $('export-chip').setAttribute('aria-expanded', String(shown));
   }
 
-  $('export').addEventListener('click', open);
+  $('export').addEventListener('click', () => open());
   $('export-form').addEventListener('submit', send);
   $('export-form').addEventListener('input', choose);
   $('export-cancel').addEventListener('click', () => $('export-dialog').close());

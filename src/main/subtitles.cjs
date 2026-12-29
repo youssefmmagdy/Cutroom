@@ -6,7 +6,7 @@ function timecode(units, rate, separator, digits) {
 }
 
 function range(captions, start, end) {
-  return captions.filter((cue) => cue.end > start && cue.start < end)
+  return captions.filter((cue) => !cue.off && cue.end > start && cue.start < end)
     .map((cue) => ({ ...cue, start: Math.max(0, cue.start - start), end: Math.min(end, cue.end) - start }));
 }
 

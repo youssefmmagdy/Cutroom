@@ -151,3 +151,13 @@ test('pauses are found only where somebody talks', () => {
   assert.equal(new Set(next.tracks[0].clips.map(({ id }) => id)).size, next.tracks[0].clips.length);
   assert.ok(get(next, 'one'));
 });
+
+test('sound that is linked to a steadied picture is cut with it', () => {
+  const copy = 'f'.repeat(32);
+  const files = new Map([...assets, [copy, { ...assets.get(v), id: copy, duration: 12 }]]);
+  // The copy starts 5 s into the file, and the sound still comes from the file itself.
+  const project = { ...make([clip('c1', copy, 0, 12, undefined, { muted: true, group: 'aa', source: { assetId: v, in: 5, out: 17 }, work: { steady: 50 } })], row('s', 'audio', [clip('s1', v, 5, 17, 0, { group: 'aa' })])), items: [v, copy] };
+  const { next } = cutTimes(project, files, [{ start: 4, end: 6 }], { rate: 30 });
+  assert.deepEqual(list(next, 'main'), [[0, 4, 0, 4], [6, 12, 4, 10]]);
+  assert.deepEqual(list(next, 's'), [[5, 9, 0, 4], [11, 17, 4, 10]]);
+});

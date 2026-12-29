@@ -76,7 +76,7 @@ function silence(work, by, length, fade = 0.04) {
     for (const [time, level] of [[from - fade, value(from - fade)], [to + fade, value(to + fade)], [from, 0], [to, 0]]) points.set(source(time), { time: source(time), value: level });
     return { ...clip, keys: { ...clip.keys, volume: [...points.values()].sort((a, b) => a.time - b.time) } };
   };
-  const heard = new Map(evaluate(work.next).entries.filter(({ clip, track, start, end }) => start < to - tiny && end > from + tiny && !track.locked && !track.muted && !clip.muted && !isFrozen(clip) &&
+  const heard = new Map(evaluate(work.next).entries.filter(({ clip, track, start, end }) => start < to - tiny && end > from + tiny && !track.locked && !track.muted && !clip.muted && !clip.off && !isFrozen(clip) &&
     !work.added.includes(clip.id) && (clip.volume > 0 || clip.keys?.volume) && work.assets.get(clip.assetId)?.hasAudio).map((entry) => [entry.clip.id, entry]));
   work.next = { ...work.next, tracks: work.next.tracks.map((track) => track.clips.some(({ id }) => heard.has(id)) ? { ...track, clips: track.clips.map((clip) => heard.has(clip.id) ? quieter(heard.get(clip.id)) : clip) } : track) };
 }
@@ -261,7 +261,7 @@ export const moves = Object.freeze({
     const length = Math.min(1.2, work.end / 2);
     work.at = roundTime(work.end - length);
     effect(work, 'fadeOut', 0, length);
-    const last = evaluate(work.next).entries.filter(({ clip, track, end }) => !track.locked && end > work.end - 0.4 && !clip.muted && work.assets.get(clip.assetId)?.hasAudio && !isFrozen(clip));
+    const last = evaluate(work.next).entries.filter(({ clip, track, end }) => !track.locked && end > work.end - 0.4 && !clip.muted && !clip.off && work.assets.get(clip.assetId)?.hasAudio && !isFrozen(clip));
     for (const { clip, end } of last) changeClip(work, clip.id, (item) => { const next = { ...item, fadeOut: Math.max(item.fadeOut ?? 0, roundTime(Math.max(0.1, length - (work.end - end)))) }; return { ...next, ...clipFades(next) }; });
   }, { best: 0.6, card: { at: 2 } }),
   loop: ending('Endless loop', 'The end melts into the beginning, so nobody sees where the video starts again', 1, (work) => {

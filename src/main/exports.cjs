@@ -2,6 +2,14 @@
 const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 
+// Trouble with the file itself, in plain words. Everything else keeps its own message.
+function plainTrouble(error, file) {
+  const text = `${error?.code ?? ''} ${error?.message ?? error}`;
+  if (/ENOSPC|no space left/i.test(text)) return new Error('The disk is full. Make room or choose another drive, and export again.');
+  if (/^(EPERM|EBUSY|EACCES)/.test(text)) return new Error(`Windows did not let Cutroom write “${path.basename(file)}”. Close the program that has it open, or choose another name, and export again.`);
+  return error;
+}
+
 const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
 
 // `write` makes one file. `ready` is waited for before each one starts. `changed` hears about every step.
@@ -43,7 +51,8 @@ function createExports({ write, ready = async () => {}, changed = () => {} }) {
     const item = { id: randomUUID(), file, state: 'waiting', fraction: 0, controller };
     items.set(item.id, item);
     for (const old of [...items.values()].filter((other) => !waiting(other)).slice(0, -7)) items.delete(old.id);
-    const work = last.then(() => run(item, job, advance)).then(() => { Object.assign(item, { state: 'done', fraction: 1 }); }, (error) => {
+    const work = last.then(() => run(item, job, advance)).then(() => { Object.assign(item, { state: 'done', fraction: 1 }); }, (trouble) => {
+      const error = plainTrouble(trouble, file);
       if (controller.signal.aborted) items.delete(item.id);
       else Object.assign(item, { state: 'failed', error: String(error?.message ?? error).split('\n')[0].slice(0, 300) });
       throw error;
@@ -60,7 +69,8 @@ function createExports({ write, ready = async () => {}, changed = () => {} }) {
     item.controller.abort();
     tell();
   }
-  return { add, cancel, list, stop: () => { for (const { controller } of items.values()) controller.abort(); },
+  // `stop` ends when the export that was running has removed what it had written.
+  return { add, cancel, list, stop: () => { for (const { controller } of items.values()) controller.abort(); return last; },
     clear() { for (const item of items.values()) if (!waiting(item)) items.delete(item.id); tell(); },
     get busy() { return [...items.values()].some(waiting); } };
 }

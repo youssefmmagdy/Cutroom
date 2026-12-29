@@ -16,7 +16,7 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
   blend: how the picture mixes with the ones below, for example screen for light on black. cutout: {color: "green" or "blue", strength 0-1} removes a green or blue screen; for a person in front of anything else use improve_clip with remove_background. outline: {kind: "line" or "glow", [color], [size 0-1]} goes around a cut-out person, a sticker or a logo, null removes it.
   enter, leave: {kind, duration}. How a clip comes in and goes out. repeat: {kind, [duration of one round]} is a small movement that goes on while the clip lasts.
   color: {brightness, contrast, saturation 0-2 (1 = unchanged), light 0.5-2 (middle tones, 1 = unchanged), warmth, tint, highlights, shadows -1 to 1, fade, sharpen, vignette, grain 0-1}. null resets it.
-  grade: finer color, on top of color: {[curves: {all, red, green, blue: [[in, out], ...] from 0 to 1}], [wheels: {shadows, mids, highs: {x, y (toward a color: right is red, up left is green, down left is blue; the middle changes nothing), level -1 to 1 (darker or lighter)}}], [colors: {red, orange, yellow, green, aqua, blue, purple, pink: {hue, saturation, light -1 to 1}}], [lut: {key, name, strength 0-1}]}. Parts you leave out stay, null removes a part or all of it.
+  grade: finer color, on top of color: {[curves: {all, red, green, blue: [[in, out], ...] from 0 to 1}], [wheels: {shadows, mids, highs: {x, y (toward a color: right is red, up left is green, down left is blue; the middle changes nothing), level -1 to 1 (darker or lighter)}}], [colors: {red, orange, yellow, green, aqua, blue, purple, pink: {hue, saturation, light -1 to 1}}], [lut: {key, name, strength 0-1}], [log: the flat recording of a camera (slog3, vlog, clog, clog2, clog3, dlog, flog, flog2, nlog, apple, logc) that gets normal colors before anything else]}. Parts you leave out stay, null removes a part or all of it.
   speed_curve: speed that changes inside the clip: a ready one by name (see speed_curves), or [{at 0-1 through the clip, speed 0.1-10}, ...]. null removes it. It replaces speed.
   motion_blur softens a clip while its animations, repeats or animate points move it. 0.5 looks natural.
   animate: [{at, any of the values below, [ease]}, ...]. Keyframes: a value moves from one point to the next. A point sets only the values it names; the others go on as they are. The list replaces the old one, null removes it. ease says how it goes on from that point: even (constant), smooth, slowStart, slowEnd, hold (stay, then jump), or [x1, y1, x2, y2] as in a CSS cubic-bezier. Smooth or slowEnd looks natural for a move.
@@ -24,13 +24,14 @@ const editHelp = `All times are seconds on the finished timeline. Fields in [bra
     To lower music under speech use lower_under_speech.
 - add_logo: [corner: topLeft, topRight, bottomLeft or bottomRight], [size (percent of the shorter side)], [opacity 0-1], [asset: another picture than the logo of the brand kit]. Over the whole video, above every other picture. A logo that is there already is replaced.
 - use_brand: no fields needed. Gives every text and caption the font of the user's brand kit, and its first color to what stands out (see brand_kit in get_project).
-- change: id plus any of the fields above. source_in and source_out trim a clip.
+- change: id plus any of the fields above. source_in and source_out trim a clip. off: true deactivates an item: it keeps its place, and it is neither seen nor heard. off: false brings it back. Use it to try something without an item, instead of removing it.
 - remove: ids: [...], [move_others].
 - split: id, at. The cut lands on the nearest whole frame. Sound that is linked to the picture is cut with it.
 - cut_out: pieces: [[start, end], ...]. Takes these pieces of time out of the whole video, picture and sound together, and closes the gaps. Texts, music and effects get shorter with it. Only when the user asked for a shorter or tighter video. transcribe lists pieces that are safe to cut (could_be_cut); all times are those before this edit.
 - cuts_to_beats: [beats: [...], as find_beats gives them; the beats on the ruler when left out], [reach 0.05-0.5 (how far a cut may move, as a part of the time between two beats)]. Moves the cuts of the main track to the nearest beat. The order, the length of the video and everything else stay. Only when the user asked for it.
 - replace_media: id, asset, [source_in]. Puts another file into a clip. Its length, place, look, movement and keyframes stay.
 - line_up: id, to. Two recordings of the same moment: moves the recording id so that it runs in step with the recording to, by comparing their sound. A separate microphone then replaces the sound of the camera, and a second camera lies above the first one, without its sound.
+- switch_camera: id (an item with cameras), camera (its number from 1, in the order of cameras), [at], [to]. Shows another camera of the same moment from at to to, or in the whole item. The sound runs on. Pieces of one camera beside each other become one item again.
 - group: ids. The items move together from then on, such as a title and its card. ungroup: ids. Items with the same group in get_project belong together, and sound taken out of a video is grouped with its picture: move or trim both, or neither.
 - freeze: at, length. Holds the frame at that moment of the main video. To hold the last frame of a shot, give a time just before its cut, not the cut itself. Everything after it moves along.
 - lower_under_speech: id (the music), speech: [[start, end], ...] on the timeline, as analyze gives it for the whole project (leave out what comes from the music itself, see the item column), [to 0-1 (part of its volume, 0.25 when left out)], [fade (seconds, 0.3)]. Makes ordinary volume points, which the user can move.
@@ -79,6 +80,8 @@ These are habits of other people, and the user's own taste comes first. Never te
 - Never invent lines, jokes, prices or claims. Label a placeholder as a placeholder.
 - You cannot hear. Say that sound was measured, not listened to. Offer sound choices as something to try, not as a promise.
 - One item, one job: do not bake text into graphics.
+- range in get_project is the part of the timeline that the user marked. "This part" means it.
+- An item with compound_clip holds several others that the user joined. Treat it as one video. Only the user can open it, with a double-click, and change what is inside.
 
 ## Captions
 - Take the wording from the user or a script. transcribe gives a rough list only: it mishears dialect and names, invents words over laughter and drifts at the start of a clip. Show unsure lines to the user.
@@ -146,6 +149,7 @@ These are habits of other people, and the user's own taste comes first. Never te
 - Tighter talking: transcribe, then show the user what could go, then cut_out. Never shorten a pause below 0.3 seconds, or it sounds rushed. A pause before an answer, a joke or a feeling stays.
 - Earlier tries: the last try is usually the best one, but compare the words. maybe_empty_words are often part of how somebody talks.
 - After cutting, look at the pictures on both sides of every cut. A jump looks meant with a change of about 15% in the zoom, or with another picture over it.
+- An item with cameras in get_project is a multi-camera clip: the same moment from several sides, on one clock. Look at the media in cameras first (look with asset), then change the picture with switch_camera: to the person who speaks, to a closer camera for what matters, to a wide one for a new thought. A camera stays for two to eight seconds, and a change lands on the end of a sentence or a movement.
 - One moment from two cameras, or a separate microphone: line_up. A better take of a finished clip: replace_media.
 
 ## Shorts from a long video, only when asked

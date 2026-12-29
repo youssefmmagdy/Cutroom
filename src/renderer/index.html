@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
   <title>Cutroom</title>
   <link rel="stylesheet" href="text.css">
   <link rel="stylesheet" href="style.css">
@@ -26,10 +26,10 @@
       </button>
       <div class="popup" id="project-menu" role="menu" hidden>
         <button role="menuitem" data-project="home"><i data-icon="library"></i>All projects</button>
-        <button role="menuitem" data-project="new"><i data-icon="file-plus"></i>New project<kbd>Ctrl N</kbd></button>
-        <button role="menuitem" data-project="open"><i data-icon="folder"></i>Open project…<kbd>Ctrl O</kbd></button>
-        <button role="menuitem" data-project="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
-        <button role="menuitem" data-project="save-as"><i data-icon="copy"></i>Save as…<kbd>Ctrl Shift S</kbd></button>
+        <button role="menuitem" data-project="new" data-command="new"><i data-icon="file-plus"></i>New project<kbd>Ctrl N</kbd></button>
+        <button role="menuitem" data-project="open" data-command="open"><i data-icon="folder"></i>Open project…<kbd>Ctrl O</kbd></button>
+        <button role="menuitem" data-project="save" data-command="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
+        <button role="menuitem" data-project="save-as" data-command="save-as"><i data-icon="copy"></i>Save as…<kbd>Ctrl Alt S</kbd></button>
         <button role="menuitem" data-project="rename"><i data-icon="edit"></i>Rename project…</button>
         <button role="menuitem" data-project="versions"><i data-icon="undo"></i>Earlier versions…</button>
         <hr>
@@ -105,7 +105,7 @@
       <div class="media-body" role="tabpanel" id="library-panel" aria-labelledby="library-media" tabindex="0">
         <div id="library-sources">
         <div class="missing-files" id="missing-files" hidden><span id="missing-files-text"></span><button type="button" class="button secondary" id="find-missing">Find them…</button></div>
-        <button id="import" class="import-button">
+        <button id="import" class="import-button" data-command="import">
           <span class="import-icon"><i data-icon="plus"></i></span>
           <span><strong id="library-import-label">Import media</strong><small>or drop files here</small></span>
           <kbd>Ctrl I</kbd>
@@ -150,7 +150,7 @@
           <button class="button secondary" id="add-selected-media" type="button" hidden><i data-icon="plus"></i>Add to timeline</button>
         </div>
         <div class="media-grid" id="media-grid"></div>
-        <p class="media-tip" id="media-tip" hidden><i data-icon="info"></i><span>Click + to add at the playhead, or drag a card onto a track. Ctrl-click to select multiple sources.</span></p>
+        <p class="media-tip" id="media-tip" hidden><i data-icon="info"></i><span>Click + to add at the playhead, or drag a card onto a track. Ctrl-click to select several. Delete takes a file out of the project.</span></p>
         </div>
         <div id="library-tools" hidden></div>
         <section class="caption-looks" id="caption-looks-tools" aria-labelledby="caption-looks-title" hidden>
@@ -245,6 +245,7 @@
               <label class="check-setting"><input type="checkbox" data-guide="snap"> Hold on to edges, the center and these lines</label>
             </div>
           </div>
+          <button type="button" class="icon-button" id="cameras-open" data-command="cameras" aria-pressed="false" aria-label="Cameras" title="Cameras" hidden><i data-icon="cameras"></i></button>
           <button type="button" class="icon-button" id="scopes-open" data-command="scopes" aria-pressed="false" aria-label="Color scopes" title="Color scopes"><i data-icon="scope"></i></button>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
             <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (wheel down)" disabled><i data-icon="minus"></i></button>
@@ -290,6 +291,13 @@
           <div class="scope-tabs"><button type="button" data-scope="light" title="How bright the picture is, from left to right. 0 is black and 100 is white">Brightness</button><button type="button" data-scope="rgb" title="Red, green and blue side by side. White things have all three at the same height">RGB</button><button type="button" data-scope="color" title="Which colors there are and how strong. Skin of every shade lies along the line">Color</button></div>
           <canvas id="scope-picture" role="img" width="256" height="128"></canvas>
         </div>
+        <aside class="cameras" id="cameras" aria-label="Cameras" hidden>
+          <div class="cameras-heading"><strong>Cameras</strong><button type="button" class="icon-button" id="cameras-close" aria-label="Close the cameras" title="Close"><i data-icon="x"></i></button></div>
+          <div class="camera-grid" id="camera-grid"></div>
+          <p class="cameras-none">Put the playhead on a multi-camera clip.</p>
+          <label class="camera-sound" id="camera-sound-row" hidden>Sound from <select id="camera-sound"></select></label>
+          <p class="setting-note" id="cameras-hint">Click a camera or press its number, also while the video plays. It is seen from the playhead on, with Shift in the whole piece.</p>
+        </aside>
         <div class="preview-empty" id="preview-empty">
           <span><i data-icon="play-square"></i></span>
           <strong>Preview your edit</strong>
@@ -298,7 +306,7 @@
       </div>
       <div class="transport">
         <div class="monitor-time" aria-label="Playhead time and project duration">
-          <span id="current-time">00:00:00</span><span class="time-slash">/</span><span id="total-time">00:00:00</span><b id="pace" aria-live="polite"></b>
+          <button type="button" id="current-time" title="Click to type a time: 12.5, 1:30, 00:07:10, or +2 and -2 from here">00:00:00</button><span class="time-slash">/</span><span id="total-time">00:00:00</span><b id="pace" aria-live="polite"></b>
         </div>
         <div class="transport-buttons">
           <button class="icon-button" id="previous-cut" data-command="previous-cut" aria-label="Previous edit" title="Previous edit (Home / Up)"><i data-icon="skip-back"></i></button>
@@ -336,7 +344,7 @@
           </div>
           <button class="icon-button" id="preview-audio" aria-label="Mute preview" title="Mute preview"><i data-icon="volume"></i></button>
           <button class="icon-button" id="save-cover" aria-label="Save this frame as an image" title="Save this frame as a cover image"><i data-icon="image"></i></button>
-          <button class="icon-button" id="fullscreen" aria-label="Full screen preview" title="Full screen preview"><i data-icon="expand"></i></button>
+          <button class="icon-button" id="fullscreen" data-command="fullscreen" aria-label="Full screen preview" title="Full screen preview"><i data-icon="expand"></i></button>
         </div>
       </div>
     </section>
@@ -346,6 +354,9 @@
       <div class="inspector-tabs" id="inspector-tabs" role="tablist" aria-label="Settings for the selected item" hidden></div>
       <div class="segments" id="inspector-parts" role="tablist" aria-label="Parts of these settings" hidden></div>
       <div class="inspector-body" id="inspector-content" hidden>
+        <div id="off-note" class="missing-source off-note" hidden>
+          <p>This item is deactivated. It is neither seen nor heard.</p><button class="button secondary" id="off-back"><i data-icon="eye"></i>Activate</button>
+        </div>
         <div id="missing-source" class="missing-source" hidden>
           <p>Source file is missing.</p><button class="button secondary" id="relink"><i data-icon="folder"></i>Locate file</button>
         </div>
@@ -646,6 +657,9 @@
           <details class="grade-group" id="lut-group">
             <summary>LUTs and color match</summary>
             <div class="clip-fields">
+              <label title="Cameras can record a flat, grey picture, called log. Choose the one you filmed with, and the picture gets normal colors.">Restore camera log <select id="log-choice"></select></label>
+            </div>
+            <div class="clip-fields">
               <label>LUT <select id="lut-choice"></select></label>
               <button type="button" class="button secondary" id="lut-add" title="Adds .cube files from your computer">Add .cube file</button>
             </div>
@@ -892,13 +906,14 @@
         <span class="action-divider"></span>
         <label class="check-setting" title="Move clips and captions after main track edits"><input id="ripple-other" type="checkbox"> Ripple other tracks</label>
       </div>
+      <nav class="level-bar" id="level-bar" aria-label="Open compound clips" hidden></nav>
       <div class="timeline-options">
-        <button class="icon-button is-on" id="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
+        <button class="icon-button is-on" id="snap" data-command="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
         <span class="action-divider"></span>
-        <button class="icon-button" id="zoom-out" title="Zoom out from playhead (Ctrl + wheel down)" aria-label="Timeline zoom out"><i data-icon="minus"></i></button>
+        <button class="icon-button" id="zoom-out" data-command="zoom-out" title="Zoom out from playhead, also Ctrl and mouse wheel" aria-label="Timeline zoom out"><i data-icon="minus"></i></button>
         <input type="range" id="zoom" min="0" max="100" step="0.1" value="34" aria-label="Timeline zoom">
-        <button class="icon-button" id="zoom-in" title="Zoom in at playhead (Ctrl + wheel up)" aria-label="Timeline zoom in"><i data-icon="plus"></i></button>
-        <button class="button toolbar-button fit-button" id="zoom-fit" title="Fit timeline"><i data-icon="fit"></i>Fit</button>
+        <button class="icon-button" id="zoom-in" data-command="zoom-in" title="Zoom in at playhead, also Ctrl and mouse wheel" aria-label="Timeline zoom in"><i data-icon="plus"></i></button>
+        <button class="button toolbar-button fit-button" id="zoom-fit" data-command="zoom-fit" title="Fit timeline"><i data-icon="fit"></i>Fit</button>
       </div>
     </div>
     <div class="timeline-body">
@@ -910,8 +925,11 @@
             <div class="track caption-track" id="caption-track" hidden><i data-icon="captions"></i><span>Captions</span></div>
           </div>
           <div class="timeline-content" id="timeline-content">
-            <div class="ruler" id="ruler" aria-label="Timeline scrubber"></div>
-            <div class="ruler-marks" id="ruler-marks"></div>
+            <div class="ruler-row">
+              <div class="ruler" id="ruler" aria-label="Timeline scrubber"></div>
+              <div class="ruler-range" id="ruler-range" hidden><span class="range-edge" data-range="start" title="Start of the range. Drag it"></span><span class="range-edge" data-range="end" title="End of the range. Drag it"></span></div>
+              <div class="ruler-marks" id="ruler-marks"></div>
+            </div>
             <div id="media-lanes"></div>
             <div class="clip-lane caption-lane" id="caption-lane" aria-label="Captions track" hidden></div>
             <div class="cut-shades" id="cut-shades" aria-hidden="true"></div>
@@ -965,7 +983,7 @@
         <label class="export-picture">Resolution <select id="export-size"><option value="source">Canvas</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
         <label class="export-picture">Frame rate <select id="export-fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
         <label class="export-picture">Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
-        <label>Part <select id="export-part"><option value="all">The whole video</option><option value="selected">The selected clips</option><option value="marks">Between the markers at the playhead</option><option value="typed">From one time to another</option></select></label>
+        <label>Part <select id="export-part"><option value="all">The whole video</option><option value="range">The range on the timeline</option><option value="selected">The selected clips</option><option value="marks">Between the markers at the playhead</option><option value="typed">From one time to another</option></select></label>
         <div class="export-times" id="export-times" hidden><label>From <input id="export-from" inputmode="decimal" autocomplete="off" spellcheck="false"></label><label>to <input id="export-to" inputmode="decimal" autocomplete="off" spellcheck="false"></label></div>
       </div>
       <label class="export-caption-toggle" id="export-caption-row" hidden><input id="export-captions" type="checkbox" checked> Burn captions into the video</label>
@@ -988,31 +1006,8 @@
     <button type="button" role="menuitem" data-kind="effect"><i data-icon="sparkles"></i>Effect row</button>
     <button type="button" role="menuitem" data-kind="audio"><i data-icon="wave"></i>Audio row</button>
   </div>
-  <div class="popup edit-menu" id="edit-menu" role="menu" aria-label="Edit" hidden>
-    <button type="button" role="menuitem" data-edit="cut" data-command="cut">Cut<kbd>Ctrl X</kbd></button>
-    <button type="button" role="menuitem" data-edit="copy" data-command="copy">Copy<kbd>Ctrl C</kbd></button>
-    <button type="button" role="menuitem" data-edit="paste" data-command="paste">Paste<kbd>Ctrl V</kbd></button>
-    <button type="button" role="menuitem" data-edit="duplicate" data-command="duplicate">Duplicate<kbd>Ctrl D</kbd></button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="copy-look" data-command="copy-look">Copy look<kbd>Ctrl Shift C</kbd></button>
-    <button type="button" role="menuitem" data-edit="paste-look" data-command="paste-look">Paste look<kbd>Ctrl Shift V</kbd></button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="split" data-command="split">Split at playhead<kbd>Ctrl B</kbd></button>
-    <button type="button" role="menuitem" data-edit="remove-left" data-command="remove-left">Remove left of playhead<kbd>Q</kbd></button>
-    <button type="button" role="menuitem" data-edit="remove-right" data-command="remove-right">Remove right of playhead<kbd>W</kbd></button>
-    <button type="button" role="menuitem" data-edit="freeze" data-command="freeze">Freeze frame<kbd>F</kbd></button>
-    <button type="button" role="menuitem" data-edit="reverse">Play backwards</button>
-    <button type="button" role="menuitem" data-edit="detach">Detach audio</button>
-    <button type="button" role="menuitem" data-edit="swap">Replace with another file…</button>
-    <button type="button" role="menuitem" data-edit="shots">Split at shot changes</button>
-    <button type="button" role="menuitem" data-edit="align">Line up by sound</button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="group" data-command="group">Group<kbd></kbd></button>
-    <button type="button" role="menuitem" data-edit="ungroup" data-command="ungroup">Ungroup or unlink<kbd></kbd></button>
-    <button type="button" role="menuitem" data-edit="close-gap" data-command="close-gap">Close this gap<kbd></kbd></button>
-    <hr>
-    <button type="button" role="menuitem" data-edit="delete" data-command="delete">Delete<kbd>Delete</kbd></button>
-  </div>
+  <div class="popup clip-menu" id="edit-menu" role="menu" aria-label="Edit" hidden></div>
+  <div class="popup clip-menu" id="edit-more" role="menu" aria-label="More" hidden></div>
 
   <form class="popup marker-card" id="marker-card" hidden>
     <label>Name of this marker <input id="marker-name" maxlength="100" dir="auto" placeholder="Such as: The first trick" autocomplete="off"></label>
@@ -1074,6 +1069,38 @@
       <div class="dialog-heading"><span class="dialog-icon"><i data-icon="edit"></i></span><h2>Rename project</h2></div>
       <label class="rename-field">Project name<input id="rename-value" maxlength="100" required></label>
       <div class="dialog-actions"><button type="button" class="button secondary" data-close="rename-dialog">Cancel</button><button class="button primary">Rename</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="preset-dialog">
+    <form id="preset-form">
+      <div class="dialog-heading"><span class="dialog-icon"><i data-icon="save"></i></span><h2 id="preset-title">Save preset</h2></div>
+      <label class="rename-field">Name<input id="preset-name" maxlength="60" dir="auto" autocomplete="off" required></label>
+      <p class="dialog-note" id="preset-note">You find it under Templates, in every project. Its videos and sounds stay in their folders, so do not move them.</p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="preset-dialog">Cancel</button><button class="button primary" id="preset-save">Save</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="trim-dialog">
+    <form id="trim-form">
+      <div class="dialog-heading"><span class="dialog-icon"><i data-icon="trim"></i></span><h2>Trim clip</h2>
+        <button class="icon-button dialog-close" type="button" data-close="trim-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+      <p class="dialog-note" id="trim-name" dir="auto"></p>
+      <div class="trim-view"><video id="trim-video" playsinline preload="auto"></video><p id="trim-wait" hidden>Preparing this file…</p></div>
+      <div class="trim-strip" id="trim-strip" title="Drag the two ends. The bar on top moves both. The wheel zooms">
+        <canvas id="trim-frames"></canvas><div class="trim-off" id="trim-before"></div><div class="trim-off after" id="trim-after"></div>
+        <div class="trim-part" id="trim-part"><b data-edge="both"></b><span data-edge="in"></span><span data-edge="out"></span></div>
+        <div class="trim-now" id="trim-now"></div>
+      </div>
+      <div class="trim-row">
+        <button type="button" class="icon-button play-button" id="trim-play" aria-label="Play this part" title="Play this part (Space)"><i data-icon="play"></i><i data-icon="pause"></i></button>
+        <span class="trim-time" id="trim-time"></span>
+        <label>Start <input id="trim-from" inputmode="decimal" autocomplete="off" spellcheck="false" title="I sets it to what you see"></label>
+        <label>End <input id="trim-to" inputmode="decimal" autocomplete="off" spellcheck="false" title="O sets it to what you see"></label>
+        <button type="button" class="button secondary" id="trim-whole">Whole file</button>
+      </div>
+      <p class="dialog-note" id="trim-length" role="status"></p>
+      <div class="dialog-actions"><button type="button" class="button secondary" data-close="trim-dialog">Cancel</button><button class="button primary" id="trim-apply">Trim</button></div>
     </form>
   </dialog>
 

@@ -250,4 +250,4 @@ function beatsOf(rise) {
   return beats;
 }
 
-module.exports = { beatsOf, findBeats, saveRecording, workedCopy };
+module.exports = { beatsOf, findBeats, safeName, saveRecording, workedCopy };

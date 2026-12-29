@@ -1,5 +1,7 @@
-// Detailed color work on a picture: curves, color wheels, single colors and LUT files. All of it is worked out once for
-// a grid of colors, and the graphics chip then looks every point of the picture up in that grid.
+// Detailed color work on a picture: normal colors for camera logs, curves, color wheels, single colors and LUT files. All of it is
+// worked out once for a grid of colors, and the graphics chip then looks every point of the picture up in that grid.
+import { logColor, logs } from './camera-logs.js';
+
 export const gradeSize = 33;
 export const curveChannels = Object.freeze({ all: 'All', red: 'Red', green: 'Green', blue: 'Blue' });
 export const wheelTones = Object.freeze({ shadows: 'Shadows', mids: 'Middle tones', highs: 'Highlights' });
@@ -13,6 +15,7 @@ export const validLutKey = (key) => typeof key === 'string' && /^[a-f\d]{16}$/.t
 // Keeps what is valid. What changes nothing is left out, and nothing at all is `undefined`.
 export function cleanGrade(grade) {
   const clean = {};
+  if (Object.hasOwn(logs, grade?.log ?? '')) clean.log = grade.log;
   const curves = {};
   for (const channel of Object.keys(curveChannels)) {
     const list = grade?.curves?.[channel];
@@ -112,10 +115,12 @@ export function bakeGrade(grade, lut) {
   });
   const hues = Object.entries(singleColors).map(([name, [, hue]]) => ({ place: hue, ...colors[name] }));
   const mixed = Object.keys(colors).length > 0;
+  const normal = grade.log && logColor(grade.log);
   const data = new Float32Array(gradeSize ** 3 * 4);
   let at = 0;
   for (let blue = 0; blue < gradeSize; blue++) for (let green = 0; green < gradeSize; green++) for (let red = 0; red < gradeSize; red++) {
     let color = [red, green, blue].map((value) => value / (gradeSize - 1));
+    if (normal) color = normal(color);
     if (pushes.length) {
       const tone = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
       const weights = { shadows: (1 - tone) ** 2 * Math.min(1, tone * 6 + 0.35), mids: 4 * tone * (1 - tone), highs: tone ** 2 * Math.min(1, (1 - tone) * 6 + 0.35) };

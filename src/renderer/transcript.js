@@ -111,7 +111,7 @@ export function wordsOfParts(captions, parts) {
 // The items that people talk in, as far as anybody knows: heard on the timeline and with words or speech in their file.
 // Voice-overs and spoken texts that were made in Cutroom.
 export const spokenFile = /^(voice-over|speech|recording)\b/i;
-export const audible = (entries, assets) => entries.filter(({ clip, track }) => !track.muted && !clip.muted && !isFrozen(clip) && (clip.volume > 0 || clip.keys?.volume) && assets.get(clip.assetId)?.hasAudio && !assets.get(clip.assetId).missing);
+export const audible = (entries, assets) => entries.filter(({ clip, track }) => !track.muted && !clip.muted && !clip.off && !isFrozen(clip) && (clip.volume > 0 || clip.keys?.volume) && assets.get(clip.assetId)?.hasAudio && !assets.get(clip.assetId).missing);
 
 // Videos talk, and so does a voice that was recorded here. Other sound files are music, unless there is nothing else.
 const speaker = ({ kind, name }) => kind === 'video' || spokenFile.test(name ?? '');

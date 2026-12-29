@@ -14,8 +14,8 @@ test('named markers become the lines YouTube reads', () => {
   assert.equal(chaptersOf([{ time: 15, name: 'الخطوة الأولى' }], 60).list[0].name, 'المقدمة');
   // YouTube wants three, and ten seconds for each.
   assert.match(chaptersOf([{ time: 0, name: 'A' }, { time: 30, name: 'B' }], 60).problems[0], /three/);
-  assert.match(chaptersOf([{ time: 0, name: 'A' }, { time: 30, name: 'B' }, { time: 35, name: 'C' }], 60).problems[0], /"B" is shorter/);
-  assert.match(chaptersOf([{ time: 0, name: 'A' }, { time: 30, name: 'B' }, { time: 55, name: 'C' }], 60).problems[0], /"C" is shorter/);
+  assert.match(chaptersOf([{ time: 0, name: 'A' }, { time: 30, name: 'B' }, { time: 35, name: 'C' }], 60).problems[0], /“B” is shorter/);
+  assert.match(chaptersOf([{ time: 0, name: 'A' }, { time: 30, name: 'B' }, { time: 55, name: 'C' }], 60).problems[0], /“C” is shorter/);
   assert.deepEqual(chaptersOf([{ time: 5 }, { time: 80, name: 'After the end' }], 60), { list: [], text: '', problems: [] });
   // A part of the video has its own times, and starts inside the chapter that is running there.
   assert.equal(chaptersOf(marks, 3800, 50).text, '0:00 Hello\n0:11 The trick\n1:01:15 End');

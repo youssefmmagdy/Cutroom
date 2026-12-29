@@ -4,7 +4,7 @@ import { readCube } from './color-grade.js';
 import { faceReach, loadFaces, loadLut, useFaces, useLuts } from './picture-chip.js';
 import { captionPlacement, normalizeCaptionAppearance, projectCaptionAppearance, textKey, textMotion, textState } from './caption-styles.js';
 import { keyTimes, textAt } from './keyframes.js';
-import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, sourceAt, transformAt, transitionKinds, transitionWindows } from './project-model.js';
+import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
 // Large enough to stay sharp while zoomed in, small enough to move through memory quickly.
@@ -40,21 +40,22 @@ async function frameReader(url, bytes, controller) {
 useLuts(async (key) => readCube(await (await check(await fetch(`lut/${key}`))).text()));
 useFaces(async (key) => (await check(await fetch(`faces/${key}`))).arrayBuffer());
 // Every LUT and every face is there before the first frame is drawn.
-const prepare = ({ project }) => Promise.all(project.tracks.flatMap(({ clips, hidden }) => hidden ? [] : clips.flatMap(({ grade, face }) => [...(grade?.lut ? [loadLut(grade.lut.key)] : []), ...(face ? [loadFaces(face.key).then(() => { if (!faceReach(face.key)) throw new Error('The faces of a clip could not be loaded. Open the Face tab of the clip and set it again.'); })] : [])])));
+const prepare = ({ project }) => Promise.all(project.tracks.flatMap(({ clips, hidden }) => hidden ? [] : clips.filter(({ off }) => !off).flatMap(({ grade, face }) => [...(grade?.lut ? [loadLut(grade.lut.key)] : []), ...(face ? [loadFaces(face.key).then(() => { if (!faceReach(face.key)) throw new Error('The faces of a clip could not be loaded. Open the Face tab of the clip and set it again.'); })] : [])])));
 
-function createScene({ job, project, assetList, fps, width, height }) {
+// A `clear` scene has nothing behind its pictures.
+function createScene({ job, project, assetList, fps, width, height }, clear = false) {
   const assets = new Map(assetList.map((asset) => [asset.id, asset]));
   const { visuals, titles } = evaluate(project);
   const [canvasWidth, canvasHeight] = [project.width, project.height];
-  const transitions = transitionWindows(project, assets).filter(({ left }) => !left.track.hidden);
+  const transitions = drawnTransitions(project, assets);
   const defaults = projectCaptionAppearance(project);
   const texts = [...titles.map((title) => ({ item: title, appearance: normalizeCaptionAppearance(title.appearance) })),
-    ...project.captions.map((cue) => ({ item: cue, appearance: cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults }))];
+    ...shownCaptions(project).map((cue) => ({ item: cue, appearance: cue.appearance ? normalizeCaptionAppearance(cue.appearance) : defaults }))];
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
-  const paint = createPainter(canvas, { smoothing: 'high' });
-  const context = canvas.getContext('2d', { alpha: false });
+  const paint = createPainter(canvas, { smoothing: 'high', clear });
+  const context = canvas.getContext('2d', { alpha: clear });
   let cover;
   let paintCover;
   const pictures = new Map();
@@ -300,6 +301,39 @@ window.renderVideo = async (settings) => {
     scene.close();
     if (encoder.state !== 'closed') encoder.close();
   }
+};
+
+// Gives clear points beside a picture the color of its edge. Without that the edge gets darker when the picture is packed.
+function spreadColor(pixels, width, height, reach = 16) {
+  const run = (start, step, count) => {
+    for (let at = start, left = 0, color = 0, n = 0; n < count; n++, at += step) {
+      const pixel = pixels[at];
+      if (pixel >>> 24) { color = pixel & 0xffffff; left = reach; } else if (left && !pixel) { pixels[at] = color; left--; } else if (pixel) left = 0;
+    }
+  };
+  for (let y = 0; y < height; y++) { run(y * width, 1, width); run(y * width + width - 1, -1, width); }
+  for (let x = 0; x < width; x++) { run(x, width, height); run((height - 1) * width + x, -width, height); }
+}
+
+// The pictures alone. They go out as plain pixels, because the encoder of this page knows nothing see-through.
+window.renderClear = async (settings) => {
+  await prepare(settings);
+  const { job, first, last, width, height } = settings;
+  const scene = createScene(settings, true);
+  let failure;
+  let sending = Promise.resolve();
+  try {
+    for (let frame = first; frame < last; frame++) {
+      const canvas = await scene.draw(frame);
+      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
+      spreadColor(new Uint32Array(data.buffer), width, height);
+      await sending;
+      if (failure) throw failure;
+      sending = fetch(`render/${job}/out?frame=${frame + 1}`, { method: 'POST', body: data }).then(check);
+      sending.catch((error) => { failure ??= error; });
+    }
+    await sending;
+  } finally { scene.close(); }
 };
 
 window.renderPicture = async (settings) => {

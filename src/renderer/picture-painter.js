@@ -1,7 +1,8 @@
 // Draws one moment of the timeline. The editor preview and the export both use this, so they always agree.
 import { colorFilterCss, svgFilter } from './canvas-filters.js';
 import { effectPainters, jumpStrips, movingEffects, speckle, splitChannels } from './picture-effects.js';
-import { gradePicture, loadLut, touchFaces } from './picture-chip.js';
+import { logColor } from './camera-logs.js';
+import { developPicture, gradePicture, loadLut, touchFaces } from './picture-chip.js';
 import { transitionPainters } from './picture-transitions.js';
 import { clipAt } from './keyframes.js';
 import { blurSigma, chance, clipMotion, colorStages, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
@@ -84,7 +85,12 @@ export async function recolorPixels(bytes, { color, grade }) {
   const plain = document.createElement('canvas').getContext('2d');
   Object.assign(plain.canvas, { width: size, height: size });
   const picture = plain.createImageData(size, size);
-  for (let index = 0; index < size * size; index++) picture.data.set([bytes[index * 3], bytes[index * 3 + 1], bytes[index * 3 + 2], 255], index * 4);
+  const { log, ...finer } = grade ?? {};
+  const normal = log && logColor(log);
+  for (let index = 0; index < size * size; index++) {
+    const point = [bytes[index * 3], bytes[index * 3 + 1], bytes[index * 3 + 2]];
+    picture.data.set([...(normal ? normal(point.map((value) => value / 255)).map((value) => value * 255) : point), 255], index * 4);
+  }
   plain.putImageData(picture, 0, 0);
   const colored = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
   Object.assign(colored.canvas, { width: size, height: size });
@@ -92,7 +98,7 @@ export async function recolorPixels(bytes, { color, grade }) {
   const [stage] = colorStages({ color: { ...color, sharpen: 0, vignette: 0, grain: 0 } });
   if (stage) colored.filter = colorFilterCss(stage);
   colored.drawImage(plain.canvas, 0, 0);
-  if (grade) regrade(colored, grade);
+  if (Object.keys(finer).length) regrade(colored, finer);
   const { data } = colored.getImageData(0, 0, size, size);
   return Float32Array.from({ length: size * size * 3 }, (_, index) => data[Math.floor(index / 3) * 4 + index % 3] / 255);
 }
@@ -111,6 +117,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
   let squares;
   let shape;
   let around;
+  let developed;
 
   function keepSheet() {
     shape ??= document.createElement('canvas').getContext('2d');
@@ -165,7 +172,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     // The lowest picture, enlarged to fill the frame, blurred and darkened.
     function softBackground() {
       const entry = backdrop.findLast(({ track }) => !isLayerKind(track.kind));
-      const picture = entry && pictureOf(entry);
+      const picture = entry && normalPicture(entry);
       if (!picture) return;
       const sigma = canvas.height * 0.022;
       const factor = Math.max((canvas.width + sigma * 5) / picture.width, (canvas.height + sigma * 5) / picture.height);
@@ -209,6 +216,22 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       target.restore();
     }
 
+    // The picture of a clip. Log footage gets its normal colors here, so everything after this works on a normal picture. The graphics
+    // chip cannot read the canvas it draws on, so with `apart` the picture is on another one.
+    function normalPicture(entry, apart = false) {
+      const { log } = entry.clip.grade ?? {};
+      const picture = pictureOf(entry);
+      if (!log || !picture) return picture;
+      const normal = developPicture(picture, log);
+      if (!apart) return normal;
+      developed ??= document.createElement('canvas').getContext('2d');
+      const { width: w, height: h } = normal;
+      if (developed.canvas.width !== w || developed.canvas.height !== h) Object.assign(developed.canvas, { width: w, height: h });
+      developed.globalCompositeOperation = 'copy';
+      developed.drawImage(normal.image, 0, 0);
+      return { ...normal, image: developed.canvas };
+    }
+
     // The moments a moving clip is drawn at: more of them the farther it goes, none while it stands still.
     function momentsOf(entry) {
       const open = shutter * entry.clip.motionBlur;
@@ -230,7 +253,9 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     function stamp(entry, target, { g, color, mask, motion }, share = 1) {
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
-      const picture = clip.face ? touchFaces(pictureOf(entry), clip.face, clip.freeze ?? sourceTime(entry)) : pictureOf(entry);
+      const { log, ...finer } = clip.grade ?? {};
+      const graded = Object.keys(finer).length > 0;
+      const picture = clip.face ? touchFaces(normalPicture(entry, true), clip.face, clip.freeze ?? sourceTime(entry)) : normalPicture(entry);
       const stages = colorStages({ color });
       const { zoom, x, y } = views.get(entry) ?? view;
       const scale = { x: picture.width / asset.width, y: picture.height / asset.height };
@@ -251,7 +276,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       target.globalAlpha = g.opacity * motion.opacity * share;
       target.globalCompositeOperation = share < 1 ? 'lighter' : clip.blend ?? 'source-over';
       const { vignette = 0, grain = 0 } = stages[0] ?? {};
-      if (mask || vignette || grain || clip.grade || clip.outline) {
+      if (mask || vignette || grain || graded || clip.outline) {
         // The picture is finished on a canvas of its own first: darker edges and grain stay on it, and a mask cuts only it.
         cutting ??= document.createElement('canvas').getContext('2d');
         const sheet = cutting.canvas;
@@ -262,7 +287,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         cutting.save();
         draw(cutting);
         cutting.restore();
-        if (clip.grade) regrade(cutting, clip.grade);
+        if (graded) regrade(cutting, finer);
         if (vignette || grain) finish(vignette, grain);
         if (mask?.effect) disguise();
         else if (mask) cutOut();

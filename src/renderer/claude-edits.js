@@ -2,12 +2,13 @@
 // All times here are seconds on the finished timeline.
 import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, letterCases, normalizeCaptionAppearance, textBubbles,
   projectCaptionAppearance, titlePresets, wordMarks } from './caption-styles.js';
-import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
+import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers, cleanRange, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
   colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isLayerKind,
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
   cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
+import { logs } from './camera-logs.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { shapeInks, shapeNames } from './shape-library.js';
 import { librarySounds, sounds, startingVolume } from './sound-library.js';
@@ -22,6 +23,7 @@ import { applyCaptionLook, captionLooks } from './caption-looks.js';
 import { cuesOf, inRhythm, rhythms } from './caption-rhythm.js';
 import { cleanCount, usualCount } from './counting.js';
 import { cutsToBeats, lineUp, swapMedia } from './cut-tools.js';
+import { cameraOf, switchCamera } from './cameras.js';
 import { clipLimit, cutTimes } from './cuts.js';
 
 const round = (value) => Number(value.toFixed(3));
@@ -121,6 +123,8 @@ function readCount(count, words, length) {
 const describeCount = ({ from, time, even, which }) => ({ from, seconds: time, ...(even && { even }), ...(which && { which }) });
 
 const mark = (item) => item.by === 'claude' ? { by: 'claude' } : {};
+// An item that is switched off keeps its place and is neither seen nor heard.
+const switched = ({ off, ...item }, wish = off) => wish ? { ...item, off: true } : item;
 // Keyframes have the names that the other fields use. Places and sizes of a text are percents, as in its look.
 const keyNames = { rotation: 'angle', size: 'scale' };
 const keyName = (clip, name) => typeof clip.text === 'string' ? keyNames[name] ?? name : name;
@@ -139,8 +143,8 @@ function describeKeys(clip, start) {
 }
 const shorten = (object) => Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
 
-function describeClip({ clip, track, start, end }, assets) {
-  const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip), ...(clip.group && { group: clip.group.slice(0, 8) }), ...(clip.keys && { animate: describeKeys(clip, start) }) };
+function describeClip({ clip, track, start, end }, assets, compounds) {
+  const item = { id: clip.id, start: round(start), end: round(end), ...mark(clip), ...(clip.off && { off: true }), ...(clip.group && { group: clip.group.slice(0, 8) }), ...(clip.keys && { animate: describeKeys(clip, start) }) };
   if (track.kind === 'title') return { ...item, text: clip.text, ...(clip.reveal && { line2_at: round(start + clip.reveal) }), ...(clip.count && { count: describeCount(clip.count) }), ...(clip.follow && { follows_something: true }), look: writeLook(normalizeCaptionAppearance(clip.appearance)) };
   if (isLayerKind(track.kind)) return { ...item, preset: clip.preset, ...((clip.intensity ?? 1) !== 1 && { intensity: clip.intensity }),
     ...(clip.preset === 'zoom' && { zoom: layerZoom(clip) }), ...(clip.color && { color: clip.color }), ...(clip.grade && { grade: clip.grade }) };
@@ -149,7 +153,9 @@ function describeClip({ clip, track, start, end }, assets) {
   const transform = { ...defaultTransform, ...clip.transform };
   const { follow, ...mask } = clip.mask ?? {};
   const changed = Object.fromEntries(Object.entries(transform).filter(([key, value]) => value !== defaultTransform[key]));
-  return shorten({ ...item, asset: clip.assetId, name: asset?.name, ...(isFrozen(clip) ? { frozen_frame_of_source_at: round(clip.freeze) } : { source_in: round(clip.in), source_out: round(clip.out) }),
+  const compound = compounds?.find(({ assetId }) => assetId === clip.assetId);
+  return shorten({ ...item, asset: clip.assetId, name: compound?.name ?? asset?.name, compound_clip: compound && true,
+    ...(clip.cams && track.kind === 'video' && { camera: cameraOf(clip) + 1, cameras: clip.cams.map(({ assetId }) => assetId) }), ...(isFrozen(clip) ? { frozen_frame_of_source_at: round(clip.freeze) } : { source_in: round(clip.in), source_out: round(clip.out) }),
     speed: clip.curve || clipSpeed(clip) === 1 ? undefined : clipSpeed(clip),
     speed_curve: clip.curve?.map(({ time, speed }) => ({ at: round((time - clip.in) / (clip.out - clip.in)), speed })), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, clean_voice: clip.voice, tone: clip.tone, voice_effect: clip.voiceEffect, reversed: clip.work?.reverse, stabilize: clip.work?.steady, reduce_noise: clip.work?.noise, reduce_flicker: clip.work?.flicker, smooth_slow_motion: clip.work?.smooth ? true : undefined, muted: clip.muted || undefined,
     fade_in: clip.fadeIn || undefined, fade_out: clip.fadeOut || undefined,
@@ -158,7 +164,7 @@ function describeClip({ clip, track, start, end }, assets) {
     mask: clip.mask && { ...mask, ...(follow && { follows_something: true }) }, follows_something: clip.follow && true, blend: clip.blend, cutout: clip.key, outline: clip.outline, faces: clip.face && (({ key, ...face }) => face)(clip.face), background_removed: clip.work?.person, enter: clip.motionIn, leave: clip.motionOut, repeat: clip.motionLoop, motion_blur: clip.motionBlur });
 }
 
-const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), text: cue.text,
+const describeCaption = (cue) => ({ id: cue.id, start: round(cue.start), end: round(cue.end), ...mark(cue), ...(cue.off && { off: true }), text: cue.text,
   ...(cue.reveal && { line2_at: round(cue.start + cue.reveal) }), ...(cue.words && { word_times: true }),
   ...(cue.appearance && { look: writeLook(normalizeCaptionAppearance(cue.appearance)) }) });
 
@@ -166,11 +172,13 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
   const { duration, tracks } = evaluate(project);
   const [width, height] = canvasSize(project, assets);
   const inside = ({ start, end }) => end > from && start < to;
+  const range = cleanRange(project.range, duration);
   return {
     name: project.name, duration: round(duration), canvas: { width, height, background: project.canvas.background, fps: projectRate(project, assets) },
+    ...(range && { range: { from: round(range.start), to: round(range.end) } }),
     tracks: tracks.map(({ track, entries }) => ({ track: track.id, name: track.name, kind: track.kind,
       ...(track.volume !== undefined && { volume: track.volume }), ...(track.locked && { locked: true }), ...(track.hidden && { hidden: true }), ...(track.muted && { muted: true }),
-      items: entries.filter(inside).map((entry) => describeClip(entry, assets)) })),
+      items: entries.filter(inside).map((entry) => describeClip(entry, assets, project.compounds)) })),
     captions: { default_look: writeLook(projectCaptionAppearance(project)), items: project.captions.filter(inside).map(describeCaption) },
     transitions: project.transitions.map(({ from: left, to: right, kind, duration: length }) => ({ after: left, before: right, kind, duration: length })),
     ...(project.markers && { markers: project.markers.filter(({ time, beat }) => !beat && time >= from && time <= to).map(({ time, name }) => name ? { time, name } : time),
@@ -213,7 +221,7 @@ const editFields = {
   add_clip: ['asset', 'start', 'end', 'source_in', 'track', 'before', 'move_others', ...clipFields],
   add_logo: ['corner', 'size', 'opacity', 'asset'],
   use_brand: ['font', 'colors'],
-  change: ['id', 'text', 'start', 'end', 'line2_at', 'count', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
+  change: ['id', 'off', 'text', 'start', 'end', 'line2_at', 'count', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
   freeze: ['at', 'length', 'id'],
@@ -223,6 +231,7 @@ const editFields = {
   cuts_to_beats: ['beats', 'reach'],
   replace_media: ['id', 'asset', 'source_in'],
   line_up: ['id', 'to', 'shift'],
+  switch_camera: ['id', 'camera', 'at', 'to'],
   work: ['id', 'copy', 'work', 'face'],
   lower_under_speech: ['id', 'speech', 'to', 'fade'],
   set_markers: ['times', 'beats'],
@@ -321,8 +330,9 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       next.color = edit.color === null ? undefined : { ...colorAdjustments(next), ...edit.color };
     }
     if (edit.grade === undefined) return;
-    const { curves, wheels, colors, lut } = edit.grade ?? {};
-    known(['curves', 'wheels', 'colors', 'lut'], edit.grade ?? {}, 'grade');
+    const { curves, wheels, colors, lut, log } = edit.grade ?? {};
+    known(['curves', 'wheels', 'colors', 'lut', 'log'], edit.grade ?? {}, 'grade');
+    if (log && !Object.hasOwn(logs, log)) fail(`grade.log must be one of these, or null: ${Object.keys(logs).join(', ')}.`);
     known(Object.keys(curveChannels), curves ?? {}, 'grade.curves');
     known(Object.keys(wheelTones), wheels ?? {}, 'grade.wheels');
     known(Object.keys(singleColors), colors ?? {}, 'grade.colors');
@@ -333,7 +343,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
     if (lut) known(['key', 'name', 'strength'], lut, 'grade.lut');
     const old = next.grade ?? {};
     const mixed = (part) => edit.grade[part] === null ? undefined : { ...old[part], ...edit.grade[part] };
-    next.grade = edit.grade === null ? undefined : cleanGrade({ curves: mixed('curves'), wheels: mixed('wheels'), colors: mixed('colors'), lut: lut === undefined ? old.lut : lut });
+    next.grade = edit.grade === null ? undefined : cleanGrade({ curves: mixed('curves'), wheels: mixed('wheels'), colors: mixed('colors'), lut: lut === undefined ? old.lut : lut, log: log === undefined ? old.log : log });
   }
 
   // Settings that video, image and sound clips share.
@@ -371,7 +381,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       if (!Object.hasOwn(picturePlaces, edit.place)) fail(`Unknown place "${edit.place}". Use ${Object.keys(picturePlaces).join(', ')}.`);
       const focus = edit.focus && { x: number(edit.focus.x, 'focus.x', 0, 1), y: number(edit.focus.y, 'focus.y', 0, 1) };
       const { angle, opacity, flipX, flipY } = { ...defaultTransform, ...next.transform };
-      next.transform = { ...placePicture(edit.place, asset, ...canvasSize(project, assets), focus), angle, opacity, flipX, flipY };
+      next.transform = { ...placePicture(edit.place, asset, ...canvasSize(project, assets), focus, angle), angle, opacity, flipX, flipY };
     }
     if (edit.transform !== undefined) {
       known(Object.keys(defaultTransform), edit.transform, 'transform');
@@ -647,12 +657,27 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       project = lineUp(project, assets, to, moving, shift).next;
       return [];
     },
+    switch_camera({ id: wanted, camera, at, to }) {
+      const entry = find(wanted);
+      open(entry.track);
+      if (!entry.clip.cams || entry.track.kind !== 'video') fail('This item is not a multi-camera clip. Only items with cameras in get_project are.');
+      number(camera, 'camera', 1, entry.clip.cams.length);
+      const rate = projectRate(project, assets);
+      const inside = (time, name) => { if (number(time, name) < entry.start - 0.02 || time > entry.end + 0.02) fail(`${name} must fall inside the item, between ${round(entry.start)} and ${round(entry.end)}.`); };
+      if (at !== undefined) inside(at, 'at');
+      if (to !== undefined) inside(to, 'to');
+      if (to !== undefined && to - (at ?? entry.start) < 2 / rate) fail('to must be later than at.');
+      if (to !== undefined && to < entry.end - 1.5 / rate) project = splitTogether(project, assets, entry, to, rate).next;
+      const { next, id: shown } = switchCamera(project, assets, wanted, Math.round(camera) - 1, { at, rate });
+      project = next;
+      return [shown];
+    },
     change(edit) {
       const cue = project.captions.find((item) => item.id === edit.id);
       if (cue) return changeCaption(cue, edit);
       const { clip, track, start, end } = find(edit.id);
       open(track);
-      let next = { ...clip };
+      let next = switched(clip, edit.off);
       const refuse = (keys, why) => { for (const key of keys) if (edit[key] !== undefined) fail(`${key} ${why}`); };
       if (track.kind === 'title' || isLayerKind(track.kind)) {
         const adjusts = track.kind === 'filter' && (edit.preset ?? clip.preset) === 'adjust';
@@ -888,10 +913,10 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
   }
 
   function changeCaption(cue, edit) {
-    known(['do', 'id', 'text', 'start', 'end', 'line2_at', 'look'], edit, 'A caption');
+    known(['do', 'id', 'off', 'text', 'start', 'end', 'line2_at', 'look'], edit, 'A caption');
     const { start, length } = span({ start: edit.start ?? cue.start, end: edit.end ?? (edit.start === undefined ? cue.end : edit.start + cue.end - cue.start) });
     const end = roundTime(start + length);
-    const { reveal, words, ...rest } = cue;
+    const { reveal, words, ...rest } = switched(cue, edit.off);
     const next = { ...rest, start, end, text: edit.text === undefined ? cue.text : text(edit.text) };
     // Word times belong to the old length. Words that stayed keep theirs in another wording.
     if (words && Math.abs(length - (cue.end - cue.start)) < 0.002) next.words = rewordCaption(cue, next.text).words;

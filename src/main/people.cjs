@@ -1,7 +1,7 @@
 // Finds people in a video or a photo: their outline, their faces and their pose. A hidden page does the work with models
 // that come with the app. The page has a session of its own that can reach nothing but the files listed here.
 const { app, BrowserWindow, session } = require('electron');
-const { spawn } = require('node:child_process');
+const { spawn } = require('./helpers.cjs');
 const { createHash, randomUUID } = require('node:crypto');
 const { once } = require('node:events');
 const fs = require('node:fs/promises');
@@ -212,7 +212,7 @@ async function readyFaces(project, assets, signal) {
     if (track.hidden || !track.clips.some(({ face }) => face)) { tracks.push(track); continue; }
     const clips = [];
     for (const clip of track.clips) {
-      const asset = clip.face && assets.get(clip.assetId);
+      const asset = clip.face && !clip.off && assets.get(clip.assetId);
       if (!asset) { clips.push(clip); continue; }
       const { from, to } = faceRange(clip, asset);
       const key = await findFaces(asset, from, to, faceFolder(), { signal });

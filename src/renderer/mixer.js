@@ -71,7 +71,7 @@ export function createMixer({ getProject, getAssets, preview, measure, setTrack,
   function projectChanged() {
     render();
     const { tracks } = getProject();
-    const heard = evaluate({ tracks, transitions: [] }).entries.filter(({ track, clip }) => !track.muted && !clip.muted && !isFrozen(clip) && !isLayerKind(track.kind) && getAssets().get(clip.assetId)?.hasAudio && highestValue(clip, 'volume') > 0);
+    const heard = evaluate({ tracks, transitions: [] }).entries.filter(({ track, clip }) => !track.muted && !clip.muted && !clip.off && !isFrozen(clip) && !isLayerKind(track.kind) && getAssets().get(clip.assetId)?.hasAudio && highestValue(clip, 'volume') > 0);
     const key = heard.length && JSON.stringify(heard.map(({ clip, track, start }) => [clip.assetId, clip.in, clip.out, start, clip.volume, clip.keys?.volume, clip.speed, clip.curve, clip.preservePitch, clip.fadeIn, clip.fadeOut, clip.voice, clip.voiceEffect, clip.tone, clip.level, trackVolume(track)]));
     if (key === measuredKey) return;
     clearTimeout(timer);
@@ -113,8 +113,9 @@ export function createMixer({ getProject, getAssets, preview, measure, setTrack,
     if (open) { render(); projectChanged(); }
   }
   button.addEventListener('click', () => toggle(panel.hidden));
-  document.addEventListener('pointerdown', (event) => { if (!panel.hidden && !event.target.closest('#mixer, #mixer-open')) toggle(false); });
-  panel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); toggle(false); button.focus(); } });
+  // It stays open while somebody plays the video to watch the levels.
+  document.addEventListener('pointerdown', (event) => { if (!panel.hidden && !event.target.closest('#mixer, #mixer-open, .transport-buttons')) toggle(false); });
+  for (const part of [panel, button]) part.addEventListener('keydown', (event) => { if (event.key === 'Escape' && !panel.hidden) { event.stopPropagation(); toggle(false); button.focus(); } });
   like.addEventListener('change', () => { localStorage.setItem('preview-loudness', like.checked ? 'on' : 'off'); apply(); projectChanged(); });
   rows.addEventListener('input', ({ target }) => {
     if (!target.dataset.level) return;
