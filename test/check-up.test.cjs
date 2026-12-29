@@ -42,6 +42,15 @@ test('a good video has nothing to say about it, and an empty one neither', () =>
   assert.deepEqual(ids(checkProject(good(), assets)), []);
 });
 
+test('a recording that is heard in one ear only is found and played on both sides', () => {
+  const video = make([clip(talk, 0, 6), clip(wide, 0, 6), clip(talk, 10, 16)]);
+  const sides = new Map([[talk, { left: -82, right: -21 }], [wide, { left: -30, right: -22 }]]);
+  const next = fixed(video, 'sides', { sides });
+  assert.deepEqual(next.tracks[0].clips.map((item) => item.sides), ['right', undefined, 'right']);
+  assert.ok(!ids(look(video)).includes('sides'));
+  assert.ok(!ids(look(video, { sides: new Map([[talk, { left: -91, right: -65 }]]) })).includes('sides'));
+});
+
 test('broken things are found where they are', () => {
   const project = good();
   project.tracks.at(-1).clips.push(clip(id('e'), 0, 2));

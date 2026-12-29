@@ -233,7 +233,9 @@ async function findBeats(asset) {
       }
       remainder = buffer.subarray(length);
     } });
-  return beatsOf(levels.map((level, index) => index < 2 ? 0 : Math.max(0, level[0] - levels[index - 2][0]) * 1.5 + Math.max(0, level[1] - levels[index - 2][1])));
+  // One step is a whole number of samples, so it is a little shorter than a hundredth of a second.
+  const real = hop / rate / step;
+  return beatsOf(levels.map((level, index) => index < 2 ? 0 : Math.max(0, level[0] - levels[index - 2][0]) * 1.5 + Math.max(0, level[1] - levels[index - 2][1]))).map((time) => Math.round(time * real * 1000) / 1000);
 }
 
 function beatsOf(rise) {

@@ -42,7 +42,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, speechOf, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, keepProject, brand, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, speechOf, sidesOf, roomSound, fitMusic, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, keepProject, brand, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -295,15 +295,16 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     async checkAll() {
       const { project: current, assets } = await project();
       const used = [...new Set(evaluate(current).entries.map(({ clip }) => clip.assetId))].map((id) => assets.get(id)).filter((asset) => asset?.hasAudio && !asset.missing);
-      const [runs, waves, transcripts] = [new Map(), new Map(), new Map()];
+      const [runs, waves, transcripts, sides] = [new Map(), new Map(), new Map(), new Map()];
       for (const asset of used) {
         waves.set(asset.id, await wavesOf(asset));
+        sides.set(asset.id, await sidesOf?.(asset).catch(() => undefined));
         if (!speaks(asset)) continue;
         runs.set(asset.id, await speechOf(asset));
         const words = await wordsOf(asset.id, 'auto');
         if (words) transcripts.set(asset.id, words);
       }
-      const findings = checkProject(current, assets, { rate: projectRate(current, assets), runs, transcripts, peaksOf: (id) => waves.get(id) });
+      const findings = checkProject(current, assets, { rate: projectRate(current, assets), runs, sides, transcripts, peaksOf: (id) => waves.get(id) });
       const list = (level) => findings.filter((finding) => finding.level === level).map(({ title, detail, places, fix }) => ({ what: title, detail, at: places.slice(0, 40).map(({ time }) => round(time)),
         ...(places.some(({ clip }) => clip) && { items: [...new Set(places.flatMap(({ clip }) => clip ?? []))].slice(0, 40) }), ...(fix && { button: fix.name }) }));
       return { problems: list('problem'), ideas: list('tip'), next: findings.length ? 'Problems are measured, ideas are habits of good editors. button is what the user can press for it under Check. Repair what you made yourself, and ask before you change the user\'s own cut.' : 'Nothing was found. Still look at the frames yourself.' };

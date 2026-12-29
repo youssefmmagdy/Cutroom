@@ -1031,7 +1031,8 @@ function bothWays(clip, values, pair = ['x', 'y']) {
   return { ...clip, keys: { ...clip.keys, [other]: clip.keys[one].map(({ time: at }) => ({ time: at, value: valueNow(clip, other, at) })) } };
 }
 
-const soundPanel = createSoundPanel({ getProject: () => project, getEntries: () => allEntries, getEntry: () => currentEntry(), getAssets: () => assets, change: replaceClip, commit, flash, preview: audioPreview });
+const soundPanel = createSoundPanel({ getProject: () => project, getEntries: () => allEntries, getEntry: () => currentEntry(), getAssets: () => assets, change: replaceClip, commit, flash, preview: audioPreview, bridge, status, message, getRange: () => cleanRange(project.range, total),
+  addAsset(asset) { if (!assets.has(asset.id)) assets.set(asset.id, asset); loadArt(assets.get(asset.id)); } });
 const listening = createListening({ preview: audioPreview, getProject: () => project, seek, getTime: () => time, awake: () => mixer.playing(), flash });
 const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash, solo: listening, setRowSound,
   setGoal: (change) => commit({ ...project, loudness: cleanLoudness({ ...goalOf(project), ...change }) }),

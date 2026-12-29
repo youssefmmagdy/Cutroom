@@ -243,6 +243,9 @@ async function soundBlock(asset, variant, number) {
     '-vn', '-ac', '2', '-ar', String(blockRate), '-f', 's16le', 'pipe:1']);
 }
 
+// The file that holds a finished sound, or the plain one, and which of its streams.
+const soundFile = async (asset, variant) => variant ? { file: await finishedVoice(asset, variant), index: 0 } : { file: asset.file, index: asset.audioIndex };
+
 async function voicePreview(asset, variant) {
   await finishedVoice(asset, variant);
   return url(asset, `voice-${variant}`);
@@ -497,5 +500,5 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
   return duration;
 }
 
-module.exports = { extensions, audioExtensions, drawnPart, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, soundBlock, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
+module.exports = { extensions, audioExtensions, drawnPart, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, soundBlock, soundFile, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
   base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, toSdr };
