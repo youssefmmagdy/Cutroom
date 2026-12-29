@@ -33,7 +33,7 @@ const menus = {
       item('ai-tools', 'More AI tools', { items: [[item('tool:cutout', 'Remove the background…'), item('tool:retouch', 'Touch up faces…'), item('tool:hide', 'Hide faces…'), item('tool:follow', 'Follow something…'), item('tool:keep', 'Keep a person in the frame…')],
         [item('tool:improve', 'Improve the picture…'), item('tool:match', 'Match the color of another clip…'), item('tool:smooth', 'Smooth slow motion…')]] }),
       item('shots', 'Split scenes'), ...listening, apart, item('extract', 'Extract audio', { command: 'extract' }), item('align', 'Sync video and audio')],
-    together,
+    [item('layout', 'Layout', { items: 'layouts' }), ...together],
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'),
       item('restore', 'Restore LUT', { items: 'restore' }), ...files],
     [range, speedLines]
@@ -100,6 +100,7 @@ export function hindrance(id, facts) {
     ungroup: () => facts.grouped ? free : 'It is not in a group.',
     trim: () => free || (media && facts.runs ? '' : 'Only a running clip can be trimmed here.'),
     swap: () => free, off: () => free, cut: () => free, delete: () => free, duplicate: () => free,
+    layout: () => part === 'all' ? '' : free,
     restore: () => free || (facts.missing ? 'Its file is missing.' : ''),
     relink: () => facts.missing ? '' : 'Its file is where it belongs.',
     reveal: () => facts.missing ? 'Its file is missing. Use “Link to media” first.' : facts.file ? '' : 'It comes with Cutroom and has no file of its own.',
@@ -115,10 +116,12 @@ const wanted = { 'open-compound': 'compound', 'undo-compound': 'compound', 'swit
 const instead = { compound: 'compound', cameras: 'cameras' };
 
 // The sections of a menu with what holds true now: { id, name, key, why, checked, items }.
-export function menuFor(facts, { restore = [] } = {}) {
+export function menuFor(facts, { restore = [], layouts = [] } = {}) {
+  // Lists that depend on the clip that was clicked.
+  const lists = { restore, layouts };
   const ready = (entry) => {
     if (wanted[entry.id] && !facts[wanted[entry.id]] || instead[entry.id] && facts[instead[entry.id]]) return [];
-    const items = (entry.items === 'restore' ? restore.map((section) => section.map(({ id, name, checked }) => ({ id: `restore:${id}`, name, checked }))) : entry.items)?.map((section) => section.flatMap(ready)).filter((section) => section.length);
+    const items = (typeof entry.items === 'string' ? lists[entry.items].map((section) => section.map(({ id, name, checked }) => ({ id: `${entry.id}:${id}`, name, checked }))) : entry.items)?.map((section) => section.flatMap(ready)).filter((section) => section.length);
     const why = hindrance(entry.id, facts);
     const name = entry.id === 'off' && facts.off ? 'Activate clip' : entry.name;
     return [{ ...entry, name, why, ...(entry.id === 'speed-lines' && { checked: Boolean(facts.speedLines) }), ...(items && { items, why: why || (items.flat().every((inner) => inner.why) ? items.flat()[0]?.why ?? '' : '') }) }];
@@ -209,7 +212,7 @@ export function createClipMenu({ keyOf, run }) {
     entries = new Map();
   }
 
-  function open({ x, y, facts, restore, sections = menuFor(facts, { restore }) }) {
+  function open({ x, y, facts, restore, layouts, sections = menuFor(facts, { restore, layouts }) }) {
     closeMore();
     entries = new Map();
     fill(root, sections);

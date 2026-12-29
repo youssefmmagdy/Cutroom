@@ -353,6 +353,9 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .level-bar b { padding: 0 6px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .compound-clip:not(.selected, .is-off) { background: #4b4377; border-color: #7a6fb0; }
 .compound-clip.is-stale .filmstrip { opacity: .45; }
+/* The controls for all layouts, at the top of the Layouts tab. */
+.layout-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 14px; margin: 10px 0 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.layout-tools .button { grid-column: 1 / -1; }
 /* The presets of the user, at the top of the Templates tab. */
 .own-presets { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .preset-art { position: relative; display: grid; place-items: center; aspect-ratio: 224 / 140; border-radius: 6px; background: #12150f; overflow: hidden; }

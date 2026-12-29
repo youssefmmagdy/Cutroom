@@ -13,7 +13,7 @@ const { checkProject, speaks } = require('../renderer/check-up.js');
 const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, projectRate, workClip, workRange } = require('../renderer/project-model.js');
 const { separateChoices, separateWork } = require('../renderer/separate.js');
 const { sounds } = require('../renderer/sound-library.js');
-const { shapesIn, videoTemplates } = require('../renderer/templates.js');
+const { shapesIn, shapesInVideo, videoTemplates } = require('../renderer/templates.js');
 const { shapesOf, soundsIn } = require('../renderer/moves.js');
 const { captionLooks } = require('../renderer/caption-looks.js');
 const { soundShift } = require('../renderer/cut-tools.js');
@@ -147,7 +147,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')) keys.add(edit.sound);
       if (edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')) drawn.add(edit.asset.slice(6));
       if (edit?.do === 'add_text_template') for (const key of shapesIn(edit.template)) drawn.add(key);
-      if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const name of [videoTemplates[edit.template].open, videoTemplates[edit.template].close]) for (const key of shapesIn(name)) drawn.add(key);
+      if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const key of shapesInVideo(edit.template)) drawn.add(key);
       if (edit?.do === 'add_move') { for (const key of soundsIn(edit.move)) keys.add(key); for (const key of shapesOf(edit.move)) drawn.add(key); }
     }
     await loadFonts?.(edits);

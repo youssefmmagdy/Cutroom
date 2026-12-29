@@ -39,6 +39,8 @@ import { cleanBalance, sideKinds } from './sound-sides.js';
 import { cleanLoudness, goalOf, loudnessGoals, peakLimits } from './loudness-goals.js';
 import { roomPlaces, withRoom } from './room-tone.js';
 import { musicWish, noFit, withMusic } from './music-fit.js';
+import { layouts } from './layout-library.js';
+import { arrangePictures, defaultSpacing, nextPlaces } from './layouts.js';
 import { idList, shortList, unknownLook } from './look-search.js';
 import { stickers } from './sticker-library.js';
 
@@ -64,7 +66,7 @@ export const catalog = () => ({
   places: Object.keys(picturePlaces),
   text_templates: shortList('text_templates'),
   moves: shortList('moves'),
-  video_templates: shortList('video_templates'),
+  video_templates: shortList('video_templates'), layouts: shortList('layouts'),
   mask_effects: Object.keys(maskEffects),
   stickers: shortList('stickers'),
   sounds: idList('sounds')
@@ -249,6 +251,7 @@ const editFields = {
   add_text: ['text', 'sticker', 'shape', 'start', 'end', 'line2_at', 'count', 'preset', 'look', 'animate', 'track'],
   add_text_template: ['template', 'start', 'end', 'texts'],
   add_video_template: ['template', 'assets'],
+  arrange_layout: ['layout', 'ids', 'gap', 'round', 'next'],
   add_move: ['move', 'start', 'texts'],
   add_filter: ['preset', 'start', 'end', 'intensity', 'color', 'grade', 'mask', 'animate', 'track'],
   add_effect: ['preset', 'start', 'end', 'intensity', 'zoom', 'mask', 'animate', 'track'],
@@ -644,6 +647,25 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
         return { ...clip, by: 'claude' };
       }) })) };
       return fresh;
+    },
+    // The pictures stay whole: only their places, rows and starts change.
+    arrange_layout({ layout, ids, gap = defaultSpacing.gap, round = defaultSpacing.round, next }) {
+      if (!Array.isArray(ids) || new Set(ids).size < 2) fail('ids must name the two to nine clips for the layout.');
+      for (const wanted of ids) {
+        const { clip, track } = find(wanted);
+        open(track);
+        if (!(assets.get(clip.assetId)?.width > 0) || clip.assetId.startsWith('shape-')) fail(`"${wanted}" is not a video or a picture.`);
+      }
+      const chosen = { assets, ids: new Set(ids) };
+      if (next) {
+        if (layout !== undefined) fail('Give layout, or next: true to change the places of a layout that is there.');
+        project = nextPlaces(project, chosen).project;
+        return [];
+      }
+      if (!Object.hasOwn(layouts, layout ?? '')) fail(`Unknown layout "${layout}". ${unknownLook('layouts', layout)}`);
+      if (layouts[layout].count !== new Set(ids).size) fail(`${layouts[layout].name} is for ${layouts[layout].count} pictures, and ids has ${new Set(ids).size}. find_looks with kind "layouts" says how many each one takes.`);
+      project = arrangePictures(project, layout, { ...chosen, gap: number(gap, 'gap', 0, 1), round: number(round, 'round', 0, 1) }).project;
+      return [];
     },
     add_move({ move, start, texts }) {
       if (!Object.hasOwn(moves, move ?? '')) fail(`Unknown move "${move}". Use ${Object.keys(moves).join(', ')}.`);
