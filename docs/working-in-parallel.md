@@ -4,13 +4,13 @@ Each session has its own worktree and branch. One session merges everything, tes
 
 ## Start
 
-1. `node scripts/link-tools.cjs` gives the worktree FFmpeg, the models and Electron as hard links. It takes no space. Never use junctions.
+1. `node scripts/link-tools.cjs` gives the worktree FFmpeg, the models and Electron as hard links. It takes no space. Never use junctions. A session's worktree lies in `.claude/worktrees/` inside the main folder: stay inside your own.
 2. `node --test test/sound.test.cjs` runs one test file. Use the files that belong to your work while you work.
-3. `node --test --test-concurrency=3 "test/*.test.cjs"` runs everything. Do that once, before the last commit. Other sessions test on the same computer, so a test that fails there gets a second run alone before you look for a fault.
+3. `node --test --test-concurrency=2 "test/*.test.cjs"` runs everything (about 5 minutes, run it in the background). Do that once, before the last commit. Other sessions test on the same computer, so a test that fails there gets a second run alone before you look for a fault.
 
 ## Look at the real app
 
-`node scripts/look.cjs <check.cjs>` runs the app off-screen and muted, with its own data folder and pipe, and hands it to your check. See the top of `scripts/look.cjs`. Keep checks and pictures outside the repository. `scripts/check-speed.cjs` measures how smooth big projects are, and exports `bigProject()`.
+`node scripts/look.cjs <check.cjs>` runs the app off-screen and muted, with its own data folder and pipe, and hands it to your check. See the top of `scripts/look.cjs`. Keep checks and pictures outside the repository. `scripts/check-speed.cjs` measures how smooth big projects are, and exports `bigProject()`. Version 1.32.0 on a quiet computer: 3 clips 57 pictures a second, split 46 ms, zoom 17 ms; 100 clips 10, 350 ms, 277 ms; 160 clips 6, 579 ms, 476 ms. All with 100 captions.
 
 The person at this computer must not see or hear anything. Never touch the installed Cutroom, its folder `%APPDATA%\Cutroom`, other worktrees or the main folder. The `mcp__cutroom__*` tools act on the real app, so do not use them.
 
@@ -18,7 +18,7 @@ The person at this computer must not see or hear anything. Never touch the insta
 
 - New code goes into new files. In files that everyone needs (`editor.js`, `index.html`, `style.css`, `index.cjs`, `preload.cjs`, `project-model.js`, `project-check.cjs`, `claude-edits.js`) make small additions next to related code. Do not move or reformat anything.
 - Do not change `package.json`, `package-lock.json`, `projectVersion` or the version in `README.md`. Do not build an installer, merge or push.
-- Commit to your own branch, in steps that work. The working tree uses CRLF.
+- Commit to your own branch often, in steps that work. The Claude limit can run out in the middle, and only what is committed is safe. The working tree uses CRLF.
 
 ## What a new feature needs
 
