@@ -136,6 +136,12 @@ test('templates use only what exists and build complete projects', () => {
     }
     assert.equal(later.project.tracks.length, project.tracks.length, `${id} uses the rows that are there`);
   }
+  // The AI puts its own words in, and `null` keeps the text of the template.
+  const { project: made } = applyEdits(empty(), new Map(), [{ do: 'add_text_template', template: 'quoteCard', start: 0, texts: ['قول جميل', null] },
+    { do: 'add_text', text: 'Hello', start: 6, end: 9, look: { animation: 'wave', in_parts: { by: 'all' }, bubble: { shape: 'cloud' } } }]);
+  const texts = made.tracks.flatMap(({ clips }) => clips);
+  assert.deepEqual(texts.map(({ text }) => text).filter(Boolean).sort(), ['Hello', 'قول جميل', '— a leader'].sort());
+  assert.deepEqual(texts.find(({ text }) => text === 'Hello').appearance.inParts, { by: 'all' });
   assert.ok(Object.keys(textTemplates).length >= 100);
   assert.equal(new Set(Object.values(textTemplates).map(({ name }) => name)).size, Object.keys(textTemplates).length, 'every name is there once');
   const short = { ...video, id: 's', duration: 0.7, width: 720, height: 1280 };

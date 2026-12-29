@@ -40,7 +40,7 @@ Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JP
 ## Start from a template
 
 - **Templates** in the library turns your videos and photos into a finished video: cuts in a steady rhythm, slow zooms, transitions, a look and text. Mark some media first to use only those, or it takes everything in the library. Choose another template right after to swap it. Everything it adds is a normal clip.
-- **Text** has text templates: titles, names, prices, lists, chats and endings. Click one to add it at the playhead, or drag it to the timeline, then change the words.
+- **Text** has 148 text templates in groups with a search: titles, openings, chapters, names, places, quotes, lists, charts and numbers, sales, reviews, polls, chats, news, food, travel, sport, family, Ramadan and Eid, and endings. Each one is made of several texts and shapes on rows of their own, and you can change, move or delete every one of them. Rest the mouse on a card to see it move. Click one to add it at the playhead, or drag it to the timeline, then change the words.
 
 ## Cut a talk like a text
 
@@ -95,7 +95,7 @@ Every slider has a number box: click the number to type, or use its arrows. The 
 - **Behind the person** (in Remove BG) puts a text, a blur, a dark layer or a background without color between the person and the rest. The person gets a row of their own, and anything you move between the two rows appears behind them.
 - **Remove BG** also removes a green or blue screen.
 - **Retouch** smooths and evens skin, brightens eyes and teeth, and adds lip color and blush. It stays on every face in the clip while it moves, and the shape of the face stays as it is. **Hide faces** blurs or pixelates them all. A face that is turned away or half covered can be missed, so watch the whole clip before you share it.
-- **Text**: Basic has the font, size, bold, underline, italic, capitals and small letters, color, spacing, outline and place. **Bubble** puts one of 13 shapes behind the text, such as a speech bubble, and it grows with the text. **Effects** has the ready styles. **Save as preset** keeps your look there for other texts, on this computer.
+- **Text**: Basic has the font, size, bold, underline, italic, capitals and small letters, color, spacing, outline and place. **Bubble** puts one of 48 shapes behind the text, such as a speech bubble, and it grows with the text. **Effects** has the ready styles. **Save as preset** keeps your look there for other texts, on this computer.
 - **Effects and filters** have a strength, an opacity and, when they move, a speed. Their **Mask** makes them work in one part of the picture only.
 - **Blend** (in Basic) sets how a picture mixes with the rows below it, and its opacity. Its check mark switches both off and on again.
 - Click a sticker, a text or a picture on the preview to get a box around it. Drag a **corner** to change its size, the round arrow to turn it and the × to remove it. It holds on to every eighth of a turn, and Ctrl turns freely.
@@ -226,7 +226,7 @@ A keyframe holds a value at one moment. Between two keyframes the value moves on
 
 ## Text, transitions, and adjustments
 
-- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 31 styles, among them neon, fire, metal, 3D, comic and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**. **Counting number** makes a number in a text count up or down: write “10,000 people” or “0:30” and tick the box. A 0 at the end makes a countdown.
+- Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 148 styles in groups with a search, among them neon, fire, metal, gold, 3D, comic, paper and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**. **Counting number** makes a number in a text count up or down: write “10,000 people” or “0:30” and tick the box. A 0 at the end makes a countdown.
 - **Stickers** has over 700 stickers in groups with a search: moving ones, drawn arrows, circles and speech bubbles in six colors, emoji, words in English and Arabic, and symbols. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
 - **Transitions** has 35 kinds with moving pictures. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
 - The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
@@ -255,6 +255,7 @@ A title has these settings under its styles, and captions have them in **Appeara
 - **Shadow**, **Glow** and **Gradient** each have their own colors and sizes. A gradient takes two or three colors in any direction.
 - **Lines** sets the alignment, the space between lines and the width of the text. You can also drag the handle at the side of the text in the preview to choose where its lines break.
 - **Curved text** bends the text up or down, from a light arch to nearly a full circle. With a width of its own a curved text keeps several lines. Long text gets smaller, so it stays inside the picture.
+- A text has 86 ways to come in, 80 to go out and 33 movements that repeat, in groups. Many move letter by letter, word by word or line by line by themselves.
 - In the animation tab, **Moves** decides whether the text comes, goes or repeats as a whole, by letter, by word or by line. Set how long it takes, how much the parts overlap, and where it starts: at the start, the end, the middle, or mixed. Arabic starts from the right. A text of more than 160 letters moves by word.
 
 ### Shapes for product demos
@@ -272,7 +273,7 @@ A title has these settings under its styles, and captions have them in **Appeara
 
 Open **Captions** at the top left and click **Auto captions**. At the top right, choose Arabic, German, English, or **Auto detect**, then click **Generate**. The first time, Cutroom asks you to download speech recognition. Then it transcribes the enabled timeline audio offline, including standalone clips. Captions appear in the preview and on their own timeline lane. Every word gets its own time from the speech engine, so the marks sit on the voice. This takes longer than in earlier versions, one to two times as long as the video.
 
-**Ready-made looks** change all captions with one click: **Punch**, **Word box**, **Bounce**, **Karaoke**, **One word**, **Typed**, **Marker**, **Neon**, **Film** and **Easy to read**. **Show at once** chooses how much is on screen: whole lines, short lines, two or three words, or one word.
+**Ready-made looks** change all captions with one click: **Punch**, **Word box**, **Bounce**, **Karaoke**, **One word**, **Typed**, **Marker**, **Neon**, **Film**, **Easy to read** and many more. There are 49, in groups with a search. **Show at once** chooses how much is on screen: whole lines, short lines, two or three words, or one word.
 
 Select a caption in the list or timeline. Text and valid timing changes appear as you type, and Cutroom saves them automatically. To turn one caption into two, place the text cursor between the parts and choose **Split at cursor**. Cutroom estimates the split time from the text.
 
