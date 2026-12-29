@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
-const { captionStyles } = require('../src/renderer/caption-styles.js');
+const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textMotion, textState } = require('../src/renderer/caption-styles.js');
+const { changedText, textLoops, textMoves } = require('../src/renderer/text-moves.js');
 
 // Many texts on one picture, each in a cell of its own, so one run looks at all of them.
 const [columns, wide, high, width] = [6, 320, 120, 1920];
@@ -9,9 +10,9 @@ const pages = (list, size) => Array.from({ length: Math.ceil(list.length / size)
 function sheet(items, more = {}) {
   const height = Math.ceil(items.length / columns) * high;
   const canvas = { mode: 'custom', width, height, background: '#3c78a0' };
-  return { canvas, time: 1, ...more, tracks: [...items.map(({ text, length = 3, look }, index) => ({ id: `t${index}`, kind: 'title', clips: [{ id: `c${index}`, start: 0, in: 0, out: length, text,
+  return { canvas, time: 10, ...more, tracks: [...items.map(({ text, length = 3, at = 1, look }, index) => ({ id: `t${index}`, kind: 'title', clips: [{ id: `c${index}`, start: 10 - at, in: 0, out: length, text,
     appearance: { ...look, layout: { width: 16, alignment: 5, x: (index % columns + 0.5) * 100 / columns, y: (Math.floor(index / columns) + 0.5) * high / height * 100, ...look.layout, scale: 34 / Math.min(width, height) / captionStyles[look.style].size * 100 } } }] })),
-    { id: 'main', kind: 'video', clips: [{ id: 'b', assetId: 'back', in: 0, out: 10, volume: 1 }] }] };
+    { id: 'main', kind: 'video', clips: [{ id: 'b', assetId: 'back', in: 0, out: 20, volume: 1 }] }] };
 }
 const pixels = (file) => encode(['-i', file, '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1']);
 const cell = (data, index) => {
@@ -27,15 +28,28 @@ function compare(a, b, step = 60) {
   }
   return { off, ink };
 }
+// Each point as the middle of the 3 x 3 around it. A moving text falls between the points of the picture, where the preview draws
+// its letters anew and the export moves a finished picture: the edges differ by half a point, which is not to be seen.
+function softened(data) {
+  const soft = Buffer.alloc(data.length);
+  const row = wide * 3;
+  for (let at = row + 3; at < data.length - row - 3; at++) {
+    let sum = 0;
+    for (const line of [-row, 0, row]) sum += data[at + line - 3] + data[at + line] + data[at + line + 3];
+    soft[at] = sum / 9;
+  }
+  return soft;
+}
 // Everything that is wrong, in words: empty, not the same in the export, or like another one.
-function faults(cells, names, { apart = 0.12, same = 0.02 } = {}) {
+function faults(cells, names, { apart = 0.12, same = 0.02, least = 900, moving = false } = {}) {
   const found = [];
   const share = (value) => `${(value * 100).toFixed(1)} %`;
   for (const [index, { shown, exported }] of cells.entries()) {
-    const { off, ink } = compare(shown, exported);
-    if (ink < 900) found.push(`${names[index]} shows ${ink} points`);
+    const { ink } = compare(shown, exported);
+    const { off } = moving ? compare(softened(shown), softened(exported)) : compare(shown, exported);
+    if (ink < least) found.push(`${names[index]} shows ${ink} points`);
     if (off / ink > same) found.push(`${names[index]}: ${share(off / ink)} differs from the export`);
-    for (let other = index + 1; other < cells.length; other++) {
+    for (let other = index + 1; apart && other < cells.length; other++) {
       const { off: apartBy, ink: all } = compare(exported, cells[other].exported, 30);
       if (apartBy / all < apart) found.push(`${names[index]} and ${names[other]} look alike: ${share(apartBy / all)}`);
     }
@@ -59,4 +73,59 @@ test('every style of text has a group, looks like no other, and is the same in t
   for (const [id, { group, label }] of styles) assert.ok(group && label.length < 21, id);
   const cells = await drawn(t, styles.map(([style]) => ({ text: 'Ag سلام', look: { style, animation: 'none' } })), 48);
   assert.deepEqual(faults(cells, styles.map(([id]) => id)), []);
+});
+
+test('new movements end where the text stands, change letters within their script, and obey what the user chose', () => {
+  const plain = textMotion({ animation: 'none', entering: 1 });
+  const parts = [{ index: 0, count: 1, side: 0 }, { index: 2, count: 7, side: -0.33 }, { index: 6, count: 7, side: 1 }];
+  const sizes = [Object.keys(captionAnimations).length - 1, Object.keys(captionExits).length - 1, Object.keys(captionLoops).length];
+  assert.ok(sizes[0] >= 70 && sizes[1] >= 60 && sizes[2] >= 30, sizes.join());
+  for (const names of [captionAnimations, captionExits, captionLoops]) assert.equal(new Set(Object.values(names)).size, Object.keys(names).length, 'every name is there once');
+  for (const [id, { at }] of Object.entries(textMoves)) if (at) for (const part of parts) {
+    for (let step = 0; step <= 40; step++) for (const [name, value] of Object.entries(textMotion({ animation: id, entering: step / 40 }, part)))
+      assert.ok([value].flat(3).every((number) => typeof number === 'boolean' || Number.isFinite(number)), `${id} ${name} at ${step}`);
+    const { pivot, skew = 0, light = 1, fringe = 0, across = 0, down = 0, clip, bar, slot, ...end } = textMotion({ animation: id, entering: 1 }, part);
+    for (const [name, value] of Object.entries({ ...end, skew, light, fringe, across, down })) assert.ok(Math.abs(value - ({ ...plain, light: 1 }[name] ?? 0)) < 1e-6, `${id} ends with ${name} ${value}`);
+    assert.ok(!clip && !bar, `${id} leaves something cut`);
+  }
+  // A round ends where the next one begins.
+  for (const [id, { at }] of Object.entries(textLoops)) for (const part of parts) {
+    if (['nervous', 'brokenNeon', 'wordBlink'].includes(id)) continue;
+    const [first, last] = [0, 0.99999].map((phase) => { const motion = { ...plain }; at(motion, phase, part); return motion; });
+    for (const name of Object.keys(plain)) assert.ok(Math.abs(first[name] - last[name]) < 0.01, `${id} jumps in ${name}`);
+  }
+  const text = 'Hello 25, سلام ٢٥';
+  for (const kind of ['scramble', 'decode', 'splitFlap']) {
+    const changed = changedText(text, kind, 0.1, 0.1);
+    assert.equal(changed.length, text.length);
+    assert.notEqual(changed, text);
+    for (const [index, letter] of [...text].entries()) assert.equal(/[\u0600-\u06ff]/.test(letter), /[\u0600-\u06ff]/.test(changed[index]), `${kind} keeps the script`);
+    assert.equal(changedText(text, kind, 1, 1), text);
+  }
+  const split = (look) => textState({ text, start: 0, end: 4 }, normalizeCaptionAppearance(look), 0.2).split;
+  assert.ok(split({ animation: 'cascade' }));
+  assert.equal(split({ animation: 'cascade', inParts: { by: 'all' } }), undefined);
+  assert.ok(split({ animation: 'stamp', inParts: { by: 'word' } }));
+  assert.equal(normalizeCaptionAppearance({ animation: 'none', loop: { kind: 'dance' } }).loop.duration, textLoops.dance.time);
+});
+
+test('every new way to come moves unlike the others, and is the same in the preview and in the export', async (t) => {
+  const names = Object.keys(textMoves);
+  const time = (id) => textMoves[id].time ?? 0.9;
+  const moments = await drawn(t, [0.22, 0.45].flatMap((part) => names.map((id) => ({ at: time(id) * part, text: 'Big day سلام', look: { style: 'classic', animation: id } }))), 48);
+  const [early, late] = [moments.slice(0, names.length), moments.slice(names.length)];
+  const both = early.map((cells, index) => ({ shown: Buffer.concat([cells.shown, late[index].shown]), exported: Buffer.concat([cells.exported, late[index].exported]) }));
+  // The old TV begins as a line three points high, which is nearly all edge.
+  assert.deepEqual(faults(both, names, { apart: 0.15, same: 0.1, least: 300, moving: true }).filter((fault) => !/^oldTv: 1\d/.test(fault)), []);
+});
+
+test('every new way to go and to repeat is the same in the preview and in the export', async (t) => {
+  const outs = Object.keys(textMoves).filter((id) => textMoves[id].gone);
+  const loops = Object.keys(textLoops);
+  const cells = await drawn(t, [...outs.map((id) => ({ at: 3 - (textMoves[id].time ?? 0.9) * 0.55, text: 'Big day سلام', look: { style: 'classic', animation: 'none', exit: id } })),
+    ...loops.map((id) => ({ at: textLoops[id].time * 0.36, text: 'Big day سلام', look: { style: 'classic', animation: 'none', loop: { kind: id, duration: textLoops[id].time } } }))], 48);
+  // The limit is no wider than it has to be: one text two points further to the right is found.
+  const { exported } = cells[outs.indexOf('wipeRight')];
+  assert.equal(faults([{ exported, shown: Buffer.concat([exported.subarray(6), exported.subarray(0, 6)]) }], ['moved'], { same: 0.1, moving: true }).length, 1);
+  assert.deepEqual(faults(cells, [...outs, ...loops], { apart: 0, same: 0.1, least: 300, moving: true }), []);
 });

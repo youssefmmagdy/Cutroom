@@ -2,8 +2,10 @@
 // whole by the page; what moves or bends are copies of it that show only a part. So Arabic stays joined and every line keeps its order.
 import { captionPlacement, captionStyles, textBubbles, textRuns } from './caption-styles.js';
 import { gradientFill, shadeFilter, shadesOf } from './text-looks.js';
+import { motionFilter } from './text-moves.js';
 import { pieceStates, unitsOf } from './text-parts.js';
 
+export const cutTo = (points) => `polygon(${points.map(([x, y]) => `${x.toFixed(4)}em ${y.toFixed(4)}em`).join(', ')})`;
 const make = (name) => Object.assign(document.createElement('span'), { className: name });
 // Room around a part for outlines, slanted letters and marks that reach outside it, in font sizes.
 const slack = 0.4;
@@ -141,7 +143,7 @@ export function createLayers({ element, motion, ink, drawRuns }) {
         const levels = Object.fromEntries(Object.entries(unitPiece.levels).map(([level, { index, area: part }]) => {
           const middle = [(part.x0 + part.x1) / 2, (part.y0 + part.y1) / 2];
           const [x, y] = bend ? bend.point(...middle) : middle;
-          return [level, { index, x, y, angle: bend ? bend.angle(middle[0]) : 0 }];
+          return [level, { index, x, y, angle: bend ? bend.angle(middle[0]) : 0, w: part.x1 - part.x0, h: part.y1 - part.y0 }];
         }));
         const outline = bend ? around(bentCorners(bend, area)) : area;
         pieces.push({ ...unitPiece, element: layer, levels, box: outline, bend });
@@ -191,14 +193,14 @@ export function createLayers({ element, motion, ink, drawRuns }) {
   function move(state) {
     if (!pieces || !state.split) return;
     const moved = pieceStates(pieces, counts, look, state.split);
-    for (const [index, { matrix: [a, b, c, d, e, f], opacity, blur, reveal }] of moved.entries()) {
+    for (const [index, { matrix: [a, b, c, d, e, f], opacity, blur, reveal, clip, fringe, light }] of moved.entries()) {
       const piece = pieces[index];
       const { style } = piece.element;
       style.transform = `translate(${e.toFixed(5)}em, ${f.toFixed(5)}em) matrix(${[a, b, c, d].map((value) => value.toFixed(6)).join(', ')}, 0, 0)`;
       style.opacity = opacity * (piece.opacity ?? 1);
       style.visibility = opacity > 0 ? '' : 'hidden';
-      style.filter = blur ? `blur(${blur}em)` : '';
-      if (piece.letters) style.clipPath = reveal ? `polygon(${corners(piece, reveal).map(([x, y]) => `${x.toFixed(4)}em ${y.toFixed(4)}em`).join(', ')})` : '';
+      style.filter = motionFilter({ blur, fringe, light });
+      style.clipPath = reveal ? cutTo(corners(piece, reveal)) : clip ? cutTo(clip) : '';
     }
   }
 

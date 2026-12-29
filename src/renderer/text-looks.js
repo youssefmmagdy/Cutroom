@@ -36,6 +36,8 @@ export const usualParts = Object.freeze({ time: 0.9, overlap: 0.6 });
 export const partTimes = Object.freeze([0.1, 10]);
 export function cleanParts(parts, timed = true) {
   if (!parts || typeof parts !== 'object') return;
+  // `all` keeps a text whole when its movement would divide it.
+  if (parts.by === 'all') { const own = timed ? bounded(parts.time, ...partTimes) : undefined; return { by: 'all', ...(own !== undefined && { time: rounded(own) }) }; }
   const by = Object.hasOwn(partKinds, parts.by ?? '') ? parts.by : undefined;
   const time = timed ? bounded(parts.time, ...partTimes, by && usualParts.time) : undefined;
   if (!by && time === undefined) return;
@@ -56,7 +58,7 @@ export function cleanTextLooks(look) {
 }
 
 // A text with one of these is drawn in layers instead of as one plain text.
-export const isLayered = (look) => Boolean(look.shadow || look.glow || look.gradient || look.curve || look.inParts?.by || look.outParts?.by || look.loopParts?.by);
+export const isLayered = (look) => Boolean(look.shadow || look.glow || look.gradient || look.curve);
 
 const withAlpha = (color, strength) => color + Math.round(255 * strength).toString(16).padStart(2, '0');
 

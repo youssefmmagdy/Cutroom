@@ -29,11 +29,13 @@ export function styleCard(appearance, label, words = 'Text') {
 }
 
 // The names of a table in groups, for a list to choose from.
-export function groupedOptions(table, { nameOf = ({ label }) => label, order = [] } = {}) {
+// For a table of plain names, `groupOf` tells the heading from the id.
+export function groupedOptions(table, { nameOf = (entry) => entry.label ?? entry, groupOf = (id, { group }) => group, order = [] } = {}) {
   const groups = new Map(order.map((label) => [label, Object.assign(document.createElement('optgroup'), { label })]));
   for (const [id, entry] of Object.entries(table)) {
-    if (!groups.has(entry.group)) groups.set(entry.group, Object.assign(document.createElement('optgroup'), { label: entry.group }));
-    groups.get(entry.group).append(new Option(nameOf(entry), id));
+    const group = groupOf(id, entry);
+    if (!groups.has(group)) groups.set(group, Object.assign(document.createElement('optgroup'), { label: group }));
+    groups.get(group).append(new Option(nameOf(entry), id));
   }
   return [...groups.values()].filter((group) => group.children.length);
 }

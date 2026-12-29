@@ -1,9 +1,10 @@
-import { clipLoops } from './preset-library.js';
+import { clipLoops, loopLimits } from './preset-library.js';
 import { cleanLoop, clipMotion, landing } from './project-model.js';
 import { countedText } from './counting.js';
 import { cleanKeyWords, keyRanges, placesOf, shareTime } from './words.js';
 import { styleGroups, textEffects } from './text-effects.js';
 import { cleanTextLooks, partKinds, wrapLimits } from './text-looks.js';
+import { changedText, partsIn, textLoops, textMoves } from './text-moves.js';
 
 export const defaultCaptionStyle = 'classic';
 export const defaultCaptionLayout = Object.freeze({ scale: 100, x: 50, y: 93, alignment: 2 });
@@ -83,16 +84,23 @@ for (const [group, ids] of Object.entries(styleGroups)) for (const id of ids) ca
 export const captionAnimations = Object.freeze({
   none: 'None', pop: 'Pop', fade: 'Fade', slide: 'Slide up', words: 'Word by word', type: 'Typewriter', down: 'Slide down', left: 'From the left', right: 'From the right',
   zoom: 'Zoom', bounce: 'Bounce', drop: 'Drop', spin: 'Spin', swing: 'Swing', blur: 'Blur', flicker: 'Flicker',
-  grow: 'Grow', rise: 'Rise softly', flip: 'Flip', stretch: 'Stretch', squeeze: 'Squeeze', roll: 'Roll in', whip: 'Whip', shake: 'Shake', elastic: 'Elastic'
+  grow: 'Grow', rise: 'Rise softly', flip: 'Flip', stretch: 'Stretch', squeeze: 'Squeeze', roll: 'Roll in', whip: 'Whip', shake: 'Shake', elastic: 'Elastic',
+  ...Object.fromEntries(Object.entries(textMoves).map(([id, { name }]) => [id, name]))
 });
 // How a text leaves. Without one it is simply gone at its end.
 export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Shrink', slide: 'Slide down', down: 'Slide up', left: 'To the left', right: 'To the right',
   zoom: 'Zoom', drop: 'Fly up', spin: 'Spin', blur: 'Blur', flicker: 'Flicker',
-  grow: 'Shrink away', rise: 'Sink softly', flip: 'Flip', stretch: 'Stretch', squeeze: 'Squeeze', roll: 'Roll out', whip: 'Whip', shake: 'Shake' });
+  grow: 'Shrink away', rise: 'Sink softly', flip: 'Flip', stretch: 'Stretch', squeeze: 'Squeeze', roll: 'Roll out', whip: 'Whip', shake: 'Shake',
+  ...Object.fromEntries(Object.entries(textMoves).filter(([, { gone }]) => gone).map(([id, { gone }]) => [id, gone])) });
 // How the word that is said right now stands out. With `karaoke` everything said so far keeps the color.
 export const wordMarks = Object.freeze({ color: 'Color', box: 'Box behind it', grow: 'Grows', karaoke: 'Karaoke' });
 // Movements that go on while a text is shown. Everything a clip can do except what bends the letters.
-export const captionLoops = Object.freeze(Object.fromEntries(Object.entries(clipLoops).map(([id, [name]]) => [id, name])));
+export const captionLoops = Object.freeze({ ...Object.fromEntries(Object.entries(clipLoops).map(([id, [name]]) => [id, name])), ...Object.fromEntries(Object.entries(textLoops).map(([id, { name }]) => [id, name])) });
+const cleanTextLoop = (loop) => cleanLoop(loop) ?? (loop && Object.hasOwn(textLoops, loop.kind ?? '') ? { kind: loop.kind, duration: Number.isFinite(loop.duration) ? Math.max(loopLimits[0], Math.min(loopLimits[1], loop.duration)) : textLoops[loop.kind].time } : undefined);
+// Where a repeating movement stands `elapsed` seconds after it began.
+export const loopTurn = (loop, elapsed) => textLoops[loop.kind] ? { own: textLoops[loop.kind], phase: elapsed / loop.duration - Math.floor(elapsed / loop.duration) } : clipMotion({ motionLoop: loop }, elapsed, 0);
+// The headings over the movements in a list. Those that were there first are the usual ones.
+export const moveGroups = Object.freeze({ in: (id) => textMoves[id]?.group ?? 'Usual', out: (id) => textMoves[id]?.group ?? 'Usual', loop: (id) => textLoops[id]?.group ?? 'Usual' });
 // How the letters are written, whatever was typed.
 export const letterCases = Object.freeze({ upper: 'uppercase', lower: 'lowercase', title: 'capitalize' });
 // Shapes behind a text, whatever its style is: rounded corners in font sizes, a `tail` for speech, or an `outline` drawn over
@@ -158,7 +166,7 @@ export function normalizeCaptionAppearance(appearance) {
   const box = preset.box && hexColor(appearance?.box);
   const opacity = bounded(appearance?.opacity, 0.05, 1);
   const spacing = bounded(appearance?.spacing, ...spacingLimits) ?? preset.spacing;
-  const loop = cleanLoop(appearance?.loop);
+  const loop = cleanTextLoop(appearance?.loop);
   const mark = appearance?.highlight === true && appearance.highlightKind !== 'color' && Object.hasOwn(wordMarks, appearance.highlightKind ?? '') && appearance.highlightKind;
   const markColor = hexColor(appearance?.highlightColor);
   const keywords = cleanKeyWords(appearance?.keywords);
@@ -260,10 +268,11 @@ export const textEntrance = 0.13;
 export const textLeave = 0.2;
 // The movements that need more time than the short ones to be seen.
 const movingTimes = Object.freeze({ down: 0.3, left: 0.35, right: 0.35, zoom: 0.35, bounce: 0.7, drop: 0.6, spin: 0.5, swing: 0.8, blur: 0.4, flicker: 0.5,
-  grow: 0.4, rise: 0.7, flip: 0.5, stretch: 0.4, squeeze: 0.4, roll: 0.6, whip: 0.35, shake: 0.5, elastic: 0.8 });
+  grow: 0.4, rise: 0.7, flip: 0.5, stretch: 0.4, squeeze: 0.4, roll: 0.6, whip: 0.35, shake: 0.5, elastic: 0.8,
+  ...Object.fromEntries(Object.entries(textMoves).filter(([, { at }]) => at).map(([id, { time }]) => [id, time])) });
 const letters = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 const typingSpeed = 18;
-const comes = (kind) => ['pop', 'fade', 'slide'].includes(kind) || Boolean(movingTimes[kind]);
+const comes = (kind) => ['pop', 'fade', 'slide'].includes(kind) || Boolean(movingTimes[kind]) && !textMoves[kind]?.change;
 const easeOut = (progress) => 1 - (1 - Math.min(1, Math.max(0, progress))) ** 3;
 
 // How far a movement is after this part of its time. The short ones slow down at the end by themselves.
@@ -271,7 +280,7 @@ export const settled = (kind, progress) => movingTimes[kind] ? progress : easeOu
 export const canSplit = (kind) => comes(kind);
 
 // How long a text comes and goes when the user chose it. Both together fit into the time that it is shown.
-function chosenTimes({ animation, exit, inParts, outParts }, length) {
+function chosenTimes({ animation, exit }, { in: inParts, out: outParts }, length) {
   const [come, go] = [animation === 'none' ? 0 : inParts?.time ?? 0, exit ? outParts?.time ?? 0 : 0];
   const fit = Math.min(1, length / Math.max(0.001, come + go));
   return [come * fit, go * fit];
@@ -302,8 +311,19 @@ export function textState(item, appearance, elapsed) {
   const now = item.count ? countedText(item, elapsed) : item.text;
   if (now !== item.text) return { ...textState({ ...item, count: undefined, text: now }, appearance, elapsed), text: now };
   const { text, words = [] } = item;
-  const { animation, inParts, outParts, loopParts } = appearance;
-  const [inTime, outTime] = chosenTimes(appearance, item.end - item.start);
+  const { animation } = appearance;
+  // A drawn shape moves as a whole.
+  const { in: inParts, out: outParts, loop: loopParts } = item.shape ? {} : partsIn(appearance);
+  const [inTime, outTime] = chosenTimes(appearance, item.shape ? { in: appearance.inParts, out: appearance.outParts } : { in: inParts, out: outParts }, item.end - item.start);
+  // Letters that change until they are the right ones.
+  const [coming, going] = [textMoves[animation], textMoves[appearance.exit]];
+  if ((coming?.change || going?.change) && !item.settled) {
+    const total = item.end - item.start;
+    const parts = [coming?.change && [coming, elapsed / (inTime || Math.min(coming.time, total * 0.45))], going?.change && [going, (total - elapsed) / (outTime || Math.min(going.time, total * 0.45))]].filter(Boolean);
+    const [kind, progress] = parts.reduce((least, part) => part[1] < least[1] ? part : least);
+    const changed = changedText(text, kind.change, progress, elapsed);
+    if (changed !== text) return { ...textState({ ...item, settled: true, text: changed }, appearance, elapsed), text: changed };
+  }
   const accentFrom = text.indexOf('\n') < 0 ? text.length : text.indexOf('\n') + 1;
   let shown = text.length;
   if (item.reveal && elapsed < item.reveal - 0.000001) shown = accentFrom;
@@ -322,27 +342,43 @@ export function textState(item, appearance, elapsed) {
     const next = parts[Math.floor(elapsed * speed + 0.0001) + 1];
     shown = Math.min(shown, next ? next.index : text.length);
   }
+  const typing = [coming, going].find((move) => move?.typing);
+  let cursor;
+  if (typing) {
+    const total = item.end - item.start;
+    const parts = [...letters.segment(text)];
+    const need = Math.min(parts.length / typingSpeed, total * 0.6);
+    const [typed, deleted] = [coming?.typing ? inTime || need : 0, going?.typing ? outTime || Math.min(parts.length / typingSpeed / 2, total * 0.4) : 0];
+    const count = Math.min(typed ? Math.floor(elapsed / typed * parts.length + 0.0001) : parts.length, deleted ? Math.ceil((total - elapsed) / deleted * parts.length - 0.0001) : parts.length);
+    shown = Math.min(shown, parts[Math.max(0, count)]?.index ?? text.length);
+    // It stands still while letters come, and blinks while it waits.
+    const busy = typed && elapsed < typed || deleted && elapsed > total - deleted;
+    if (busy || (elapsed - typed) % 1 < 0.5) cursor = typing.typing;
+  }
   const mark = appearance.highlight ? spokenNow(words.length ? words : sharedWords(item), elapsed, appearance.highlightKind) : {};
   // One frame of head start, so the first frame of a caption is never empty.
   const length = item.end - item.start;
   const part = (kind, time, short, own) => movingTimes[kind] ? Math.min(1, Math.max(0, time / (own || Math.min(movingTimes[kind], length * 0.45)))) : easeOut(time / (own || short));
-  const [splitIn, splitOut, splitLoop] = [comes(animation) && inParts?.by, appearance.exit && outParts?.by, appearance.loop && loopParts?.by];
+  const [splitIn, splitOut, splitLoop] = [comes(animation) && inParts?.by, comes(appearance.exit) && outParts?.by, appearance.loop && loopParts?.by];
   const entering = comes(animation) && !splitIn ? part(animation, elapsed + 1 / 30, textEntrance, inTime) : 1;
-  const leaving = appearance.exit && !splitOut ? part(appearance.exit, length - elapsed, textLeave, outTime) : 1;
+  const leaving = appearance.exit && !splitOut && !(going && !going.at) ? part(appearance.exit, length - elapsed, textLeave, outTime) : 1;
   const state = leaving < Math.min(1, entering) ? { shown, accentFrom, ...mark, entering: leaving, animation: appearance.exit } : { shown, accentFrom, ...mark, entering, animation };
+  if (cursor) state.cursor = cursor;
   // Letters, words or lines that move on their own. In between them the text is one picture again.
   const parted = [splitIn && elapsed < inTime && splitIn, splitOut && elapsed > length - outTime && splitOut, splitLoop];
   if (parted.some(Boolean)) {
     state.split = { level: Object.keys(partKinds).find((level) => parted.includes(level)), elapsed, length, ...(parted[0] && { in: inTime }), ...(parted[1] && { out: outTime }) };
   }
-  return appearance.loop && !splitLoop ? { ...state, turn: clipMotion({ motionLoop: appearance.loop }, elapsed, 0) } : state;
+  return appearance.loop && !splitLoop ? { ...state, turn: loopTurn(appearance.loop, elapsed) } : state;
 }
 
 // How far a text is from its resting place: `scale` around its middle, `x` and `y` in font sizes, `angle` in radians.
 // `turn` is where a repeating movement stands.
-export function textMotion({ animation, entering, turn }) {
-  const motion = { scale: 1, wide: 1, x: 0, y: 0, angle: 0, blur: 0, opacity: 1 };
-  if (turn) {
+const wholeText = Object.freeze({ index: 0, count: 1, side: 0 });
+export function textMotion({ animation, entering, turn }, part = wholeText) {
+  const motion = { scale: 1, wide: 1, high: 1, x: 0, y: 0, angle: 0, blur: 0, opacity: 1 };
+  if (turn?.own) turn.own.at(motion, turn.phase, part);
+  else if (turn) {
     motion.scale = turn.scale;
     motion.wide = turn.wide;
     motion.angle = turn.angle;
@@ -352,6 +388,7 @@ export function textMotion({ animation, entering, turn }) {
     motion.y = turn.y * 5;
   }
   if (entering >= 1) return motion;
+  if (textMoves[animation]) { textMoves[animation].at?.(motion, entering, part); return motion; }
   const away = (1 - entering) ** 3;
   if (!movingTimes[animation]) motion.opacity *= entering;
   else if (animation !== 'flicker' && animation !== 'bounce') motion.opacity *= Math.min(1, entering * 3);
@@ -380,7 +417,7 @@ export function textMotion({ animation, entering, turn }) {
 }
 
 // States with the same key are the same picture. Only the movement of the whole text can differ.
-export const textKey = ({ shown, accentFrom, lit, swell, text = '', split }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}:${text}${split ? `:${split.level}` : ''}`;
+export const textKey = ({ shown, accentFrom, lit, swell, text = '', split, cursor }) => `${shown}:${accentFrom}:${lit ? `${lit.from}-${lit.to}` : ''}:${swell ?? ''}:${text}${split ? `:${split.level}` : ''}${cursor ? `:${cursor}` : ''}`;
 
 // The text cut where its look changes: accent line, highlighted word, key word, or still hidden.
 export function textRuns(text, { shown, accentFrom, lit }, keywords) {

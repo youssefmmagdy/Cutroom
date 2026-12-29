@@ -17,6 +17,7 @@ export const shapeShades = ({ shadow, glow }) => shadesOf({}, { shadow, glow });
 
 // The words of a shape have no look of their own beyond the style: shadow, glow and gradient belong to the shape.
 const plainLooks = new WeakMap();
+export const shapeBox = ([left, top, right, bottom], em, [wide, high] = [0, 0]) => ({ x0: wide / 2 + left / em, y0: high / 2 + top / em, x1: wide / 2 + right / em, y1: high / 2 + bottom / em });
 export function wordLook(appearance) {
   if (!plainLooks.has(appearance)) {
     const { shadow, glow, gradient, curve, inParts, outParts, loopParts, bubble, opacity, ...plain } = appearance;
@@ -46,10 +47,12 @@ export function createShapeLayer({ element, motion, ink }) {
   let drawn;
   let lens;
   let last;
+  let look;
   let unwatch;
 
   function paint(item, appearance, elapsed, { angle = 0, grow = 1 } = {}) {
     if (holder.parentElement !== motion) { motion.prepend(holder); motion.append(bounds); }
+    look = appearance;
     const shape = wholeShape(item.shape);
     const part = drawnPart(shape, elapsed, item.end - item.start);
     const em = wordSize(appearance);
@@ -129,7 +132,13 @@ export function createShapeLayer({ element, motion, ink }) {
     lens = drawn = undefined;
     ink.style.opacity = '';
   }
-  return { paint, clear };
+  // The box around the shape in font sizes, from the corner of what moves.
+  function box() {
+    const style = getComputedStyle(motion);
+    const size = parseFloat(style.fontSize) || 1;
+    return shapeBox(last.bounds, wordSize(look), [parseFloat(style.width) / size, parseFloat(style.height) / size]);
+  }
+  return { paint, clear, box };
 }
 
 // The same shape on a canvas. The context starts in the middle of the shape and is turned and enlarged with it.

@@ -20,7 +20,8 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   stage.style.overflow = '';
   stage.replaceChildren(block.element);
   block.paintState(item, middle ? { ...appearance, layout: { ...layout, x: 50, y: 50 } } : appearance, { ...state, entering: 1, turn: undefined });
-  if (state.split && block.layers?.pieces) return layOutSheet(block, stage, appearance);
+  const around = item.shape ? undefined : block.area();
+  if (state.split && block.layers?.pieces) return { ...layOutSheet(block, stage, appearance), area: around };
   const { ink, motion, layers, bounds } = block;
   const boxes = [...bounds.getClientRects(), ...bounds === ink ? [...ink.children].flatMap((run) => [...run.getClientRects()]) : []]
     .filter((box) => box.width && box.height);
@@ -34,7 +35,9 @@ window.drawText = async ({ width, height, item, appearance, state }) => {
   const bottom = Math.min(height, Math.ceil(Math.max(...boxes.map((box) => box.bottom)) + margin));
   if (right <= x || bottom <= y) return null;
   const box = motion.getBoundingClientRect();
-  return { x, y, width: right - x, height: bottom - y, em, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2, by, ...(item.shape && { ink: [ink.offsetWidth, ink.offsetHeight] }) };
+  const style = getComputedStyle(motion);
+  return { x, y, width: right - x, height: bottom - y, em, centerX: box.left + box.width / 2, centerY: box.top + box.height / 2, by,
+    ...(around && { area: around, size: { width: parseFloat(style.width) / em, height: parseFloat(style.height) / em } }), ...(item.shape && { ink: [ink.offsetWidth, ink.offsetHeight] }) };
 };
 
 window.drawGraphic = async ({ svg, width, height }) => {

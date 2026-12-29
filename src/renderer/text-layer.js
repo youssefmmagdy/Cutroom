@@ -4,8 +4,12 @@ import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn,
 import { textAt } from './keyframes.js';
 import { createLayers } from './text-layers.js';
 import { isLayered as hasLayers } from './text-looks.js';
+import { cutTo } from './text-layers.js';
+import { fitted, motionFilter, movesInParts, needsBox } from './text-moves.js';
 
-const isLayered = (look) => Boolean(captionStyles[look.style].rich || hasLayers(look));
+const isLayered = (look) => Boolean(captionStyles[look.style].rich || hasLayers(look) || movesInParts(look));
+// The color of a bar that sweeps over the text.
+export const barColor = (look) => look.highlightColor ?? captionHighlight(look.color);
 
 // Windows lists some fonts by a name that the page does not know, such as “Eras Bold ITC”. Their full name leads to them.
 const reached = new Map(captionFonts.map((name) => [name, true]));
@@ -163,7 +167,8 @@ function directed(text, from, to) {
 
 // The page elements of these runs. Each one knows its place in the text, and where it got a mark for the direction.
 function drawRuns(words, runs, state) {
-  return runs.map((run) => {
+  const last = state.cursor && Math.max(0, runs.findLastIndex(({ hidden }) => !hidden));
+  return runs.map((run, index) => {
     const span = document.createElement('span');
     const letters = directed(words, run.from, run.to);
     // A word that grows is drawn again above its place, so the words beside it stay where they are.
@@ -178,6 +183,8 @@ function drawRuns(words, runs, state) {
     span.classList.toggle('caption-unseen', run.hidden);
     const marks = [];
     for (let index = run.from; index < run.to; index++) if (letters[index - run.from + marks.length] === '\u200f' && words[index] !== '\u200f') marks.push(index);
+    // The typing cursor stands behind the last letter that is there, and takes no room.
+    if (index === last) span[run.hidden ? 'before' : 'append'](Object.assign(document.createElement('b'), { className: `caption-cursor is-${state.cursor}` }));
     span.place = { from: run.from, to: run.to, marks };
     return span;
   });
@@ -204,6 +211,10 @@ export function createTextBlock() {
   // A font that arrives late makes the letters wider, and then the copies have to be made again.
   let watcher;
   let width;
+  // The box around the words. It is measured once for every drawing of the text.
+  let measured;
+  // Whether a cut, a pivot or a bar is set on the page.
+  let moved = false;
   function watch(on) {
     if (!on) { watcher?.disconnect(); watcher = undefined; return; }
     const measure = () => ink.offsetWidth / parseFloat(getComputedStyle(ink).fontSize);
@@ -224,9 +235,10 @@ export function createTextBlock() {
     const state = textState(item, appearance, elapsed);
     paintState(item, plain, state, move);
     if (item.shape) {
-      const pose = textMotion(state);
+      const { angle: leaning, scale: grown } = textMotion(state);
       drawing ??= createShapeLayer({ element, motion, ink });
-      drawing.paint(item, plain, elapsed, { angle: (move?.angle ?? plain.layout.angle ?? 0) * Math.PI / 180 + pose.angle, grow: (move?.grow ?? 1) * pose.scale });
+      drawing.paint(item, plain, elapsed, { angle: (move?.angle ?? plain.layout.angle ?? 0) * Math.PI / 180 + leaning, grow: (move?.grow ?? 1) * grown });
+      pose(plain, state, move, drawing.box());
     } else if (drawing) { drawing.clear(); drawing = undefined; }
     const [x, y] = [(move?.x ?? 0) + (shift?.x ?? 0), (move?.y ?? 0) + (shift?.y ?? 0)].map((part) => part * 100);
     // One cqw is a hundredth of the stage.
@@ -261,6 +273,7 @@ export function createTextBlock() {
     const key = `${words}\u0000${textKey(state)}${item.shape ? JSON.stringify(item.shape) : ''}`;
     if (drawn !== key) {
       drawn = key;
+      measured = undefined;
       if (isLayered(appearance)) {
         layers ??= createLayers({ element, motion, ink, drawRuns });
         ink.style.padding = room;
@@ -280,19 +293,51 @@ export function createTextBlock() {
       }
     } else if (state.split) layers.move(state);
     last = [item, appearance, state, move];
+    if (!item.shape) pose(appearance, state, move);
+  }
+
+  // The box around the words in font sizes, from the corner of what moves.
+  function area() {
+    if (measured) return measured;
+    const size = parseFloat(getComputedStyle(motion).fontSize);
+    const around = motion.querySelector('.caption-bounds') ?? ink;
+    const inside = around.offsetParent === motion;
+    const [left, top] = [around.offsetLeft - (inside ? 0 : motion.offsetLeft), around.offsetTop - (inside ? 0 : motion.offsetTop)];
+    const box = { x0: left / size, y0: top / size, x1: (left + around.offsetWidth) / size, y1: (top + around.offsetHeight) / size };
+    // A font that is still on its way will change it.
+    if (box.x1 > box.x0 && drawn && document.fonts.status === 'loaded') measured = box;
+    return box;
+  }
+
+  let bar;
+  // Moves the whole text, or a shape in its own box.
+  function pose(appearance, state, move, box) {
     if (state.entering === 1 && !state.turn) {
       motion.style.opacity = motion.style.transform = motion.style.filter = '';
+      if (moved) { moved = false; motion.style.clipPath = motion.style.transformOrigin = ''; bar?.remove(); bar = undefined; }
       return;
     }
-    const { scale, wide, x, y, angle, blur, opacity } = textMotion(state);
+    const now = textMotion(state);
+    const { scale, wide, x, y, angle, opacity, high = 1, skew = 0 } = now;
     // The block itself may stand at an angle. The way it comes in is measured on the screen, so that angle is taken back.
     const lean = (move?.angle ?? appearance.layout.angle ?? 0) * Math.PI / 180;
     motion.style.opacity = opacity;
-    motion.style.filter = blur ? `blur(${blur}em)` : '';
-    motion.style.transform = `translate(${x * Math.cos(lean) + y * Math.sin(lean)}em, ${y * Math.cos(lean) - x * Math.sin(lean)}em) rotate(${angle}rad) scale(${scale * wide}, ${scale})`;
+    motion.style.filter = motionFilter(box ? { blur: now.blur } : now);
+    motion.style.transform = `translate(${x * Math.cos(lean) + y * Math.sin(lean)}em, ${y * Math.cos(lean) - x * Math.sin(lean)}em) rotate(${angle}rad) ${skew ? `matrix(1, 0, ${skew}, 1, 0, 0) ` : ''}scale(${scale * wide}, ${scale * high})`;
+    const special = needsBox(now);
+    if (!special && !moved) return;
+    moved = special;
+    const { right, down, pivot, clip, bar: over } = special ? fitted(now, box ?? area()) : {};
+    if (right || down) motion.style.transform += ` translate(${right}em, ${down}em)`;
+    motion.style.transformOrigin = pivot ? `${pivot[0]}em ${pivot[1]}em` : '';
+    motion.style.clipPath = clip ? cutTo(clip) : '';
+    if (!over) { bar?.remove(); bar = undefined; return; }
+    if (!bar) { bar = Object.assign(document.createElement('span'), { className: 'caption-bar' }); element.append(bar); }
+    const [left, top, until, bottom] = over;
+    Object.assign(bar.style, { background: barColor(appearance), left: `calc(${motion.offsetLeft}px + ${left}em)`, top: `calc(${motion.offsetTop}px + ${top}em)`, width: `${until - left}em`, height: `${bottom - top}em` });
   }
 
-  return { element, motion, ink, paint, paintState,
+  return { element, motion, ink, paint, paintState, area,
     get layers() { return layers; },
     // What the text covers, for the box around it.
     get bounds() { return motion.querySelector('.caption-bounds') ?? ink; } };

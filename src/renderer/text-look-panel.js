@@ -3,6 +3,7 @@
 // held, and `save` keeps it.
 import { canSplit, captionPlacement, captionStyles } from './caption-styles.js';
 import { addSteps, fillRange } from './setting-rows.js';
+import { partsIn, textLoops, textMoves } from './text-moves.js';
 import { curveLimits, lineLimits, partKinds, partOrders, textAligns, usualGlow, usualGradient, usualParts, usualShadow, wrapLimits } from './text-looks.js';
 
 const percent = (name, field, low, high, more) => ({ name, field, low, high, step: 1, factor: 100, unit: '%', ...more });
@@ -149,8 +150,8 @@ const partFields = { in: ['inParts', 'animation'], out: ['outParts', 'exit'], lo
 export function createPartRows(kind, { now, save }) {
   const [field, animated] = partFields[kind];
   const element = Object.assign(document.createElement('div'), { className: 'part-rows' });
-  const change = (values, done = true) => { if (done) save({ [field]: { ...now()[field], ...values } }); };
-  const by = buttons('Moves', { whole: 'All', letter: 'Letters', word: 'Words', line: 'Lines' }, (value) => change({ by: value === 'whole' ? undefined : value, ...(now()[field]?.time === undefined && value !== 'whole' && { time: usualParts.time }) }),
+  const change = (values, done = true) => { if (done) save({ [field]: { ...partsIn(now())[kind], ...now()[field], ...values } }); };
+  const by = buttons('Moves', { whole: 'All', letter: 'Letters', word: 'Words', line: 'Lines' }, (value) => change({ by: value !== 'whole' ? value : (kind === 'loop' ? textLoops[now().loop?.kind] : textMoves[now()[animated]])?.parts ? 'all' : undefined, ...(now()[field]?.time === undefined && value !== 'whole' && { time: usualParts.time }) }),
     'Arabic words stay joined: by letter, they are uncovered from the right');
   const time = kind === 'loop' ? undefined : slider({ name: 'Length', low: 0.1, high: 5, step: 0.1, factor: 1, unit: 's', hint: 'How long it takes until the whole text is there, or gone' }, (value, done) => change({ time: value }, done));
   const overlap = slider({ name: 'Overlap', low: 0, high: 95, step: 1, factor: 100, unit: '%', hint: 'At 0 each part waits for the one before it' }, (value, done) => change({ overlap: value }, done));
@@ -165,12 +166,12 @@ export function createPartRows(kind, { now, save }) {
   return { element, render(look, words = true) {
     const animation = look[animated];
     const some = animation && animation !== 'none';
-    const parts = look[field] ?? {};
+    const parts = partsIn(look)[kind] ?? {};
     // Words that appear when they are said, and a typewriter, go through the text by themselves.
     const split = words && some && (kind === 'loop' || canSplit(animation));
     by.element.hidden = !split;
     overlap.element.hidden = order.hidden = !split || !parts.by;
-    if (time) { time.element.hidden = !some; time.show(parts.time ?? (['words', 'type'].includes(animation) ? 1 : 0.4)); }
+    if (time) { time.element.hidden = !some; time.show(parts.time ?? (textMoves[animation]?.time ?? (['words', 'type'].includes(animation) ? 1 : 0.4))); }
     by.show(parts.by ?? 'whole');
     overlap.show(parts.overlap ?? usualParts.overlap);
     orders.value = parts.order ?? 'start';

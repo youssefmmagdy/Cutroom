@@ -89,7 +89,7 @@ export function dressSlider(row, scale) {
 }
 
 // A grid of choices with a search field, a star on each card, and the ones with a star on their own when asked for.
-// `items` are [id, name]; `draw(id)` gives what a card shows. Returns the way to paint it again.
+// `items` are [id, name, heading]; more than one heading gives buttons for them; `draw(id)` gives what a card shows. Returns the way to paint it again.
 export function createChoiceCards(holder, { key, label, draw, choose, none = '' }) {
   const bar = document.createElement('div');
   bar.className = 'choice-bar';
@@ -110,14 +110,20 @@ export function createChoiceCards(holder, { key, label, draw, choose, none = '' 
   }
   function build() {
     const { items, group } = shown;
+    const headings = [...new Set(items.map(([, , heading]) => heading).filter(Boolean))];
+    const chips = bar.querySelector('.choice-filter');
+    for (const button of chips.querySelectorAll('[data-heading]')) button.remove();
+    if (headings.length > 1) chips.append(...headings.map((heading) => { const button = Object.assign(document.createElement('button'), { type: 'button', textContent: heading }); button.dataset.only = button.dataset.heading = heading; return button; }));
+    if (!['all', 'stars', ...headings].includes(only)) only = 'all';
     const mine = starred(group);
-    grid.replaceChildren(...items.map(([id, name]) => {
+    grid.replaceChildren(...items.map(([id, name, heading]) => {
       const card = document.createElement('div');
       card.className = 'choice-card';
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.kind = id;
       button.title = name;
+      if (heading) button.dataset.group = heading;
       const small = document.createElement('small');
       small.textContent = name;
       button.append(draw(id, name, button), small);
@@ -149,7 +155,7 @@ export function createChoiceCards(holder, { key, label, draw, choose, none = '' 
     let found = 0;
     for (const card of grid.children) {
       const { dataset, title } = card.firstElementChild;
-      card.hidden = !title.toLowerCase().includes(words) || only === 'stars' && !mine.has(dataset.kind) && dataset.kind !== none;
+      card.hidden = !title.toLowerCase().includes(words) || only === 'stars' && !mine.has(dataset.kind) && dataset.kind !== none || !words && !['all', 'stars'].includes(only) && dataset.kind !== none && dataset.group !== only;
       if (!card.hidden && dataset.kind !== none) found++;
     }
     empty.hidden = found > 0;

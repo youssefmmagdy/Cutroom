@@ -1,6 +1,6 @@
 import { styleGroups } from './text-effects.js';
 import { groupedOptions } from './style-cards.js';
-import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, captionPositions, captionStyles,
+import { captionAnimations, captionExits, captionLayoutLimits, captionLoops, moveGroups, captionPositions, captionStyles,
   captionHighlight, normalizeCaptionAppearance, projectCaptionAppearance, strokeLimit, styleEveryCaption, wordMarks } from './caption-styles.js';
 import { applyCaptionLook, captionLook, captionLooks } from './caption-looks.js';
 import { inRhythm, rhythmOf, rhythms } from './caption-rhythm.js';
@@ -64,10 +64,10 @@ export function createCaptionPanel({ bridge, project, commit, commitCaptionInput
   stylePicker.append(...groupedOptions(captionStyles, { order: Object.keys(styleGroups) }));
   fillFonts(fontPicker);
   const [exit, loop, angle, spacing, opacity] = ['exit', 'loop', 'angle', 'spacing', 'opacity'].map((name) => $(`caption-${name}`));
-  for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
+  exit.append(...groupedOptions(captionExits, { groupOf: moveGroups.out }));
   loop.add(new Option('None', ''));
-  for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
-  for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
+  loop.append(...groupedOptions(captionLoops, { groupOf: moveGroups.loop }));
+  animation.append(...groupedOptions(captionAnimations, { groupOf: moveGroups.in }));
   for (const { label, alignment } of captionPositions) positionPicker.add(new Option(label, alignment));
   highlight.add(new Option('Like the others', ''));
   for (const [id, label] of Object.entries(wordMarks)) highlight.add(new Option(label, id));

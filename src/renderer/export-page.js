@@ -6,7 +6,9 @@ import { captionPlacement, normalizeCaptionAppearance, projectCaptionAppearance,
 import { keyTimes, textAt } from './keyframes.js';
 import { createComposer } from './text-pieces.js';
 import { drawnPart, hasWords, shapeParts, wholeShape } from './shape-items.js';
-import { createShapePainter, readsRight, wordLook, wordSize } from './shape-layer.js';
+import { createShapePainter, readsRight, shapeBox, wordLook, wordSize } from './shape-layer.js';
+import { barColor } from './text-layer.js';
+import { fitted, motionFilter, needsBox } from './text-moves.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
@@ -46,6 +48,9 @@ useFaces(async (key) => (await check(await fetch(`faces/${key}`))).arrayBuffer()
 const prepare = ({ project }) => Promise.all(project.tracks.flatMap(({ clips, hidden }) => hidden ? [] : clips.filter(({ off }) => !off).flatMap(({ grade, face }) => [...(grade?.lut ? [loadLut(grade.lut.key)] : []), ...(face ? [loadFaces(face.key).then(() => { if (!faceReach(face.key)) throw new Error('The faces of a clip could not be loaded. Open the Face tab of the clip and set it again.'); })] : [])])));
 
 // A `clear` scene has nothing behind its pictures.
+// The box around the words, measured from the middle of what moves.
+const fromMiddle = ({ area: { x0, y0, x1, y1 }, size }) => ({ x0: x0 - size.width / 2, y0: y0 - size.height / 2, x1: x1 - size.width / 2, y1: y1 - size.height / 2 });
+
 function createScene({ job, project, assetList, fps, width, height }, clear = false) {
   const assets = new Map(assetList.map((asset) => [asset.id, asset]));
   const { visuals, titles } = evaluate(project);
@@ -232,20 +237,43 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
       context.save();
       context.globalAlpha = motion.opacity * (move?.opacity ?? 1);
       context.imageSmoothingQuality = 'high';
-      if (motion.blur) context.filter = `blur(${motion.blur * em * grow}px)`;
+      const filter = motionFilter(item.shape ? { blur: motion.blur } : motion, em * grow, 'px');
+      if (filter) context.filter = filter;
       context.translate(holdX + (shift.x + (move?.x ?? 0)) * width, holdY + (shift.y + (move?.y ?? 0)) * height);
       context.rotate(lean);
       context.scale(grow, grow);
       context.translate(middleX, middleY);
       context.scale(shift.scale, shift.scale);
       context.rotate(-lean);
+      const [w, h] = (item.shape && box?.ink || [0, 0]).map((size) => size / box?.detail / unit || 0);
+      const drawn = item.shape && shapeParts(item.shape, drawnPart(wholeShape(item.shape), position - item.start, item.end - item.start),
+        { words: { w, h }, em: wordSize(appearance), rightward: readsRight(item.text), scale: appearance.layout.scale / 100 });
+      const cut = needsBox(motion) && (item.shape ? fitted(motion, shapeBox(drawn.bounds, wordSize(appearance))) : box.area && fitted(motion, fromMiddle(box)));
+      // The bar stays where it is while the text moves.
+      if (cut?.bar) {
+        const [left, top, until, bottom] = cut.bar.map((value) => value * em);
+        context.save();
+        context.globalAlpha = move?.opacity ?? appearance.opacity ?? 1;
+        context.filter = 'none';
+        context.rotate(lean);
+        context.fillStyle = barColor(appearance);
+        context.fillRect(left, top, until - left, bottom - top);
+        context.restore();
+      }
       context.translate(motion.x * em, motion.y * em);
-      context.rotate(lean + motion.angle);
-      context.scale(motion.scale * motion.wide, motion.scale);
+      context.rotate(lean);
+      if (cut?.pivot) context.translate(cut.pivot[0] * em, cut.pivot[1] * em);
+      context.rotate(motion.angle);
+      if (motion.skew) context.transform(1, 0, motion.skew, 1, 0, 0);
+      context.scale(motion.scale * motion.wide, motion.scale * (motion.high ?? 1));
+      if (cut?.pivot) context.translate(-cut.pivot[0] * em, -cut.pivot[1] * em);
+      if (cut) context.translate(cut.right * em, cut.down * em);
+      if (cut?.clip) {
+        context.beginPath();
+        for (const [left, top] of cut.clip) context.lineTo(left * em, top * em);
+        context.clip();
+      }
       if (item.shape) {
-        const [w, h] = (box?.ink ?? [0, 0]).map((size) => size / box?.detail / unit || 0);
-        const drawn = shapeParts(item.shape, drawnPart(wholeShape(item.shape), position - item.start, item.end - item.start),
-          { words: { w, h }, em: wordSize(appearance), rightward: readsRight(item.text), scale: appearance.layout.scale / 100 });
         const alpha = context.globalAlpha * (item.keys?.opacity ? 1 : appearance.opacity ?? 1);
         context.globalAlpha = 1;
         context.filter = 'none';

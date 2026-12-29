@@ -1,6 +1,6 @@
 import { styleGroups } from './text-effects.js';
 import { cardFilter, groupedOptions, styleCard } from './style-cards.js';
-import { captionAnimations, captionExits, captionLoops, captionPlacement, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textBubbles, textSizeLimits } from './caption-styles.js';
+import { captionAnimations, captionExits, captionLoops, moveGroups, captionPlacement, captionStyles, isSticker, normalizeCaptionAppearance, normalizeCaptionLayout, textBubbles, textSizeLimits } from './caption-styles.js';
 import { wrapLimits } from './text-looks.js';
 import { cleanCount, numbersIn, usualCount } from './counting.js';
 import { keepButtons, turned } from './guides.js';
@@ -90,8 +90,8 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     invalid(`Saved as Preset ${number}. You find it under Text, Effects.`, false);
   });
   const editable = () => { const entry = selection(); return entry?.track.kind === 'title' && !entry.track.locked ? entry : undefined; };
-  for (const [id, label] of Object.entries(captionAnimations)) animation.add(new Option(label, id));
-  for (const [id, label] of Object.entries(captionExits)) exit.add(new Option(label, id));
+  animation.append(...groupedOptions(captionAnimations, { groupOf: moveGroups.in }));
+  exit.append(...groupedOptions(captionExits, { groupOf: moveGroups.out }));
   fillFonts(font);
   const loop = $('title-loop');
   const loopTime = $('title-loop-time');
@@ -99,7 +99,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   // These can have keyframes, so they are changed at the playhead.
   const movable = { 'title-x': 'x', 'title-y': 'y', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity' };
   loop.add(new Option('None', ''));
-  for (const [id, label] of Object.entries(captionLoops)) loop.add(new Option(label, id));
+  loop.append(...groupedOptions(captionLoops, { groupOf: moveGroups.loop }));
   // What the settings beyond the style show and change.
   const looks = {
     name: 'title',
