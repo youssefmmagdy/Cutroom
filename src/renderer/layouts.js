@@ -147,7 +147,7 @@ function wrongCount({ name, count }, found, selected) {
 }
 
 // Directly above another row: in the row that is there, when it is free at this time, or in a new one.
-function putAbove(project, below, clip) {
+export function putAbove(project, below, clip) {
   const index = project.tracks.findIndex(({ id }) => id === below);
   const lane = project.tracks[index - 1];
   const fits = lane?.kind === 'video' && !lane.locked && !lane.hidden && lane.id !== mainTrackId && roomFor(lane.clips, clip);

@@ -155,7 +155,7 @@ export const layouts = Object.freeze({
     : middleOf(w, h, [[0.36, 0.22, 0.36 * h, 0.95, -6], [0.63, 0.5, 0.36 * h, 0.95, 5], [0.38, 0.78, 0.36 * h, 0.95, -3]])),
   looseFive: layout('Many loose photos', 'Cards and photos', 'any', 5, 'Five photos as if they lay on a table', (w, h) => square(w, h) ? middleOf(w, h, [[0.24, 0.24, 0.42, 0.95, -7], [0.76, 0.24, 0.42, 0.95, 6], [0.24, 0.76, 0.42, 0.95, 5], [0.76, 0.76, 0.42, 0.95, -6], [0.5, 0.5, 0.42, 0.95, 2]]) : wide(w, h) ? middleOf(w, h, [[0.17, 0.32, 0.5, 0.95, -8], [0.83, 0.33, 0.5, 0.95, 7], [0.25, 0.73, 0.48, 1.05, 5], [0.76, 0.74, 0.48, 1.05, -6], [0.5, 0.5, 0.62, 0.85, 2]])
     : middleOf(w, h, [[0.29, 0.18, 0.28 * h, 1, -7], [0.71, 0.22, 0.28 * h, 1, 6], [0.29, 0.82, 0.28 * h, 1, 5], [0.71, 0.78, 0.28 * h, 1, -6], [0.5, 0.5, 0.32 * h, 1, 2]])),
-  filmStrip: layout('Film strip', 'Cards and photos', 'any', 3, 'Three pictures of the same size in a strip with room around it', (w, h) => wide(w, h) ? [1, 3, 5].map((at) => spot(w * at / 6, h / 2, w * 0.318, h * 0.6)) : [1, 3, 5].map((at) => spot(w / 2, h * at / 6, w * 0.72, h * 0.318))),
+  filmStrip: layout('Film strip', 'Cards and photos', 'any', 3, 'Three pictures of the same size in a strip with room around it', (w, h) => wide(w, h) || square(w, h) ? [1, 3, 5].map((at) => spot(w * at / 6, h / 2, w * 0.318, h * 0.6)) : [1, 3, 5].map((at) => spot(w / 2, h * at / 6, w * 0.72, h * 0.318))),
   filmStripFour: layout('Slanted film strip', 'Cards and photos', 'long', 4, 'Four pictures in a strip that runs through the frame', (w, h) => {
     const [long, tilt] = [Math.max(w, h), wide(w, h) ? -6 : 6];
     const step = long * 0.272;

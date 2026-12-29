@@ -49,7 +49,7 @@ import { pickFrom, usable, whiteBalance } from './color-tools.js';
 import { progressInk } from './picture-effects.js';
 import { createLayoutPanel } from './layout-panel.js';
 import { picturesFor, sortedLayouts } from './layouts.js';
-import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
+import { addTextTemplate, addVideoTemplate, shapesIn, shapesInVideo, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
 import { MoveProblem, addMove, moves, shapesOf, soundsIn } from './moves.js';
 import { createSoundMaker } from './sound-maker.js';
@@ -1617,8 +1617,8 @@ async function applyVideoTemplate(id) {
   if (!media.length) { flash('Import your videos or photos first, then choose a template.', true); return; }
   if (mainTrack().locked) { flash('The main track is locked.', true); return; }
   const currentGeneration = generation;
-  const { open, close, name } = videoTemplates[id];
-  try { await loadShapes([...shapesIn(open), ...shapesIn(close)]); } catch (error) { flash(message(error), true); return; }
+  const { name } = videoTemplates[id];
+  try { await loadShapes(shapesInVideo(id)); } catch (error) { flash(message(error), true); return; }
   if (generation !== currentGeneration) return;
   // A second template takes the place of the first one, as long as nothing was changed in between.
   const swap = lastTemplate?.after === project;

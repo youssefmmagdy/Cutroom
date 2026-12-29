@@ -186,7 +186,7 @@ export function createLookCards({ apply, drag, sample, frame, spacing }) {
   }
 
   // The moment that shows a look best while nothing moves.
-  const still = (type, id) => type === 'layouts' ? 0 : type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : tables.effects[id].best ?? (tables.effects[id].length ?? 3) * 0.42;
+  const still = (type, id) => type === 'layouts' ? 0 : type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(tables.templates[id].best ?? 2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : tables.effects[id].best ?? (tables.effects[id].length ?? 3) * 0.42;
 
   function play(target, type, id) {
     const turn = ++moving;
