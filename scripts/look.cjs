@@ -1,6 +1,6 @@
 // Runs the real app for a check without showing or playing anything: off-screen, muted, with its own data folder and its own pipe,
 // so nothing reaches the Cutroom of the person at this computer.
-// node scripts/look.cjs <check.cjs> [seconds=60] [size=1680x1000] [shots=<folder>] [data=<folder>] [any=value ...]
+// node scripts/look.cjs <check.cjs> [seconds=60] [size=1680x1000] [shots=<folder>] [data=<folder>] [app=<folder of another version>] [any=value ...]
 // Without data= the folder is a new one that goes away afterwards. Pictures from shot() go to <temp>/cutroom-shots/<check>.
 // The check exports async ({ js, until, shot, wait, key, mouse, pick, open, window, app, data, shots, options }) => { ... }
 const { spawn } = require('node:child_process');
@@ -17,14 +17,15 @@ if (!process.versions.electron) {
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
   const made = options.data ? '' : fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-look-'));
-  spawn(require('electron'), [__filename, ...words, ...(made ? [`data=${made}`] : [])], { env, stdio: 'inherit', windowsHide: true }).on('exit', async (code) => {
+  // Without the -- Electron takes a second argument with a drive letter for a web address and ends at once.
+  spawn(require('electron'), [__filename, '--', ...words, ...(made ? [`data=${made}`] : [])], { env, stdio: 'inherit', windowsHide: true }).on('exit', async (code) => {
     process.exitCode = code ?? 1;
     // Windows holds the files of an ended program for a moment.
     for (let turn = 0; made && turn < 20; turn++) try { fs.rmSync(made, { recursive: true, force: true }); return; } catch { await new Promise((resolve) => setTimeout(resolve, 500)); }
   });
 } else {
   const { app, BrowserWindow, dialog, Notification } = require('electron');
-  const root = path.resolve(__dirname, '..');
+  const root = path.resolve(options.app ?? path.join(__dirname, '..'));
   const data = path.resolve(options.data);
   if (path.dirname(data).toLowerCase() === app.getPath('appData').toLowerCase()) throw new Error('This folder belongs to the real app.');
   const shots = path.resolve(options.shots ?? path.join(os.tmpdir(), 'cutroom-shots', path.basename(words[0], path.extname(words[0]))));
