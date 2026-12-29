@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { moreBubbles } = require('../src/renderer/text-bubbles.js');
 const { test } = require('node:test');
 const { validatedProject } = require('../src/main/project-check.cjs');
 const { canvas, encode, fixtures } = require('../scripts/test-fixtures.cjs');
@@ -62,7 +63,8 @@ test('a bubble is drawn behind the text in the exported video', async (t) => {
   await media.create('a', 'mp4', ['-f', 'lavfi', '-i', `color=c=black:s=${width}x${height}:r=24:d=1`, '-c:v', 'libx264']);
   const job = (bubble) => ({ tracks: [{ id: 't', kind: 'title', clips: [{ id: 't1', start: 0, in: 0, out: 1, text: 'Hello',
     appearance: normalizeCaptionAppearance({ style: 'classic', color: '#ffffff', stroke: 0, ...(bubble && { bubble }), layout: { scale: 300, alignment: 5, x: 50, y: 50 } }) }] }, main([clip('a', 0, 1)])], transitions: [] });
-  const shapes = Object.keys(textBubbles).filter((shape) => !textBubbles[shape].line);
+  // The ones of one solid color. The others can be seen through or have colors of their own: text-library.test.cjs looks at all.
+  const shapes = Object.keys(textBubbles).filter((shape) => !textBubbles[shape].line && !moreBubbles[shape]);
   const files = await media.exports([job(), ...shapes.map((shape) => job({ shape, color: '#00a040' }))]);
   const [without, ...drawn] = (await Promise.all(files.map(still))).map((data) => {
     let green = 0;

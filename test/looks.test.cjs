@@ -44,10 +44,11 @@ test('clip and text movements begin and end where the item stands', () => {
     const appearance = normalizeCaptionAppearance({ animation });
     for (const at of [0, 0.05, 0.2, 0.4]) assert.ok(numbers(textMotion(textState(item, appearance, at))).every(Number.isFinite), animation);
     const { shown, ...state } = textState(item, appearance, 1.5);
-    assert.deepEqual({ ...textMotion(state), shown }, { scale: 1, wide: 1, x: 0, y: 0, angle: 0, blur: 0, opacity: 1, shown: item.text.length }, animation);
+    assert.deepEqual({ ...textMotion(state), shown }, { scale: 1, wide: 1, high: 1, x: 0, y: 0, angle: 0, blur: 0, opacity: 1, shown: item.text.length }, animation);
   }
   for (const exit of Object.keys(captionExits)) assert.ok(numbers(textMotion(textState(item, normalizeCaptionAppearance({ exit }), 2.95))).every(Number.isFinite), exit);
-  for (const kind of Object.keys(captionLoops)) assert.ok(textState(item, normalizeCaptionAppearance({ loop: { kind } }), 1).turn, kind);
+  // A movement turns the whole text or its parts.
+  for (const kind of Object.keys(captionLoops)) { const { turn, split } = textState(item, normalizeCaptionAppearance({ loop: { kind } }), 1); assert.ok(turn || split, kind); }
   assert.equal(textState({ text: 'سلام يا جماعة', start: 0, end: 3 }, normalizeCaptionAppearance({ animation: 'type' }), 0).shown, 1);
 });
 
