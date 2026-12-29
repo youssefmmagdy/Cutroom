@@ -16,9 +16,9 @@ const names = (facts, more) => menuFor(facts, more).flat().map(({ id }) => id);
 const entry = (facts, id, more) => menuFor(facts, more).flat().find((item) => item.id === id);
 
 test('The right-click menus hold what their kind of item needs', () => {
-  const wanted = { video: ['copy', 'cut', 'copy-look', 'paste-look', 'delete', 'edit', 'ai-edit', 'ai-tools', 'shots', 'transcript', 'make-sound', 'extract', 'align', 'compound', 'cameras', 'save-preset', 'group', 'ungroup', 'export-chosen', 'off', 'trim', 'swap', 'restore', 'relink', 'reveal', 'range', 'speed-lines'],
+  const wanted = { video: ['copy', 'cut', 'copy-look', 'paste-look', 'delete', 'edit', 'ai-edit', 'ai-tools', 'shots', 'transcript', 'make-sound', 'separate', 'extract', 'align', 'compound', 'cameras', 'save-preset', 'group', 'ungroup', 'export-chosen', 'off', 'trim', 'swap', 'restore', 'relink', 'reveal', 'range', 'speed-lines'],
     item: ['copy', 'cut', 'copy-look', 'paste-look', 'delete', 'align', 'compound', 'cameras', 'save-preset', 'group', 'ungroup', 'off', 'speed-lines', 'range'],
-    audio: ['copy', 'cut', 'copy-look', 'paste-look', 'delete', 'transcript', 'make-sound', 'align', 'compound', 'cameras', 'save-preset', 'group', 'ungroup', 'off', 'relink', 'reveal', 'range'] };
+    audio: ['copy', 'cut', 'copy-look', 'paste-look', 'delete', 'transcript', 'make-sound', 'separate', 'align', 'compound', 'cameras', 'save-preset', 'group', 'ungroup', 'off', 'relink', 'reveal', 'range'] };
   for (const [kind, ids] of Object.entries(wanted)) {
     const found = names({ ...video, kind });
     assert.deepEqual(ids.filter((id) => !found.includes(id)), [], kind);
@@ -131,4 +131,12 @@ test('the menu of the library says why something is not possible', () => {
   assert.match(why({ missing: true })['media-add'], /missing/);
   assert.equal(why({ missing: true })['media-relink'], '');
   assert.match(why({ file: false })['media-reveal'], /comes with Cutroom/);
+});
+
+test('Separate audio offers the whole sound only where it was changed', () => {
+  const inside = (facts) => entry({ ...video, ...facts }, 'separate').items.flat().map(({ id }) => id);
+  assert.deepEqual(inside({}), ['separate:voice', 'separate:music', 'separate:both']);
+  assert.equal(inside({ kind: 'audio', separated: true }).at(-1), 'separate:all');
+  assert.match(hindrance('separate', { ...video, muted: true }), /its own row/);
+  assert.match(hindrance('separate:voice', { ...video, sound: false }), /no sound/);
 });

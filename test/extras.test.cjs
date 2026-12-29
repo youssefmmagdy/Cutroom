@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { createHash, randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -58,9 +59,35 @@ test('downloads go on where they stopped, and only the right bytes are kept', as
 });
 
 test('every download is pinned to one exact file from its maker', () => {
-  for (const { files } of Object.values(packs)) for (const { name, url, size, sha256 } of files) {
-    assert.match(url, /^https:\/\/(huggingface\.co\/ggerganov\/whisper\.cpp\/resolve\/[0-9a-f]{40}|storage\.googleapis\.com\/mediapipe-models)\//);
-    assert.ok(url.endsWith(`/${name}`) && size > 1e6);
+  for (const { files } of Object.values(packs)) for (const { name, url, size, sha256, holds } of files) {
+    assert.match(url, /^https:\/\/(huggingface\.co\/ggerganov\/whisper\.cpp\/resolve\/[0-9a-f]{40}|storage\.googleapis\.com\/mediapipe-models|github\.com\/k2-fsa\/sherpa-onnx\/releases\/download)\//);
+    assert.ok((holds ? url.endsWith('.tar.bz2') : url.endsWith(`/${name}`)) && size > 1e6);
+    for (const part of holds ?? []) assert.ok(/^separate\/[\w.-]+$/.test(part.name) && part.from.endsWith(part.name.slice(8)) && part.size > 1e6 && /^[0-9a-f]{64}$/.test(part.sha256));
     assert.match(sha256, /^[0-9a-f]{64}$/);
   }
+});
+
+test('an archive is opened, only its wanted files stay, and they can be removed', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-extras-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const [wanted, other] = [randomBytes(50_000), randomBytes(1000)];
+  fs.mkdirSync(path.join(folder, 'in/bin'), { recursive: true });
+  fs.writeFileSync(path.join(folder, 'in/bin/tool.exe'), wanted);
+  fs.writeFileSync(path.join(folder, 'in/bin/other.exe'), other);
+  execFileSync(path.join(process.env.SystemRoot, 'System32/tar.exe'), ['-cjf', 'a.tar.bz2', 'in'], { cwd: folder });
+  const data = fs.readFileSync(path.join(folder, 'a.tar.bz2'));
+  const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+  const list = (sha256) => ({ part: { name: 'Part', detail: '', files: [{ name: 'a.tar.bz2', url: 'http://invalid.test/', size: data.length, sha256: hash(data), holds: [{ name: 'tools/tool.exe', from: 'in/bin/tool.exe', size: wanted.length, sha256 }] }] } });
+  const downloads = path.join(folder, 'أحمد');
+  const answer = async () => new Response(data);
+  const extras = createExtras({ folder: downloads, fetch: answer, list: list(hash(wanted)) });
+  assert.equal(extras.has('part'), false);
+  assert.equal(await extras.download('part'), true);
+  assert.ok(extras.has('part') && fs.readFileSync(extras.find('tools/tool.exe')).equals(wanted));
+  assert.deepEqual(fs.readdirSync(downloads), ['tools']);
+  assert.equal(extras.status()[0].own, true);
+  await extras.remove('part');
+  assert.deepEqual([extras.has('part'), fs.readdirSync(path.join(downloads, 'tools'))], [false, []]);
+  await assert.rejects(createExtras({ folder: downloads, fetch: answer, list: list('0'.repeat(64)) }).download('part'), /damaged/);
+  assert.equal(extras.has('part'), false);
 });

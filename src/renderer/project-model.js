@@ -647,7 +647,9 @@ export function fileShift(clip, other) {
 export function cleanWork(work) {
   const level = (value, most) => Number.isFinite(value) ? Math.max(0, Math.min(most, Math.round(value))) : 0;
   const clean = { ...(level(work?.steady, 3) && { steady: level(work.steady, 3) }), ...(level(work?.noise, 3) && { noise: level(work.noise, 3) }),
-    ...(work?.flicker === true && { flicker: true }), ...([2, 4].includes(work?.smooth) && { smooth: work.smooth }), ...(work?.reverse === true && { reverse: true }), ...(work?.person === true && { person: true }) };
+    ...(work?.flicker === true && { flicker: true }), ...([2, 4].includes(work?.smooth) && { smooth: work.smooth }), ...(work?.reverse === true && { reverse: true }), ...(work?.person === true && { person: true }),
+    // Only the voice of a sound, or only what is left without it.
+    ...(['voice', 'music'].includes(work?.only) && { only: work.only }) };
   return Object.keys(clean).length ? clean : undefined;
 }
 

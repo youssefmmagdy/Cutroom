@@ -453,6 +453,11 @@
             </div>
           </details>
           <div class="check-row" id="level-row"><label><input id="level-sound" type="checkbox"> Normalize loudness</label><p>Brings this clip to the loudness that social apps play at.</p></div>
+          <div class="check-row" id="separate-row">
+            <label title="Takes the voice and the music of a recording apart">Separate audio</label>
+            <select aria-label="Separate audio" id="separate-sound"><option value="all">The whole sound</option><option value="voice">Only the voice</option><option value="music">Only the music and sounds</option><option value="both">Voice and music on two rows</option></select>
+            <p>For a voice with music behind it. Listen to the result, because a little can stay behind.</p>
+          </div>
           <div class="check-row" id="voice-control"><label><input id="clean-voice" type="checkbox"> Enhance voice</label><p>Less hum and hiss, and an even level. For speech, not for music.</p></div>
           <details class="fold" data-fold="tone">
             <summary><span class="fold-name">Equalizer</span><span class="fold-tools"><button type="button" class="fold-reset" id="tone-reset" title="Reset" aria-label="Reset the equalizer"><i data-icon="reset"></i></button></span></summary>

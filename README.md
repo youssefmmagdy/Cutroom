@@ -4,8 +4,8 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.31.0-x64.exe**, then open Cutroom from the Start menu.
-- The installer has only the app. Speech recognition for captions (1.1 GB) and the tools for people and faces (26 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
+- Install **Cutroom-Setup-1.32.0-x64.exe**, then open Cutroom from the Start menu.
+- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB) and the part that takes voice and music apart (68 MB) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -136,6 +136,7 @@ Right-click a video, a sound, a text or any other item on the timeline. An entry
 - **Edit** has the quick changes: split, delete left or right of the playhead, freeze, play backwards, mirror, rotate, crop and fill the frame.
 - **AI edit…** opens the AI chat with a request about this clip, and you say what should change. **More AI tools** leads to the tools for people, the picture and the color.
 - **Transcript** shows the words of the clip in **Speech**. **Generate audio** makes a sound from a description, or lets the AI choose fitting sound effects.
+- **Separate audio** keeps only the voice of a recording, or only the music and sounds behind it, or puts both on two rows. The picture does not change: the sound of a video gets a linked row of its own. It takes about 10 seconds for a minute of sound, stays on this computer, and works for clips of up to an hour. **Back to the whole sound** undoes it at any time. Listen to the result, because a little of the music can stay behind the voice. It uses [Spleeter](https://github.com/deezer/spleeter) (MIT) through [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache 2.0).
 - **Extract audio** (**Ctrl+Shift+S**) puts the sound of a video on a row of its own.
 - **Deactivate clip** (**V**) hides and mutes a clip without deleting it. Press **V** again to bring it back.
 - **Trim clip…** opens a window where you see the whole file and choose the part to keep.
