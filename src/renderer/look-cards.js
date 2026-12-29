@@ -221,11 +221,14 @@ export function createLookCards({ apply, drag, sample, busy = () => false }) {
 
   // The filter comes over the plain picture once, from the left to the right.
   function uncover(target, id) {
-    drawLayer('filter', id, 0, 1);
-    const after = canvas(target.width, target.height);
-    after.getContext('2d').drawImage(shared, 0, 0, after.width, after.height);
+    let after;
     const before = pictureAt('0', [underGroups[filterPresets[id].group] ?? usual[0]]);
     animate(target, (seconds) => {
+      if (!after) {
+        drawLayer('filter', id, 0, 1);
+        after = canvas(target.width, target.height);
+        after.getContext('2d').drawImage(shared, 0, 0, after.width, after.height);
+      }
       const done = Math.min(1, seconds / wipe);
       const edge = target.width * done * done * (3 - 2 * done);
       const context = target.getContext('2d');
