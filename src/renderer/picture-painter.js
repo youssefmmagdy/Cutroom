@@ -309,7 +309,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
           // Grain mixes with the picture through a copy, because it must not fill clear parts.
           keepSheet();
           cutting.resetTransform();
-          speckle(cutting, canvas.width, canvas.height, Math.floor(position * 18 + 0.0001), 0.4 * grain);
+          speckle(cutting, canvas.width, canvas.height, Math.floor(position * 18 + 0.0001), 0.4 * grain, 'overlay', 540, part);
           cutting.globalCompositeOperation = 'destination-in';
           cutting.drawImage(shape.canvas, 0, 0);
         }
@@ -481,7 +481,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       keepCopy();
       if (look.paint) {
         if (movingEffects.has(look.paint) && clear) context.clearRect(0, 0, w, h);
-        effectPainters[look.paint](context, alternate, { w, h, ...look });
+        effectPainters[look.paint](context, alternate, { w, h, part, ...look });
         context.restore();
         return;
       }
@@ -514,7 +514,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
           darkEdges(context, w, h, look.color.vignette);
           context.restore();
         }
-        if (look.color.grain) speckle(context, w, h, Math.floor(position * 18 + 0.0001), 0.4 * look.color.grain);
+        if (look.color.grain) speckle(context, w, h, Math.floor(position * 18 + 0.0001), 0.4 * look.color.grain, 'overlay', 540, part);
       }
       context.restore();
     }
@@ -529,7 +529,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     function film({ film: force, beat }, w, h) {
       context.filter = 'none';
       const size = h / 540;
-      speckle(context, w, h, beat, 0.26 * force);
+      speckle(context, w, h, beat, 0.26 * force, 'overlay', 540, part);
       context.globalAlpha = 0.09 * force * chance(beat + 0.8);
       context.fillStyle = '#000';
       context.fillRect(0, 0, w, h);

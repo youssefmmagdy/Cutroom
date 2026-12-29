@@ -66,11 +66,12 @@ function toneFilterUrl({ highlights, shadows, fade }) {
 }
 
 // Adds what a soft copy of the picture lacks. The radius follows the canvas, so every export size looks the same.
-// A preview that is drawn smaller for a while, `part` of its size, would need a radius too small to blur. It takes the smallest one with less force.
+// A preview that is drawn smaller for a while, `part` of its size, would need a radius too small to blur. It takes the smallest one, with
+// as much force as was measured to look the same in scripts/check-quality.cjs.
 function sharpenFilterUrl(amount, height, part) {
   const wanted = Math.max(0.5, height / part * 0.0014) * part;
   const radius = Math.max(0.5, wanted).toFixed(2);
-  const force = 1.6 * amount * Math.min(1, (wanted / 0.5) ** 2);
+  const force = 1.6 * amount * (part < 1 ? Math.min(1, wanted / 0.36) : 1);
   return svgFilter(`sharpen ${amount} ${radius} ${force}`, (node) => {
     const group = document.createDocumentFragment();
     group.append(node('feGaussianBlur', { in: 'SourceGraphic', stdDeviation: radius, result: 'soft' }),
