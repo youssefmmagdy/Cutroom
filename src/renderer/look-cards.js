@@ -1,4 +1,5 @@
 // The library of transitions, effects and filters: cards with a picture of each look, which moves under the mouse.
+import { createCardQueue } from './card-queue.js';
 import { createPainter } from './picture-painter.js';
 import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
 import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, drawnTransitions, withClips } from './project-model.js';
@@ -234,15 +235,7 @@ export function createLookCards({ apply, drag, sample }) {
     grid.className = 'library-grid looks';
     let chosen = 'All';
 
-    const waiting = new Map();
-    const watcher = new IntersectionObserver((seen) => {
-      for (const { isIntersecting, target } of seen) {
-        if (!isIntersecting) continue;
-        watcher.unobserve(target);
-        const id = waiting.get(target);
-        requestAnimationFrame(() => draw(target, type, id, still(type, id)));
-      }
-    }, { rootMargin: '200px' });
+    const whenSeen = createCardQueue();
 
     const cards = Object.entries(table).map(([id, { name, group, detail }]) => {
       const holder = document.createElement('div');
@@ -254,8 +247,7 @@ export function createLookCards({ apply, drag, sample }) {
       const art = canvas();
       art.className = 'look-art';
       art.setAttribute('aria-hidden', 'true');
-      waiting.set(art, id);
-      watcher.observe(art);
+      whenSeen(art, () => draw(art, type, id, still(type, id)));
       const label = document.createElement('strong');
       label.textContent = name;
       const holdsText = inProjects.has(type);

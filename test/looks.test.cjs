@@ -6,6 +6,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { clipLoops, clipMotions, effectPresets, filterPresets, speedCurves, transitionKinds } = require('../src/renderer/preset-library.js');
 const { effectPainters } = require('../src/renderer/picture-effects.js');
+const { loopGroups, motionGroups } = require('../src/renderer/clip-movement.js');
+const { lookKinds } = require('../src/renderer/clip-looks.js');
 const { transitionPainters } = require('../src/renderer/picture-transitions.js');
 const { captionAnimations, captionExits, captionLoops, captionStyles, normalizeCaptionAppearance, textMotion, textState, validFont } = require('../src/renderer/caption-styles.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
@@ -34,13 +36,22 @@ test('every transition, effect and filter has a name, a group and something that
 });
 
 test('clip and text movements begin and end where the item stands', () => {
+  assert.ok(Object.keys(clipMotions).length >= 90 && Object.keys(clipLoops).length >= 45);
+  assert.equal(new Set(Object.values(clipMotions)).size, Object.keys(clipMotions).length, 'no name twice');
+  for (const kind of Object.keys(clipMotions)) assert.ok(motionGroups[kind], kind);
+  for (const kind of Object.keys(clipLoops)) assert.ok(loopGroups[kind], kind);
   for (const kind of Object.keys(clipLoops)) {
     const clip = { motionLoop: cleanLoop({ kind }) };
     for (const at of [0, 0.3, 1, 5.7]) assert.ok(numbers(clipMotion(clip, at, 10)).every(Number.isFinite), kind);
   }
   for (const kind of Object.keys(clipMotions)) {
-    const rest = clipMotion({ motionIn: { kind, duration: 0.5 } }, 2, 2);
-    assert.ok(numbers(rest).every(Number.isFinite), kind);
+    const rest = clipMotion({ motionIn: { kind, duration: 0.5 }, motionOut: { kind, duration: 0.5 } }, 2, 2);
+    assert.deepEqual(rest, { x: 0, y: 0, scale: 1, wide: 1, tall: 1, angle: 0, opacity: 1, blur: 0 }, kind);
+    for (const at of [0, 0.1, 0.3, 0.45]) {
+      const pose = clipMotion({ motionIn: { kind, duration: 0.5 } }, at, 2);
+      assert.ok(numbers(pose).every(Number.isFinite), kind);
+      for (const look of pose.looks ?? []) assert.ok(lookKinds.includes(look.kind), kind);
+    }
   }
   const item = { text: 'One two', start: 0, end: 3 };
   for (const animation of Object.keys(captionAnimations)) {

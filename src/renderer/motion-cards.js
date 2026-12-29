@@ -1,6 +1,9 @@
 // Animations as moving cards: In, Out and Loop, each with its own grid. The lists behind the cards keep the choice,
 // so a click does the same as choosing from a list.
 import { normalizeCaptionAppearance, textMotion, textState } from './caption-styles.js';
+import { createCardQueue } from './card-queue.js';
+import { moveLook } from './clip-looks.js';
+import { loopGroups, moreLoops, moreMotions, motionGroups } from './clip-movement.js';
 import { clipMotion } from './project-model.js';
 import { createChoiceCards } from './setting-rows.js';
 
@@ -21,12 +24,14 @@ export function titlePose(part, kind, time) {
 export function clipPose(part, kind, time) {
   const motion = { kind, duration: 0.7 };
   const at = part === 'out' ? Math.min(shown, shown - cycle + 0.2 + time) : time;
-  const pose = clipMotion(part === 'in' ? { motionIn: motion } : part === 'out' ? { motionOut: motion } : { motionLoop: { kind, duration: 1.4 } }, at, shown - at);
+  const pose = clipMotion(part === 'in' ? { motionIn: motion } : part === 'out' ? { motionOut: motion } : { motionLoop: { kind, duration: 1.4 } }, part === 'loop' ? at % (2.8 * shown) : at, shown - at);
   return { ...pose, x: pose.x * 2.4, y: pose.y * 2.4, blur: pose.blur * 0.25 };
 }
 
 // The moment that shows best what a card does while nothing moves.
 export function stillTime(pose, part, kind) {
+  // What bends or cuts the picture shows best half way.
+  if (pose(part, kind, 0.4).looks) return part === 'loop' ? 0.28 : part === 'in' ? 0.36 : cycle - 0.55;
   let best = { time: 0, score: -1 };
   for (let step = 0; step <= 60; step++) {
     const time = step / 60 * cycle;
@@ -37,6 +42,43 @@ export function stillTime(pose, part, kind) {
     if (score > best.score + 1e-6) best = { time, score };
   }
   return best.time;
+}
+
+// A small picture for the cards of clips, drawn once.
+const side = 124;
+let picture;
+function samplePicture() {
+  if (picture) return picture;
+  picture = Object.assign(document.createElement('canvas'), { width: 160, height: 120 });
+  const context = picture.getContext('2d');
+  const sky = context.createLinearGradient(0, 0, 0, 90);
+  for (const [at, color] of [[0, '#3f7df0'], [0.6, '#9ad4ff'], [1, '#ffe9b8']]) sky.addColorStop(at, color);
+  context.fillStyle = sky;
+  context.fillRect(0, 0, 160, 120);
+  for (const [color, points] of [['#fff6cf', null], ['#5b62b8', [0, 92, 38, 48, 72, 84, 104, 40, 160, 92]], ['#3fae6b', [0, 96, 60, 78, 110, 92, 160, 74]], ['#bfed73', [0, 112, 80, 98, 160, 110]]]) {
+    context.fillStyle = color;
+    context.beginPath();
+    if (points) { context.moveTo(0, 120); for (let index = 0; index < points.length; index += 2) context.lineTo(points[index], points[index + 1]); context.lineTo(160, 120); } else context.arc(122, 30, 13, 0, 7);
+    context.fill();
+  }
+  return picture;
+}
+// The picture as the clip's movement has it at this moment. `sheet` is a canvas of the same size for what bends it.
+let bent;
+function paintPose(context, { x, y, scale, wide, tall, angle, blur, opacity, looks }) {
+  bent ??= Object.assign(document.createElement('canvas'), { width: side, height: side }).getContext('2d');
+  const [w, h] = [side * 0.72, side * 0.54];
+  bent.reset();
+  bent.translate(side / 2 + x / 2.4 * side, side / 2 + y / 2.4 * side);
+  bent.rotate(angle);
+  bent.scale(scale * wide, scale * tall);
+  if (blur > 0.004) bent.filter = `blur(${blur * side * 0.1}px)`;
+  bent.drawImage(samplePicture(), -w / 2, -h / 2, w, h);
+  bent.filter = 'none';
+  if (looks) moveLook(bent, looks, { x: side / 2 + x / 2.4 * side, y: side / 2 + y / 2.4 * side, w: Math.abs(w * scale * wide), h: Math.abs(h * scale * tall), angle });
+  context.clearRect(0, 0, side, side);
+  context.globalAlpha = Math.max(0, Math.min(1, opacity));
+  context.drawImage(bent.canvas, 0, 0);
 }
 
 // `parts` are { id, name, select, time }: the list with the choice and the label with its length, if it has one.
@@ -61,7 +103,10 @@ export function createMotionCards(holder, parts, pose, chosen) {
   }
 
   function place(card, kind, time) {
-    const { x, y, scale, wide, tall, angle, blur, opacity, text } = pose(open.id, kind, time);
+    const now = pose(open.id, kind, time);
+    const art = card.querySelector('canvas');
+    if (art) { paintPose(art.getContext('2d'), now); return; }
+    const { x, y, scale, wide, tall, angle, blur, opacity, text } = now;
     const drawing = card.querySelector('i');
     if (drawing.classList.contains('is-text')) drawing.textContent = text ?? sample;
     drawing.style.transform = `translate(${x}em, ${y}em) rotate(${angle}rad) scale(${scale * wide}, ${scale * tall})`;
@@ -81,15 +126,21 @@ export function createMotionCards(holder, parts, pose, chosen) {
     requestAnimationFrame(step);
   }
 
-  // Words show their movement on letters, everything else on a star.
+  // With this many, a card is drawn when it comes into view.
+  const whenSeen = createCardQueue();
+
+  // Words show their movement on letters, stickers on a star and clips on a small picture.
   function drawCard(value, name, card) {
     const part = open;
     const none = !value || value === 'none';
     const face = document.createElement('span');
-    face.innerHTML = `<i${!none && letters() ? ' class="is-text"' : ''}>${none ? nothing : letters() ? sample : star}</i>`;
+    if (!none && pose === clipPose) face.append(Object.assign(document.createElement('canvas'), { width: side, height: side }));
+    else face.innerHTML = `<i${!none && letters() ? ' class="is-text"' : ''}>${none ? nothing : letters() ? sample : star}</i>`;
     if (none) return face;
     const still = stillTime(pose, part.id, value);
-    queueMicrotask(() => place(card, value, still));
+    // The cards of the other parts are gone by then.
+    if (pose === clipPose) whenSeen(card, () => { if (part === open) place(card, value, still); });
+    else queueMicrotask(() => place(card, value, still));
     for (const start of ['pointerenter', 'focus']) card.addEventListener(start, () => play(card, value));
     for (const stop of ['pointerleave', 'blur']) card.addEventListener(stop, () => { turn++; place(card, value, still); });
     return face;
@@ -105,6 +156,7 @@ export function createMotionCards(holder, parts, pose, chosen) {
     if (value && value !== 'none') chosen(part.id);
   }
 
+  const about = (part, kind) => part === 'loop' ? [loopGroups[kind], moreLoops[kind]?.[3]] : [motionGroups[kind], moreMotions[kind]?.[2]];
   // `sticker` leaves out what only makes sense for words.
   function render(sticker = false) {
     skipped = sticker;
@@ -115,7 +167,7 @@ export function createMotionCards(holder, parts, pose, chosen) {
       button.classList.toggle('is-set', Boolean(part.select.value) && part.select.value !== 'none');
       if (part.time) part.time.hidden = part !== open || !button.classList.contains('is-set');
     });
-    const items = [...open.select.options].filter(({ value }) => !skipped || !typed.includes(value)).map(({ value, text }) => [value === 'none' ? '' : value, text]);
+    const items = [...open.select.options].filter(({ value }) => !skipped || !typed.includes(value)).map(({ value, text }) => [value === 'none' ? '' : value, text, ...(pose === clipPose && value ? about(open.id, value) : [])]);
     choices.render({ items, group: `${open.id}${sticker ? '-sticker' : ''}`, value: open.select.value === 'none' ? '' : open.select.value });
   }
   return { render };

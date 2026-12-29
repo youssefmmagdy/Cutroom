@@ -88,7 +88,7 @@ export const captionExits = Object.freeze({ none: 'None', fade: 'Fade', pop: 'Sh
 // How the word that is said right now stands out. With `karaoke` everything said so far keeps the color.
 export const wordMarks = Object.freeze({ color: 'Color', box: 'Box behind it', grow: 'Grows', karaoke: 'Karaoke' });
 // Movements that go on while a text is shown. Everything a clip can do except what bends the letters.
-export const captionLoops = Object.freeze(Object.fromEntries(Object.entries(clipLoops).map(([id, [name]]) => [id, name])));
+export const captionLoops = Object.freeze(Object.fromEntries(Object.entries(clipLoops).filter(([, [, , , , pictureOnly]]) => !pictureOnly).map(([id, [name]]) => [id, name])));
 // How the letters are written, whatever was typed.
 export const letterCases = Object.freeze({ upper: 'uppercase', lower: 'lowercase', title: 'capitalize' });
 // Shapes behind a text, whatever its style is: rounded corners in font sizes, a `tail` for speech, or an `outline` drawn over

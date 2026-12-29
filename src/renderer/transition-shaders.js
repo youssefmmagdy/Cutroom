@@ -1,8 +1,9 @@
 // Transitions that the graphics chip draws. Each one is the inside of `vec4 look(vec2 at)`: `p` runs from 0 to 1 and `eased` is the
 // same with a soft start and end. At 0 it gives the first picture and at 1 the second one, both exactly.
+// clip-looks.js uses many of them too, for clips that come in out of nothing.
 import { shade } from './picture-shader.js';
 
-const help = `
+export const drawingHelp = `
 #define rush sin(PI * p)
 #define eased ease(p)
 // Lengths are counted in heights of the picture, from its middle.
@@ -31,7 +32,11 @@ vec4 cover(vec4 c, vec3 color, float amount) { return mix(c, vec4(color, 1.) * g
 // A soft, darker copy of the second picture for the space behind things that eased away.
 vec4 blurred(float which, vec2 at, float reach) { vec4 sum = vec4(0); float spin = chance(at * 917.) * .6; for (int i = 0; i < 14; i++) { float a = float(i) * 2.39996 + spin; sum += pic(which, at + vec2(cos(a), sin(a)) * sqrt((float(i) + .5) / 14.) * reach / vec2(ratio, 1.)); } return sum / 14.; }
 vec4 soft(vec2 at, float reach) { float w = part(.35, .65); return w <= 0. ? blurred(0., at, reach) : w >= 1. ? blurred(1., at, reach) : mix(blurred(0., at, reach), blurred(1., at, reach), w); }
+#ifdef ALONE
+vec4 behind(vec2 at) { return vec4(0); }
+#else
 vec4 behind(vec2 at) { vec4 c = soft(at, .16); return vec4(c.rgb * .38, c.a); }
+#endif
 float edge(float inside) { return clamp(inside * size.y + .5, 0., 1.); }
 // Distance to the edge of a card with round corners, below 0 inside.
 float card(vec2 q, vec2 half_, float round_) { vec2 d = abs(q) - half_ + round_; return length(max(d, 0.)) + min(max(d.x, d.y), 0.) - round_; }
@@ -63,7 +68,7 @@ vec4 pulled(float which, vec2 at, vec2 way) { vec4 sum = vec4(0); for (int i = 0
 vec4 zoomed(float which, vec2 at, float scale, float way) { vec4 sum = vec4(0); for (int i = 0; i < 20; i++) sum += pic(which, .5 + (at - .5) / (scale * (1. + way * (float(i) / 20.)))); return sum / 20.; }
 `;
 
-const looks = {
+export const transitionCode = {
   // Basic
   grain: 'return show(pass(chance(floor(mid(at) * 420.) + 300.), .08), at);',
   brightFirst: 'return show(pass(1.02 - luma(first(at).rgb) * .8 - .2 * luma(second(at).rgb), .28), at);',
@@ -126,7 +131,7 @@ const looks = {
   pinwheel: 'vec2 q = mid(at); return show(wipe(fract(atan(q.y, q.x) / (2. * PI) * 4. - length(q) * 1.5 / least + 9.), .01), at);',
   rings: 'vec2 q = mid(at); float a = atan(q.x, -q.y) / (2. * PI) + .5, i = floor(length(q) * 9. / least); return show(wipe(mod(i, 2.) < .5 ? a : 1. - a, .006), at);',
   sunburst: 'vec2 q = mid(at); float a = atan(q.y, q.x) / (2. * PI) * 14. + .25; return show(wipe(.7 * abs(fract(a) - .5) * 2. + .3 * (1. - length(q) / corner), .02), at);',
-  brush: `vec2 q = spun(mid(at), .28); float n = ratio > 1. ? 5. : 7., high = ratio * .277 + .97, y = (q.y / high + .5) * n + .35 * (noise(vec2(q.x * 2.4, 2.)) - .5), i = clamp(floor(y), 0., n - 1.), x = (q.x / (ratio * .97 + .28) + .5); x = mod(i, 2.) < .5 ? x : 1. - x;
+  brush: `vec2 q = spun(mid(at), .14); float n = ratio > 1. ? 5. : 7., high = ratio * .14 + .99, y = (q.y / high + .5) * n + .35 * (noise(vec2(q.x * 2.4, 2.)) - .5), i = clamp(floor(y), 0., n - 1.), x = (q.x / (ratio * .99 + .14) + .5); x = mod(i, 2.) < .5 ? x : 1. - x;
     float bristle = noise(vec2(q.x * 3., q.y * 150.)) * .3 + noise(vec2(3., q.y * 46.)) * .2; return show(wipe((i + (x + bristle) / 1.5) / n * .7 + .3 * (x + bristle) / 1.5, .012), at);`,
   tornPaper: `vec2 q = mid(at); float n = (clouds(vec2(at.y * 5., 3.)) - .5) * .2 + (noise(vec2(at.y * 60., 9.)) - .5) * .012, m = (clouds(vec2(at.y * 6., 8.)) - .5) * .1 + (noise(vec2(at.y * 90., 4.)) - .5) * .02;
     float w = .035 * least + .02, x = mix(ratio + .3, -.3, eased) + (at.y - .5) * .22, d = at.x * ratio - x - n; vec4 paper = vec4(vec3(.97, .965, .95) * (.9 + .1 * noise(mid(at) * 130.)), 1.) * ground;
@@ -232,7 +237,7 @@ const looks = {
   zoomPinch: `float v = min(p, 1. - p) * 2., s = 1. + 1.1 * ease(v) ; vec2 q = mid(at); float w = part(.44, .56), l1 = length(q - vec2(.07 + .16 * ease(p * 2.), -.05 - .13 * ease(p * 2.)) * least * 1.2), l2 = length(q + vec2(.07 + .16 * ease(p * 2.), -.05 - .13 * ease(p * 2.)) * least * 1.2), k = smoothstep(0., .12, p) * smoothstep(.56, .42, p); vec4 c = mix(first(.5 + (at - .5) / s), second(.5 + (at - .5) / (1. + .9 * (1. - part(.44, 1.)) * step(p, .9999))), w); return cover(c, vec3(1.), k * (.5 * smoothstep(.055, .05, min(l1, l2) / least) + .4 * smoothstep(.01, .004, abs(min(l1, l2) / least - .058))));`
 };
 
-const wrap = (code) => `${help}\nvec4 look(vec2 at) { ground = max(first(at).a, second(at).a); ${code} }`;
+const wrap = (code) => `${drawingHelp}\nvec4 look(vec2 at) { ground = max(first(at).a, second(at).a); ${code} }`;
 const drawn = (looks) => Object.fromEntries(Object.entries(looks).map(([name, code]) => {
   const whole = wrap(code);
   return [name, (context, from, to, at) => {
@@ -244,4 +249,4 @@ const drawn = (looks) => Object.fromEntries(Object.entries(looks).map(([name, co
     context.drawImage(to, 0, 0);
   }];
 }));
-export const shaderTransitions = drawn(looks);
+export const shaderTransitions = drawn(transitionCode);
