@@ -206,7 +206,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), tra
   if (heavy.length) tip('long', heavy.length === 1 ? 'One caption is very long' : `${heavy.length} captions are very long`, 'Two lines are enough to read at once.', heavy.map(({ id, start }) => ({ time: start, caption: id })),
     { name: 'Make shorter ones', captions: Object.fromEntries(heavy.map((cue) => [cue.id, inRhythm([cue], 'lines', cue.end)])) });
 
-  const texts = entries.filter((entry) => entry.track.kind === 'title' && isShown(entry) && !isSticker(entry.clip.text));
+  const texts = entries.filter((entry) => entry.track.kind === 'title' && isShown(entry) && !entry.clip.shape && !isSticker(entry.clip.text));
   const hurried = texts.filter(({ clip, start, end }) => wordsIn(clip.text) >= 2 && end - start < 0.35 + wordsIn(clip.text) * 0.2);
   if (hurried.length) {
     const free = hurried.flatMap(({ clip, track, start, end }) => {

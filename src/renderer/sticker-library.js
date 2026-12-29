@@ -1,4 +1,5 @@
 import { shapes } from './shape-library.js';
+import { readyShapes } from './shape-ready.js';
 
 // Stickers are texts: a color emoji from Windows, a word with a look of its own, or a plain symbol that takes any color.
 // Each emoji is followed by the words that find it in the search. The first word group is its name.
@@ -44,6 +45,7 @@ const movingWords = [['SUBSCRIBE', 'breaking', 'pulse'], ['NEW', 'marker', 'sway
   ['POW!', 'comic', 'pulse'], ['OMG', 'sunset', 'tremble'], ['جديد', 'breaking', 'pulse'], ['خصم', 'marker', 'sway'], ['واو', 'fire', 'heartbeat'], ['اشترك', 'breaking', 'pulse']];
 
 export const stickerGroups = [
+  { name: 'Pointers and shapes', icon: '➚', wide: true, items: readyShapes },
   { name: 'Moving', icon: '💫', items: moving.split('|').map((line) => {
     const [text, rest] = split(line);
     const [loop, search] = split(rest);

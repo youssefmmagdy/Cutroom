@@ -1137,6 +1137,7 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .motion-cards [aria-pressed=true] span { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime); }
 /* A sticker is one drawing: its size and place come first, and nothing about words is shown. */
 .is-sticker [data-words] { display: none; }
+.is-shape :is([data-fold=title-stroke], [data-fold=title-lines], [data-fold=title-curve], [data-fold=title-count]), .is-shape.is-sticker :is(#title-text, #title-color-row) { display: none; }
 .follow-row[hidden], #mask-strength[hidden] { display: none; }
 .follow-pick { position: absolute; z-index: 9; inset: 0; cursor: crosshair; box-shadow: inset 0 0 0 2px var(--lime); }
 .speech, .caption-translate { margin: 10px 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; font-size: 11px; }
@@ -1376,9 +1377,9 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .look-choices { flex: 0 1 auto; }
 .toggles.look-choices .toggle { width: auto; min-width: 0; padding: 0 8px; font-size: 11px; }
 .look-colors { display: flex; gap: 5px; }
-.look-colors input[type=color] { width: 34px; height: 28px; padding: 2px; border: 0; border-radius: 5px; background: var(--stage); cursor: pointer; }
-.look-colors input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
-.look-colors input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
+:is(.look-colors, .shape-color) input[type=color] { width: 34px; height: 28px; padding: 2px; border: 0; border-radius: 5px; background: var(--stage); cursor: pointer; }
+:is(.look-colors, .shape-color) input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+:is(.look-colors, .shape-color) input[type=color]::-webkit-color-swatch { border: 0; border-radius: 4px; }
 .fold.is-off > summary .fold-name::after { display: none; }
 .part-rows[hidden], .part-rows .setting-row[hidden] { display: none; }
 .title-parts { padding: 0 2px; }
@@ -1389,3 +1390,19 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .picture-side.at-left { left: -4px; }
 .picture-side.at-right { right: -4px; }
 .no-width .picture-side { display: none; }
+
+/* The points of a drawn shape on the preview, and its colors. */
+.shape-points { position: absolute; inset: 0; pointer-events: none; }
+.shape-points span { position: absolute; width: 13px; height: 13px; translate: -50% -50%; border: 2px solid #26351b; border-radius: 50%; background: #fff; cursor: grab; pointer-events: auto; touch-action: none; }
+.shape-points [data-point=bend] { background: var(--lime); }
+.shape-points :is([data-point=left], [data-point=right]) { cursor: ew-resize; }
+.shape-points :is([data-point=top], [data-point=bottom]) { cursor: ns-resize; }
+#title-frame.is-line { border-color: transparent; box-shadow: none; }
+#title-frame.is-line :is(.picture-corner, .picture-turn) { display: none; }
+.title-overlay .shape-hit { cursor: grab; touch-action: none; }
+.shape-color { display: flex; align-items: center; gap: 10px; }
+.shape-color input[type=color] { width: 74px; }
+.shape-color input:disabled { opacity: .25; }
+.figure-sticker { padding: 7px; }
+.shape-thumb { display: block; width: 100%; height: 32px; pointer-events: none; }
+.shape-thumb.is-light { border-radius: 4px; background: linear-gradient(120deg, #ffb02e, #ff3d81 50%, #19c3ff); }

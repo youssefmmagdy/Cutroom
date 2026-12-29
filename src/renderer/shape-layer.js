@@ -186,3 +186,34 @@ export function createShapePainter(width, height) {
     context.restore();
   };
 }
+
+// A small still picture of a shape for the library. Words are shown as a line of text.
+export function shapeThumb({ figure, look, text }) {
+  const em = 6;
+  const words = { w: text ? text.length * em * 0.62 + (figure.kind === 'step' ? em * 2.4 : 0) : em * 1.9, h: em * 1.9 };
+  const { parts, bounds, area } = shapeParts(figure, { turn: 0.55 }, { words, em, rightward: readsRight(text), scale: 40 });
+  const dimmed = figure.kind === 'spotlight';
+  const edge = dimmed ? 10 : 3;
+  const [x0, y0, x1, y1] = (area ?? bounds).map((value, index) => value + (index < 2 ? -edge : edge));
+  const svg = drawnElement('svg', { viewBox: `${x0} ${y0} ${x1 - x0} ${y1 - y0}`, class: `shape-thumb${dimmed ? ' is-light' : ''}` });
+  const colors = look.gradient && gradientLine(bounds, look.gradient);
+  const id = `shape-gradient-${++gradients}`;
+  if (colors) {
+    const [ax, ay, bx, by] = colors.line;
+    const fill = drawnElement('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1: ax, y1: ay, x2: bx, y2: by });
+    fill.append(...colors.stops.map(([offset, color]) => drawnElement('stop', { offset, 'stop-color': color })));
+    svg.append(fill);
+  }
+  const holder = drawnElement('g', { opacity: look.opacity });
+  holder.append(...parts.map(({ d, fill, stroke, width, dash, opacity }) => drawnElement('path', { d, fill: fill ? colors ? `url(#${id})` : fill : 'none', stroke: stroke ?? 'none', 'stroke-width': width, 'stroke-dasharray': dash?.join(' '), opacity, 'fill-rule': 'evenodd', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })));
+  svg.append(holder);
+  const say = (content, x, color) => { const label = drawnElement('text', { x, y: em * 0.34, fill: color, 'font-size': em, 'font-weight': 800, 'text-anchor': 'middle' }); label.textContent = content; svg.append(label); };
+  if (figure.kind === 'step') {
+    const side = readsRight(text) ? 1 : -1;
+    const disc = -side * (words.w / 2 - em * 0.95);
+    say('1', disc, inkOn(wholeShape(figure).fill));
+    say(text, side * em * 1.1, look.color);
+  } else if (text) say(text, 0, look.color);
+  if (figure.kind === 'magnifier') say('+', 0, '#ffffff');
+  return svg;
+}

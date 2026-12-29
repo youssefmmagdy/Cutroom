@@ -4,6 +4,8 @@ import { cleanCount, numbersIn, usualCount } from './counting.js';
 import { keepButtons, turned } from './guides.js';
 import { createMotionCards, titlePose } from './motion-cards.js';
 import { fillRange } from './setting-rows.js';
+import { cleanShape, hasWords } from './shape-items.js';
+import { createShapePanel, createShapePoints } from './shape-panel.js';
 import { createLookSections, createPartRows } from './text-look-panel.js';
 import { chooseFont, createTextBlock, drawBubble, fillFonts, paintStyle } from './text-layer.js';
 
@@ -137,6 +139,24 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     { id: 'loop', name: 'Loop', select: loop, time: loopTime.closest('label'), more: parts.loop.element }], titlePose, rehearse);
   const controls = $('title-controls');
   const frame = $('title-frame');
+  const shapes = {
+    now: () => editable()?.clip.shape,
+    draft(shape) {
+      const entry = editable();
+      if (!entry) return;
+      sliding = shape && { title: entry.clip.id, look: {}, shape: cleanShape(shape) };
+      pause();
+      showTime(shownAt);
+    },
+    save(shape) {
+      const entry = editable();
+      if (!entry) return;
+      sliding = undefined;
+      update(entry.clip, { shape: cleanShape(shape) });
+    }
+  };
+  const paintShape = createShapePanel($('title-shape'), shapes);
+  const paintPoints = createShapePoints(controls, { ...shapes, pause });
   const blocks = new Map();
   let timeline = [];
   let drag;
@@ -149,7 +169,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     if (sliding?.title === cue.id && !drag) {
       const { layout = {}, ...look } = sliding.look;
       const keys = cue.keys && Object.fromEntries(Object.entries(cue.keys).filter(([name]) => !(name in layout) && !(name in look)));
-      return { ...cue, ...(keys && { keys: Object.keys(keys).length ? keys : undefined }), appearance: { ...cue.appearance, ...look, layout: { ...cue.appearance.layout, ...layout } } };
+      return { ...cue, ...(sliding.shape && { shape: sliding.shape }), ...(keys && { keys: Object.keys(keys).length ? keys : undefined }), appearance: { ...cue.appearance, ...look, layout: { ...cue.appearance.layout, ...layout } } };
     }
     if (drag?.title !== cue.id || !drag.next) return cue;
     const [keys, layout] = [{ ...cue.keys }, { ...cue.appearance.layout }];
@@ -230,13 +250,20 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     loopTime.value = appearance.loop?.duration ?? 1;
     box.disabled = !boxed;
     box.value = appearance.box ?? boxed?.color ?? '#000000';
-    const sticker = isSticker(clip.text);
-    for (const panel of panels) panel.classList.toggle('is-sticker', sticker);
+    // A shape without words has no font and no lines, like a sticker.
+    const sticker = isSticker(clip.text) || Boolean(clip.shape);
+    for (const panel of panels) {
+      panel.classList.toggle('is-sticker', sticker && !hasWords(clip.shape));
+      panel.classList.toggle('is-shape', Boolean(clip.shape));
+    }
+    paintShape(clip.shape);
     $('title-size-name').textContent = sticker ? 'Size' : 'Font size';
+    $('title-color-name').textContent = clip.shape ? 'Color of the words' : 'Color';
     paintLooks(appearance);
     for (const part of Object.values(parts)) part.render(appearance, !sticker);
     cards.render(sticker);
     frame.classList.toggle('no-width', sticker);
+    frame.classList.toggle('is-line', ['line', 'arrow'].includes(clip.shape?.kind));
   }
 
   function showTime(position) {
@@ -272,19 +299,23 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     motion.style.transform = 'none';
     const [all, whole, text] = [overlay, element, bounds].map((item) => item.getBoundingClientRect());
     const origin = getComputedStyle(element).transformOrigin.split(' ').map(parseFloat);
-    const [wide, high] = [element.offsetWidth, element.offsetHeight];
+    // A shape without words has no height of its own. It stands around one point.
+    const point = framed.clip.shape && element.querySelector('.shape-holder')?.getBoundingClientRect();
+    const [wide, high] = [element.offsetWidth, point ? 1 : element.offsetHeight];
     element.style.rotate = rotate;
     motion.style.transform = transform;
     if (!all.width || !wide || !high) { controls.hidden = true; return; }
     const angle = drag?.next?.angle ?? now(framed).layout.angle ?? 0;
     // The text turns around its own fixed point, which is not always its middle.
-    const pivot = { x: whole.left + origin[0] * whole.width / wide, y: whole.top + origin[1] * whole.height / high };
+    const pivot = point ? { x: point.left, y: point.top } : { x: whole.left + origin[0] * whole.width / wide, y: whole.top + origin[1] * whole.height / high };
     const from = { x: text.left + text.width / 2 - pivot.x, y: text.top + text.height / 2 - pivot.y };
     const [cos, sin] = [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180)];
     framed.middle = { x: (pivot.x + from.x * cos - from.y * sin - all.left) / all.width, y: (pivot.y + from.x * sin + from.y * cos - all.top) / all.height };
     Object.assign(frame.style, { left: `${framed.middle.x * 100}%`, top: `${framed.middle.y * 100}%`, width: `${text.width / all.width * 100}%`,
       height: `${text.height / all.height * 100}%`, transform: `translate(-50%, -50%) rotate(${angle}deg)` });
     if (!drag) keepButtons(frame);
+    const { shape } = sliding?.shape ? sliding : framed.clip;
+    paintPoints(drag ? undefined : shape, { x: (pivot.x - all.left) / all.width, y: (pivot.y - all.top) / all.height, angle: angle * Math.PI / 180, unit: now(framed).layout.scale / 1e4 * Math.min(all.width, all.height) });
   }
 
   const valueOf = (field) => field.type === 'checkbox' ? field.checked : field.dataset.percent === undefined ? field.value
@@ -297,7 +328,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const appearance = normalizeCaptionAppearance(clip.appearance);
     if (event.target.id.startsWith('title-count')) { changeCount(event.target, clip); return; }
     if (event.target === text) {
-      if (text.value.trim()) update(clip, { text: text.value.trim() });
+      if (text.value.trim() || clip.shape) update(clip, { text: text.value.trim() });
       else { text.value = clip.text; invalid('Enter some text.'); }
     } else if (movable[event.target.id]) {
       const value = event.target.valueAsNumber;

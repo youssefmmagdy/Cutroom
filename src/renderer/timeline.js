@@ -1,3 +1,4 @@
+import { titleName } from './shape-items.js';
 import { cameraOf } from './cameras.js';
 import { icon } from './icons.js';
 import { easeAt, highestValue, keyTimes, sameMoment, valueNow } from './keyframes.js';
@@ -303,7 +304,7 @@ export function createTimeline(callbacks) {
     const layer = isLayerKind(track.kind) ? layerPresets[track.kind][clip.preset] : null;
     if (!asset && !title && !layer) return;
     const compound = asset && state.compounds.get(clip.assetId);
-    const name = title ? clip.text : layer ? layer.name : compound?.name ?? asset.name;
+    const name = title ? titleName(clip) : layer ? layer.name : compound?.name ?? asset.name;
     const artwork = state.artwork.get(clip.assetId);
     const selected = state.selectedClips.has(clip.id);
     const independent = track.kind === 'audio';

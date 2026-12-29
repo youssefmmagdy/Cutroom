@@ -1,4 +1,5 @@
 // The user's own colors, font and logo, the same in every project.
+import { hasWords } from './shape-items.js';
 import { isSticker, normalizeCaptionAppearance, projectCaptionAppearance, validFont } from './caption-styles.js';
 import { addTrack, canvasSize, defaultTransform, evaluate, mainTrackId, roomFor, withClips } from './project-model.js';
 
@@ -50,6 +51,6 @@ export function withBrandLook(project, { font, colors: [accent] }) {
   const look = branded(projectCaptionAppearance(project));
   return { ...project, captionAppearance: look, captionStyle: look.style, captionLayout: look.layout,
     captions: project.captions.map((cue) => cue.appearance ? { ...cue, appearance: branded(normalizeCaptionAppearance(cue.appearance)) } : cue),
-    tracks: project.tracks.map((track) => track.kind !== 'title' || track.locked ? track : { ...track, clips: track.clips.map((clip) => isSticker(clip.text) ? clip
+    tracks: project.tracks.map((track) => track.kind !== 'title' || track.locked ? track : { ...track, clips: track.clips.map((clip) => (clip.shape ? !hasWords(clip.shape) : isSticker(clip.text)) ? clip
     : { ...clip, appearance: branded(normalizeCaptionAppearance(clip.appearance)) }) }) };
 }

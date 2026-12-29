@@ -17,14 +17,14 @@ const sections = [
   { id: 'curve', name: 'Curved text', words: true, rows: [{ name: 'Curve', field: 'curve', low: curveLimits[0], high: curveLimits[1], step: 1, factor: 1, unit: '', hint: 'Above 0 the middle goes up, below 0 it goes down. At the ends it is nearly a circle' }] }
 ];
 
-const row = (name, hint) => {
+export const row = (name, hint) => {
   const element = Object.assign(document.createElement('div'), { className: 'setting-row' });
   if (hint) element.title = hint;
   element.append(Object.assign(document.createElement('span'), { textContent: name }));
   return element;
 };
 // A slider with its number beside it. `heard(value, done)` gets the value in the units of the look.
-function slider({ name, low, high, step, factor, unit, hint }, heard) {
+export function slider({ name, low, high, step, factor, unit, hint }, heard) {
   const element = row(name, hint);
   element.firstChild.className = 'over';
   const [range, field] = ['range', 'number'].map((type) => Object.assign(document.createElement('input'), { type, min: low, max: high, step }));
@@ -40,7 +40,7 @@ function slider({ name, low, high, step, factor, unit, hint }, heard) {
     if (field !== document.activeElement) field.value = Math.round(value * factor * 100) / 100;
   } };
 }
-function buttons(name, choices, chosen, hint) {
+export function buttons(name, choices, chosen, hint) {
   const element = row(name, hint);
   const group = Object.assign(document.createElement('span'), { className: 'toggles is-joined look-choices' });
   group.setAttribute('role', 'group');
@@ -50,7 +50,7 @@ function buttons(name, choices, chosen, hint) {
   element.append(group);
   return { element, show(value) { for (const button of group.children) button.setAttribute('aria-pressed', String(button.value === value)); } };
 }
-function colorField(label, heard) {
+export function colorField(label, heard) {
   const field = Object.assign(document.createElement('input'), { type: 'color' });
   field.setAttribute('aria-label', label);
   field.addEventListener('input', () => heard(field.value, false));

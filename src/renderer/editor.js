@@ -61,6 +61,7 @@ import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
 import { stickers } from './sticker-library.js';
+import { cleanShape, titleName, wholeShape } from './shape-items.js';
 import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
 import { createAiReplay, editSteps } from './ai-replay.js';
 import { createClaudeChat } from './claude-chat.js';
@@ -304,7 +305,7 @@ const ownPresets = createOwnPresets({ bridge, flash, message, place: placePreset
     const [first] = chosenEntries();
     const count = selectedClips.size + selectedCaptions.size;
     const cue = project.captions.find(({ id }) => selectedCaptions.has(id));
-    const name = count > 1 ? `${count} items` : first ? first.track.kind === 'title' ? first.clip.text : (assets.get(first.clip.assetId)?.name ?? layerPresets[first.track.kind]?.[first.clip.preset]?.name ?? 'Preset').replace(/\.\w{2,5}$/, '') : cue.text;
+    const name = count > 1 ? `${count} items` : first ? first.track.kind === 'title' ? titleName(first.clip) : (assets.get(first.clip.assetId)?.name ?? layerPresets[first.track.kind]?.[first.clip.preset]?.name ?? 'Preset').replace(/\.\w{2,5}$/, '') : cue.text;
     return { name: name.replace(/\s+/g, ' ').trim().slice(0, 60), project: { ...chosen.project, ...(chosen.compounds.length && { compounds: chosen.compounds }) } };
   } });
 // Puts the items of a preset at the playhead. Its files belong to this project from now on.
@@ -624,7 +625,7 @@ const chosenParts = {};
 const tabStrip = createTabStrip($('inspector-tabs'));
 rollSideways($('inspector-tabs'), '.inspector-tabs');
 
-const stickerEntry = ({ track, clip }) => track.kind === 'title' && isSticker(clip.text);
+const stickerEntry = ({ track, clip }) => track.kind === 'title' && (Boolean(clip.shape) || isSticker(clip.text));
 function tabsFor(entry) {
   const { track, clip } = entry;
   const asset = assets.get(clip.assetId);
@@ -636,7 +637,7 @@ function openTab(entry) {
   const tabs = tabsFor(entry);
   return tabs.includes(chosenTabs[entry.track.kind]) ? chosenTabs[entry.track.kind] : tabs[0];
 }
-const partsOf = (entry, tab) => Array.isArray(inspectorTabs[entry.track.kind][tab]) ? [] : Object.keys(inspectorTabs[entry.track.kind][tab]).filter((name) => name !== 'Bubble' || !stickerEntry(entry));
+const partsOf = (entry, tab) => Array.isArray(inspectorTabs[entry.track.kind][tab]) ? [] : Object.keys(inspectorTabs[entry.track.kind][tab]).filter((name) => name !== 'Bubble' && !(name === 'Effects' && entry.clip.shape) || !stickerEntry(entry));
 function openPart(entry, tab = openTab(entry)) {
   const parts = partsOf(entry, tab);
   const chosen = chosenParts[`${entry.track.kind} ${tab}`];
@@ -668,9 +669,10 @@ function renderTabs(entry) {
   const open = tabs.length ? openTab(entry) : undefined;
   const part = open && openPart(entry, open);
   paintTabs($('inspector-tabs'), tabs, open);
-  paintTabs($('inspector-parts'), open ? partsOf(entry, open) : [], part);
+  const parts = open ? partsOf(entry, open) : [];
+  paintTabs($('inspector-parts'), parts.length > 1 ? parts : [], part);
   const text = $('inspector-tabs').querySelector('[data-tab=Text]');
-  if (text) text.textContent = stickerEntry(entry) ? 'Sticker' : 'Text';
+  if (text) text.textContent = entry.clip.shape ? 'Shape' : stickerEntry(entry) ? 'Sticker' : 'Text';
   tabStrip.paint();
   const shown = !open ? tabbed : part ? inspectorTabs[kind][open][part] : inspectorTabs[kind][open];
   for (const id of tabbed) $(id).classList.toggle('other-tab', !shown.includes(id));
@@ -1468,11 +1470,13 @@ function addText(sticker, position) {
     text: sticker.text,
     appearance: { animation: 'none', ...sticker.look, layout: { scale: sticker.scale, x: 50, y: 46, alignment: 5 } }
   } : { text: 'Your text', appearance: { style: 'classic', font: brandPanel.font(), layout: { scale: 120, x: 50, y: 50, alignment: 5 } } };
-  const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: 3, text, preset: 'hook',
+  const clip = { id: crypto.randomUUID(), start: cleanTime(position?.time ?? time), in: 0, out: 3, text, preset: 'hook', ...(sticker?.figure && { shape: cleanShape(sticker.figure) }),
     appearance: normalizeCaptionAppearance(appearance) };
   const { next, track } = rowFor('title', [clip], position);
   if (!trial) captionPanel.close();
-  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start);
+  // A shape that draws itself is not there yet at its first moment, so the playhead goes to where it is finished.
+  const drawn = clip.shape ? (wholeShape(clip.shape).draw?.in ?? 0.3) + 0.05 : 0;
+  commit(changeTrack(track.id, [...track.clips, clip], next), clip.id, clip.start + drawn);
   if (!sticker && !trial) {
     $('title-text').focus();
     $('title-text').select();
@@ -3087,7 +3091,7 @@ const toolPlaces = { cutout: ['Video', 'Remove BG', '#person-cut'], retouch: ['V
 // What is selected, in words for the AI: names and places on the timeline.
 function chosenInWords() {
   const named = ({ clip, track, start, end }) => {
-    const name = track.kind === 'title' ? clip.text.replaceAll('\n', ' ') : assets.get(clip.assetId)?.name ?? layerPresets[track.kind]?.[clip.preset]?.name ?? 'the item';
+    const name = track.kind === 'title' ? titleName(clip).replaceAll('\n', ' ') : assets.get(clip.assetId)?.name ?? layerPresets[track.kind]?.[clip.preset]?.name ?? 'the item';
     return `“${name.slice(0, 60)}” (${trimTime(start)} to ${trimTime(end)})`;
   };
   const list = chosenEntries().sort((a, b) => a.start - b.start);
