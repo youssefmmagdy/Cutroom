@@ -47,6 +47,8 @@ import { recolorPixels } from './picture-painter.js';
 import { aroundSpot, pickPlace, pixelsAt } from './color-eye.js';
 import { pickFrom, usable, whiteBalance } from './color-tools.js';
 import { progressInk } from './picture-effects.js';
+import { createLayoutPanel } from './layout-panel.js';
+import { picturesFor, sortedLayouts } from './layouts.js';
 import { addTextTemplate, addVideoTemplate, shapesIn, textTemplates, videoTemplates } from './templates.js';
 import { createEditingLibrary } from './editing-library.js';
 import { MoveProblem, addMove, moves, shapesOf, soundsIn } from './moves.js';
@@ -346,8 +348,14 @@ const trimDialog = createTrimDialog({ artOf: (id) => artwork.get(id), proxy: (id
     flash('It is longer than the room on its row, so it has another row now.');
   } });
 
+// Several pictures at once: the Layouts tab and the entry in the right-click menu.
+const layoutPanel = createLayoutPanel({ flash, clock: trimTime, now: () => ({ project, assets, time, selectedClips }), takeBack: () => history(undo, redo),
+  commit(next, ids, at) { captionPanel.close(); commit(next, ids[0], at, new Set(ids)); }, changed: () => editingLibrary.redraw('layouts') });
+
 const editingLibrary = createEditingLibrary({
-  extra: { templates: () => ownPresets.section() },
+  extra: { templates: () => ownPresets.section(), layouts: () => layoutPanel.section() },
+  frame: () => canvasSize(project, assets),
+  spacing: () => layoutPanel.spacing,
   change(type) {
     audioLibrary = type === 'audio';
     $('speech').hidden = $('sound-maker').hidden = !audioLibrary;
@@ -1262,6 +1270,7 @@ $('monitor-frame').addEventListener('pointermove', (event) => {
 });
 
 let faceCheck;
+let layoutShape;
 function refresh() {
   const evaluated = evaluate(project);
   entries = evaluated.tracks.find(({ track }) => track.id === mainTrackId).entries;
@@ -1285,6 +1294,8 @@ function refresh() {
   $('export').disabled = !allEntries.length;
   for (const id of ['play', 'previous-cut', 'previous-frame', 'next-cut', 'next-frame', 'preview-audio', 'fullscreen', 'save-cover']) $(id).disabled = !allEntries.length;
   const [width, height] = canvasSize(project, assets);
+  if (layoutShape !== `${width}x${height}`) editingLibrary.redraw('layouts', true);
+  layoutShape = `${width}x${height}`;
   const aspect = width / height;
   $('aspect').textContent = Math.abs(aspect - 16 / 9) < 0.015 ? '16:9'
     : Math.abs(aspect - 9 / 16) < 0.015 ? '9:16'
@@ -1527,6 +1538,7 @@ function applyLibraryItem(type, id, position) {
   if (type === 'texts') { applyTextTemplate(id, position); return; }
   if (type === 'templates') { applyVideoTemplate(id); return; }
   if (type === 'moves') { applyMove(id); return; }
+  if (type === 'layouts') { layoutPanel.apply(id); return; }
   if (type === 'stickers') { stickers[id].shape ? addShape(stickers[id].shape, position) : addText(stickers[id], position); return; }
   if (type === 'captions') { openCaptionTool(id); return; }
   if (type === 'sounds') { addSound(id, position); return; }
@@ -3124,7 +3136,14 @@ function editMenu({ x, y, clip, caption, position, track, free }) {
   else if (!clip && !caption) { selectRegion(new Set(), new Set()); seek(position); }
   clickedGap = !clip && !caption && track && gapAt(project, track, free) ? { at: free, track } : undefined;
   const log = findEntry(clip)?.clip.grade?.log;
-  clipMenu.open({ x, y, facts: menuFacts(clip, caption), restore: [[{ id: 'none', name: 'None', checked: !log }], Object.entries(logs).map(([id, name]) => ({ id, name, checked: log === id }))] });
+  clipMenu.open({ x, y, facts: menuFacts(clip, caption), restore: [[{ id: 'none', name: 'None', checked: !log }], Object.entries(logs).map(([id, name]) => ({ id, name, checked: log === id }))], layouts: layoutMenu() });
+}
+
+// The first layouts for as many pictures as are selected, and the way to all of them.
+function layoutMenu() {
+  const { pictures } = picturesFor(project, assets, selectedClips, time);
+  const list = pictures.length > 1 ? sortedLayouts(...canvasSize(project, assets), pictures.length).slice(0, 12) : [];
+  return [list.map(([id, { name }]) => ({ id, name })), [...pictures.length > 1 ? [{ id: 'next', name: 'Next place for every picture' }] : [], { id: 'all', name: 'All layouts…' }]];
 }
 
 const chosenEntries = () => allEntries.filter(({ clip }) => selectedClips.has(clip.id));
@@ -3230,6 +3249,7 @@ function runMenu(choice) {
   const [name, part] = choice.split(':');
   const entry = currentEntry();
   const only = {
+    layout: () => part === 'all' ? editingLibrary.select('layouts') : part === 'next' ? layoutPanel.next() : layoutPanel.apply(part),
     'paste-look': () => pasteLook(part), reverse: reverseSelected, mirror: () => changePictures(mirrored), turn: () => changePictures(quarterTurn), fill: () => changePictures(filling),
     crop: () => showSetting('Video', 'Basic', '[data-fold=frame]'), tool: () => showSetting(...toolPlaces[part]),
     'ai-edit': () => claudeChat.prepare(`Edit only ${chosenInWords()}: `), shots: cutMenu.split,

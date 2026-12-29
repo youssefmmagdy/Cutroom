@@ -3,6 +3,8 @@ import { createCardQueue } from './card-queue.js';
 import { createPainter } from './picture-painter.js';
 import { effectPresets, filterPresets, transitionKinds } from './preset-library.js';
 import { evaluate, legacyTracks, defaultCanvas, isLayerKind, mainTrackId, pictureGeometry, drawnTransitions, withClips } from './project-model.js';
+import { drawLayout } from './layout-cards.js';
+import { layouts, sortedLayouts } from './layouts.js';
 import { addMove, moves } from './moves.js';
 import { shapes } from './shape-library.js';
 import { closedStage } from './style-cards.js';
@@ -10,7 +12,7 @@ import { addTextTemplate, addVideoTemplate, text, textTemplates, videoTemplates 
 import { createTextBlock } from './text-layer.js';
 
 const [width, height] = [224, 140];
-const tables = { transitions: transitionKinds, effects: effectPresets, filters: filterPresets, texts: textTemplates, templates: videoTemplates, moves };
+const tables = { transitions: transitionKinds, effects: effectPresets, filters: filterPresets, texts: textTemplates, templates: videoTemplates, moves, layouts };
 // These are shown as a small project of their own, others as one look on a picture.
 const inProjects = new Set(['texts', 'templates', 'moves']);
 const searchNames = { texts: 'text templates' };
@@ -72,7 +74,8 @@ function scene(evening) {
   return picture;
 }
 
-export function createLookCards({ apply, drag, sample }) {
+// `frame()` is the size of the canvas and `spacing()` the gap and roundness of layouts.
+export function createLookCards({ apply, drag, sample, frame, spacing }) {
   const favorites = readFavorites();
   // Twice as many points as the card shows, so that fine dots and lines stay clear.
   const shared = canvas(2 * width, 2 * height);
@@ -80,6 +83,7 @@ export function createLookCards({ apply, drag, sample }) {
   let scenes;
   let pictures;
   let moving = 0;
+  let repaint = () => {};
 
   // A template is shown as a small project of its own, made of the same clips it adds to the timeline.
   const samples = new Map();
@@ -163,6 +167,7 @@ export function createLookCards({ apply, drag, sample }) {
   const picture = (id, start, end) => ({ track: track('video'), clip: { id, assetId: id, in: 0, out: end - start }, start, end });
 
   function draw(target, type, id, time) {
+    if (type === 'layouts') { drawLayout(target, id, frame(), spacing()); return; }
     if (inProjects.has(type)) drawSample(target, type, id, time);
     else drawLook(type, id, time);
     target.getContext('2d').drawImage(shared, 0, 0);
@@ -181,7 +186,7 @@ export function createLookCards({ apply, drag, sample }) {
   }
 
   // The moment that shows a look best while nothing moves.
-  const still = (type, id) => type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : tables.effects[id].best ?? (tables.effects[id].length ?? 3) * 0.42;
+  const still = (type, id) => type === 'layouts' ? 0 : type === 'moves' ? sampleOf(type, id).best : type === 'texts' ? tables.texts[id].length * 0.7 : type === 'templates' ? Math.min(2.2, lengthOf(type, id) / 2) : type === 'transitions' ? 0.92 : type === 'filters' ? 0 : tables.effects[id].best ?? (tables.effects[id].length ?? 3) * 0.42;
 
   function play(target, type, id) {
     const turn = ++moving;
@@ -227,6 +232,8 @@ export function createLookCards({ apply, drag, sample }) {
   function show(type) {
     prepare();
     const table = tables[type];
+    // Layouts for the shape of the canvas come first.
+    const listed = type === 'layouts' ? sortedLayouts(...frame()) : Object.entries(table);
     const groups = [...new Set(Object.values(table).map(({ group }) => group))];
     const search = document.createElement('input');
     search.type = 'search';
@@ -242,7 +249,7 @@ export function createLookCards({ apply, drag, sample }) {
 
     const whenSeen = createCardQueue();
 
-    const cards = Object.entries(table).map(([id, { name, group, detail }]) => {
+    const cards = listed.map(([id, { name, group, detail }]) => {
       const holder = document.createElement('div');
       holder.className = 'look-card';
       const button = document.createElement('button');
@@ -263,15 +270,17 @@ export function createLookCards({ apply, drag, sample }) {
       frame.append(art, stage);
       button.append(holdsText ? frame : art, label);
       button.addEventListener('click', () => apply(type, id));
-      button.draggable = type !== 'templates' && type !== 'moves';
+      button.draggable = !['templates', 'moves', 'layouts'].includes(type);
       button.addEventListener('dragstart', (event) => drag(type, id, event.dataTransfer));
-      if (type !== 'filters') {
+      if (type !== 'filters' && type !== 'layouts') {
         for (const start of ['pointerenter', 'focus']) button.addEventListener(start, () => play(art, type, id));
         for (const stop of ['pointerleave', 'blur', 'dragend']) button.addEventListener(stop, () => rest(art, type, id));
       }
       holder.append(button, star(type, id, holder, filter));
-      return { holder, id, group, words: `${name} ${group} ${detail}`.toLowerCase() };
+      return { holder, art, id, group, words: `${name} ${group} ${detail}${table[id].count ? ` ${table[id].count} pictures` : ''}`.toLowerCase() };
     });
+
+    repaint = () => { for (const { art, id } of cards) whenSeen(art, () => draw(art, type, id, still(type, id))); };
 
     function filter() {
       const wanted = search.value.trim().toLowerCase();
@@ -299,6 +308,6 @@ export function createLookCards({ apply, drag, sample }) {
     return [search, jumps, nothing, grid];
   }
 
-  return { show, stop: () => { moving++; } };
+  return { show, repaint: () => repaint(), stop: () => { moving++; } };
 }
 
