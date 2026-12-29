@@ -6,7 +6,7 @@ const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
 const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
-const { findLooks } = require('../renderer/look-search.js');
+const { findLooks, unknownLook } = require('../renderer/look-search.js');
 const { fitNote, musicWish, noFit } = require('../renderer/music-fit.js');
 const { roomPlaces } = require('../renderer/room-tone.js');
 const { checkProject, speaks } = require('../renderer/check-up.js');
@@ -203,7 +203,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
     // Parts of a long video become projects of their own. The open one stays as it is.
     async make_shorts({ revision, parts, captions, shape = 'upright' }) {
       if (!Array.isArray(parts) || !parts.length || parts.length > 20) throw new Error('parts must be a list of 1 to 20 parts.');
-      if (captions !== undefined && !['keep', 'none'].includes(captions) && !Object.hasOwn(captionLooks, captions)) throw new Error(`captions must be one of ${[...Object.keys(captionLooks), 'keep', 'none'].join(', ')}.`);
+      if (captions !== undefined && !['keep', 'none'].includes(captions) && !Object.hasOwn(captionLooks, captions)) throw new Error(`captions must be one of the caption_looks, keep or none. ${unknownLook('caption_looks', captions)}`);
       const { duration } = evaluate((await project()).project);
       const wanted = [];
       const extra = [];

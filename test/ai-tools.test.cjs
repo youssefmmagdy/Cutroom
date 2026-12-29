@@ -36,7 +36,7 @@ const mainOf = ({ tracks }) => tracks.find((track) => track.id === mainTrackId).
 test('the AI is told about every edit, look and move that it can use', () => {
   for (const name of editNames) if (!['work', 'separate', 'fill_room_tone', 'fit_music', 'ungroup'].includes(name)) assert.match(editHelp, new RegExp(`^- ${name}:`, 'm'), name);
   const list = catalog();
-  assert.ok(list.caption_looks.punch && list.caption_rhythms.few && list.word_highlights.box);
+  assert.ok(findLooks({ kind: 'caption_looks', words: 'punch' }).looks.caption_looks.punch && list.caption_rhythms.few && list.word_highlights.box);
   // Long lists come in groups with a few examples, and the search finds every single one.
   assert.ok(Object.keys(list.moves).length && findLooks({ kind: 'moves', words: 'hook' }).looks.moves.hook);
   for (const tool of ['check_video', 'make_shorts']) assert.ok(guide.includes(tool) && tools.some(({ name }) => name === tool), tool);
@@ -63,7 +63,7 @@ test('a ready look and a rhythm divide the captions again', () => {
   const { project: whole } = edited(project, { do: 'set_caption_look', rhythm: 'lines', look: { size: 70 } });
   assert.deepEqual(whole.captions.map(({ text }) => text), ['This is how you save forty percent']);
   assert.equal(projectCaptionAppearance(whole).layout.scale, 70);
-  refused(before, { do: 'set_caption_look', ready: 'loud' }, /Use punch, box/);
+  refused(before, { do: 'set_caption_look', ready: 'loud' }, /find_looks with kind "caption_looks"/);
   refused(before, { do: 'set_caption_look', rhythm: 'slow' }, /Use lines, short, few, one/);
 });
 

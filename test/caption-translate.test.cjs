@@ -144,3 +144,28 @@ test('only what is missing is sent, short pieces become lines first, and changed
   const replaced = withTranslations([cue('2', 'Two lines', { words: [{ text: 'Two', start: 2, end: 2.5 }], second: 'س', appearance: { color: '#ffffff' } })], [cue('2', 'Two lines')], ['سطران'], 'replace').captions[0];
   assert.deepEqual(replaced, cue('2', 'سطران', { appearance: { color: '#ffffff' } }));
 });
+
+test('the AI reads, writes and shows a second language, and finds the templates', () => {
+  const { applyEdits, catalog, describeProject } = require('../src/renderer/claude-edits.js');
+  const { findLooks } = require('../src/renderer/look-search.js');
+  const { validatedProject } = require('../src/main/project-check.cjs');
+  const start = validatedProject({ name: 'P', canvas: { mode: 'source' }, items: [], transitions: [], captions: [{ id: '00000000-0000-4000-8000-000000000001', start: 0, end: 3, text: 'The big secret of it' }],
+    tracks: [{ id: 'main', kind: 'video', name: 'Main video', clips: [], locked: false, hidden: false, muted: false }] }, new Map());
+  const edited = (project, ...edits) => validatedProject(applyEdits(project, new Map(), edits).project, new Map());
+  const two = edited(start, { do: 'change', id: start.captions[0].id, translation: 'السر الكبير بتاعها' }, { do: 'add_captions', captions: [{ start: 4, end: 6, text: 'And more', translation: 'وكمان' }] });
+  assert.deepEqual(two.captions.map(({ second }) => second), ['السر الكبير بتاعها', 'وكمان']);
+  assert.deepEqual(describeProject(two, new Map()).captions.items.map(({ translation }) => translation), ['السر الكبير بتاعها', 'وكمان']);
+  // Another wording keeps the translation, and null takes it away.
+  assert.equal(edited(two, { do: 'change', id: two.captions[0].id, text: 'The secret' }).captions[0].second, 'السر الكبير بتاعها');
+  assert.equal(edited(two, { do: 'change', id: two.captions[0].id, translation: null }).captions[0].second, undefined);
+  const dressed = edited(two, { do: 'set_caption_look', ready: 'keyBig', look: { translation: { place: 'above', size: 80 }, key_size: 130 }, languages: 'second' });
+  assert.deepEqual([dressed.captionShow, dressed.captionAppearance.second, dressed.captionAppearance.stack, dressed.captionAppearance.keyScale], ['second', { place: 'above', size: 80 }, 'key', 130]);
+  const seen = describeProject(dressed, new Map()).captions;
+  assert.deepEqual([seen.languages, seen.default_look.translation, seen.default_look.stack, seen.default_look.key_size], ['second', { place: 'above', size: 80 }, 'key', 130]);
+  // What the AI reads can be written back.
+  assert.deepEqual(edited(dressed, { do: 'set_caption_look', look: seen.default_look }).captionAppearance, dressed.captionAppearance);
+  assert.equal(edited(dressed, { do: 'set_caption_look', languages: 'both' }).captionShow, undefined);
+  for (const [wrong, words] of [[{ look: { stack: 'tower' } }, /block, last, key, steps/], [{ look: { translation: { place: 'left' } } }, /above or below/], [{ languages: 'three' }, /both, first, second/], [{ ready: 'neon glowing' }, /find_looks/]]) assert.throws(() => edited(two, { do: 'set_caption_look', ...wrong }), words);
+  assert.ok(JSON.stringify(catalog().caption_looks).length < 1500);
+  for (const [words, id] of [['handwriting chalk', 'board'], ['breaking news red', 'breaking'], ['karaoke gold', 'karaokeGold'], ['translation on top', 'twoAbove']]) assert.ok(Object.hasOwn(findLooks({ kind: 'caption_looks', words }).looks.caption_looks, id), id);
+});
