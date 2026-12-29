@@ -1126,6 +1126,7 @@ body:has(> .chat:not([hidden])):not(.at-home) #toast { right: calc(var(--chat) +
 .white-pick[hidden], #pick-fields[hidden], #curve-channels[hidden] { display: none; }
 .white-pick i, .pick-bar i { width: 13px; height: 13px; }
 #curve-pick { margin-top: 9px; }
+#face-light { margin-top: 12px; }
 #curve-group .clip-fields:has(#curve-kind) { margin-bottom: 9px; }
 input.hue-slider { background: var(--turn); }
 .pick-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-top: 10px; }

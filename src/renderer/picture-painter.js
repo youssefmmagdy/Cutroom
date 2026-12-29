@@ -6,7 +6,7 @@ import { developPicture, gradePicture, loadLut, touchFaces } from './picture-chi
 import { gradeWorks } from './color-tools.js';
 import { transitionPainters } from './picture-transitions.js';
 import { clipAt } from './keyframes.js';
-import { blurSigma, chance, clipMotion, colorStages, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
+import { blurSigma, chance, clipMotion, colorStages, followedMask, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
 // The green or blue light that the screen throws on the subject goes too.
@@ -150,7 +150,14 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     // Filters above the clip would color what is looked at.
     if (pick) { const from = visible.findIndex(({ clip }) => clip.id === pick.id); visible = visible.filter(({ track }, index) => track.kind !== 'filter' || index >= from); }
     const shownPick = ({ clip }) => pick?.id === clip.id && clip.grade?.picks?.[pick.index] ? pick.index : undefined;
-    const looks = new Map(visible.filter(({ track }) => isLayerKind(track.kind)).map((entry) => [entry, layerLook(entry, position)]));
+    const looks = new Map(visible.filter(({ track }) => isLayerKind(track.kind)).map((entry) => [entry, lookOf(entry)]));
+    // A layer whose mask follows something rests while that is not on screen.
+    function lookOf(entry) {
+      const look = layerLook(entry, position);
+      if (!look?.within?.mask?.follow) return look;
+      const mask = followedMask(look.within.mask, position, { width, height, assets }, backdrop, backdrop.find(({ clip }) => clip.id === entry.clip.id));
+      return mask && { ...look, within: { ...look.within, mask } };
+    }
     // A zoom above plain pictures is applied while drawing them, which keeps all the detail the source has.
     const views = new Map();
     let view = { zoom: 1, x: 0, y: 0 };

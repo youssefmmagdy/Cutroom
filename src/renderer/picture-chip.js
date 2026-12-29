@@ -30,6 +30,8 @@ export function loadFaces(key) {
   return seeking.get(key);
 }
 
+// What was found under `key`, once it is loaded.
+export const foundFaces = (key) => faces.get(key) ?? undefined;
 // The part of the file in which the faces of `key` were looked for, or nothing if they are not on this computer.
 export function faceReach(key) {
   const found = faces.get(key);
