@@ -23,6 +23,7 @@ export function createMaskPen({ draft, finish, add, remove, drawn, cancel, flash
   let mode;
   let drag;
   let pointer;
+  let last = { at: -1000 };
 
   const line = () => {
     const parts = points.map((point, index) => {
@@ -78,6 +79,11 @@ export function createMaskPen({ draft, finish, add, remove, drawn, cancel, flash
     event.preventDefault();
     event.stopPropagation();
     const on = event.target.closest('[data-point], [data-arm], [data-edge]');
+    // The first press draws the handles anew, and then the browser knows of no double-click.
+    const twice = event.timeStamp - last.at < 450 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 5;
+    last = { at: twice ? -1000 : event.timeStamp, x: event.clientX, y: event.clientY };
+    if (twice && mode === 'draw') { close(); return; }
+    if (twice && on?.dataset.point) { drag = undefined; pen.turn(Number(on.dataset.point)); return; }
     svg.setPointerCapture(event.pointerId);
     if (mode === 'draw') {
       if (on?.dataset.point === '0' && points.length > 2) { close(); return; }
@@ -124,13 +130,6 @@ export function createMaskPen({ draft, finish, add, remove, drawn, cancel, flash
     if (mode) paint();
   }
   for (const type of ['pointerup', 'pointercancel']) svg.addEventListener(type, end);
-  svg.addEventListener('dblclick', (event) => {
-    const on = event.target.closest('[data-point]');
-    if (mode === 'draw') { if (points.length > 3) { points.pop(); close(); } return; }
-    if (!on) return;
-    event.stopPropagation();
-    pen.turn(Number(on.dataset.point));
-  });
 
   const pen = {
     get drawing() { return mode === 'draw'; },

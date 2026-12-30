@@ -1233,7 +1233,7 @@ function renderInspector() {
   $('picture-place').value = placeOf(entry) ?? '';
   $('keep-settings').hidden = track.kind !== 'video' || asset?.kind !== 'video' || isFrozen(clip);
   $('keep-settings').disabled = track.locked || asset?.missing || Boolean(clipWork);
-  keyframePanel.paint(entry);
+  keyframePanel.paint(entry?.clip.masks ? undefined : entry);
 }
 
 // Numbers read from the resting place of each slider, so 0 always means unchanged.
@@ -1427,7 +1427,7 @@ function paintTime(follow) {
   titleEditor.showTime(time);
   paintPictureControls();
   const selection = currentEntry();
-  keyframePanel.paint(selection);
+  keyframePanel.paint(selection?.clip.masks ? undefined : selection);
   speedCurve.paintTime();
   paintSplit();
 }
