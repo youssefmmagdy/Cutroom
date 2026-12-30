@@ -20,7 +20,7 @@
 .cut-pictures :is(video, img) { position: absolute; inset: 0 0 2px; width: 100%; height: calc(100% - 2px); object-fit: contain; }
 .cut-pictures figure[data-side=left] :is(video, img) { object-position: right; }
 .cut-pictures figure[data-side=right] :is(video, img) { object-position: left; }
-.cut-pictures figcaption { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.cut-pictures figcaption { display: flex; justify-content: space-between; gap: 8px; padding: 0 9px; font-size: 11px; color: var(--muted); white-space: nowrap; }
 .cut-pictures figcaption b { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .cut-pictures figcaption span { font-family: var(--mono); }
 .cut-bar { flex: 0 0 52px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; padding: 0 13px; border-top: 1px solid var(--line); }

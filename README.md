@@ -144,7 +144,7 @@ A GIF, a moving WebP or a moving PNG is a clip that plays. Import it with the bu
 
 ## Watching a file before you use it
 
-Point at a card in the library and click its small play sign, double-click the card, or press **Shift+F** on a clip to see its whole file. It opens in a window of its own beside the preview, or as a tab in a small window. The project stays as it is until you put something on the timeline.
+Point at a card in the library and click its small eye, double-click the card, or press **Shift+F** on a clip to see its whole file. It opens in a window of its own beside the preview, or as a tab in a small window. The project stays as it is until you put something on the timeline.
 
 - Play with **Space**, or with **L** and **K**. Press **I** and **O** to mark the part you want, or drag the two edges of the strip. The marks stay with the file in this project, and **+** and dragging the card use only that part. Click the length to use the whole file again.
 - **Insert** (**,**) puts the part at the playhead and moves everything after it along, on the other rows too. **Overwrite** (**.**) replaces what lies there. **On top** (**P**) puts it on a row above. **Fit** fills the range, or the gap at the playhead, and changes the speed for it.
