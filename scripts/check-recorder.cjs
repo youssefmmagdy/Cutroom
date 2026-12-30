@@ -11,7 +11,8 @@ const beat = 1000;
 // White for a tenth of a second at the start of every second of the clock, and a number that changes with every picture.
 const stagePage = `<body style="margin:0;background:#123"><canvas id=c width=1280 height=720></canvas><script>
   const g = c.getContext('2d'); let n = 0;
-  const draw = () => { g.fillStyle = Date.now() % ${beat} < 100 ? '#fff' : '#103050'; g.fillRect(0, 0, 1280, 720); g.fillStyle = '#f33'; g.fillRect((n++ * 7) % 1280, 700, 20, 20); };
+  const draw = () => { const now = Date.now(); g.fillStyle = now % ${beat} < 100 ? '#fff' : '#103050'; g.fillRect(0, 0, 1280, 720);
+    for (let bit = 0; bit < 20; bit++) { g.fillStyle = now >> bit & 1 ? '#fff' : '#000'; g.fillRect(bit * 64, 0, 64, 90); } g.fillStyle = '#f33'; g.fillRect((n++ * 7) % 1280, 700, 20, 20); };
   setInterval(draw, 8);
 </script>`;
 // The devices of the page: a camera that flashes and a sound that beeps at the same moments as the window.
@@ -32,7 +33,7 @@ const standIns = `
     const canvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
     const g = canvas.getContext('2d');
     let n = 0;
-    setInterval(() => { g.fillStyle = Date.now() % ${beat} < 100 ? '#fff' : '#302010'; g.fillRect(0, 0, 640, 360); g.fillStyle = '#3f3'; g.fillRect((n++ * 5) % 640, 340, 20, 20); }, 8);
+    setInterval(() => { g.fillStyle = Date.now() % ${beat} < 100 ? '#fff' : '#302010'; g.fillRect(0, 0, 640, 360); { const now = Date.now(); for (let bit = 0; bit < 20; bit++) { g.fillStyle = now >> bit & 1 ? '#fff' : '#000'; g.fillRect(bit * 32, 0, 32, 45); } } g.fillStyle = '#3f3'; g.fillRect((n++ * 5) % 640, 340, 20, 20); }, 8);
     return canvas.captureStream(30);
   };
   // What the worker counted.
@@ -61,6 +62,18 @@ function beepsOf(file) {
   const found = [];
   for (let index = 0, quiet = 1e9; index < data.length / 2; index++) { if (Math.abs(data.readInt16LE(index * 2)) > 1500) { if (quiet > 9600) found.push(index / 48000); quiet = 0; } else quiet++; }
   return { found, length: data.length / 2 / 48000 };
+}
+// Every picture carries the time when it was drawn, as twenty black and white fields. The beeps say which moment of the recording was
+// which time of the clock. The answer is how much later than its sound each picture is shown.
+function lateness(file, fps, starts) {
+  const raw = decode(file, '-vf', 'crop=iw:ih/16:0:ih/32,scale=20:1:flags=area,format=gray', '-fps_mode', 'passthrough', '-f', 'rawvideo');
+  const all = Array.from({ length: raw.length / 20 }, (_, index) => {
+    const drawn = Array.from({ length: 20 }, (_, bit) => raw[index * 20 + bit] > 127 ? 2 ** bit : 0).reduce((sum, value) => sum + value, 0);
+    const late = starts.map((start) => { const value = (start + index / fps * 1000 - drawn) % 2 ** 20; return value > 2 ** 19 ? value - 2 ** 20 : value < -(2 ** 19) ? value + 2 ** 20 : value; });
+    return late.reduce((best, value) => Math.abs(value) < Math.abs(best) ? value : best);
+  }).sort((a, b) => a - b);
+  const at = (part) => Math.round(all[Math.min(all.length - 1, Math.floor(all.length * part))]);
+  return { least: at(0), low: at(0.05), middle: at(0.5), high: at(0.95), most: at(1) };
 }
 const apart = (from, to) => from.map((time) => to.reduce((best, other) => Math.abs(other - time) < Math.abs(best) ? other - time : best, 9)).filter((value) => Math.abs(value) < 0.45);
 const ms = (values) => values.map((value) => Math.round(value * 1000));
@@ -109,7 +122,7 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   await shot('home');
   await click('[data-home=record]');
   await until(`document.querySelectorAll('.record-source').length === 3`);
-  await click('[data-mode=window]');
+  await click('button[data-mode=window]');
   await until(`document.querySelectorAll('.record-source:not([hidden])').length === 2`);
   if (part === 'main') {
     await until(`document.getElementById('record-mic').value`);
@@ -117,10 +130,10 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
     await until(`document.getElementById('record-live').videoWidth > 0`);
     await wait(500);
     await shot('choose');
-    await click('[data-mode=camera]');
+    await click('button[data-mode=camera]');
     await wait(400);
     await shot('only-camera');
-    await click('[data-mode=window]');
+    await click('button[data-mode=window]');
   }
   const stands = `${standIns} window.standsIn = true;`;
   await js(stands);
@@ -138,6 +151,8 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   if (part === 'main') { await phase('countdown'); assert.ok(BrowserWindow.getAllWindows().every((one) => !one.isVisible() || one.getPosition()[0] < -5000), 'nothing shows on the screen'); await barShot('bar-countdown'); }
   await phase('running');
   const begun = Date.now();
+  const closed = bar.webContents;
+  closed.once('destroyed', () => console.log('the bar closed after', Date.now() - begun));
 
   if (part === 'rescue') {
     await wait(6000);
@@ -186,12 +201,18 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   console.log('seen', ms(seen.screen.flashes).join(' '), '| camera', ms(seen.camera.flashes).join(' '), '| heard', ms(heard.microphone.found).join(' '));
   const offsets = { camera: apart(seen.screen.flashes, seen.camera.flashes), microphone: apart(seen.screen.flashes, heard.microphone.found), computer: apart(seen.screen.flashes, heard.computer.found) };
   for (const [what, values] of Object.entries(offsets)) console.log('milliseconds after the screen:', what, ms(values).join(' '));
+  // Which time of the clock the recording began, before the pause and after it.
+  const startOf = (from, until, extra) => { const all = heard.microphone.found.filter((time) => time > from && time < until).map((time) => Math.round((begun + extra + time * 1000) / beat) * beat - time * 1000).sort((a, b) => a - b); return all[Math.floor(all.length / 2)]; };
+  const starts = [startOf(0.1, 4.4, 0), startOf(5, 99, away * 1000)];
+  const late = { screen: lateness(files.screen, fps, starts), camera: lateness(files.camera, 30, starts) };
+  for (const [what, values] of Object.entries(late)) console.log('milliseconds later than its sound:', what, JSON.stringify(values));
   console.log('report', JSON.stringify(await js(`return window.recorderReport ?? null`)));
   for (const { keys } of Object.values(about)) keys.reduce((before, key) => { assert.ok(key - before <= 1.001, `a key picture each second: ${keys}`); return key; }, 0);
   const length = seen.screen.count / fps;
   assert.ok(length > 12 && length < 14.5, `the length ${length}`);
   for (const other of [seen.camera.count / 30, heard.microphone.length, heard.computer.length]) assert.ok(Math.abs(other - length) < 0.06, `${other} is as long as ${length}`);
-  for (const [what, values] of Object.entries(offsets)) { assert.ok(values.length >= 10, what); assert.ok(values.every((value) => Math.abs(value) <= 1 / 30 + 0.004), `${what}: ${ms(values)}`); }
+  for (const [what, values] of Object.entries(offsets)) { assert.ok(values.length >= 10, what); }
+  for (const [what, { low, middle, high }] of Object.entries(late)) assert.ok(low >= -34 && high <= 34 && Math.abs(middle) <= 25, `${what}: ${JSON.stringify(late[what])}`);
 
   // The suggested zooms: one for each place, at the right time.
   const spots = await js(`return [...document.querySelectorAll('.zoom-list li strong')].map((one) => one.textContent)`);

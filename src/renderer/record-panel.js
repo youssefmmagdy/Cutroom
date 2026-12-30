@@ -172,7 +172,7 @@ export function createRecordPanel({ bridge, recorder, onError }) {
       fps: choice.fps, countdown: choice.countdown ? 3 : 0 };
     starting = true;
     dialog.close();
-    try { await recorder.start(wish); } finally { starting = false; if (!recorder.active) bridge.close().catch(() => {}); }
+    try { await recorder.start(wish); } finally { starting = false; }
   }
 
   dialog.addEventListener('click', ({ target }) => {

@@ -96,6 +96,22 @@ test('added zooms show the place in the middle, leave the camera alone and stay 
   assert.deepEqual(validatedProject(next, assets).tracks[1].clips, zooms);
 });
 
+test('two videos that begin at the same moment do not disturb each other', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-recordings-'));
+  try {
+    const video = { width: 64, height: 64, fps: 30 };
+    const entries = new Uint8Array(new Uint32Array([(4 | 0x80000000) >>> 0, 1]).buffer);
+    const setup = { data: new Uint8Array([1, 100, 0, 31, 255, 224, 0]) };
+    for (let turn = 0; turn < 25; turn++) {
+      const recordings = createRecordings({ folder: path.join(folder, String(turn)), run: media.run, ffmpeg: media.ffmpeg });
+      await recordings.begin([{ name: 'screen', ...video }, { name: 'camera', ...video }]);
+      await Promise.all(['screen', 'camera'].map((name) => recordings.write(name, new Uint8Array(4), entries, setup)));
+      const { files, failed } = await recordings.finish();
+      assert.deepEqual([Object.keys(files), failed], [['screen', 'camera'], []]);
+    }
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
 test('a sound is kept while it comes in, and a stopped program loses nothing that was written', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-recordings-'));
   try {

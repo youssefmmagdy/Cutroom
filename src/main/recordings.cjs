@@ -31,11 +31,16 @@ function createRecordings({ folder, run, ffmpeg, space = freeSpace, every = 2000
   let current;
 
   const enough = async () => { try { return await space(folder) >= leastSpace; } catch { return true; } };
-  async function describe(job) {
+  // One after the other: two videos tell what is in them at the same moment.
+  function describe(job) {
     const { directory, info } = job;
-    const temp = path.join(directory, 'recording.json.part');
-    await fs.writeFile(temp, JSON.stringify(info));
-    await fs.rename(temp, path.join(directory, 'recording.json'));
+    const work = (job.described ?? Promise.resolve()).then(async () => {
+      const temp = path.join(directory, 'recording.json.part');
+      await fs.writeFile(temp, JSON.stringify(info));
+      await fs.rename(temp, path.join(directory, 'recording.json'));
+    });
+    job.described = work.catch(() => {});
+    return work;
   }
 
   // `onFull` is told once when the disk runs full.
@@ -65,6 +70,7 @@ function createRecordings({ folder, run, ffmpeg, space = freeSpace, every = 2000
       // What is written stays also when the power goes.
       await Promise.all([...job.files.values()].flatMap(({ data, list }) => [data, list]).map((one) => one?.datasync().catch(() => {})));
       await keepPoints(job).catch(() => {});
+      if (job.untold) await describe(job).then(() => { job.untold = false; }, () => {});
       if (!job.told && !await enough()) { job.told = true; onFull(fullDisk); }
       job.looking = false;
     }, every);
@@ -82,7 +88,8 @@ function createRecordings({ folder, run, ffmpeg, space = freeSpace, every = 2000
       try {
         if (setup) {
           Object.assign(job.info.parts[name], { setup: Buffer.from(setup.data).toString('base64'), ...(setup.color && { color: setup.color }) });
-          await describe(job);
+          // This file is only for a rescue. When it cannot be written now, the recording goes on and it is tried again.
+          await describe(job).catch(() => { job.untold = true; });
         }
         await file.data.write(piece, 0, piece.length, file.at);
         if (file.list) await file.list.write(entries, 0, entries.length, file.listed);
@@ -104,6 +111,7 @@ function createRecordings({ folder, run, ffmpeg, space = freeSpace, every = 2000
   async function letGo(job) {
     clearInterval(job.timer);
     await Promise.all([...job.files.values()].map(({ queue }) => queue));
+    await job.described;
     await keepPoints(job).catch(() => {});
     for (const { data, list } of job.files.values()) { await data?.close().catch(() => {}); await list?.close().catch(() => {}); }
   }

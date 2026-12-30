@@ -1,0 +1,97 @@
+// The other controls of the recorder, with Chromium's drawn camera and microphone: only the camera, discard, a window that closes in the
+// middle, and stop while it still counts down. node scripts/look.cjs scripts/check-recorder-controls.cjs
+const assert = require('node:assert/strict');
+const { BrowserWindow, desktopCapturer } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+module.exports = async ({ js, until, shot, wait, data, taken }) => {
+  const folder = path.join(data, 'recordings', 'screen');
+  const click = (selector) => js(`const one = document.querySelector(${JSON.stringify(selector)}); if (!one || one.disabled || !one.checkVisibility()) throw new Error('Cannot be clicked: ' + ${JSON.stringify(selector)}); one.click()`);
+  const check = (id, on) => js(`const box = document.getElementById('${id}'); if (box.checked !== ${on}) box.click();`);
+  const barThere = () => BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().endsWith('record-bar.html'));
+  const phase = async (wanted) => { for (let turn = 0; turn < 200; turn++, await wait(60)) { const bar = barThere(); if (bar && await bar.webContents.executeJavaScript('document.body.dataset.phase').catch(() => '') === wanted) return bar; } throw new Error(`The bar never showed ${wanted}`); };
+  const gone = async () => { for (let turn = 0; turn < 100 && barThere(); turn++) await wait(60); assert.ok(!barThere(), 'the bar is gone'); assert.ok(!taken.has('Control+F9'), 'the key is free'); };
+  const recordings = () => fs.existsSync(folder) ? fs.readdirSync(folder) : [];
+  const clips = () => js(`return document.querySelectorAll('.timeline-clip').length`);
+  const told = () => js(`return document.getElementById('toast').textContent`);
+
+  const stage = new BrowserWindow({ width: 1000, height: 701, useContentSize: true, frame: false, show: false, webPreferences: { backgroundThrottling: false } });
+  await stage.loadURL('data:text/html,<body style="background:%23253">');
+  stage.showInactive();
+  const empty = { isEmpty: () => true };
+  let there = [{ id: 'window:7:0', frame: stage.webContents.mainFrame, name: 'A window', display_id: '', thumbnail: empty }];
+  desktopCapturer.getSources = async () => there;
+
+  await js(`new MutationObserver(() => { const { textContent } = document.getElementById('toast'); if (textContent) console.warn('TOAST ' + textContent); }).observe(document.getElementById('toast'), { childList: true, subtree: true, characterData: true })`);
+
+  // Only the camera, thrown away again. The first click on Discard only asks.
+  await click('[data-home=record]');
+  await click('button[data-mode=camera]');
+  await check('record-countdown', false);
+  await until(`!document.querySelector('[data-record=start]').disabled && document.getElementById('record-mic').value`);
+  await click('[data-record=start]');
+  let bar = await phase('running');
+  await wait(1500);
+  assert.equal(recordings().length, 1);
+  await bar.webContents.executeJavaScript(`document.getElementById('discard').click()`);
+  await wait(300);
+  assert.equal(await bar.webContents.executeJavaScript(`document.getElementById('discard').textContent`), 'Really?');
+  assert.ok(barThere());
+  await bar.webContents.executeJavaScript(`document.getElementById('discard').click()`).catch(() => {});
+  await gone();
+  await wait(300);
+  assert.deepEqual(recordings(), []);
+  assert.ok(await js(`return document.body.classList.contains('at-home')`), 'no project was made');
+
+  // Stop while it still counts: nothing was recorded.
+  await click('[data-home=record]');
+  assert.equal(await js(`return document.querySelector('button[data-mode=camera]').getAttribute('aria-pressed')`), 'true', 'the last choice is remembered');
+  await check('record-countdown', true);
+  await until(`!document.querySelector('[data-record=start]').disabled`);
+  await click('[data-record=start]');
+  await phase('countdown');
+  taken.get('Control+F9')();
+  await gone();
+  assert.deepEqual(recordings(), []);
+
+  // Only the camera, kept: one full picture and its sound in a new project.
+  await click('[data-home=record]');
+  await check('record-countdown', false);
+  await until(`!document.querySelector('[data-record=start]').disabled && document.getElementById('record-mic').value`);
+  await click('[data-record=start]');
+  bar = await phase('running');
+  await wait(2500);
+  await bar.webContents.executeJavaScript(`document.getElementById('stop').click()`).catch(() => {});
+  await until(`document.querySelectorAll('.timeline-clip').length === 2`);
+  await gone();
+
+  // No window is there; then one, which is closed in the middle. What was recorded until then follows the first clips.
+  there = [];
+  await click('#record-screen');
+  await click('button[data-mode=window]');
+  await until(`!document.getElementById('record-empty').hidden`);
+  assert.ok(await js(`return document.querySelector('[data-record=start]').disabled`));
+  await shot('nothing-there');
+  there = [{ id: 'window:7:0', frame: stage.webContents.mainFrame, name: 'A window', display_id: '', thumbnail: empty }];
+  await click('[data-record=again]');
+  await until(`document.querySelector('.record-source:not([hidden])')`);
+  await check('record-sound', false);
+  await check('record-camera-on', true);
+  await until(`document.getElementById('record-live').videoWidth > 0`);
+  await click('[data-record=start]');
+  await phase('running');
+  await wait(2500);
+  stage.destroy();
+  await until(`document.querySelectorAll('.timeline-clip').length === 5`);
+  await gone();
+  assert.match(await told(), /window that was recorded was closed/);
+  const [file] = fs.readdirSync(path.join(data, 'projects')).filter((one) => one.endsWith('.cutroom'));
+  await wait(2500);
+  const { project } = JSON.parse(fs.readFileSync(path.join(data, 'projects', file), 'utf8'));
+  const main = project.tracks.find(({ clips: all }) => all.length === 2 && all.every(({ start }) => start === undefined));
+  assert.ok(main, 'both pictures lie on the main row');
+  assert.equal(new Set(project.tracks.flatMap((track) => track.clips).map(({ take }) => take)).size, 2);
+  assert.equal(await clips(), 5);
+  await shot('two-recordings');
+};

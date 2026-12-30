@@ -23,7 +23,9 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
     bridge.state(state).catch(() => {});
   };
 
+  const unwatch = (old) => { for (const video of old.watching.splice(0)) video.srcObject = null; };
   function letGo(old) {
+    unwatch(old);
     old.worker?.terminate();
     for (const stream of old.streams) for (const track of stream.getTracks()) track.stop();
     clearTimeout(old.timer);
@@ -37,13 +39,15 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
     video.srcObject = new MediaStream([track]);
     await Promise.race([video.play(), new Promise((_, reject) => { setTimeout(() => reject(new Error('No picture arrives from there. Is the window minimized?')), 6000); })]);
     const size = [even(video.videoWidth), even(video.videoHeight)];
-    video.srcObject = null;
-    return size;
+    // It goes on until the recording begins, so the source never thinks that nobody looks.
+    let seed;
+    try { seed = new VideoFrame(video, { timestamp: 0 }); } catch {}
+    return { size, seed, video };
   }
 
   async function start({ source, camera, microphone, sound, fps, countdown }) {
     if (job) return;
-    const own = job = { streams: [], phase: 'opening', worker: undefined };
+    const own = job = { streams: [], watching: [], phase: 'opening', worker: undefined };
     try {
       const wanted = [];
       const add = (name, stream, track) => { if (!own.streams.includes(stream)) own.streams.push(stream); wanted.push({ name, track, kind: track.kind }); };
@@ -62,10 +66,11 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
       const orders = [];
       for (const { name, track, kind } of wanted) {
         if (kind === 'video') {
-          const [width, height] = await sizeOf(track);
+          const { size: [width, height], seed, video } = await sizeOf(track);
+          own.watching.push(video);
           // The camera gives its own number of pictures, usually 30.
           const rate = name === 'camera' ? (track.getSettings().frameRate > 45 ? Math.min(fps, 60) : 30) : fps;
-          orders.push({ name, kind, track, width, height, fps: rate, bitrate: bitrateFor(width, height, rate) });
+          orders.push({ name, kind, track, seed, width, height, fps: rate, bitrate: bitrateFor(width, height, rate) });
         } else {
           const { sampleRate = 48000, channelCount = 1 } = track.getSettings();
           orders.push({ name, kind, track, rate: sampleRate, channels: name === 'computer' ? 2 : Math.min(2, channelCount) });
@@ -81,7 +86,7 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
       listen(own, orders.length);
       for (const { track, ...order } of orders) {
         const { readable } = new MediaStreamTrackProcessor({ track, maxBufferSize: order.kind === 'video' ? 4 : 100 });
-        own.worker.postMessage({ type: 'add', ...order, readable }, [readable]);
+        own.worker.postMessage({ type: 'add', ...order, readable }, [readable, ...(order.seed ? [order.seed] : [])]);
       }
       for (let left = countdown; left > 0 && !own.command; left--) {
         say('countdown', { left });
@@ -90,16 +95,18 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
       if (!countdown) await new Promise((resolve) => { setTimeout(resolve, 400); });
       await Promise.race([ready, new Promise((_, reject) => { setTimeout(() => reject(new Error('The recording could not start, because a device sends nothing.')), 8000); })]);
       if (own.command) { await cancel(own); return; }
-      await bridge.begin(orders.map(({ track, bitrate, kind, ...part }) => part));
+      await bridge.begin(orders.map(({ track, bitrate, kind, seed, ...part }) => part));
       own.begun = true;
       own.worker.postMessage({ type: 'start' });
+      unwatch(own);
       say('running', { time: 0, left: undefined });
     } catch (error) { await cancel(own); onError(error); }
   }
 
   async function cancel(own) {
     letGo(own);
-    if (own.prepared) await bridge.discard().catch(() => {});
+    // Either way the camera and the screen are closed again.
+    await (own.prepared ? bridge.discard() : bridge.close()).catch(() => {});
     onState({ phase: 'idle' });
   }
 

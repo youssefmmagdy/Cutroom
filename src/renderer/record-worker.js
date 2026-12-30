@@ -43,19 +43,33 @@ function send(part, force) {
 const keep = (part, chunk) => { part.chunks.push(chunk); part.size += chunk.length; };
 const fail = (error) => postMessage({ type: 'error', message: error.message });
 
+// A graphics chip can say yes and still fail, for example when other programs use all of its coders. One picture shows it.
+async function works(config) {
+  let pieces = 0;
+  const encoder = new VideoEncoder({ output() { pieces++; }, error() { pieces = -1; } });
+  try {
+    encoder.configure(config);
+    const picture = new VideoFrame(new Uint8Array(config.width * config.height * 3 / 2), { format: 'I420', codedWidth: config.width, codedHeight: config.height, timestamp: 0 });
+    encoder.encode(picture, { keyFrame: true });
+    picture.close();
+    await Promise.race([encoder.flush(), new Promise((resolve) => { setTimeout(resolve, 2500); })]);
+  } catch { pieces = -1; }
+  if (encoder.state !== 'closed') encoder.close();
+  return pieces > 0;
+}
+
 async function coderFor(width, height, fps, bitrate) {
   // First the graphics chip, then the processor.
   for (const hardwareAcceleration of ['prefer-hardware', 'no-preference', 'prefer-software']) for (const codec of ['avc1.640034', 'avc1.4d0034', 'avc1.42e034']) {
     const config = { codec, width, height, framerate: fps, bitrate, bitrateMode: 'variable', latencyMode: 'quality', hardwareAcceleration, avc: { format: 'avc' } };
-    if (await VideoEncoder.isConfigSupported(config).then(({ supported }) => supported, () => false)) return config;
+    if (await VideoEncoder.isConfigSupported(config).then(({ supported }) => supported, () => false) && await works(config)) return config;
   }
   throw new Error('This computer cannot make a video of this size.');
 }
 
-async function videoPart({ name, readable, width, height, fps, bitrate, software }) {
+async function videoPart({ name, readable, width, height, fps, bitrate, seed }) {
   const part = { kind: 'video', name, chunks: [], entries: [], size: 0, sent: now(), slot: 0, waiting: [], keyAt: -Infinity, seen: 0, lost: 0, repeated: 0, merged: 0 };
   const config = await coderFor(width, height, fps, bitrate);
-  if (software) config.hardwareAcceleration = 'prefer-software';
   const clock = stationClock();
   let pending;
   let canvas;
@@ -126,7 +140,8 @@ async function videoPart({ name, readable, width, height, fps, bitrate, software
     pending = frame;
     pending.slot = part.slot;
   };
-  let last;
+  // A window in which nothing moves sends no new picture, so the one from the preparation is the first.
+  let last = seed && fitted(seed);
   part.resume = () => {
     if (!last) return;
     const frame = last;
@@ -143,14 +158,14 @@ async function videoPart({ name, readable, width, height, fps, bitrate, software
     return { pictures: part.slot, seen: part.seen, lost: part.lost, repeated: part.repeated, merged: part.merged, hardware: config.hardwareAcceleration === 'prefer-hardware' };
   };
   const reader = readable.getReader();
-  part.first = new Promise((resolve) => { part.arrived = resolve; });
+  part.first = last ? Promise.resolve() : new Promise((resolve) => { part.arrived = resolve; });
   (async () => {
     for (;;) {
       const { value: frame, done } = await reader.read();
       if (done || part.ended) { frame?.close(); break; }
       const time = timeOf(clock(frame.timestamp / 1000) - (name === 'screen' ? screenLate : 0));
       const picture = fitted(frame);
-      part.arrived();
+      part.arrived?.();
       if (time === undefined || !running) { last?.close(); last = picture; continue; }
       part.seen++;
       last?.close();
