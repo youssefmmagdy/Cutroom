@@ -233,4 +233,14 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   await wait(1500);
   assert.equal(rows(saved()), 'video 1, video 1, audio 1, audio 1');
   assert.equal(saved().itemInfo[saved().tracks[1].clips[0].assetId].spots.length, 2);
+  // The list opens again with a right-click on the clip of the screen, and what is switched off is left away.
+  await js(`const one = document.querySelector('.timeline-clip[data-clip="${saved().tracks[1].clips[0].id}"]'); const { left, top } = one.getBoundingClientRect(); one.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left + 40, clientY: top + 30 }))`);
+  await wait(300);
+  await js(`const item = [...document.querySelectorAll('[role=menuitem]')].find((one) => one.textContent.startsWith('Suggested zooms')); if (!item) throw new Error('The menu does not offer the zooms'); item.click()`);
+  await until(`document.getElementById('zoom-ideas').open`);
+  await js(`document.querySelectorAll('.zoom-list input')[1].click()`);
+  assert.equal(await js(`return document.querySelector('[data-zoom=add]').textContent`), 'Add 1 zoom');
+  await click('[data-zoom=add]');
+  for (let turn = 0; turn < 20 && rows(saved()) !== 'video 1, effect 1, video 1, audio 1, audio 1'; turn++) await wait(300);
+  assert.equal(rows(saved()), 'video 1, effect 1, video 1, audio 1, audio 1');
 };

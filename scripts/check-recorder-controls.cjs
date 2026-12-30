@@ -5,7 +5,14 @@ const { BrowserWindow, desktopCapturer } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-module.exports = async ({ js, until, shot, wait, data, taken }) => {
+// When something fails, the window says why.
+module.exports = async (tools) => {
+  try { await steps(tools); } catch (error) {
+    console.log('THE WINDOW', JSON.stringify(await tools.js(`return { camera: document.getElementById('record-camera-trouble').textContent, microphone: document.getElementById('record-mic-trouble').textContent, cameras: [...document.getElementById('record-cameras').options].map((one) => one.text + ' ' + one.value.slice(0, 5)), open: document.getElementById('record-dialog').open, mode: document.getElementById('record-dialog').dataset.mode, live: String(document.getElementById('record-live').srcObject?.active), again: await navigator.mediaDevices.getUserMedia({ video: true }).then(() => 'opens', (reason) => reason.name) }`)));
+    throw error;
+  }
+};
+async function steps({ js, until, shot, wait, data, taken }) {
   const folder = path.join(data, 'recordings', 'screen');
   const click = (selector) => js(`const one = document.querySelector(${JSON.stringify(selector)}); if (!one || one.disabled || !one.checkVisibility()) throw new Error('Cannot be clicked: ' + ${JSON.stringify(selector)}); one.click()`);
   const check = (id, on) => js(`const box = document.getElementById('${id}'); if (box.checked !== ${on}) box.click();`);
@@ -94,4 +101,4 @@ module.exports = async ({ js, until, shot, wait, data, taken }) => {
   assert.equal(new Set(project.tracks.flatMap((track) => track.clips).map(({ take }) => take)).size, 2);
   assert.equal(await clips(), 5);
   await shot('two-recordings');
-};
+}

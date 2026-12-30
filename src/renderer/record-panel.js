@@ -45,6 +45,13 @@ export function createRecordPanel({ bridge, recorder, onError }) {
   let microphone;
   let meter;
   let turn = 0;
+  // Only the newest wish for a device counts. An older one that still comes is closed again.
+  const asked = { camera: 0, microphone: 0 };
+  // A device that was in use a moment ago, by the last recording or another program, needs a moment.
+  async function patient(open) {
+    try { return await open(); }
+    catch (error) { if (error.message.includes('Allow desktop apps')) throw error; await new Promise((resolve) => { setTimeout(resolve, 700); }); return open(); }
+  }
 
   try { const kept = JSON.parse(localStorage.getItem(place)); for (const key of Object.keys(usual)) if (typeof kept?.[key] === typeof usual[key]) choice[key] = kept[key]; } catch {}
   if (!['screen', 'window', 'camera'].includes(choice.mode)) choice.mode = 'screen';
@@ -115,11 +122,11 @@ export function createRecordPanel({ bridge, recorder, onError }) {
   async function hear() {
     dropMicrophone();
     trouble('record-mic-trouble');
-    const [own, id] = [turn, $('record-mic').value];
+    const [own, id, wish] = [turn, $('record-mic').value, ++asked.microphone];
     if (!choice.microphoneOn || !id) return;
     try {
-      const stream = await openMicrophone(id);
-      if (own !== turn || !choice.microphoneOn || id !== $('record-mic').value) { stopStream(stream); return; }
+      const stream = await patient(() => openMicrophone(id));
+      if (own !== turn || wish !== asked.microphone || !choice.microphoneOn || id !== $('record-mic').value) { stopStream(stream); return; }
       const sound = new AudioContext();
       const eye = sound.createAnalyser();
       eye.fftSize = 1024;
@@ -141,10 +148,10 @@ export function createRecordPanel({ bridge, recorder, onError }) {
   async function see() {
     dropCamera();
     trouble('record-camera-trouble');
-    const [own, id] = [turn, $('record-cameras').value];
+    const [own, id, wish] = [turn, $('record-cameras').value, ++asked.camera];
     if (withCamera() && id) try {
-      const stream = await openCamera(id, choice.fps);
-      if (own !== turn || !withCamera() || id !== $('record-cameras').value) { stopStream(stream); return; }
+      const stream = await patient(() => openCamera(id, choice.fps));
+      if (own !== turn || wish !== asked.camera || !withCamera() || id !== $('record-cameras').value) { stopStream(stream); return; }
       camera = stream;
       $('record-live').srcObject = stream;
       $('record-live').play().catch(() => {});
