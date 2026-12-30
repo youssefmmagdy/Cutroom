@@ -8,6 +8,7 @@ import { maskKinds, maskShapes, shapeWide } from './mask-shapes.js';
 import { knownMask, maskMore, masksOf, mostMasks, paintedMask } from './mask-tools.js';
 import { cleanCorners, cleanPin, cleanSpace } from './corners.js';
 import { cleanCard, cleanDevice } from './devices.js';
+import { markMore } from './mark-colors.js';
 
 export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds };
 export const mainTrackId = 'main';
@@ -682,7 +683,7 @@ export function cleanMarkers(markers) {
     if (!Number.isFinite(mark?.time) || mark.time < 0 || mark.time > 1e6) continue;
     const time = Math.round(mark.time * 1000) / 1000;
     const name = !mark.beat && typeof mark.name === 'string' ? mark.name.replace(/\s+/g, ' ').trim().slice(0, 100) : '';
-    if (!times.has(time) || times.get(time).beat) times.set(time, { time, ...(mark.beat === true && { beat: true }), ...(name && { name }) });
+    if (!times.has(time) || times.get(time).beat) times.set(time, { time, ...(mark.beat === true && { beat: true }), ...(name && { name }), ...(!mark.beat && markMore(mark)) });
   }
   return [...times.values()].sort((a, b) => a.time - b.time);
 }
@@ -751,7 +752,8 @@ function moveSource({ keys, curve, ...clip }, move) {
   const place = (time) => roundTime(Math.max(0, move(time)));
   const points = (list) => list.map((point) => ({ ...point, time: place(point.time) })).sort((a, b) => a.time - b.time);
   const [from, to] = [place(clip.in), place(clip.out)].sort((a, b) => a - b);
-  return { ...clip, in: from, out: to, ...(keys && { keys: carryKeys(keys, place, move(1) < move(0)) }), ...(curve && { curve: points(curve) }) };
+  return { ...clip, in: from, out: to, ...(keys && { keys: carryKeys(keys, place, move(1) < move(0)) }), ...(curve && { curve: points(curve) }),
+    ...(clip.marks && { marks: points(clip.marks.filter(({ time }) => move(time) >= 0)) }) };
 }
 
 // The part of the original file that a copy is made of. A clip that was trimmed keeps all of its part.
@@ -1088,7 +1090,7 @@ export function freezeClip(project, entry, asset, time, length, rate) {
   const step = clipStep(asset);
   const source = roundTime(between(cutSource(entry, asset, time, rate), clip.in, clip.out));
   const cutTime = roundTime(start + elapsedAt(clip, source));
-  const { speed, curve, preservePitch, fadeIn, fadeOut, start: placed, motionIn, motionOut, ...look } = clipAt(clip, source);
+  const { speed, curve, preservePitch, fadeIn, fadeOut, start: placed, motionIn, motionOut, marks, ...look } = clipAt(clip, source);
   const still = { ...look, id: crypto.randomUUID(), in: 0, out: length, muted: true,
     freeze: roundTime(Math.min(source, asset.duration - step)) };
   const left = source - clip.in >= step - 0.000001 ? { ...clip, out: source, ...(fadeOut && { fadeOut: 0 }) } : null;

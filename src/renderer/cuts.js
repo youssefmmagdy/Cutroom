@@ -206,7 +206,7 @@ export function onlyPart(project, assets, start, end) {
 function movedMarkers(markers, music, after) {
   return markers.flatMap((mark) => {
     const song = mark.beat && music.find(({ start, end }) => mark.time >= start - 0.002 && mark.time <= end + 0.002);
-    if (!song) return { ...mark, time: after(mark.time) };
+    if (!song) { const { length, ...rest } = mark; const left = length ? after(mark.time + length) - after(mark.time) : 0; return { ...rest, time: after(mark.time), ...(left >= 0.05 && { length: left }) }; }
     const time = roundTime(mark.time + after(song.start) - song.start);
     return time <= after(song.end) + 0.002 ? { ...mark, time } : [];
   }).sort((a, b) => a.time - b.time);

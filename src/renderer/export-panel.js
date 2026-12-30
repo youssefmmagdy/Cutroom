@@ -1,6 +1,7 @@
 // The export window, and the list of exports that run while the editing goes on.
 import { icon } from './icons.js';
 import { chaptersOf } from './chapters.js';
+import { chapterMarks } from './markers.js';
 import { goalOf } from './loudness-goals.js';
 import { captionWays, exportKinds, flavorOf, rawBytes } from './export-kinds.js';
 import { about, cleanSettings, createPresetStore, fileNames, readyPresets } from './export-presets.js';
@@ -286,7 +287,7 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
       field('submit').disabled = sending || !each.length || wrongLimit || each.some((one) => one.plan && !one.plan.possible);
       field('submit-label').textContent = each.length === 1 ? 'Save 1 file' : `Save ${each.length} files`;
     }
-    chapters = otherFilms() || many || sound || handover || gif || !part ? undefined : chaptersOf(project.markers ?? [], part.to, part.from);
+    chapters = otherFilms() || many || sound || handover || gif || !part ? undefined : chaptersOf(chapterMarks(project), part.to, part.from);
     field('chapters').hidden = !chapters?.list.length;
     if (chapters?.list.length) field('chapters').firstElementChild.textContent = chapters.problems[0] ?? `${chapters.list.length} chapters for the description on YouTube.`;
   }

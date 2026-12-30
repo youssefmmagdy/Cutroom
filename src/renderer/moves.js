@@ -108,7 +108,7 @@ function copy(work, by, length, change, shift = 0, goesOn = !shift) {
   const until = Math.min(work.end, roundTime(start + length));
   const end = Math.min(entry.end, until);
   if (end - start < 0.05) return undefined;
-  const { fadeIn, fadeOut, group, motionIn, motionOut, motionLoop, ...clip } = entry.clip;
+  const { fadeIn, fadeOut, group, motionIn, motionOut, motionLoop, marks, ...clip } = entry.clip;
   const { volume, ...keys } = clip.keys ?? {};
   if (Object.keys(keys).length) clip.keys = keys;
   else delete clip.keys;

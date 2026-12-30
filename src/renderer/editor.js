@@ -67,7 +67,11 @@ import { onlyChosen, pickOut, rangeWith, spanOf, switchOff } from './clip-extras
 import { closedTimelines, everyTimeline, alone, openedTimeline, openTimelineId, viewOf } from './timelines.js';
 import { createTimelineTabs } from './timeline-tabs.js';
 import { createMediaView } from './media-view.js';
-import { createMediaDetails } from './media-details.js';
+import { allMarks, chapterMarks, changeMark, clipUnder, markOnClip, removeMark, toggleOnClip } from './markers.js';
+import { createMarkerList } from './marker-list.js';
+import { changeRows, duplicateRow, rowSizes } from './rows.js';
+import { colorName } from './mark-colors.js';
+import { createMediaDetails, paintColors } from './media-details.js';
 import { markColors, markFiles } from './media-library.js';
 import { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside, withoutFiles } from './compounds.js';
 import { createOwnPresets } from './own-presets.js';
@@ -228,7 +232,7 @@ const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 
 let visuals = [];
 function state() {
-  return { fileColor: (id) => fileColors ? markColors[outerProject().itemInfo?.[id]?.color] : undefined, tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: project.markers ?? [], range: cleanRange(project.range, total), speedLines,
+  return { fileColor: (id) => fileColors ? markColors[outerProject().itemInfo?.[id]?.color] : undefined, tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: allMarks(project), range: cleanRange(project.range, total), speedLines,
     selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack, rate: rate(), solo: listening.alone,
     compounds: new Map(project.compounds?.map((entry) => [entry.assetId, entry])) };
 }
@@ -275,7 +279,7 @@ const dragTools = createDragTools({ openMenu: (menu) => clipMenu.open(menu), app
 
 const timeline = createTimeline({ tools: dragTools,
   state, seek: (position) => listening.scrub(position), select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey, changeVolume, toggleVolumePoint, tip: showTip,
-  openCaption: openTimelineCaption, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem, simulate,
+  openCaption: openTimelineCaption, renameRow, trackMenu, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem, simulate,
   restorePreview: () => { seek(time); renderInspector(); },
   slip: slipBy, roll: (id, edge, at) => applyEdit(rollCut(project, assets, id, edge, at), selected),
   pairAt: (id, edge) => neighbours(project, id, edge)?.map(({ clip }) => clip.id),
@@ -1605,6 +1609,7 @@ function refresh() {
   cutView.render();
   captionPanel.render();
   timeline.render(state());
+  markerList.render();
   listening.render();
   talkPanel.update();
   checkPanel.update();
@@ -2537,7 +2542,7 @@ function withPerson(entry, person, kind, text = 'YOUR TEXT', mark = {}) {
     : kind === 'blur' ? { kind: 'effect', clip: { in: 0, out: length, preset: 'blur', intensity: 0.8 } }
       : kind === 'dark' ? { kind: 'filter', clip: { in: 0, out: length, preset: 'adjust', intensity: 1, color: { ...neutralColor, brightness: 0.42 } } } : { kind: 'filter', clip: { in: 0, out: length, preset: 'mono', intensity: 1 } };
   const middle = { ...between.clip, ...mark, id: crypto.randomUUID(), start };
-  const above = Object.fromEntries(Object.entries({ ...person, id: crypto.randomUUID(), start }).filter(([, value]) => value !== undefined));
+  const above = Object.fromEntries(Object.entries({ ...person, id: crypto.randomUUID(), start, marks: undefined }).filter(([, value]) => value !== undefined));
   let next = { ...project, items: [...new Set([...project.items, above.assetId])] };
   let track;
   ({ next, track } = addTrack(next, between.kind, row));
@@ -2878,6 +2883,8 @@ function setMarkers(markers) {
 
 function toggleMarker() {
   const marks = project.markers ?? [];
+  const onClip = allMarks(project).filter((mark) => mark.clip && Math.abs(mark.time - time) < 0.02);
+  if (onClip.length) { commit(onClip.reduce(removeMark, project)); return; }
   const near = marks.filter((mark) => Math.abs(mark.time - time) < 0.02);
   setMarkers(near.length ? marks.filter((mark) => !near.includes(mark)) : [...marks, { time }]);
   if (!near.length && !marks.some(({ beat }) => !beat)) flash('Marker added. Double-click it to give it a name.');
@@ -2885,29 +2892,42 @@ function toggleMarker() {
 
 // The small card where a marker gets its name. Leaving it keeps the name, Escape does not.
 let namedMarker;
+let markerColor;
+const paintMarkerColors = () => paintColors($('marker-colors'), markerColor, (color) => { markerColor = color; });
 function openMarker(at, { left, bottom }) {
-  const mark = (project.markers ?? []).find((item) => item.time === at);
-  if (!mark) return;
   closeMarker();
+  const mark = allMarks(project).find((item) => item.key === at);
+  if (!mark) return;
   namedMarker = at;
   const card = $('marker-card');
+  markerColor = mark.color;
+  paintMarkerColors();
   card.hidden = false;
   card.style.left = `${clamp(left - 14, 8, innerWidth - card.offsetWidth - 8)}px`;
   card.style.top = `${Math.min(bottom + 6, innerHeight - card.offsetHeight - 8)}px`;
   $('marker-name').value = mark.name ?? '';
+  $('marker-note').value = mark.note ?? '';
+  $('marker-length').value = mark.length ?? '';
+  $('marker-on-clip').checked = Boolean(mark.clip);
+  $('marker-on-clip').disabled = !mark.clip && !clipUnder(project, mark.time);
   $('marker-name').select();
 }
 function closeMarker(keep = true) {
   if (namedMarker === undefined) return;
-  const [at, name] = [namedMarker, $('marker-name').value.trim()];
+  const mark = allMarks(project).find(({ key }) => key === namedMarker);
+  const seconds = Number($('marker-length').value.replace(',', '.'));
+  const now = { name: $('marker-name').value.trim() || undefined, color: markerColor, note: $('marker-note').value.trim() || undefined, length: seconds >= 0.05 ? seconds : undefined };
   namedMarker = undefined;
   $('marker-card').hidden = true;
-  const marks = project.markers ?? [];
-  if (keep && marks.some((mark) => mark.time === at && (mark.name ?? '') !== name)) setMarkers(marks.map((mark) => mark.time === at ? { ...mark, name } : mark));
+  if (!keep || !mark) return;
+  const moved = $('marker-on-clip').checked !== Boolean(mark.clip);
+  if (!moved && Object.entries(now).every(([key, value]) => mark[key] === value)) return;
+  const next = moved ? toggleOnClip(project, { ...mark, ...now }, selectedClips) : changeMark(project, mark, now);
+  commit(next, selected, time, selectedClips, selectedCaptions);
 }
 async function copyChapters() {
   closeMarker();
-  const { list, text, problems } = chaptersOf(project.markers ?? [], total);
+  const { list, text, problems } = chaptersOf(chapterMarks(project), total);
   if (!list.length) return flash('Give your markers names first. Each name starts a chapter.', true);
   try { await navigator.clipboard.writeText(text); } catch { return flash('The chapters could not be copied.', true); }
   flash(`${list.length} ${list.length === 1 ? 'chapter' : 'chapters'} copied. Paste them into the description on YouTube.${problems.length ? ` But: ${problems.join(' ')}` : ''}`, problems.length > 0);
@@ -2915,7 +2935,8 @@ async function copyChapters() {
 $('marker-card').addEventListener('submit', (event) => { event.preventDefault(); closeMarker(); });
 $('marker-card').addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Escape') closeMarker(false); });
 $('marker-chapters').addEventListener('click', copyChapters);
-$('marker-remove').addEventListener('click', () => { const at = namedMarker; closeMarker(false); setMarkers((project.markers ?? []).filter((mark) => mark.time !== at)); });
+$('marker-remove').addEventListener('click', () => { const mark = allMarks(project).find(({ key }) => key === namedMarker); closeMarker(false); if (mark) commit(removeMark(project, mark)); });
+const markerList = createMarkerList({ project: () => project, commit: (next) => commit(next, selected, time, selectedClips, selectedCaptions), seek: (at) => seek(clamp(at, 0, total)), formatTime: trimTime, openMark: openMarker, copyChapters });
 
 // Beats belong to the music under them, so marking them again replaces the ones in the clip's place.
 async function markBeats() {
@@ -3226,6 +3247,48 @@ function moveTrack(id, row) {
 function aimTrack(id) {
   targetTrack = id === targetTrack ? null : id;
   timeline.render(state());
+}
+
+// The menu of a row: its name, its color, its height, and a copy of it.
+let menuRow;
+function trackMenu(id, x, y) {
+  if (navigating) return;
+  menuRow = id;
+  const track = project.tracks.find((one) => one.id === id);
+  const sizes = (all) => Object.entries(rowSizes).map(([size, name]) => ({ id: `rows:${all}=${size}`, name, ...(all === 'size' && (track.size ?? 'usual') === size && { checked: true }) }));
+  clipMenu.open({ x, y, sections: [[{ id: 'rows:rename', name: 'Rename' }, { id: 'rows:color', name: 'Color', items: [Object.keys(markColors).map((color) => ({ id: `rows:color=${color}`, name: colorName(color), ...(track.color === color && { checked: true }) })), [{ id: 'rows:color=', name: 'No color' }]] },
+    { id: 'rows:height', name: 'Height', items: [sizes('size')] }, { id: 'rows:heights', name: 'Height of all rows', items: [sizes('sizes')] }], [{ id: 'rows:copy', name: 'Duplicate with its clips', why: track.clips.length ? '' : 'It is empty.' }]] });
+}
+function runRow(choice) {
+  const [name, value] = choice.split('=');
+  const keep = (next) => commit(next, selected, time, selectedClips, selectedCaptions);
+  if (name === 'rename') renameRow(menuRow);
+  else if (name === 'color') keep(changeRows(project, menuRow, { color: value || undefined }));
+  else if (name === 'size' || name === 'sizes') keep(changeRows(project, name === 'size' ? menuRow : undefined, { size: value }));
+  else if (name === 'copy') {
+    const { next, clips } = duplicateRow(project, menuRow);
+    if (next.tracks.reduce((sum, { clips: list }) => sum + list.length, 0) > clipLimit) flash('This project has reached its clip limit.', true); else commit(next, [...clips][0], time, clips);
+  }
+}
+function renameRow(id) {
+  const track = project.tracks.find((one) => one.id === id);
+  const place = document.querySelector(`.media-track[data-track="${CSS.escape(id)}"] .track-name`);
+  if (!track || !place || navigating) return;
+  const field = Object.assign(document.createElement('input'), { className: 'track-rename', value: track.name, maxLength: 60, dir: 'auto' });
+  field.setAttribute('aria-label', 'Name of the row');
+  let done = false;
+  const finish = (keep) => {
+    if (done) return;
+    done = true;
+    if (field.isConnected) field.replaceWith(place);
+    if (keep) commit(changeRows(project, id, { name: field.value }), selected, time, selectedClips, selectedCaptions);
+  };
+  for (const type of ['pointerdown', 'dblclick', 'click']) field.addEventListener(type, (event) => event.stopPropagation());
+  field.addEventListener('blur', () => finish(true));
+  field.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Enter') finish(true); if (event.key === 'Escape') finish(false); });
+  place.replaceWith(field);
+  field.focus();
+  field.select();
 }
 
 // Asks what the new row is for.
@@ -3721,6 +3784,8 @@ function runMenu(choice) {
   const [name, part] = choice.split(':');
   if (name === 'timelines') { timelineTabs.run(part); return; }
   if (name === 'files') { mediaView.run(part); return; }
+  if (name === 'rows') { runRow(part); return; }
+  if (name === 'mark-clip') { const entry = findEntry(selected); if (entry && time >= entry.start && time < entry.end) commit(markOnClip(project, entry, time)); else flash('Put the playhead on this clip first.', true); return; }
   const entry = currentEntry();
   const only = {
     layout: () => part === 'all' ? editingLibrary.select('layouts') : part === 'next' ? layoutPanel.next() : layoutPanel.apply(part),

@@ -26,7 +26,7 @@ const shares = (clip, other) => Boolean(clip.cams && other.cams?.some(({ assetId
 
 // What a clip says about its sound, without its picture.
 export function soundPart(clip) {
-  const { transform, keys, color, grade, mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow, face, outline, masks, corners, space, pin, card, device, cams, ...sound } = clip;
+  const { transform, keys, color, grade, mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow, face, outline, masks, corners, space, pin, card, device, cams, marks, ...sound } = clip;
   return { ...sound, ...(keys?.volume && { keys: { volume: keys.volume } }) };
 }
 

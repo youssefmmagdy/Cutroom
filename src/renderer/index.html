@@ -1048,6 +1048,7 @@
         <button class="button toolbar-button" id="freeze" data-command="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
         <button class="icon-button" id="reverse" title="Play the clip backwards. Press again to turn it back" aria-label="Play the clip backwards"><i data-icon="reverse"></i></button>
         <button class="icon-button" id="marker" data-command="marker" title="Add or remove a marker at the playhead (M)" aria-label="Add or remove a marker"><i data-icon="flag"></i></button>
+        <button class="icon-button" id="markers-open" aria-expanded="false" aria-controls="marker-list" title="All markers" aria-label="All markers" hidden><i data-icon="checklist"></i></button>
         <button class="icon-button" id="record" data-command="record" title="Record your voice from the playhead (R)" aria-label="Record your voice" aria-pressed="false"><i data-icon="microphone"></i></button>
         <button class="icon-button" id="delete" data-command="delete" title="Remove clip (Delete)" aria-label="Remove clip"><i data-icon="trash"></i></button>
         <span class="action-divider"></span>
@@ -1185,11 +1186,23 @@
 
   <form class="popup marker-card" id="marker-card" hidden>
     <label>Name of this marker <input id="marker-name" maxlength="100" dir="auto" placeholder="Such as: The first trick" autocomplete="off"></label>
+    <div class="mark-colors" id="marker-colors" role="group" aria-label="Color of the marker"></div>
+    <textarea id="marker-note" rows="2" maxlength="500" dir="auto" placeholder="A longer note" aria-label="Note"></textarea>
+    <label class="marker-length">Marks a stretch of <input id="marker-length" inputmode="decimal" placeholder="0" autocomplete="off"> seconds</label>
+    <label class="check-setting"><input id="marker-on-clip" type="checkbox"> Moves with the clip under it</label>
+    <button class="marker-done">Done</button>
     <p>Markers with a name are the chapters of your video.</p>
     <hr>
     <button type="button" id="marker-chapters">Copy chapters for YouTube</button>
     <button type="button" id="marker-remove">Remove this marker</button>
   </form>
+
+  <section class="popup marker-list" id="marker-list" aria-label="All markers" hidden>
+    <div class="marker-list-top"><input id="marker-search" type="search" placeholder="Search markers" aria-label="Search markers" autocomplete="off"><select id="marker-filter" aria-label="Which color"></select><button type="button" class="icon-button" id="marker-list-close" aria-label="Close the list" title="Close"><i data-icon="x"></i></button></div>
+    <ul id="marker-rows"></ul>
+    <p id="marker-nothing"></p>
+    <div class="marker-list-end"><label>Chapters: <select id="marker-chapter-color"></select></label><button type="button" class="button secondary" id="marker-copy">Copy for YouTube</button></div>
+  </section>
 
   <dialog id="shortcuts-dialog">
     <div class="dialog-heading"><span class="dialog-icon"><i data-icon="keyboard"></i></span><h2>Keyboard shortcuts</h2>

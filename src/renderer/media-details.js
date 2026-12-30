@@ -14,7 +14,7 @@ export function paintColors(row, chosen, choose) {
     button.setAttribute('aria-label', name);
     button.setAttribute('aria-pressed', String(chosen === color));
     if (color) button.style.setProperty('--mark', markColors[color]);
-    button.addEventListener('click', () => choose(color));
+    button.addEventListener('click', () => { for (const other of row.children) other.setAttribute('aria-pressed', String(other === button)); choose(color); });
     return button;
   }));
 }

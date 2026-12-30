@@ -19,6 +19,8 @@ const { cleanBalance, cleanSides } = require('../renderer/sound-sides.js');
 const { cleanTone } = require('../renderer/sound-mix.js');
 const { cleanSoundPart } = require('../renderer/sound-rows.js');
 const { cleanFolders, cleanMarks } = require('../renderer/media-library.js');
+const { cleanRowLook } = require('../renderer/rows.js');
+const { cleanMarkColor } = require('../renderer/mark-colors.js');
 const { cleanTimelineName, contentOf, timelineLimit } = require('../renderer/timelines.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
@@ -50,7 +52,7 @@ function validatedProject(project, registry) {
   if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
   const used = new Set(items);
   const clipIds = new Set();
-  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }), ...(item.off === true && { off: true }) });
+  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }), ...(item.off === true && { off: true }), ...(item.marks && cleanMarkers(item.marks).length && { marks: cleanMarkers(item.marks).filter(({ beat }) => !beat).slice(0, 200) }) });
   function bounded(value, low, high, fallback, name) {
     if (value === undefined) return fallback;
     if (!Number.isFinite(value) || value < low || value > high) throw new Error(`A setting is out of range: ${name} must be a number from ${low} to ${high}.`);
@@ -176,7 +178,7 @@ function validatedProject(project, registry) {
     return { id: track.id, kind: track.kind, name: String(track.name || (main ? 'Main video' : track.kind)).slice(0, 60),
       locked: Boolean(track.locked), hidden: track.kind !== 'audio' && Boolean(track.hidden),
       muted: !isLayerKind(track.kind) && Boolean(track.muted),
-      ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), ...(['video', 'audio'].includes(track.kind) && rowSound(track)), clips };
+      ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), ...(['video', 'audio'].includes(track.kind) && rowSound(track)), ...cleanRowLook(track), clips };
   });
   // A blend with a clip that is gone goes too.
   for (const { clips } of tracks) for (const clip of clips) if (clip.soundBlend && !clips.some(({ id }) => id === clip.soundBlend.to)) delete clip.soundBlend;
@@ -224,7 +226,7 @@ function validatedProject(project, registry) {
     });
   }
   const timelines = checkedTimelines(project, items, registry);
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(itemInfo && { itemInfo }), ...(folders.length && { folders }), ...(markers.length && { markers }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }), ...(timelines && { timelines }),
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(itemInfo && { itemInfo }), ...(folders.length && { folders }), ...(markers.length && { markers }), ...(cleanMarkColor(project.chapterColor) && { chapterColor: project.chapterColor }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }), ...(timelines && { timelines }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: storedTransitions({ tracks, transitions }, registry),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),

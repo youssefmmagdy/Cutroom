@@ -26,7 +26,7 @@ test('Folders, stars, colors and notes are saved, and nothing of them is there b
   assert.deepEqual(three.next.folders.map(({ name, parent }) => [name, parent]), [['Good', undefined], ['Good 2', one.id], ['Deep', undefined]], 'one folder inside another at most');
   let next = markFiles(three.next, [a, b], { folder: two.id, stars: 4 });
   next = markFiles(next, [c], { folder: one.id, color: 'teal', note: ' Quiet part ' });
-  assert.equal(JSON.stringify(valid(next)), JSON.stringify(next));
+  assert.deepEqual(valid(next), next);
   assert.deepEqual([filesIn(next, one.id).length, folderCounts(next).get(one.id), folderCounts(next).get(two.id)], [3, 3, 2]);
   // Without its folder a file moves up, and without marks nothing is left.
   const gone = removeFolder(next, two.id);

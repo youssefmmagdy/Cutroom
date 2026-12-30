@@ -9,12 +9,12 @@ export const framesHeight = (clip, asset) => asset?.hasAudio && !isFrozen(clip) 
 // The loudest moment of a source, once for each list of peaks.
 const loudest = new WeakMap();
 // Draws the part of a wave between `from` and `to`, in pixels of the clip. There are a hundred values for each second.
-function drawWave({ canvas, peaks, clip, asset, width, selected, independent }, from, to) {
+function drawWave({ canvas, peaks, clip, asset, width, selected, independent, grow = 0 }, from, to) {
   const pixels = Math.round((to - from) * devicePixelRatio);
   if (!peaks.length || width < 2 || pixels < 1) return;
   if (!loudest.has(peaks)) loudest.set(peaks, peaks.reduce((max, value) => Math.max(max, value), 8));
   canvas.width = pixels;
-  canvas.height = Math.round((independent ? 28 : 19) * devicePixelRatio);
+  canvas.height = Math.round((independent ? 28 + Math.max(0, grow) : 19) * devicePixelRatio);
   const ctx = canvas.getContext('2d', plain);
   const { height } = canvas;
   const step = Math.max(1, Math.round(2 * devicePixelRatio));
@@ -35,9 +35,9 @@ function drawWave({ canvas, peaks, clip, asset, width, selected, independent }, 
 }
 
 // Fills a clip with small frames from the part of the source it shows.
-function drawFilmstrip({ canvas, strip: { image, count }, clip, asset, width, under }, from, to) {
+function drawFilmstrip({ canvas, strip: { image, count }, clip, asset, width, under, grow = 0 }, from, to) {
   const pixels = Math.round((to - from) * devicePixelRatio);
-  const tall = framesHeight(clip, asset);
+  const tall = framesHeight(clip, asset) + Math.max(0, grow);
   const height = Math.round(tall * devicePixelRatio);
   if (pixels < 1 || !image.naturalWidth) return;
   canvas.width = pixels;
@@ -73,7 +73,7 @@ export function createArt() {
   let count = 0;
   const nameOf = (object) => { if (!names.has(object)) names.set(object, ++count); return names.get(object); };
   // Everything that decides what a picture looks like, without where the clip is.
-  const keyOf = (part) => [part.kind, nameOf(part.strip?.image ?? part.peaks), nameOf(part.clip), part.width, part.selected, part.independent, part.under, framesHeight(part.clip, part.asset), devicePixelRatio].join();
+  const keyOf = (part) => [part.kind, nameOf(part.strip?.image ?? part.peaks), nameOf(part.clip), part.width, part.selected, part.independent, part.under, framesHeight(part.clip, part.asset), part.grow, devicePixelRatio].join();
 
   function place(part) {
     const [from, to] = part.drawn;

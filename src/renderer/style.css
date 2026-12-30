@@ -362,7 +362,7 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 #details-stars button { padding: 0 2px; border: 0; background: none; color: #555c4c; font-size: 20px; line-height: 1; cursor: pointer; }
 #details-stars button.is-on { color: #ffd76a; }
 .mark-colors { display: flex; flex-wrap: wrap; gap: 6px; }
-.mark-color { width: 19px; height: 19px; padding: 0; border: 2px solid var(--panel); border-radius: 50%; background: var(--mark, linear-gradient(135deg, #0000 45%, #a0a69a 45% 55%, #0000 55%)); outline: 1px solid var(--line); cursor: pointer; }
+.mark-color, .popup .mark-color, .popup .mark-color:hover { flex: none; width: 19px; min-height: 0; height: 19px; padding: 0; border: 2px solid var(--panel); border-radius: 50%; background: var(--mark, linear-gradient(135deg, #0000 45%, #a0a69a 45% 55%, #0000 55%)); outline: 1px solid var(--line); cursor: pointer; }
 .mark-color[aria-pressed=true] { outline: 2px solid var(--text); }
 #details-folder { flex: 1; min-width: 110px; }
 #details-note { width: 100%; resize: vertical; }
@@ -706,10 +706,50 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .ruler-marks { position: absolute; z-index: 3; top: 0; left: 0; height: var(--ruler-height); }
 .ruler-mark { position: absolute; bottom: 0; width: 11px; height: 15px; margin-left: -5.5px; padding: 0; border: 0; background: #ffb347; clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%); cursor: pointer; }
 .ruler-mark:hover { background: #ffd08a; }
+.ruler-mark.has-color { background: var(--mark); }
+.ruler-mark.on-clip { clip-path: circle(5px at 50% 55%); }
+.ruler-stretch { position: absolute; bottom: 0; height: 5px; background: var(--mark, #ffb347); opacity: .6; border-radius: 2px; pointer-events: none; }
 .ruler-name { position: absolute; bottom: 1px; padding: 0 4px; border-radius: 3px; background: #1a1e17e6; color: #ffcf8f; font-size: 10px; line-height: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .popup.marker-card { position: fixed; inset: auto; z-index: 50; width: 270px; padding: 11px 12px; color: var(--muted); font-size: 12px; }
 .marker-card input { width: 100%; margin-top: 5px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); color: var(--text); font: inherit; font-size: 13px; }
 .marker-card input:focus-visible { border-color: var(--lime); outline: none; }
+.marker-card textarea { width: 100%; margin-top: 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); color: var(--text); font: inherit; resize: vertical; }
+.marker-card .mark-colors { margin-top: 9px; }
+.marker-card .marker-done, .marker-card .marker-done:hover { display: block; margin-top: 8px; background: var(--lime); color: #1b2412; font-weight: 650; text-align: center; }
+.marker-card .marker-length { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.marker-card .marker-length input { width: 58px; margin: 0; padding: 4px 7px; }
+.marker-card .check-setting input { width: auto; margin: 0; }
+.marker-list { position: fixed; inset: auto 14px calc(var(--bottom-size, 42vh) + 40px) auto; z-index: 45; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; width: 390px; max-width: calc(100vw - 28px); max-height: 50vh; padding: 10px; }
+.marker-list[hidden] { display: none; }
+.marker-list-top, .marker-list-end { display: flex; align-items: center; gap: 7px; }
+.marker-list-top input { flex: 1 1 150px; min-width: 0; }
+.marker-list select { width: auto; }
+.marker-list-end label { display: flex; align-items: center; gap: 6px; }
+.marker-list input, .marker-list select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--stage); color: var(--text); font: inherit; font-size: 12px; }
+.marker-list-end { justify-content: space-between; padding-top: 8px; color: var(--muted); font-size: 12px; }
+.marker-list button { width: auto; }
+#marker-rows { margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
+#marker-nothing { margin: 4px 0; color: var(--muted); font-size: 12px; }
+.marker-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3px 0; }
+.marker-row p { grid-column: 3 / -1; margin: 0 0 3px; color: var(--muted); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.marker-row input { min-width: 0; border-color: #0000; background: none; }
+.marker-row input:is(:hover, :focus) { border-color: var(--line); background: var(--stage); }
+.marker-list .marker-time, .marker-list .marker-gone { min-height: 0; padding: 4px 6px; border: 0; border-radius: 5px; background: none; color: var(--lime); font: 11px var(--mono); cursor: pointer; }
+.marker-list .marker-gone { color: var(--muted); font-size: 16px; line-height: 1; }
+.marker-list :is(.marker-time, .marker-gone):hover { background: var(--hover); }
+.marker-list .mark-dot { width: 13px; height: 13px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: var(--mark, #ffb347); cursor: pointer; }
+.media-track.has-color { box-shadow: inset 4px 0 0 var(--mark); }
+.media-track.has-color.is-target { box-shadow: inset 4px 0 0 var(--mark), inset 7px 0 0 var(--lime); }
+.clip-lane.has-color { background: color-mix(in srgb, var(--mark) 9%, transparent); }
+.is-small { --video-height: 42px; --audio-height: 32px; }
+.is-large { --video-height: 158px; --audio-height: 98px; }
+.clip-lane.is-small .timeline-clip { inset-block: 3px; }
+.clip-lane.is-small .timeline-label { flex: 1; }
+.clip-lane.is-small :is(.filmstrip, .clip-wave) { display: none; }
+.track.is-small { display: flex; }
+.track.is-small .track-name { flex: 1; }
+.track.is-small [data-action=up], .track.is-small [data-action=down], .track.is-small:not(:hover, :focus-within) .track-controls button:not([aria-pressed=true]) { display: none; }
+.track-rename { width: 100%; min-width: 0; padding: 3px 6px; border: 1px solid var(--lime); border-radius: 5px; background: var(--stage); color: var(--text); font: inherit; }
 .marker-card p { margin: 8px 0; line-height: 1.45; }
 .marker-card hr { margin: 8px 0 4px; }
 .ruler-mark.beat { width: 5px; height: 8px; margin-left: -2.5px; background: #69c7ff; clip-path: none; border-radius: 2px; }

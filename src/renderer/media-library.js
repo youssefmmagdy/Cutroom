@@ -4,12 +4,9 @@ import { carried, compoundOf, filesOf } from './compounds.js';
 import { evaluate } from './project-model.js';
 import { withItemInfo } from './source-edits.js';
 import { everyTimeline } from './timelines.js';
+import { cleanMarkColor, cleanNote, markColors, noteLimit } from './mark-colors.js';
 
-// The same eight colors mark files, rows and markers.
-export const markColors = Object.freeze({ red: '#e5675b', orange: '#eb9a4a', yellow: '#e6cf52', green: '#7fbf5f', teal: '#4fbcae', blue: '#5b9be6', purple: '#a183e8', pink: '#e27fb6' });
-export const cleanMarkColor = (color) => Object.hasOwn(markColors, color ?? '') ? color : undefined;
-export const noteLimit = 500;
-export const cleanNote = (note) => typeof note === 'string' ? note.replace(/\r/g, '').trim().slice(0, noteLimit) : '';
+export { markColors, noteLimit };
 export const folderLimit = 200;
 export const mediaViews = Object.freeze({ all: 'All files', video: 'Videos', image: 'Pictures', audio: 'Sounds', unused: 'Not used yet', starred: 'With a star', missing: 'Missing' });
 export const mediaSorts = Object.freeze({ added: 'As added', name: 'Name', date: 'Date', length: 'Length', size: 'Size' });
