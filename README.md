@@ -116,7 +116,7 @@ The tools for this appear in the library as soon as there are eight files, or a 
 - Make folders, and one more level of folders in them. Drag files onto a folder, or right-click them.
 - Search by name and note, show only some files, such as those you have not used yet, change the order, and switch between cards and a list.
 - Right-click a file for one to five stars, a color, or **Details**. There you can write a note, and see the facts of the file and every place where it is used. Click a place to go there.
-- Show **Not used**, then press **Remove what is not used** to clear them out together. It first shows the files. One that is used in another timeline always stays. Nothing is deleted from your disk.
+- Show **Not used yet**, then press **Remove what is not used** to clear them out together. It first shows the files. One that is used in another timeline always stays. Nothing is deleted from your disk.
 - When files were moved, find one of them. Cutroom then offers the others from the same folder if name, length and picture size fit. It asks before it takes a file that is different.
 
 ## Rows
