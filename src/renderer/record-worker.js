@@ -2,7 +2,7 @@
 // is exactly as long as the others: a picture that stays is repeated, a sound with a gap is filled with silence.
 const now = () => performance.now();
 const lateBy = 0.25;
-// Windows hands a picture of the screen over about one picture after it was drawn. Measured against sounds of the same moment.
+// A picture of the screen arrives about one picture after it was drawn, in milliseconds at 60 a second. Measured against sounds of the same moment.
 const screenLate = 17;
 let segments = [];
 let running;
@@ -148,7 +148,7 @@ async function videoPart({ name, readable, width, height, fps, bitrate, software
     for (;;) {
       const { value: frame, done } = await reader.read();
       if (done || part.ended) { frame?.close(); break; }
-      const time = timeOf(clock(frame.timestamp / 1000) - (name === 'screen' ? screenLate : 0));
+      const time = timeOf(clock(frame.timestamp / 1000) - (name === 'screen' ? screenLate * 60 / fps : 0));
       const picture = fitted(frame);
       part.arrived();
       if (time === undefined || !running) { last?.close(); last = picture; continue; }
