@@ -41,6 +41,10 @@ No downloads, no new packages and no online services without the user's yes.
 ## Pieces to build on
 
 - **Timeline:** only what is near the view has an element. Ask the project (`trackEntries`, `selectedClips`), never `querySelectorAll('[data-clip]')`. A clip on the timeline is `.timeline-clip[data-clip="…"]`. If something new changes how a clip looks there, add it to `signOf` in `timeline.js`.
+- **Parts of a file:** `insertPart()` in `source-edits.js` puts the marked part of a file on the timeline in four ways. What a project knows about a file is in `itemInfo[assetId]` and changes through `withItemInfo()`: more about a file (folder, stars, color) goes there too.
+- **Trimming:** everything in `trim-tools.js` takes a project and gives a new one, with linked sound in step. A new way to drag is one entry in `dragTools` and one in `forDrag` (`drag-tools.js`).
+- **Cuts and transitions:** `cutPairs(track)` gives the cuts of any video row. On upper rows a transition has to keep see-through places empty: `comeIn` and `onPictures` for drawn kinds, `ground`, `cover` and `dark` for the graphics chip. `scripts/check-transitions.cjs` checks all kinds.
+- **Measuring canvases:** read them back through a canvas with `willReadFrequently: true`. Otherwise everything gets 5 to 20 times slower after about 100 reads.
 - **Preview quality:** `paint({ …, part })` gets 1, 0.5 or 0.25. Sizes that follow the canvas need nothing, smallest sizes in points do. New looks go into the list of `scripts/check-quality.cjs`.
 - **Library cards:** `playWhile(card, play, rest)` in `card-play.js` for everything that moves, `createCardQueue()` for drawing only what is seen. If the usual moment of a new look shows little, name a better one in `card-moments.js`. `extra` and `shown` of `editing-library.js` let a file add its own part to a tab.
 - **Stickers:** a new kind in the tab adds its button to `.sticker-kinds` and listens there for "filtered" (`emoji-cards.js`).
