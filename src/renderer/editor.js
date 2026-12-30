@@ -4614,7 +4614,9 @@ bridge?.onClaude('ask', async ({ id, action, args }) => {
   bridge.claude('answer', id, answer);
 });
 
-const exportPanel = createExportPanel({ bridge: { ...bridge, export: async (project, options) => await fontNotice.ready(project) ? bridge.export(project, options) : { canceled: true } }, message, flash, chime, ready() {
+const exportPanel = createExportPanel({ bridge: { ...bridge, export: async (project, options) => await fontNotice.ready(project) ? bridge.export(project, options) : { canceled: true },
+  exportSeveral: async (project, wanted) => await fontNotice.ready(project) ? bridge.exportSeveral(project, wanted) : { canceled: true } }, message, flash, chime,
+  setSoundPart: (id, soundPart) => commit({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, soundPart } : track) }), ready() {
   if (levels.length) { flash('This is the inside of a compound clip. Go back to the whole video to export it.', true); return false; }
   const old = nextStale(project, assets);
   if (old) { flash(`“${old.name}” is still being drawn. Export when it is ready.`, true); notDrawn = undefined; redrawCompounds(); }

@@ -17,15 +17,16 @@ const { cleanBlend } = require('../renderer/sound-blend.js');
 const { cleanLoudness } = require('../renderer/loudness-goals.js');
 const { cleanBalance, cleanSides } = require('../renderer/sound-sides.js');
 const { cleanTone } = require('../renderer/sound-mix.js');
+const { cleanSoundPart } = require('../renderer/sound-rows.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
 const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
   typeof value === 'string' && (value.startsWith('sound-') && Object.hasOwn(sounds, value.slice(6)) || value.startsWith('shape-') && Object.hasOwn(shapes, value.slice(6)));
 
 // The balance and the tone of a whole row.
-function rowSound({ balance, tone, even }) {
+function rowSound({ balance, tone, even, soundPart }) {
   const [side, clean] = [cleanBalance(balance), cleanTone(tone)];
-  return { ...(side && { balance: side }), ...(clean && { tone: clean }), ...(even === true && { even }) };
+  return { ...(side && { balance: side }), ...(clean && { tone: clean }), ...(even === true && { even }), ...(cleanSoundPart(soundPart) && { soundPart }) };
 }
 
 function validatedProject(project, registry) {

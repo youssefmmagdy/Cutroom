@@ -56,4 +56,7 @@ No downloads, no new packages and no online services without the user's yes.
 - **Moving pictures:** the media have `moving`, and a clip plays them only with `moving: {}`. Whoever makes a clip from media has to set it.
 - **Optional parts:** every entry of `packs` needs `source` and `license`, and its maker a line in `notices` of `online-sources.js`. Single files come through `online-files.cjs`.
 - **Layouts and templates** are lists of data: `layout-library.js` and `template-library.js`. Their words are explained at the top.
+- **Export formats:** a new kind of file is one entry in `export-kinds.js` (its steps, ending, ways for captions), its coding in `videoCoding()` of `export-formats.cjs`, and an option in the export window. `renderRaw()` gives FFmpeg the drawn pictures untouched, with or without background. `sizePlan()` in `file-size.js` says what fits into a file size.
+- **Sound by kind:** `soundPartOf(track, assets)` says whether a row holds voice, music or effects. A corrected row has `soundPart`.
+- **Other editors:** `plain()` in `handover.cjs` gives the timeline in whole pictures. What a new feature cannot hand over needs a line in `handover-notes.js`.
 - **Without internet:** `scripts/stand-in.cjs` and `CUTROOM_ONLINE_URL` for the hidden app. With Mozilla's files in a folder, `CUTROOM_TRANSLATOR=<folder>` tests the real translator.

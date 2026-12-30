@@ -18,12 +18,25 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 4. Set the format and the background of the video with the **Canvas** button under the preview, next to the mute button. Then select a clip to edit its transform, playback speed, or duration at the top right. Enable **Preserve pitch** to keep the original pitch when changing speed.
 5. Cutroom saves projects automatically. Use **Ctrl+S** for an immediate save, **Save as** for a copy, or **All projects** in the project menu to return home. New projects are stored in Cutroom’s app data. Edited projects from earlier releases are saved as upgraded copies. Use **Locate file** if a source moves.
 6. Click **Export video**, choose the settings, then save the file. Export composites the visible picture tracks in order and mixes the enabled audio.
-   - **Made for** fills in the settings for Instagram Reels, TikTok, YouTube Shorts or YouTube.
-   - **Format**: H.264 plays everywhere, HEVC makes a smaller file, GIF makes a short loop without sound for chats and websites, and WAV or MP3 saves only the sound. A GIF can be 60 seconds long at most, and its file grows quickly.
+   - **Made for** fills in the settings for Instagram Reels, TikTok, YouTube Shorts or YouTube, for a small file to send, or for further editing. The window opens with the settings you used last.
+   - **Format**: H.264 plays everywhere, HEVC makes a smaller file, GIF makes a short loop without sound for chats and websites, and WAV or MP3 saves only the sound. A GIF can be 60 seconds long at most, and its file grows quickly. AV1 makes the smallest files. It is in the list only when the graphics chip of your computer can make it.
+   - **Largest file size** keeps an MP4 under a number of MB. The picture becomes smaller only when it would look poor otherwise, and the window tells you before you export.
+   - **Presets, several files at once** saves your settings under a name. Tick several presets, and each becomes a file of its own in one folder. Your presets stay on this computer.
+   - **Captions** can be a part of the picture, a track that the viewer switches on and off, or SRT and VTT files beside the video. Captions in two languages become two tracks or files.
+   - **Review copy** is a small video with the time code, the name of the project, the date and your own text over the picture.
    - **Resolution** goes up to 4K, and 4K footage keeps its full detail. The window tells you when your footage is smaller than the size you chose.
    - The window tells you when something in the project is broken, and **Show me** opens the list. When your markers have names, **Copy them** copies the chapters for YouTube.
    - **Part** exports the whole video, the selected clips, the part between two markers, or a time range that you type.
    - You can keep editing, or open another project, while files are being made. The button at the top shows the progress, the time left and the files that wait. Each file shows the project as it was when you exported it.
+
+### Files for professionals
+
+- **For further editing** makes a MOV file in ProRes or DNxHR with uncompressed sound. These files are large and keep nearly the whole quality. ProRes 422 is the usual choice, and Proxy, LT and LB are smaller. Most phones and websites do not play them.
+- **Without background** leaves the background out and keeps everything without a picture see-through: as ProRes 4444, as a small WebM, or as PNG pictures in a folder.
+- **Voice, music, effects apart** makes three WAV files of the same length (48 kHz, 24 bit). Played together they are the finished sound. Cutroom guesses which row is what, and you can correct it in the export window.
+- **Go on in another editor** saves the timeline for Final Cut Pro and DaVinci Resolve (FCPXML), for Premiere Pro and Resolve (XML), or only the cuts of the main video (EDL). Files, cuts, rows, even speed, volume, place, size, turn, dissolves, markers and plain titles come along. Colors, filters, masks, effects, animations and captions do not. The window lists what is missing in your project, and a text file in the folder says it again.
+   - Cutroom can copy the used files into the folder, and add the finished video to compare with.
+   - The timeline files follow the published formats. They were not opened in Final Cut Pro, Premiere Pro or Resolve, so look them over there.
 
 ### Your work is safe
 
@@ -396,7 +409,7 @@ Open **Appearance** to change the selected caption's alignment, scale, font, col
 
 **Spoken word** in **Appearance** chooses how the word that is said stands out: another color, a box behind it, larger, or filled from the left like karaoke. **Key words** always have the highlight color, and **Find key words** suggests them: numbers, strong words and what the video is about. Save the look as a named preset to reuse it in other projects. Use **Find** and **Replace all** in **Text & timing** to correct repeated text. Regenerate captions when you want fresh word timings.
 
-Use **Regenerate** after changing cuts that affect speech timing. **Burn captions into the video** preserves each caption's appearance in the exported MP4. **Load SRT or VTT** replaces the captions with the ones from a file, also from older Arabic files. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
+Use **Regenerate** after changing cuts that affect speech timing. In the export window, **Part of the picture** keeps the look of every caption, and the other choices save only the words. **Load SRT or VTT** replaces the captions with the ones from a file, also from older Arabic files. **Save SRT** exports text and timing to a UTF-8 `.srt` file.
 
 ### Two languages
 
