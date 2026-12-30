@@ -1,5 +1,6 @@
 // The list of suggested zooms for a recording of the screen. Nothing is added before the button is pressed.
 import { icon } from './icons.js';
+import { fillRange } from './setting-rows.js';
 import { zoomLimits } from './zoom-ideas.js';
 
 const clock = (time) => `${Math.floor(time / 60)}:${(time % 60).toFixed(1).padStart(4, '0')}`;
@@ -27,6 +28,7 @@ export function createZoomPanel({ addressOf, onAdd, onShow }) {
     const count = marked().length;
     add.textContent = count === 1 ? 'Add 1 zoom' : `Add ${count} zooms`;
     add.disabled = !count;
+    fillRange(range);
     dialog.querySelector('output').value = `${range.value}%`;
   }
 
