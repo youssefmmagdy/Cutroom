@@ -287,6 +287,8 @@ export function nameEdit(before, after, { assets = new Map(), summary } = {}) {
     const text = summary.replace(/\s+/g, ' ').replace(/[.\s]+$/, '');
     return { text: `AI: ${/^[A-Z][a-z]/.test(text) ? text[0].toLowerCase() + text.slice(1) : text}`, sort: 'ai' };
   }
+  // A new timeline is open at once, so everything in it looks changed.
+  if ((before.timelines?.length ?? 1) !== (after.timelines?.length ?? 1)) return projectEdit(before, after, assets);
   const items = itemEdit(before, after, assets);
   const rest = () => transitionEdit(before, after) ?? markerEdit(before, after) ?? projectEdit(before, after, assets) ?? rowEdit(before, after) ?? { text: 'Changed the project', sort: 'project' };
   // A transition pulls two clips over each other, so the move of the clips is not the edit.

@@ -77,6 +77,7 @@ const edits = [
   ['Muted the row “Music”', rows(base, 's', () => ({ muted: true }))],
   ['Added the row “More”', { ...base, tracks: [...base.tracks, { id: 'x', kind: 'title', name: 'More', clips: [] }] }],
   ['Added the timeline “Short”', { ...base, timelines: [{ id: 'f1', name: 'Timeline 1', open: true }, { id: 'f2', name: 'Short' }] }],
+  ['Added the timeline “9:16”', { ...base, canvas: { ...base.canvas, width: 1080, height: 1920 }, tracks: base.tracks.slice(1), timelines: [{ id: 'f1', name: 'Timeline 1' }, { id: 'f2', name: '9:16', open: true }] }],
   ['Added a folder to the library', { ...base, folders: [{ id: 'd1', name: 'Phone' }] }],
   ['Sorted “Beach.mp4” into a folder', { ...base, itemInfo: { beach: { folder: 'd1' } } }],
   ['Marked 2 files in the library', { ...base, itemInfo: { beach: { stars: 5 }, city: { stars: 4 } } }],
