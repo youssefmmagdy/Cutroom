@@ -85,7 +85,7 @@ import { createMaskPen } from './mask-pen.js';
 import { createCornerPen } from './corner-pen.js';
 import { createScreenPanel } from './screen-panel.js';
 import { addMask, addPoint, freed, maskExtras, maskGroup, masksOf, moveMask, removeMask, removePoint, swapMask } from './mask-tools.js';
-import { boxQuad, cleanCorners, cornersFor, cornersRest, maskView, ontoQuad, pictureView, standing, through } from './corners.js';
+import { boxQuad, cleanCorners, cornersFor, cornersRest, isFlat, maskView, ontoQuad, pictureView, standing, through } from './corners.js';
 import { cardRest } from './devices.js';
 import { spaceMoves } from './space-moves.js';
 import { cardLook, deviceOn, spaceMoveOn } from './form-edits.js';
@@ -4450,20 +4450,33 @@ const claudeRequests = {
       } };
     });
   },
-  follow({ revision: expected, task: { id, what, at, x, y, resize, part } }) {
+  follow({ revision: expected, task: { id, what, at, x, y, resize, part, corners, mask: number = 1 } }) {
     const place = { x, y };
     if (part !== undefined && !(what === 'frame' ? part === 'person' : what === 'item' && Object.hasOwn(followParts, part))) throw new Error('part must be head, body, left_hand or right_hand for item, and person for frame.');
     const placed = !part && (what === 'item' || what === 'frame');
-    if (!['item', 'mask', 'frame', 'stop'].includes(what)) throw new Error('what must be item, mask, frame or stop.');
+    if (!['item', 'mask', 'frame', 'screen', 'stop'].includes(what)) throw new Error('what must be item, mask, frame, screen or stop.');
+    if (corners !== undefined && (!Array.isArray(corners) || corners.length !== 4 || !corners.every((point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) || !isFlat(corners))) throw new Error('corners takes four points [x, y] on the canvas (0-1): top left, top right, bottom right, bottom left.');
     if (what !== 'stop' && !(part && what === 'frame') && !Number.isFinite(at)) throw new Error('Give at, the second on the timeline where the spot can be seen.');
     if (placed && ![x, y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) throw new Error('x and y must be from 0 to 1.');
-    return changeForClaude(expected, id, what === 'stop' ? 'Stop following' : what === 'frame' ? 'Keep it in the middle' : 'Follow something', async (entry) => {
+    return changeForClaude(expected, id, what === 'stop' ? 'Stop following' : what === 'frame' ? 'Keep it in the middle' : 'Follow something', async (real) => {
+      // Another mask than the first takes its place while it is worked on.
+      const index = what === 'mask' || what === 'stop' ? number - 1 : 0;
+      if (index && !real.clip.masks?.[index - 1]) throw new Error('There is no mask with this number.');
+      const entry = index ? onMask(real, index) : real;
+      const back = (made) => { if (!index) return made; const { mask, masks, keys } = swapMask({ ...entry.clip, ...made.changes }, index); return { ...made, changes: { mask, masks, keys } }; };
       if (what !== 'stop' && at !== undefined && (at < entry.start || at >= entry.end)) throw new Error('at must be a moment when this item is on screen.');
       if (what === 'stop') {
+        if (entry.clip.pin) return { changes: unpinned(entry) };
         if (entry.clip.follow) return { changes: withFollow(entry, undefined, clamp(time, entry.start, entry.end - 0.01)) };
         if (!entry.clip.mask?.follow) throw new Error('This item follows nothing.');
         const { follow, ...mask } = maskNow(entry) ?? entry.clip.mask;
-        return { changes: { mask } };
+        return back({ changes: { mask } });
+      }
+      if (what === 'screen') {
+        if (entry.track.kind !== 'video' || entry.track.id === mainTrackId) throw new Error('Put the app picture on a row above the shot first (add_clip with start and end).');
+        const [width, height] = canvasSize(project, assets);
+        const made = await pinToScreen(entry, at, corners?.map(([px, py]) => [px * width, py * height]));
+        return { ...made, lost: made.lost.flat() };
       }
       if (what === 'item') {
         if (!['title', 'video'].includes(entry.track.kind) || entry.track.id === mainTrackId) throw new Error('Only text, stickers and clips above the main video can follow something. Use what "frame" for a main clip.');
@@ -4474,13 +4487,13 @@ const claudeRequests = {
         if (!entry.clip.mask) throw new Error('Give this layer a mask first, with its middle on what it should follow.');
         const made = await layerFollow(entry, at);
         if (resize !== undefined) made.changes.mask.follow.resize = resize;
-        return made;
+        return back(made);
       }
       if (entry.track.kind !== 'video' || assets.get(entry.clip.assetId)?.kind !== 'video' || isFrozen(entry.clip)) throw new Error('This works only for a video clip.');
       if (what === 'frame') return part ? framePerson(entry) : frameFollow(entry, place, at);
       const made = await maskFollow(entry, sourceAt(entry, at));
       if (resize !== undefined) made.changes.mask.follow.resize = resize;
-      return made;
+      return back(made);
     });
   },
   white({ revision: expected, task: { id, at, x, y } }) {

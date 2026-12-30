@@ -21,7 +21,8 @@ const shape = 'points';
 const fits = (value, range) => range === shape ? Boolean(cleanPoints(value)) : Number.isFinite(value);
 const held = (value, range) => range === shape ? cleanPoints(value) : roundTime(between(value, range));
 const mixed = (a, b, part) => !Array.isArray(a) ? a + (b - a) * part : a.length === b.length ? a.map((value, index) => mixed(value, b[index], part)) : a;
-const forms = { corners: cornersRest, space: spaceRest, card: { ...cardRest, color: '#ffffff', shade: '#000000' } };
+// Read when it is needed: these files load each other, and which one is first depends on who asks.
+const formRest = (group) => group === 'corners' ? cornersRest : group === 'space' ? spaceRest : group === 'card' ? { ...cardRest, color: '#ffffff', shade: '#000000' } : undefined;
 
 export const easeHandles = (ease) => Array.isArray(ease) ? ease : eases[ease ?? 'even']?.[1] ?? null;
 export function cleanEase(ease) {
@@ -91,7 +92,7 @@ export function restValue(clip, name) {
   const [group, key] = name.split('.');
   if (group === 'color') return colorAdjustments(clip)[key];
   if (maskIndex(group) >= 0) return masksOf(clip)[maskIndex(group)]?.[key] ?? (key === 'strength' ? 0.5 : 0);
-  if (forms[group]) return clip[group]?.[key] ?? forms[group][key];
+  if (formRest(group)) return clip[group]?.[key] ?? formRest(group)[key];
   if (group === 'zoom') return layerZoom(clip)?.[key] ?? 0.5;
   if (ofItself(clip, name)) return clip[name] ?? 1;
   return clip.transform?.[name] ?? defaultTransform[name];
@@ -107,7 +108,7 @@ export function withRest(clip, values) {
     if (isText(clip)) next.appearance = name === 'opacity' ? { ...next.appearance, opacity: value } : { ...next.appearance, layout: { ...next.appearance?.layout, [name]: value } };
     else if (group === 'color') next.color = { ...colorAdjustments(next), [key]: value };
     else if (maskIndex(group) >= 0) { const [index, all] = [maskIndex(group), masksOf(next)]; if (all[index]) Object.assign(next, putMask(next, index, { ...all[index], [key]: value })); }
-    else if (forms[group]) next[group] = { ...forms[group], ...next[group], [key]: value };
+    else if (formRest(group)) next[group] = { ...formRest(group), ...next[group], [key]: value };
     else if (group === 'zoom') next.zoom = { ...layerZoom(next), [key]: value };
     else if (ofItself(clip, name)) next[name] = value;
     else next.transform = { ...defaultTransform, ...next.transform, [name]: value };

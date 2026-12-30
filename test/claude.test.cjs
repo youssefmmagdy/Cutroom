@@ -215,7 +215,7 @@ test('Claude can mask, cut out, blend and animate a clip, and sees what is set',
   assert.deepEqual([seen.blend, seen.cutout, seen.enter, seen.leave], ['screen', { color: 'green', strength: 0.4 }, { kind: 'pop', duration: 0.5 }, { kind: 'fade', duration: 1 }]);
   const plain = look(change(dressed, { mask: null, blend: 'normal', cutout: null, enter: null, leave: null }));
   assert.deepEqual([plain.mask, plain.blend, plain.cutout, plain.enter, plain.leave], Array(5).fill(undefined));
-  assert.throws(() => change(project, { mask: { shape: 'hexagon' } }), /mask\.shape/);
+  assert.throws(() => change(project, { mask: { shape: 'banana' } }), /mask\.shape/);
   assert.throws(() => change(project, { blend: 'glow' }), /Unknown blend/);
   const moved = applyEdits(project, assets, [{ do: 'set_track', track: 'Titles', above: 'main' }]).project;
   assert.deepEqual(moved.tracks.map(({ id }) => id), ['t', 'main']);

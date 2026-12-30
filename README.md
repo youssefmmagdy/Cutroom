@@ -100,12 +100,12 @@ Rows work like layers: the row above covers the row below, in the preview and in
 
 ## The settings of a clip
 
-Click an item on the timeline and its settings open at the top right, sorted into tabs in one row that scrolls. A video has Video, Audio, Speed, Animation, and Adjust, and Video is split into Basic, Remove BG, Mask, and Retouch. A sound has Basic, Voice changer, and Speed. A text has Text (Basic, Bubble, Effects), Animation, Tracking, and Text to speech. An effect or a filter has Basic and Mask.
+Click an item on the timeline and its settings open at the top right, sorted into tabs in one row that scrolls. A video has Video, Audio, Speed, Animation, and Adjust, and Video is split into Basic, Remove BG, Mask, Screen, and Retouch. A sound has Basic, Voice changer, and Speed. A text has Text (Basic, Bubble, Effects), Animation, Tracking, and Text to speech. An effect or a filter has Basic and Mask.
 
 Every slider has a number box: click the number to type, or use its arrows. The diamond at the end of a row adds a keyframe, and the small arrows beside it go to the keyframe before or after.
 
 - **Transform** (in Basic) has the size, place and rotation of a picture. Use the sliders and arrows, type a number, or turn the dial, and line the picture up with the edges or the middle of the frame. Switch **Uniform scale** off to set the width and the height apart. The round arrow puts a section back as it was.
-- **Mask** shows one part of the picture: split, strip, circle, rectangle, heart, or star. Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead. **Inside the mask** can also blur or pixelate that part, for a face or a number plate, and **Follow what is inside** keeps the mask on it while it moves.
+- **Mask** shows one part of the picture, in one of 33 shapes, in a shape you draw, or inside words (see **Masks**). Drag it on the preview to move it, and drag a corner to change its size. It can have a soft edge, round corners, or hide its inside instead. **Inside the mask** can also blur or pixelate that part, for a face or a number plate, and **Follow what is inside** keeps the mask on it while it moves.
 - **Remove the background** (in Remove BG) leaves only the people in a video or a photo, without a green screen. It takes about two to four seconds for each second of video, up to 5 minutes at once. Thin hair and fast hands can lose a little of their edge. **Outline** adds a line or a glow around what is left, and around stickers and logos too.
 - **Behind the person** (in Remove BG) puts a text, a blur, a dark layer or a background without color between the person and the rest. The person gets a row of their own, and anything you move between the two rows appears behind them.
 - **Remove BG** also removes a green or blue screen.
@@ -123,6 +123,31 @@ Every slider has a number box: click the number to type, or use its arrows. The 
 - **Motion blur** (in Animation) softens a clip while its animations and keyframes move it.
 
 The **Adjustment** filter is a layer without a look of its own. It has the same color tools as a clip and changes everything below it.
+
+### Masks
+
+Open **Video**, **Mask** and click a shape. The first pictures are **No mask**, **Draw your own shape** and **Words**.
+
+- **Draw your own shape**: click on the preview to set corners, hold and pull for a curve, and click on the first point to close it. **Enter** closes it too, **Backspace** takes back the last point, **Escape** stops.
+- Change it afterwards: drag a point, click on the line to add one, press **Delete** to remove the chosen one, and double-click a point to make it round or sharp. A round point has two handles; **Alt** moves only one of them.
+- **Change its points** turns a ready shape into one you can change like that.
+- The diamond beside **Shape** sets a keyframe for the shape. It changes smoothly from one to the next. A point you add or remove changes in all of them.
+- **Words** shows the picture inside a text, in any font of the app, Arabic too.
+- **Add another mask** gives up to 8 for one clip, filter or effect. In the list you turn them on and off, change their order and remove them. **With the others** says whether a mask adds, takes away, or keeps only what both show. What happens inside, such as blurring, counts for all of them together.
+- **Grow or shrink** moves the edge, **Soft edge** makes it softer.
+
+### Screens, devices and small pictures
+
+**Video**, **Screen** is for app videos and small pictures.
+
+- **Ready looks**: a circle with a ring for a talking head, a rounded card, a frame and more, with one click.
+- **Device** puts the clip into a phone, a tablet, a laptop, a desktop screen or a browser window, in six colors. It stays an ordinary clip.
+- **Corners, border and shadow** has round corners, a border with its color, and a shadow with its strength, distance, softness, direction and color. With a mask the border goes along the mask.
+- **Turn in space** turns the picture left and right, up and down. The buttons below are ready moves, such as **Slow turn** or **In from the side**. They set keyframes that you can change.
+- **Four corners**: drag the corners on the preview, or a side between two of them. **Shift** moves them slowly.
+- **Put on a screen**: place the app video on a row above a shot of a phone, a laptop or a wall. Drag its four corners onto the screen in the shot and press **Follow the screen from here**. It stays there while the camera moves, and Cutroom tells you where it lost the screen. Start at a moment when all corners can be seen. **Light of the shot** lets a little of the light on the real screen through.
+- A finger in front of the screen: draw a mask around it on the app video and choose **Hide the inside instead**.
+- The AI can do all of this too.
 
 ### Moving pictures
 
