@@ -135,6 +135,7 @@ function validatedProject(project, registry) {
     if (work && origin && used.has(origin.assetId) && Number.isFinite(origin.in) && Number.isFinite(origin.out) && origin.in >= 0 && origin.out > origin.in)
       Object.assign(result, { source: { assetId: origin.assetId, in: origin.in, out: origin.out }, work });
     if (cleanCams(clip.cams, (id) => used.has(id))) result.cams = cleanCams(clip.cams, (id) => used.has(id));
+    if (clipId(clip.take)) result.take = clip.take;
     if (clip.transform && kind === 'video') {
       const t = clip.transform;
       const own = (key, low, high, fallback) => bounded(t[key], low, high, fallback, `transform ${key}`);

@@ -34,7 +34,7 @@ const menus = {
       item('ai-edit', 'AI edit…'),
       item('ai-tools', 'More AI tools', { items: [[item('tool:cutout', 'Remove the background…'), item('tool:retouch', 'Touch up faces…'), item('tool:hide', 'Hide faces…'), item('tool:follow', 'Follow something…'), item('tool:keep', 'Keep a person in the frame…')],
         [item('tool:improve', 'Improve the picture…'), item('tool:match', 'Match the color of another clip…'), item('tool:smooth', 'Smooth slow motion…')]] }),
-      item('shots', 'Split scenes'), ...listening, apart, item('extract', 'Extract audio', { command: 'extract' }), item('align', 'Sync video and audio')],
+      item('shots', 'Split scenes'), item('zoom-ideas', 'Suggested zooms…'), ...listening, apart, item('extract', 'Extract audio', { command: 'extract' }), item('align', 'Sync video and audio')],
     [item('layout', 'Layout', { items: 'layouts' }), ...together],
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'),
       item('restore', 'Restore LUT', { items: 'restore' }), ...files],
@@ -88,6 +88,7 @@ export function hindrance(id, facts) {
     tool: () => free || (facts.missing ? 'Its file is missing.' : part === 'match' ? facts.others ? '' : 'There is no other video or photo whose color it could take.' : part === 'cutout' ? '' : ['improve', 'smooth'].includes(part) && !facts.video ? 'Only for a running video.' :
       part === 'keep' && !facts.video ? 'Only for a running video.' : part === 'follow' && facts.onMain ? 'For a picture, a sticker or a text on a row above the main video.' : ''),
     shots: () => free || (facts.shots ? '' : 'Only a running video has scenes.'),
+    'zoom-ideas': () => free || (facts.zooms ? '' : 'Only for a screen that was recorded in Cutroom, with places where the pointer stayed.'),
     transcript: () => media && facts.sound ? facts.talks ? '' : 'Nobody speaks in a library sound.' : 'It has no sound.',
     'make-sound': () => '',
     extract: () => free || (!facts.sound || facts.frozen ? 'It has no sound.' : facts.missing ? 'Its file is missing.' : facts.muted ? 'Its sound is off already.' : ''),

@@ -71,7 +71,8 @@
 
   <main class="project-home" id="project-home">
     <div class="home-content">
-      <button class="create-project" type="button" data-home="new"><span><i data-icon="plus"></i></span>Create project</button>
+      <div class="home-starts"><button class="create-project" type="button" data-home="new"><span><i data-icon="plus"></i></span>Create project</button>
+        <button class="create-project home-record" type="button" data-home="record" title="Record the screen, a window or the camera into a new project"><span><i class="record-dot"></i></span>Record</button></div>
       <div class="home-heading">
         <h1>Projects</h1>
         <div class="home-actions">
@@ -113,11 +114,12 @@
       <div class="media-body" role="tabpanel" id="library-panel" aria-labelledby="library-media" tabindex="0">
         <div id="library-sources">
         <div class="missing-files" id="missing-files" hidden><span id="missing-files-text"></span><button type="button" class="button secondary" id="find-missing">Find them…</button></div>
-        <button id="import" class="import-button" data-command="import">
+        <div class="media-starts"><button id="import" class="import-button" data-command="import">
           <span class="import-icon"><i data-icon="plus"></i></span>
           <span><strong id="library-import-label">Import media</strong><small>or drop files here</small></span>
           <kbd>Ctrl I</kbd>
         </button>
+          <button id="record-screen" class="record-button" type="button" data-command="record-screen" title="Record the screen, a window or the camera (Ctrl Shift R)"><span class="record-dot"></span>Record</button></div>
         <details class="speech" id="speech" hidden>
           <summary>Text to speech</summary>
           <textarea id="speech-text" maxlength="5000" rows="3" dir="auto" aria-label="Text to speak" placeholder="Type what the voice should say"></textarea>

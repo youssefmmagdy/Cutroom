@@ -28,6 +28,7 @@ const { installedFonts } = require('./fonts.cjs');
 const { createActions } = require('./claude-actions.cjs');
 const { companies, createAsker, createChat } = require('./claude-chat.cjs');
 const { connectTranslator } = require('./translate.cjs');
+const { createRecorder } = require('./recorder-window.cjs');
 const { createOfflineTranslator } = require('./offline-translator.cjs');
 const { createLink } = require('./claude-link.cjs');
 const { createSetup, pipeName } = require('./claude-setup.cjs');
@@ -68,7 +69,7 @@ const soundDir = app.isPackaged ? path.join(process.resourcesPath, 'sounds') : p
 const appURL = 'cutroom://editor/index.html';
 // Every file of the window lies in one folder, so a new one needs no entry anywhere.
 const appFiles = new Set(['', 'fonts/'].flatMap((folder) => readdirSync(path.join(__dirname, '../renderer', folder)).map((name) => folder + name)));
-const projectVersion = 15;
+const projectVersion = 16;
 const maxProjectBytes = 32_000_000;
 const sampleFiles = { basalt: 'Basalt coast.mp4', surf: 'Atlantic surf.mp4', headland: 'Golden headland.mp4' };
 const mime = { mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
@@ -108,6 +109,7 @@ app.on('second-instance', (_event, values) => {
 });
 let captionJob;
 let allowedToClose = false;
+let recorder;
 let routeQueue = Promise.resolve();
 let artworkQueue = Promise.resolve();
 let stripQueue = Promise.resolve();
@@ -1578,12 +1580,13 @@ app.whenReady().then(async () => {
   // A copy that was being written when the app closed is no use.
   for (const name of await fs.readdir(cache)) if (/\.[a-f\d-]{36}\.\w+$/.test(name)) await fs.rm(path.join(cache, name), { force: true }).catch(() => {});
   protocol.handle('cutroom', serve);
-  // The page may fill the screen with the preview and listen to the microphone for a voice-over. Everything else stays off.
-  const microphoneOnly = (types) => Array.isArray(types) && types.length === 1 && types[0] === 'audio';
+  recorder = createRecorder({ window: () => window, handle, tell, folder: path.join(app.getPath('userData'), 'recordings', 'screen'), run: media.run, ffmpeg: media.ffmpeg, importPaths, log });
+  // The page may fill the screen with the preview and listen to the microphone for a voice-over. The camera and the screen are there
+  // only while the recorder is open. Everything else stays off.
   session.defaultSession.setPermissionRequestHandler((contents, permission, respond, details) =>
-    respond(contents === window?.webContents && (permission === 'fullscreen' || permission === 'media' && microphoneOnly(details.mediaTypes))));
+    respond(contents === window?.webContents && (permission === 'fullscreen' || recorder.allows(contents, permission, permission === 'display-capture' ? ['screen'] : details.mediaTypes))));
   session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
-    permission === 'media' && details.mediaType === 'audio' && contents !== null && contents === window?.webContents);
+    recorder.allows(contents, permission, [details.mediaType]));
   Menu.setApplicationMenu(null);
   app.setAppUserModelId('studio.cutroom.editor');
   connect();
@@ -1608,10 +1611,12 @@ app.whenReady().then(async () => {
   window.on('close', (event) => {
     if (allowedToClose || window.webContents.isCrashed()) return;
     event.preventDefault();
+    if (recorder.running) { recorder.stop(); return; }
     window.webContents.send('window:close-request');
   });
   // Whatever closed the window, nothing goes on unseen: hidden pages would keep the program running.
   window.on('closed', () => {
+    recorder.drop();
     exportsList.stop();
     captionJob?.abort();
     closePages();
@@ -1628,6 +1633,7 @@ app.whenReady().then(async () => {
     log.write('crash', `${reason} ${exitCode}`);
     crashes.push(Date.now());
     captionJob?.abort();
+    recorder.drop();
     dropQuestions();
     if (crashes.filter((time) => Date.now() - time < 60_000).length > 3) {
       dialog.showErrorBox('Cutroom keeps stopping', `Your project is saved. Restart the computer, then open Cutroom again. The details are in ${log.file}`);

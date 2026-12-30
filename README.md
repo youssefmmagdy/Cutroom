@@ -50,6 +50,17 @@ HDR videos from phones are converted to ordinary colors, in the preview and in t
 
 Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP pictures, moving GIF, WebP and PNG pictures, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
 
+## Record the screen or the camera
+
+Press **Record** on the Projects page or beside **Import media** (Ctrl Shift R). Choose a whole screen, one window, or only the camera. Beside it you choose the microphone, the camera, the sound of the computer, 30 or 60 pictures a second and a countdown. Cutroom remembers all of that except which window it was.
+
+- **While it records,** Cutroom steps aside and a small bar shows the time, with **Pause**, **Stop** and **Discard**. The bar is not in the recording. **Ctrl F9** stops from every program, and only while a recording runs.
+- **Afterwards** the screen lies on the main row, the camera above it as a small round picture, and each sound on its own row. They are linked, so a cut goes through all of them. Unlink them with Ctrl Shift G. Cutroom cuts nothing.
+- **Suggested zooms:** where the pointer stayed at one place, Cutroom offers a zoom. Switch off what you do not want, choose a strength and press **Add**. They are ordinary items, and one undo takes them all back. Open the list again with a right-click on the screen clip, **Suggested zooms…**. For a single window this works only when it fills its screen.
+- **Nothing gets lost:** the recording goes to the disk while it runs. After a crash the next start offers what was saved. With less than 2 GB free it stops by itself and keeps everything.
+
+What is stored: every recording has a folder in `%APPDATA%\Cutroom\recordings\screen` with the videos (MP4), the sounds (M4A), `pointer.txt` with the places of the pointer, and `recording.json` with what is in it. Nothing leaves this computer, and key presses are never recorded. Projects use these files, so delete a folder only when no project needs it. The camera and the screen are open to Cutroom only while the recorder is. The AI cannot start a recording.
+
 ## Start from a template
 
 - **Templates** in the library turns your videos and photos into a finished video. There are 52, in groups with a search: fast, calm, selling, social, travel, food, sport, family, Ramadan and Eid, business, before and after, top list, steps and quotes. Each has its own cuts, movements, transitions, look and texts, and many show several pictures at once. They fit wide, upright and square videos and never bring music. Mark some media first to use only those, or it takes everything in the library. The new clips start after what is on the timeline, and what is there stays as it is. Their sound is off. Choose another template right after to swap it. Everything it adds is a normal clip, so change the example words to your own.

@@ -30,7 +30,7 @@ if (!process.versions.electron) {
     for (let turn = 0; made && turn < 20; turn++) try { fs.rmSync(made, { recursive: true, force: true }); return; } catch { await new Promise((resolve) => setTimeout(resolve, 500)); }
   });
 } else {
-  const { app, BrowserWindow, dialog, Notification } = require('electron');
+  const { app, BrowserWindow, desktopCapturer, dialog, globalShortcut, Notification } = require('electron');
   const root = path.resolve(options.app ?? path.join(__dirname, '..'));
   const data = path.resolve(options.data ?? fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-look-')));
   if (path.dirname(data).toLowerCase() === app.getPath('appData').toLowerCase()) throw new Error('This folder belongs to the real app.');
@@ -39,11 +39,23 @@ if (!process.versions.electron) {
   app.setPath('userData', data);
   process.env.CUTROOM_PIPE = `\\\\.\\pipe\\cutroom-look-${process.pid}`;
   app.commandLine.appendSwitch('mute-audio');
+  // Cameras and microphones are Chromium's drawn ones, never those of the person at this computer.
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
   const [width, height] = (options.size ?? '1680x1000').split('x').map(Number);
-  BrowserWindow.prototype.show = function () { this.setSkipTaskbar(true); this.setPosition(-9000, 100); this.setSize(width, height); this.showInactive(); };
+  const showInactive = BrowserWindow.prototype.showInactive;
+  // Small windows, such as the bar of the recorder, keep their size. No window ever gets a place on the screen.
+  BrowserWindow.prototype.showInactive = function () { this.setSkipTaskbar(true); this.setPosition(-9000, 100); showInactive.call(this); };
+  BrowserWindow.prototype.show = function () { this.setSkipTaskbar(true); this.setPosition(-9000, 100); if (this.isResizable()) this.setSize(width, height); this.showInactive(); };
+  BrowserWindow.prototype.restore = BrowserWindow.prototype.minimize = () => {};
+  // A check never sees the screen or the windows of that person, and takes no key away from them. Both can be replaced by a check.
+  desktopCapturer.getSources = async () => [];
+  const taken = new Map();
+  globalShortcut.register = (key, action) => { taken.set(key, action); return true; };
+  globalShortcut.unregister = (key) => taken.delete(key);
+  globalShortcut.isRegistered = (key) => taken.has(key);
   BrowserWindow.prototype.maximize = BrowserWindow.prototype.focus = Notification.prototype.show = () => {};
   // Full screen would bring a window back onto the display.
   BrowserWindow.prototype.setFullScreen = () => {};
@@ -91,7 +103,7 @@ if (!process.versions.electron) {
       await wait(1500);
     };
     try {
-      await require(path.resolve(words[0]))({ app, window, js, until, shot, wait, key, mouse, pick, open, data, shots, options, root });
+      await require(path.resolve(words[0]))({ app, window, js, until, shot, wait, key, mouse, pick, open, data, shots, options, root, taken });
       app.exit(0);
     } catch (error) { console.log('FAILED', error.stack); await shot('failed').catch(() => {}); app.exit(1); }
   });
