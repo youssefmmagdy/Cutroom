@@ -1,7 +1,7 @@
 // Plays an edit of the AI back on the timeline, one row at a time, so the user can see what it did.
 // The edit itself is already in the project. The replay only hides items until it reaches them, and moves the view.
 import { titleName } from './shape-items.js';
-import { layerPresets, mainTrackId, trackEntries } from './project-model.js';
+import { layerPresets, trackEntries } from './project-model.js';
 import { icon } from './icons.js';
 
 const mostStops = 40;
@@ -55,7 +55,7 @@ export function editSteps(before, after, assets, created = []) {
   for (const cut of after.transitions) {
     const left = now.get(cut.from);
     if (left && !before.transitions.some((item) => same(item, cut))) {
-      steps.push({ action: 'change', ids: [], row: mainTrackId, start: left.end, end: left.end, selector: `[data-cut=${JSON.stringify(cut.from)}]`, label: 'Sets a transition' });
+      steps.push({ action: 'change', ids: [], row: left.row, start: left.end, end: left.end, selector: `[data-cut=${JSON.stringify(cut.from)}]`, label: 'Sets a transition' });
     }
   }
   // Items that only made room for others are not worth a stop.

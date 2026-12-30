@@ -4,7 +4,7 @@ import { createArt, framesHeight } from './timeline-art.js';
 import { icon } from './icons.js';
 import { easeAt, highestValue, keyTimes, sameMoment } from './keyframes.js';
 import { heightOf, volumeAt } from './sound-mix.js';
-import { captionRows, clipFades, clipLength, clipSpeed, clipStep, elapsedAt, frameEdge, isFrozen, isLayerKind, layerPresets, mainTrackId, onFrame, retimeCaption, roomFor, sourceAfter, sourceLimit, speedAt, trackEntries, trimRoom } from './project-model.js';
+import { captionRows, clipFades, clipLength, clipSpeed, clipStep, cutPairs, elapsedAt, frameEdge, isFrozen, isLayerKind, layerPresets, mainTrackId, onFrame, retimeCaption, roomFor, sourceAfter, sourceLimit, speedAt, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
 
@@ -636,10 +636,10 @@ export function createTimeline(callbacks) {
         blocks.set(entry.clip.id, block);
         inside.push(block.element);
       }
-      if (track.id === mainTrackId && !track.hidden) for (const [index, left] of items.slice(0, -1).entries()) {
+      if (track.kind === 'video' && !track.hidden) for (const [left, right] of cutPairs(track)) {
         const x = xAt(left.end);
-        if ((x < span[0] || x > span[1]) && index !== focused) continue;
-        const cut = cutOf(track, left, items[index + 1], old.cuts.get(left.clip.id));
+        if ((x < span[0] || x > span[1]) && left.clip.id !== items[focused]?.clip.id) continue;
+        const cut = cutOf(track, left, right, old.cuts.get(left.clip.id));
         cut.element.style.left = `${x}px`;
         cuts.set(left.clip.id, cut);
         inside.push(cut.element);
@@ -843,6 +843,7 @@ export function createTimeline(callbacks) {
   // Where a dragged item lands: on the row under the pointer, or on a new row beside it. A new row is made near the edge
   // of a row, on a row of another kind, and where the item has no room.
   function positionAt(clientX, clientY, { id, kind, length = 0 }, time = timeAt(clientX)) {
+    if (kind === 'transition') return cutNear(clientY, time) ?? { time, row: rowAt(clientY) };
     const along = partners(id);
     const start = snapTime(time, along);
     const end = snapTime(time + length, along) - length;
@@ -865,14 +866,26 @@ export function createTimeline(callbacks) {
     return position;
   }
 
-  function showDrop({ track, row, time, index }, length = 0) {
+  // A transition goes onto the nearest cut of the row under the pointer, or of the main video when that row has none.
+  function cutNear(clientY, time) {
+    const y = clientY - content.getBoundingClientRect().top;
+    const under = rowsNow().find(({ top, bottom }) => y >= top && y <= bottom)?.id;
+    for (const id of [under, mainTrackId]) {
+      const track = state.tracks.find((item) => item.id === id && item.kind === 'video');
+      const cuts = track ? cutPairs(track).map(([left]) => left.end) : [];
+      if (cuts.length) return { track: id, cut: true, time: cuts.reduce((near, end) => Math.abs(end - time) < Math.abs(near - time) ? end : near) };
+    }
+    return undefined;
+  }
+
+  function showDrop({ track, row, time, index, cut }, length = 0) {
     clearDrop();
     const top = content.getBoundingClientRect().top;
     const lane = track && [...lanes.children].find((item) => item.dataset.lane === track);
     if (lane) {
       lane.classList.add('drop-target');
-      showMarker(track === mainTrackId ? entries[index]?.start ?? entries.at(-1)?.end ?? 0 : time);
-      if (track === mainTrackId) return;
+      showMarker(track === mainTrackId && !cut ? entries[index]?.start ?? entries.at(-1)?.end ?? 0 : time);
+      if (track === mainTrackId || cut) return;
     } else showRow(row);
     const edge = lane ? lane.getBoundingClientRect() : rowMarker.getBoundingClientRect();
     Object.assign(ghost.style, { left: `${xAt(time)}px`, width: `${Math.max(4, length * pixels)}px`,
@@ -1044,6 +1057,18 @@ export function createTimeline(callbacks) {
       callbacks.showFrame(clip.id, now.in);
       callbacks.tip(`Starts ${Math.abs(now.in - clip.in).toFixed(2)} s ${now.in < clip.in ? 'earlier' : 'later'}`, event);
     }
+    // The other ways to drag, from the button beside the timeline.
+    if (dragging.kind === 'tool' && (dragging.moved || Math.abs(delta) > 2)) {
+      const { clip, edge, start, end, tool } = dragging;
+      if (!dragging.moved) callbacks.pause();
+      dragging.moved = true;
+      dragging.value = frameTime((tool === 'slide' || edge === 'in' ? start : end) + delta / pixels, partners(clip.id));
+      const result = callbacks.simulate(() => callbacks.tools.apply(tool, clip.id, edge, dragging.value));
+      render(result ?? callbacks.state(), undefined, true);
+      const now = all.find((entry) => entry.clip.id === clip.id);
+      callbacks.showFrame(clip.id, edge === 'out' ? Math.max(now.clip.in, now.clip.out - clipStep(state.assets.get(clip.assetId))) : now.clip.in);
+      callbacks.tip(callbacks.tools.tell(tool, dragging, result && now), event);
+    }
     // The cut between two neighbours moves, and both ends stay where they are.
     if (dragging.kind === 'roll' && (dragging.moved || Math.abs(delta) > 2)) {
       const { clip, edge, start, end, pair } = dragging;
@@ -1148,6 +1173,7 @@ export function createTimeline(callbacks) {
     if (event.type !== 'pointercancel' && gesture.moved) {
       if (gesture.kind === 'trim') callbacks.trim(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'slip' && gesture.value) callbacks.slip(gesture.clip.id, gesture.value);
+      if (gesture.kind === 'tool' && gesture.value !== undefined) callbacks.tools.apply(gesture.tool, gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'roll' && gesture.value !== undefined) callbacks.roll(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'caption-move' && gesture.position) callbacks.moveClip(gesture.cue.id, gesture.position);
       else if (gesture.kind === 'caption-move') callbacks.moveCaption(gesture.cue.id, gesture.value);
@@ -1160,7 +1186,7 @@ export function createTimeline(callbacks) {
     if (gesture.kind !== 'scrub') {
       // Its line or its points were moved by hand, so it is made anew.
       if (blocks.has(gesture.clip?.id)) blocks.get(gesture.clip.id).sign = undefined;
-      if (['trim', 'slip', 'roll'].includes(gesture.kind)) callbacks.restorePreview();
+      if (['trim', 'slip', 'roll', 'tool'].includes(gesture.kind)) callbacks.restorePreview();
       // A click on one of several selected items chooses that one.
       if (gesture.kept && !gesture.moved && event.type === 'pointerup') callbacks.select(gesture.clip.id);
       else render(callbacks.state());
@@ -1262,12 +1288,14 @@ export function createTimeline(callbacks) {
       if (!kept) callbacks.select(entry.clip.id, false, event.altKey);
       if (entry.track.locked) { dragging = null; return; }
       dragging.kept = kept;
+      const tool = callbacks.tools.forDrag(edge, event.shiftKey);
       if (fade) Object.assign(dragging, { kind: 'fade', ...entry, edge: fade });
-      else if (edge && event.shiftKey) {
+      else if (tool === 'roll') {
         const pair = callbacks.pairAt(entry.clip.id, edge);
         if (pair) Object.assign(dragging, { kind: 'roll', ...entry, edge, pair });
         else dragging = null;
-      } else if (event.shiftKey) {
+      } else if (tool && tool !== 'slip') Object.assign(dragging, { kind: 'tool', tool, ...entry, edge });
+      else if (tool) {
         const asset = state.assets.get(entry.clip.assetId);
         if (asset && asset.kind !== 'image' && !isFrozen(entry.clip)) Object.assign(dragging, { kind: 'slip', ...entry, asset });
         else dragging = null;

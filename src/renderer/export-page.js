@@ -79,11 +79,11 @@ function createScene({ job, project, assetList, fps, width, height }, clear = fa
   const timeAt = (frame) => frame / fps + 0.000001;
 
   function at(position) {
-    const transition = transitions.find(({ start, end }) => position >= start && position < end);
-    const crossing = transition && transitionKinds[transition.kind].overlap ? transition : undefined;
+    const transition = transitions.filter(({ start, end }) => position >= start && position < end);
+    const crossing = transition.filter(({ kind }) => transitionKinds[kind].overlap);
     const visible = visuals.filter((entry) => position >= entry.start && position < entry.end);
-    const shown = visible.filter(({ track }) => !isLayerKind(track.kind) && track.id !== crossing?.left.track.id);
-    return { transition, visible, shown: [...shown, ...(crossing ? [crossing.left, crossing.right] : [])] };
+    const shown = visible.filter(({ track }) => !isLayerKind(track.kind) && !crossing.some(({ left }) => left.track.id === track.id));
+    return { transition, visible, shown: [...shown, ...crossing.flatMap(({ left, right }) => [left, right])] };
   }
 
   // How long each picture is on screen, counting the extra footage that a transition borrows.

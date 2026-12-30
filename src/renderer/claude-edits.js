@@ -9,7 +9,9 @@ import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers
   colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isMoving, isLayerKind,
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
-  cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+  cleanFace, cleanOutline, cutPairs, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+import { insertPart, insertParts, rowKind } from './source-edits.js';
+import { joinClips, slideClip, stretchClip } from './trim-tools.js';
 import { onlineFonts } from './font-library.js';
 import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
@@ -262,6 +264,8 @@ const editFields = {
   change: ['id', 'off', 'text', 'shape', 'start', 'end', 'translation', 'line2_at', 'count', 'look', 'preset', 'intensity', 'zoom', 'source_in', 'source_out', 'track', 'move_others', ...clipFields],
   remove: ['ids', 'move_others'],
   split: ['id', 'at'],
+  insert_part: ['asset', 'source_in', 'source_out', 'at', 'way', 'only', 'track'],
+  slide: ['id', 'by'], stretch: ['id', 'start', 'end'], join: ['ids'],
   freeze: ['at', 'length', 'id'],
   group: ['ids'],
   ungroup: ['ids'],
@@ -883,6 +887,49 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       project = next;
       return [right.id];
     },
+    // The four edits below are what the source viewer and the drag tools do by hand.
+    insert_part({ asset: wanted, source_in: from = 0, source_out: to, at, way = 'insert', only = 'both', track: reference }) {
+      const asset = assets.get(wanted) ?? fail(`There is no media with id "${wanted}". Import the file first.`);
+      if (asset.missing) fail(`${asset.name} is missing on this computer.`);
+      if (!['insert', 'overwrite', 'top'].includes(way)) fail('way must be insert, overwrite or top.');
+      if (!Object.hasOwn(insertParts, only)) fail('only must be picture or sound.');
+      if (only === 'sound' && !asset.hasAudio) fail(`${asset.name} has no sound.`);
+      const image = asset.kind === 'image';
+      const start = number(from, 'source_in', 0, image ? 0 : asset.duration);
+      const end = number(to ?? (image ? 3 : asset.duration), 'source_out', 0, image ? 3600 : asset.duration);
+      const rate = projectRate(project, assets, asset);
+      if (end - start < 1 / rate) fail('source_out must come after source_in.');
+      const kind = rowKind(asset, only);
+      const row = reference === undefined ? project.tracks.find(({ id }) => kind === 'video' && id === mainTrackId) : trackOf(reference) ?? fail(`There is no track "${reference}".`);
+      if (row && row.kind !== kind) fail(`The track "${row.name}" holds ${row.kind} items, not ${kind}.`);
+      if (row && way !== 'top') open(row);
+      const clip = { id: id(), assetId: asset.id, in: roundTime(start), out: roundTime(end), volume: startingVolume(asset), muted: only === 'picture', by: 'claude', ...(asset.moving && { moving: {} }) };
+      const made = insertPart(project, assets, clip, { way, kind, time: number(at, 'at'), target: row?.id });
+      if (made.problem) fail(made.problem);
+      project = made.next;
+      if (!project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };
+      return [made.id];
+    },
+    slide({ id: wanted, by }) {
+      open(find(wanted).track);
+      project = slideClip(project, assets, wanted, number(by, 'by', -86400, 86400)) ?? fail('Only a clip with footage or free room beside it can slide.');
+      return [];
+    },
+    stretch({ id: wanted, start, end }) {
+      open(find(wanted).track);
+      if ((start === undefined) === (end === undefined)) fail('stretch needs start or end, not both.');
+      project = stretchClip(project, assets, wanted, end === undefined ? 'in' : 'out', number(end ?? start, end === undefined ? 'start' : 'end'), projectRate(project, assets)) ?? fail('This item cannot be stretched.');
+      return [];
+    },
+    join({ ids }) {
+      if (!Array.isArray(ids) || ids.length < 2) fail('ids must name two or more pieces beside each other.');
+      const { track } = find(ids[0]);
+      open(track);
+      const { next, count } = joinClips(project, track.id, new Set(ids));
+      if (count !== new Set(ids).size - 1) fail('Only pieces beside each other that run on in the file, such as the two sides of a split, can be joined.');
+      project = next;
+      return [];
+    },
     freeze({ at, length = 1, id: wanted }) {
       number(at, 'at');
       number(length, 'length', 0.03, 600);
@@ -1010,16 +1057,16 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       return [];
     },
     set_transition({ after, kind, duration = 0.5, sound = true }) {
-      const main = sequence(open(trackOf(mainTrackId)).clips);
-      const index = main.findIndex(({ clip }) => clip.id === after);
-      if (index < 0 || !main[index + 1]) fail('after must be the id of a main clip that has another clip after it.');
+      const [left, right] = project.tracks.filter((track) => track.kind === 'video').flatMap(cutPairs).find(([{ clip }]) => clip.id === after) ?? [];
+      if (!left) fail('after must be the id of a video clip that touches the next clip on its track.');
+      open(trackOf(left.track.id));
       const transitions = project.transitions.filter(({ from }) => from !== after);
       if (kind != null) {
         if (!Object.hasOwn(transitionKinds, kind)) fail(`Unknown transition "${kind}". ${unknownLook('transitions', kind)} null removes it.`);
         number(duration, 'duration', 0.08, 2);
-        const limit = transitionLimit(main[index], main[index + 1], kind, assets);
+        const limit = transitionLimit(left, right, kind, assets);
         if (limit < 0.08) fail('The clips beside this cut are too short for a transition.');
-        transitions.push({ from: after, to: main[index + 1].clip.id, kind, duration: Math.min(duration, limit), ...(sound && { sound: true }) });
+        transitions.push({ from: after, to: right.clip.id, kind, duration: Math.min(duration, limit), ...(sound && { sound: true }) });
       }
       project = { ...project, transitions };
       return [];

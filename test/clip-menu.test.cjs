@@ -57,7 +57,8 @@ test('The menu follows the state of the clip', () => {
   const restore = entry(video, 'restore', { restore: [[{ id: 'none', name: 'None', checked: false }], [{ id: 'slog3', name: 'Sony S-Log3', checked: true }]] });
   assert.deepEqual(restore.items.flat().map(({ id, checked }) => [id, checked]), [['restore:none', false], ['restore:slog3', true]]);
   // A menu without anything to use inside is grey itself.
-  assert.match(entry({ ...video, kind: 'item', inside: false }, 'edit').why, /playhead/);
+  assert.match(entry({ ...video, kind: 'item', inside: false, locked: true }, 'edit').why, /locked/);
+  assert.match(entry(video, 'edit').items.flat().find(({ id }) => id === 'join').why, /same shot/);
 });
 
 test('What is switched off keeps its place and is neither seen nor heard', () => {
@@ -124,7 +125,7 @@ test('Chosen items can be taken out as a project of their own', () => {
 
 test('the menu of the library says why something is not possible', () => {
   const why = (facts) => Object.fromEntries(libraryMenuFor({ count: 1, missing: false, file: true, inside: false, free: true, ...facts }).flat().map((entry) => [entry.id, entry.why]));
-  assert.deepEqual(why({}), { 'media-add': '', 'media-relink': 'Its file is where it belongs.', 'media-reveal': '', 'media-remove': '' });
+  assert.deepEqual(why({}), { 'media-watch': '', 'media-add': '', 'media-relink': 'Its file is where it belongs.', 'media-reveal': '', 'media-remove': '' });
   assert.match(why({ free: false })['media-remove'], /timeline shows it/);
   assert.match(why({ inside: true })['media-remove'], /whole video/);
   assert.match(why({ count: 2 })['media-reveal'], /only one/);

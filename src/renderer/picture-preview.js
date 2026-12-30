@@ -312,8 +312,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
         entries.findIndex((entry) => entry.track.id === b.track.id));
   }
 
-  function transitionAt(time) {
-    return !override && transitions.find(({ start, end }) => time >= start && time < end);
+  // Every row can have one of its own.
+  function transitionsAt(time) {
+    return override ? [] : transitions.filter(({ start, end }) => time >= start && time < end);
   }
 
   const partNow = () => moving ? quality : 1;
@@ -326,9 +327,9 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   function draw(visible = activeEntries()) {
     let issue = '';
     let waiting = false;
-    const transition = transitionAt(position);
+    const transition = transitionsAt(position);
     const pictures = new Map();
-    for (const entry of [...visible, ...(transition ? [transition.left, transition.right] : [])]) {
+    for (const entry of [...visible, ...transition.flatMap(({ left, right }) => [left, right])]) {
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
       if (!asset || pictures.has(clip.id)) continue;
@@ -381,8 +382,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     moving = playing;
     override = previewOverride;
     const visible = activeEntries();
-    const transition = transitionAt(time);
-    const crossing = transition && transitionKinds[transition.kind].overlap ? [transition.left, transition.right] : [];
+    const crossing = transitionsAt(time).flatMap(({ kind, left, right }) => transitionKinds[kind].overlap ? [left, right] : []);
     const upcoming = entries.filter((entry) => time < entry.start && time + readyAhead >= entry.start &&
       !entries.some((other) => other.end > time && continues(other, entry)));
     for (const edit of transitions) {

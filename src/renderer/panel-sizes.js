@@ -78,5 +78,5 @@ export function createPanelSizes() {
   }
   // Beside wide sections the playback buttons get a line of their own.
   const viewer = document.querySelector('.viewer');
-  new ResizeObserver(() => viewer.classList.toggle('narrow', viewer.clientWidth > 0 && viewer.clientWidth < 600)).observe(viewer);
+  new ResizeObserver(([{ contentRect: { width } }]) => viewer.classList.toggle('narrow', width > 0 && width < 640)).observe(viewer);
 }

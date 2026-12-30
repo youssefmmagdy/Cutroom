@@ -18,7 +18,7 @@ function table(context, picture, w, h, dark) {
 }
 
 // A printed photo with a white edge. At `full` 1 it fills the picture and the edge is outside of it.
-function photo(context, picture, w, h, { x = 0, y = 0, angle = 0, scale = 1, full = 0, foot = 1, alpha = 1 }) {
+function photo(context, picture, w, h, { x = 0, y = 0, angle = 0, scale = 1, full = 0, foot = 1, alpha = 1, apart = false }) {
   const unit = min(w, h);
   const edge = 0.045 * unit * (1 - full);
   const [wide, tall] = [w + (min(w, 1.05 * h) - w) * (1 - full), h + (min(h, 1.25 * w) - h) * (1 - full)];
@@ -33,7 +33,10 @@ function photo(context, picture, w, h, { x = 0, y = 0, angle = 0, scale = 1, ful
     context.shadowBlur = 0.03 * unit;
     context.shadowOffsetY = 0.015 * unit;
     context.fillStyle = '#fbfaf6';
+    // The paper goes away as well where the picture is see-through.
+    if (apart) context.globalAlpha = alpha * (1 - full);
     context.fillRect(-wide / 2 - edge, -tall / 2 - edge, wide + 2 * edge, tall + edge * (2 + 2.2 * foot));
+    context.globalAlpha = alpha;
     context.shadowColor = 'transparent';
   }
   context.drawImage(picture, (w - wide) / 2, (h - tall) / 2, wide, tall, -wide / 2, -tall / 2, wide, tall);
@@ -54,7 +57,7 @@ function shards(across, down) {
 }
 const pieces = { wide: shards(8, 5), tall: shards(5, 8) };
 
-function shatter(context, from, to, at, w, h) {
+function shatter(context, from, to, at, w, h, apart) {
   whole(context, to);
   const time = max(0, at - 0.1) / 0.9;
   if (!time) {
@@ -72,6 +75,7 @@ function shatter(context, from, to, at, w, h) {
     const reach = Math.hypot((middle[0] - 0.5) * w, (middle[1] - 0.45) * h) / Math.hypot(w, h);
     context.save();
     if (!time) {
+      if (apart) context.globalCompositeOperation = 'source-atop';
       if (reach < at * 7) { context.translate(x, y); outline(); context.stroke(); }
       context.restore();
       continue;
@@ -117,8 +121,18 @@ function fallingTiles(context, from, to, at, w, h) {
   }
 }
 
+// Above the main video a picture can be see-through. There what lies below goes away before a photo fills the whole place.
+function clearAway(context, amount) {
+  context.save();
+  context.globalAlpha = amount;
+  context.fillStyle = '#000';
+  context.globalCompositeOperation = 'destination-out';
+  context.fillRect(0, 0, context.canvas.width, context.canvas.height);
+  context.restore();
+}
+
 const throws = [[-0.13, -0.1, -0.2], [0.16, 0.08, 0.16], [-0.08, 0.14, -0.09], [0.1, -0.12, 0.24], [0, 0, -0.06]];
-function photoStack(context, from, to, at, w, h) {
+function photoStack(context, from, to, at, w, h, apart) {
   whole(context, from);
   context.fillStyle = `rgba(0,0,0,${0.55 * part(at, 0, 0.4)})`;
   context.globalCompositeOperation = 'source-atop';
@@ -129,11 +143,12 @@ function photoStack(context, from, to, at, w, h) {
     if (!landed) return;
     const full = index === 4 ? part(at, 0.7, 1) : 0;
     const side = index % 2 ? 1 : -1;
-    photo(context, index % 2 ? from : to, w, h, { x: x + side * (1 - landed) * 0.9, y: y - (1 - landed) * 0.7, angle: angle + side * (1 - landed) * 1.6, scale: 0.55 + 0.5 * (1 - landed), full });
+    if (apart && full) clearAway(context, full);
+    photo(context, index % 2 ? from : to, w, h, { x: x + side * (1 - landed) * 0.9, y: y - (1 - landed) * 0.7, angle: angle + side * (1 - landed) * 1.6, scale: 0.55 + 0.5 * (1 - landed), full, apart });
   });
 }
 
-function instantPhotos(context, from, to, at, w, h) {
+function instantPhotos(context, from, to, at, w, h, apart) {
   table(context, at < 0.5 ? from : to, w, h, 0.35);
   if (at < 0.5) {
     context.globalAlpha = part(at, 0.3, 0.5);
@@ -142,9 +157,10 @@ function instantPhotos(context, from, to, at, w, h) {
   }
   const small = part(at, 0, 0.3);
   const away = part(at, 0.32, 0.68);
-  photo(context, from, w, h, { x: -1.25 * away, y: 0.1 * away, angle: -0.07 - 0.5 * away, scale: 0.6, full: 1 - small });
+  if (apart) clearAway(context, max(1 - small, part(at, 0.7, 1)));
+  photo(context, from, w, h, { x: -1.25 * away, y: 0.1 * away, angle: -0.07 - 0.5 * away, scale: 0.6, full: 1 - small, apart });
   const come = part(at, 0.32, 0.62);
-  if (come) photo(context, to, w, h, { x: 1.25 * (1 - come), y: 0.1 * (1 - come), angle: 0.06 + 0.5 * (1 - come), scale: 0.6, full: part(at, 0.7, 1) });
+  if (come) photo(context, to, w, h, { x: 1.25 * (1 - come), y: 0.1 * (1 - come), angle: 0.06 + 0.5 * (1 - come), scale: 0.6, full: part(at, 0.7, 1), apart });
 }
 
 // Both pictures on a strip that a finger throws upward: it passes a few times and comes to rest.
@@ -167,5 +183,5 @@ function slotMachine(context, from, to, at, w, h) {
   context.globalAlpha = 1;
 }
 
-const steady = (paint) => (context, from, to, at, w, h) => at <= 0 || at >= 1 ? whole(context, at <= 0 ? from : to) : paint(context, from, to, at, w, h);
+const steady = (paint) => (context, from, to, at, w, h, apart) => at <= 0 || at >= 1 ? whole(context, at <= 0 ? from : to) : paint(context, from, to, at, w, h, apart);
 export const pieceTransitions = Object.fromEntries(Object.entries({ shatter, fallingTiles, photoStack, instantPhotos, slotMachine }).map(([name, paint]) => [name, steady(paint)]));

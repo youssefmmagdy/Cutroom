@@ -8,10 +8,12 @@ import { logColor } from './camera-logs.js';
 import { developPicture, gradePicture, loadLut, touchFaces } from './picture-chip.js';
 import { gradeWorks } from './color-tools.js';
 import { transitionPainters } from './picture-transitions.js';
+import { createRowTransitions } from './row-transitions.js';
+import { maskPath } from './mask-path.js';
 import { clipAt } from './keyframes.js';
 import { pictureDrawn } from './magnifier.js';
 import { moveLook } from './clip-looks.js';
-import { blurSigma, chance, clipMotion, colorStages, followedMask, followShift, isLayerKind, maskAt, layerLook, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
+import { blurSigma, chance, clipMotion, colorStages, followedMask, followShift, isLayerKind, maskAt, layerLook, mainTrackId, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
 // The green or blue light that the screen throws on the subject goes too.
@@ -34,30 +36,6 @@ function screenFilterUrl({ color, strength }) {
       node('feComposite', { in: 'subject', in2: 'SourceAlpha', operator: 'in' }));
     return group;
   });
-}
-
-// The outline of a mask around 0, 0 for a picture of w by h.
-function maskPath(context, { shape, width, height, round }, w, h) {
-  const [rx, ry] = [width * w / 2, height * h / 2];
-  const far = (w + h) * 4;
-  context.beginPath();
-  if (shape === 'split') context.rect(-far, -far, 2 * far, far);
-  else if (shape === 'strip') context.rect(-far, -ry, 2 * far, 2 * ry);
-  else if (shape === 'circle') context.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-  else if (shape === 'box') context.roundRect(-rx, -ry, 2 * rx, 2 * ry, round * Math.min(rx, ry));
-  else if (shape === 'star') {
-    for (let point = 0; point < 10; point++) {
-      const [reach, angle] = [point % 2 ? 0.42 : 1, point * Math.PI / 5];
-      context.lineTo(Math.sin(angle) * rx * reach, -Math.cos(angle) * ry * reach);
-    }
-    context.closePath();
-  } else {
-    context.moveTo(0, ry);
-    context.bezierCurveTo(-rx * 0.35, ry * 0.62, -rx, ry * 0.2, -rx, -ry * 0.38);
-    context.bezierCurveTo(-rx, -ry * 1.15, -rx * 0.18, -ry * 1.2, 0, -ry * 0.55);
-    context.bezierCurveTo(rx * 0.18, -ry * 1.2, rx, -ry * 1.15, rx, -ry * 0.38);
-    context.bezierCurveTo(rx, ry * 0.2, rx * 0.35, ry * 0.62, 0, ry);
-  }
 }
 
 // Darkens the edges of a w by h picture around 0, 0.
@@ -116,6 +94,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
   const alternate = document.createElement('canvas');
   const alternateContext = alternate.getContext('2d', { alpha: clear });
   let leaving;
+  let rowTransition;
 
   let cutting;
   let before;
@@ -150,7 +129,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
 
   // `plain` leaves out every color setting, grade and filter. `pick` shows only what one chosen color of a clip reaches. Both are
   // for the preview.
-  return function paint({ visible, backdrop = visible, position, transition, assets, width, height, background = '#000000', pictureOf, sourceTime, part = 1, plain = false, pick }) {
+  return function paint({ visible, backdrop = visible, position, transition: crossing, assets, width, height, background = '#000000', pictureOf, sourceTime, part = 1, plain = false, pick }) {
     if (plain) visible = visible.filter(({ track }) => track.kind !== 'filter');
     // Filters above the clip would color what is looked at.
     if (pick) { const from = visible.findIndex(({ clip }) => clip.id === pick.id); visible = visible.filter(({ track }, index) => track.kind !== 'filter' || index >= from); }
@@ -606,17 +585,25 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       }
     }
 
+    // One transition for each row at most, at one moment.
+    const crossings = [crossing].flat().filter(Boolean);
     for (const entry of visible.slice().reverse()) {
       if (isLayerKind(entry.track.kind)) {
         adjust(entry);
         continue;
       }
-      if (!transition || entry.track.id !== transition.left.track.id) {
+      const transition = crossings.find(({ left }) => left.track.id === entry.track.id);
+      if (!transition) {
         layer(entry, context);
         continue;
       }
       view = views.get(entry) ?? view;
       const progress = Math.min(1, Math.max(0, (position - transition.start) / transition.duration));
+      if (entry.track.id !== mainTrackId) {
+        rowTransition ??= createRowTransitions();
+        rowTransition({ context, canvas, transition, entry, progress, places: [transition.left, transition.right].map((one) => placeOf(one)), view, layer, width, height });
+        continue;
+      }
       if (transitionKinds[transition.kind].overlap) {
         keepCopy();
         alternateContext.scale(canvas.width / width, canvas.height / height);
