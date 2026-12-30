@@ -1116,21 +1116,42 @@
         <button class="icon-button dialog-close" type="button" data-close="export-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
       <p class="dialog-note" id="export-name"></p>
       <div class="export-fields">
-        <label>Made for <select id="export-preset"><option value="own">My own settings</option><option value="reels">Instagram Reels</option><option value="tiktok">TikTok</option><option value="shorts">YouTube Shorts</option><option value="youtube">YouTube</option></select></label>
-        <label>Format <select id="export-format"><option value="mp4">MP4 (H.264)</option><option value="hevc">MP4, smaller file (HEVC)</option><option value="gif">GIF, without sound</option><option value="wav">Sound only, WAV</option><option value="mp3">Sound only, MP3</option></select></label>
-        <label class="export-picture">Resolution <select id="export-size"><option value="source">Canvas</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
-        <label class="export-picture">Frame rate <select id="export-fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label>
-        <label class="export-picture">Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
+        <label>Made for <select id="export-preset"></select></label>
+        <label class="export-one">Format <select id="export-format">
+          <optgroup label="To watch and share"><option value="mp4">MP4 (H.264)</option><option value="hevc">MP4, smaller file (HEVC)</option><option value="av1" hidden disabled>MP4, smallest file (AV1)</option><option value="gif">GIF, without sound</option><option value="review">Review copy with time code</option></optgroup>
+          <optgroup label="Sound only"><option value="wav">Sound only, WAV</option><option value="mp3">Sound only, MP3</option><option value="parts">Voice, music, effects apart (WAV)</option></optgroup>
+          <optgroup label="For professionals"><option value="prores">For further editing, ProRes</option><option value="dnxhr">For further editing, DNxHR</option><option value="clear">Without background, see-through</option></optgroup>
+          <optgroup label="Go on in another editor"><option value="fcpxml">Final Cut, Resolve (FCPXML)</option><option value="xmeml">Premiere, Resolve (XML)</option><option value="edl">Only the cuts (EDL)</option></optgroup>
+        </select></label>
+        <label class="export-one" id="export-flavor-row" hidden><span id="export-flavor-name">Kind</span> <select id="export-flavor"></select></label>
+        <label class="export-one">Resolution <select id="export-size"><option value="source">Canvas</option><option value="2160">4K</option><option value="1080">1080p</option><option value="720">720p</option></select></label>
+        <label class="export-one">Quality <select id="export-quality"><option value="high">High</option><option value="standard" selected>Standard</option><option value="small">Smaller file</option></select></label>
+        <label class="export-one" title="The file never gets larger than this">Largest file size <span class="export-limit"><select id="export-limit"><option value="">No limit</option><option value="10">10 MB</option><option value="16">16 MB</option><option value="25">25 MB</option><option value="50">50 MB</option><option value="100">100 MB</option><option value="own">Type a size</option></select><input id="export-limit-own" inputmode="decimal" autocomplete="off" aria-label="Largest file size in MB" placeholder="MB" hidden></span></label>
         <label>Part <select id="export-part"><option value="all">The whole video</option><option value="range">The range on the timeline</option><option value="selected">The selected clips</option><option value="marks">Between the markers at the playhead</option><option value="typed">From one time to another</option></select></label>
         <div class="export-times" id="export-times" hidden><label>From <input id="export-from" inputmode="decimal" autocomplete="off" spellcheck="false"></label><label>to <input id="export-to" inputmode="decimal" autocomplete="off" spellcheck="false"></label></div>
+        <label class="export-one">Captions <select id="export-captions"><option value="burn">Part of the picture</option><option value="track">A track to switch on and off</option><option value="files">Files beside it (SRT and VTT)</option><option value="none">Leave them out</option></select></label>
+        <label class="export-one" id="export-review-row" hidden>Your text on it <input id="export-review" maxlength="80" autocomplete="off" placeholder="For example Draft 2"></label>
       </div>
-      <label class="export-caption-toggle" id="export-caption-row" hidden><input id="export-captions" type="checkbox" checked> Burn captions into the video</label>
-      <label class="export-caption-toggle" id="export-loudness-row"><input id="export-loudness" type="checkbox" checked> <span id="export-loudness-name">Set the loudness for social media</span></label>
+      <div class="export-sounds" id="export-sounds" hidden></div>
+      <div class="export-handover" id="export-handover" hidden>
+        <label class="export-caption-toggle"><input id="export-media" type="checkbox" checked> <span id="export-media-name">Copy the used files into the folder</span></label>
+        <label class="export-caption-toggle"><input id="export-compare" type="checkbox"> Add the finished video to compare with</label>
+        <p class="export-lost" id="export-lost"></p>
+      </div>
+      <details class="export-more" id="export-more"><summary>More settings</summary>
+        <div class="export-fields"><label class="export-one">Frame rate <select id="export-fps"><option>24</option><option>25</option><option selected>30</option><option>50</option><option>60</option></select></label></div>
+        <label class="export-caption-toggle" id="export-loudness-row"><input id="export-loudness" type="checkbox" checked> <span id="export-loudness-name">Set the loudness for social media</span></label>
+      </details>
+      <details class="export-more" id="export-presets"><summary>Presets, several files at once</summary>
+        <p class="setting-note">Tick more than one, and each becomes a file of its own.</p>
+        <ul id="export-preset-list"></ul>
+        <div class="export-save-preset"><input id="export-preset-name" maxlength="60" autocomplete="off" aria-label="Name for a new preset" placeholder="Name for the settings above"><button class="button secondary" type="button" id="export-preset-save">Save as preset</button></div>
+      </details>
       <p class="export-summary" id="export-summary" role="status"></p>
       <p class="export-note" id="export-note" hidden></p>
       <p class="export-check" id="export-chapters" hidden><span></span><button type="button" class="text-button">Copy them</button></p>
       <p class="export-check" id="export-check" hidden><span></span><button type="button" class="text-button">Show me</button></p>
-      <div class="dialog-actions">
+      <div class="dialog-actions export-actions">
         <button class="button secondary" type="button" id="export-cancel">Cancel</button>
         <button class="button primary" type="submit" id="export-submit"><i data-icon="export"></i><span id="export-submit-label">Save MP4</span></button>
       </div>

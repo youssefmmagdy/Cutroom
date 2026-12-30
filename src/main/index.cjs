@@ -11,6 +11,10 @@ const { seaPicture } = require('./sea-pictures.cjs');
 const { createBrand, logoTypes } = require('./brand.cjs');
 const { closePages, measureSound, renderGraphic, renderMovie, renderStill, serveRender } = require('./render.cjs');
 const { createExports } = require('./exports.cjs');
+const { av1Encoder, freeFolder } = require('./export-formats.cjs');
+const { writeHandover } = require('./handover.cjs');
+const { captionWays, endingOf, exportKinds, flavorOf, kindOf, rawBytes } = require('../renderer/export-kinds.js');
+const { cleanLimit } = require('../renderer/file-size.js');
 const { stopHelpers, tidyTemporary } = require('./helpers.cjs');
 const { createLog } = require('./log.cjs');
 const { findFiles, packProject } = require('./pack.cjs');
@@ -32,7 +36,7 @@ const { cuesOf, rhythms } = require('../renderer/caption-rhythm.js');
 const { audible, timelineWords, unheard, wordsOfCue } = require('../renderer/transcript.js');
 const { defaultCaptionStyle, normalizeCaptionAppearance } = require('../renderer/caption-styles.js');
 const { highestValue } = require('../renderer/keyframes.js');
-const { audioStems, canvasSize, drawnTransitions, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, projectRate } = require('../renderer/project-model.js');
+const { audioStems, canvasSize, drawnTransitions, exportSize, exportSizes, gifShape, longestGif, legacyTracks, evaluate, mainTrackId, sourceLimit, projectRate } = require('../renderer/project-model.js');
 const { logs } = require('../renderer/camera-logs.js');
 const { loudnessWish } = require('../renderer/loudness-goals.js');
 const { validLutKey } = require('../renderer/color-grade.js');
@@ -961,11 +965,17 @@ async function captionTimeline(project, language, controller, advance) {
   return cuesOf(captions.flatMap(wordsOfCue), 'lines', duration);
 }
 
-const exportFormats = { mp4: ['MP4 video', 'mp4'], hevc: ['MP4 video', 'mp4'], gif: ['Animated GIF', 'gif'], wav: ['WAV sound', 'wav'], mp3: ['MP3 sound', 'mp3'] };
+const roomFor = async (folder) => { try { const { bavail, bsize } = await fs.statfs(folder); return bavail * bsize; } catch { return Infinity; } };
+async function roomCheck(folder, needed, what) {
+  const free = await roomFor(folder);
+  if (needed > free - 200e6) throw new Error(`${what} needs about ${inWords(needed)}, and only ${inWords(free)} are free on this drive. Choose another drive${what === 'The media' ? ', or save without the media' : ' or a smaller format'}.`);
+}
+const dateInWords = () => new Intl.DateTimeFormat('en-GB', { dateStyle: 'long' }).format(new Date());
 
 async function writeMovie({ project, used, options, file: destination, signal, advance }) {
   const { duration } = evaluate(project);
   const { from, to } = options?.range ?? {};
+  const format = kindOf(options?.format);
   if (options?.range && !(from >= 0 && to > from && from < duration)) throw new Error('Choose a part inside the timeline.');
   const gif = options?.format === 'gif' && gifShape(options.quality, canvasSize(project, used));
   if (gif && Math.min(to ?? duration, duration) - (from ?? 0) > longestGif + 0.01) throw new Error(`A GIF can be ${longestGif} seconds long at most. Export a part of the video, or an MP4.`);
@@ -975,14 +985,26 @@ async function writeMovie({ project, used, options, file: destination, signal, a
     if (error.code === 'ENOSPC') throw error;
     throw new Error(`Cutroom cannot write into the folder “${path.basename(path.dirname(destination)) || path.dirname(destination)}”. Choose another one and export again.`);
   } finally { await fs.rm(trial, { force: true }).catch(() => {}); }
-  await renderMovie({
-    ...project, captions: options?.captions === false ? [] : project.captions, assets: used, destination, signal,
-    size: gif ? gif.size : exportSizes.includes(options?.size) ? options.size : 'source',
-    format: Object.hasOwn(exportFormats, options?.format ?? '') ? options.format : 'mp4',
+  const flavor = flavorOf(format, options?.flavor);
+  const review = format === 'review';
+  // Captions are drawn into the picture unless something else is asked for. A way that a format does not have falls back to that.
+  const way = options?.captions === false || options?.captions === 'none' ? 'none' : captionWays(format, flavor).includes(options?.captions) ? options.captions : 'burn';
+  const settings = {
+    ...project, captions: way === 'none' ? [] : project.captions, assets: used, signal,
+    size: gif ? gif.size : review ? '720' : exportSizes.includes(options?.size) ? options.size : 'source', format, flavor,
     range: options?.range && { from, to },
     fps: gif ? gif.fps : [24, 25, 30, 50, 60].includes(options?.fps) ? options.fps : projectRate(project, used),
-    quality: options?.quality, ...loudnessWish(project, options?.loudness !== false), advance
-  });
+    quality: review ? 'small' : options?.quality, ...loudnessWish(project, options?.loudness !== false),
+    ...(['track', 'files'].includes(way) && { captionMode: way }), ...(format === 'mp4' && cleanLimit(options?.limit) && { limit: options.limit }),
+    ...(review && { review: { name: project.name, date: dateInWords(), text: String(options?.review ?? '').trim().slice(0, 80) } })
+  };
+  if (exportKinds[format].raw) {
+    const [width, height] = exportSize(canvasSize(project, used), settings.size);
+    await roomCheck(path.dirname(destination), rawBytes({ format, flavor, width, height, fps: settings.fps, seconds: Math.min(to ?? duration, duration) - (from ?? 0) }), 'This file');
+  }
+  if (exportKinds[format].handover) await writeHandover({ project, assets: used, format, fps: settings.fps, media: options?.media !== false, compare: options?.compare === true, destination, signal, advance, roomCheck,
+    movie: (file, more) => renderMovie({ ...settings, format: 'mp4', quality: 'standard', range: undefined, destination: file, ...more }) });
+  else await renderMovie({ ...settings, destination, advance });
   recentOutputs.add(destination);
 }
 
@@ -1427,13 +1449,17 @@ function connect() {
   });
   handle('export:run', async (projectData, options) => {
     const project = validatedProject(projectData, assets);
-    const [name, extension] = exportFormats[options?.format] ?? exportFormats.mp4;
+    const format = kindOf(options?.format);
+    const { name } = exportKinds[format];
+    const { ending, folder } = endingOf(format, options?.flavor);
     await fontsThere(project);
     const used = await checkedSources(project);
-    const result = await dialog.showSaveDialog(window, { title: `Export ${name}`, defaultPath: `${nameForFile(project.name)}.${extension}`,
-      filters: [{ name, extensions: [extension] }] });
+    // What becomes several files gets a folder of its own, and the person types the name of that.
+    const result = await dialog.showSaveDialog(window, folder ? { title: `Name of the new folder`, buttonLabel: 'Make folder', defaultPath: `${nameForFile(project.name)} ${folder}` }
+      : { title: `Export ${name}`, defaultPath: `${nameForFile(project.name)}.${ending}`, filters: [{ name, extensions: [ending] }] });
     if (result.canceled || !result.filePath) return { canceled: true };
-    const destination = withExtension(result.filePath, `.${extension}`);
+    const destination = folder ? result.filePath : withExtension(result.filePath, `.${ending}`);
+    if (folder) await freeFolder(destination);
     const resolved = await fs.realpath(destination).catch(() => destination);
     if ([...used.values()].some((asset) => asset.file?.toLowerCase() === resolved.toLowerCase())) {
       throw new Error('Choose a destination other than an imported source video.');
@@ -1441,6 +1467,33 @@ function connect() {
     const { id, work } = exportsList.add(destination, { project, used, options });
     work.catch(() => {}); // The list tells how it ended.
     return { id, name: path.basename(destination) };
+  });
+  // Several presets at once: each becomes a file in the chosen folder and waits its turn on the list.
+  handle('export:several', async (projectData, wanted) => {
+    const project = validatedProject(projectData, assets);
+    if (!Array.isArray(wanted) || !wanted.length || wanted.length > 50) throw new Error('Tick at least one preset.');
+    await fontsThere(project);
+    const used = await checkedSources(project);
+    const { canceled, filePaths: [chosen] = [] } = await dialog.showOpenDialog(window, { title: 'Folder for the files', buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
+    if (canceled || !chosen) return { canceled: true };
+    const taken = new Set(exportsList.list().filter(({ state }) => ['waiting', 'running'].includes(state)).map(({ file }) => path.resolve(file).toLowerCase()));
+    for (const { name, options } of wanted) {
+      const { ending } = endingOf(kindOf(options?.format), options?.flavor);
+      const stem = path.join(chosen, nameForFile(String(name ?? '').slice(0, 180)));
+      // A file that is there is never replaced here, because nobody was asked about it.
+      let destination;
+      for (let turn = 1; !destination || taken.has(destination.toLowerCase()) || await fs.access(destination).then(() => true, () => false); turn++) destination = `${stem}${turn > 1 ? ` ${turn}` : ''}${ending ? `.${ending}` : ''}`;
+      taken.add(destination.toLowerCase());
+      exportsList.add(destination, { project, used, options }).work.catch(() => {});
+    }
+    return { count: wanted.length };
+  });
+  // Whether the chip can make AV1, and how large the files of a project are.
+  handle('export:abilities', async (projectData) => {
+    const project = validatedProject(projectData, assets);
+    const ids = new Set(project.tracks.flatMap(({ clips }) => clips.map(({ assetId }) => assetId)));
+    const sizes = await Promise.all([...ids].map(async (id) => [id, await fs.stat(assets.get(id)?.file ?? '').then(({ size }) => size, () => 0)]));
+    return { av1: Boolean(await av1Encoder()), sizes: Object.fromEntries(sizes) };
   });
   handle('export:list', () => exportsList.list());
   handle('export:clear', () => exportsList.clear());

@@ -84,6 +84,8 @@ contextBridge.exposeInMainWorld('cutroom', {
   onTranslate: (callback) => listen('translate:progress', callback),
   onCaptionProgress: (callback) => listen('captions:progress', callback),
   export: (project, options) => ipcRenderer.invoke('export:run', project, options),
+  exportSeveral: (project, wanted) => ipcRenderer.invoke('export:several', project, wanted),
+  exportAbilities: (project) => ipcRenderer.invoke('export:abilities', project),
   saveCover: (project, time, captions) => ipcRenderer.invoke('export:cover', project, time, captions),
   exports: (action, id) => ipcRenderer.invoke(`export:${['list', 'cancel', 'clear'].includes(action) ? action : 'none'}`, id),
   reveal: (file) => ipcRenderer.invoke('export:reveal', file),
