@@ -2,7 +2,7 @@
 const $ = (id) => document.getElementById(id);
 const clock = (time) => { const all = Math.floor(time); const [h, m, s] = [Math.floor(all / 3600), Math.floor(all / 60) % 60, String(all % 60).padStart(2, '0')]; return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`; };
 let sure;
-let [phase, told, small, over, later] = ['', '', false, false, undefined];
+let [phase, told, small, over, held, later] = ['', '', false, false, false, undefined];
 
 // While it records, the card makes room after a moment and leaves a small button. A pause, a message and the pointer on it keep it open.
 // The window is always big enough for what it shows, so nothing jumps.
@@ -15,10 +15,11 @@ function shrink(wanted) {
 window.addEventListener('resize', () => { if (!small) document.body.classList.remove('small'); });
 function shrinkSoon(time = 3000) {
   clearTimeout(later);
-  later = setTimeout(() => { if (phase === 'running' && !over && !sure) shrink(true); }, time);
+  later = setTimeout(() => { if (phase === 'running' && !over && !held && !sure) shrink(true); }, time);
 }
 document.documentElement.addEventListener('pointerenter', () => { over = true; });
 document.documentElement.addEventListener('pointerleave', () => { over = false; shrinkSoon(); });
+window.recorderBar.onMove((moving) => { held = moving; if (!held) shrinkSoon(); });
 
 window.recorderBar.onState(({ phase: now, time, level, left, key, note }) => {
   const message = Boolean(note) && note !== told;

@@ -14,7 +14,7 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
   cutPairs, trackEntries, transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
-import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, near, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
+import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, near, neighbours, rollCut, slipClip, splitTogether, tidyRow, tidyRows, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
 import { createPanelSizes } from './panel-sizes.js';
 import { createPicturePanel } from './picture-panel.js';
@@ -1656,6 +1656,8 @@ function commit(nextProject, selection = selected, nextTime = time,
   group = selection === selected ? selectedClips : withGroups(nextProject, new Set(selection ? [selection] : [])),
   captionGroup = selection === selected ? selectedCaptions : new Set(), inputGroup) {
   nextProject = keepTogether(project, nextProject);
+  // Another timeline has rows of its own.
+  if (openTimelineId(project) === openTimelineId(nextProject)) nextProject = tidyRows(project, nextProject);
   if (trial) { Object.assign(trial, { next: nextProject, selection, group }); return; }
   if (navigating) return;
   if (nextProject.tracks !== project.tracks || nextProject.transitions !== project.transitions) {

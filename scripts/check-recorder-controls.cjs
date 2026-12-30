@@ -85,7 +85,11 @@ async function steps({ js, until, shot, wait, data, shots, taken }) {
   await wait(3600);
   assert.equal(bar.getBounds().width, 462, 'the card stays while it is paused');
   await picture('paused');
+  bar.emit('will-move');
   await press('pause');
+  await wait(3600);
+  assert.equal(bar.getBounds().width, 462, 'the card stays in the hand that moves it');
+  bar.emit('moved');
   await wide(40);
   assert.ok(Math.abs(right() - edge) <= 2, 'and it comes back to the same place');
   await press('stop').catch(() => {});

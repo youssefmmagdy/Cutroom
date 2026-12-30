@@ -136,7 +136,7 @@ Rows work like layers: the row above covers the row below, in the preview and in
 
 - While you drag, the timeline already shows the result: clips make room, and the dashed item is where yours will land.
 - Drag a clip, or a card from the library, onto the line between two rows to make a new row there. The same happens when it has no room on the row, or when the row is for something else.
-- Point at a row and click **+** at its top or bottom to add an empty row above or below it. New items of that kind go there. Click the name of a row to choose it, or to let it go.
+- Point at a row and click **+** at its top or bottom to add an empty row above or below it. New items of that kind go there. A row that loses its last clip goes away by itself, and **Undo** brings both back. Click the name of a row to choose it, or to let it go.
 - Drag a row by its name, or use its arrows, to move it.
 - Double-click the name of a row to rename it. Right-click it for a color, a small, usual or large height for this row or for all, and a copy of the row with its clips.
 - A filter or effect changes every picture on the rows below it. It does not change text. Captions always stay on top.

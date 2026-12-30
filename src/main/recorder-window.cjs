@@ -80,6 +80,11 @@ function createRecorder({ window, handle, tell, folder, run, ffmpeg, importPaths
     webContents.on('will-navigate', (event) => event.preventDefault());
     webContents.ipc.on('recorder:bar', (_event, command) => { if (['pause', 'stop', 'discard'].includes(command)) tell('recorder:command', { command }); else if (Object.hasOwn(barSizes, command)) sizeBar(command); });
     webContents.once('did-finish-load', () => { if (live?.state && bar && !bar.isDestroyed()) webContents.send('recorder:state', live.state); });
+    // The card never shrinks in the hand that moves it.
+    let moving = false;
+    const move = (now) => { if (moving !== now) webContents.send('recorder:moving', moving = now); };
+    bar.on('will-move', () => move(true));
+    bar.on('moved', () => move(false));
     const shown = bar;
     bar.once('ready-to-show', () => { if (!shown.isDestroyed()) shown.showInactive(); });
     // Without the bar nobody would see that a recording runs.
