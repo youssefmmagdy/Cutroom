@@ -47,6 +47,16 @@ test('there are many shapes, and each one can become a free mask', () => {
   assert.deepEqual(shapePoints(free(square)), cleanPoints(square));
 });
 
+test('a cloud starts wider than high, and a pill keeps round ends in every size', () => {
+  for (const [width, height] of [[1080, 1920], [1920, 1080]]) {
+    const wide = (shape) => { const mask = newMask(shape, { width, height }); return Number((mask.width * width / (mask.height * height)).toFixed(2)); };
+    assert.deepEqual(['heart', 'circle', 'cloud', 'pill', 'half'].map(wide), [1, 1, 1.6, 2, 2]);
+    assert.ok(Object.keys(maskShapes).every((shape) => { const mask = newMask(shape, { width, height }); return mask.width <= 0.7 && mask.height <= 0.7; }));
+  }
+  const pill = freed({ ...newMask('pill', { width: 1000, height: 1000 }), width: 0.8, height: 0.2 }, { width: 1000, height: 1000 });
+  assert.deepEqual(pill.points.slice(0, 3).map(([x, y]) => [x, y]), [[-0.75, -1], [0.75, -1], [1, 0]]);
+});
+
 test('a free mask is right in the middle between two keyframes, and points come and go in all of them', () => {
   const moved = cleanPoints([[-1, -1], [1, -1], [0.4, 0.2, -0.2, 0, 0.2, 0], [-1, 1]]);
   const clip = { ...upper(project({ mask: free(square) })), keys: { 'mask.points': [{ time: 2, value: cleanPoints(square) }, { time: 4, value: moved }] } };

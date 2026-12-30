@@ -58,11 +58,13 @@ function holed(outside, inside) {
   return [[start[0], start[1], 0, 0, start[4], start[5]], ...outside.slice(1), [start[0], start[1], start[2], start[3], 0, 0],
     [first[0], first[1], 0, 0, first[4], first[5]], ...rest.toReversed(), [first[0], first[1], first[2], first[3], 0, 0]];
 }
-function boxed(round) {
-  const [r, h] = [round, round * (1 - k)];
-  if (!r) return corners([-1, -1], [1, -1], [1, 1], [-1, 1]);
-  return [[-1 + r, -1, h - r, 0, 0, 0], [1 - r, -1, 0, 0, r - h, 0], [1, -1 + r, 0, h - r, 0, 0], [1, 1 - r, 0, 0, 0, r - h],
-    [1 - r, 1, r - h, 0, 0, 0], [-1 + r, 1, 0, 0, h - r, 0], [-1, 1 - r, 0, r - h, 0, 0], [-1, -1 + r, 0, 0, 0, h - r]];
+// `wide` is how wide the box is for its height: its corners stay round in every box.
+function boxed(round, wide = 1) {
+  if (!round) return corners([-1, -1], [1, -1], [1, 1], [-1, 1]);
+  const [rx, ry] = [round * Math.min(1, 1 / wide), round * Math.min(1, wide)];
+  const [ox, oy] = [rx * k, ry * k];
+  return [[-1 + rx, -1, -ox, 0, 0, 0], [1 - rx, -1, 0, 0, ox, 0], [1, -1 + ry, 0, -oy, 0, 0], [1, 1 - ry, 0, 0, 0, oy],
+    [1 - rx, 1, ox, 0, 0, 0], [-1 + rx, 1, 0, 0, -ox, 0], [-1, 1 - ry, 0, oy, 0, 0], [-1, -1 + ry, 0, 0, 0, -oy]];
 }
 const toothed = (count, inner, wide) => Array.from({ length: count }, (_, index) => [[-wide, inner], [-wide * 0.72, 1], [wide * 0.72, 1], [wide, inner]].map(([side, reach]) => {
   const angle = (index + side) * 2 * Math.PI / count - Math.PI / 2;
@@ -90,7 +92,7 @@ const makers = {
   split: () => corners([-3, -3], [3, -3], [3, 0], [-3, 0]),
   strip: () => corners([-3, -1], [3, -1], [3, 1], [-3, 1]),
   circle: () => circle(),
-  box: ({ round: amount = 0 } = {}) => boxed(amount),
+  box: ({ round: amount = 0 } = {}, wide) => boxed(amount, wide),
   heart: () => [[0, 1, 0.35, -0.38, -0.35, -0.38], [-1, -0.38, 0, 0.58, 0, -0.77], [0, -0.55, -0.18, -0.65, 0.18, -0.65], [1, -0.38, 0, -0.77, 0, 0.58]],
   star: () => regular(10, (index) => index % 2 ? 0.42 : 1),
   triangle: () => corners([0, -1], [1, 1], [-1, 1]),
@@ -101,7 +103,7 @@ const makers = {
   cross: () => corners([-0.36, -1], [0.36, -1], [0.36, -0.36], [1, -0.36], [1, 0.36], [0.36, 0.36], [0.36, 1], [-0.36, 1], [-0.36, 0.36], [-1, 0.36], [-1, -0.36], [-0.36, -0.36]),
   arrow: () => corners([-1, -0.42], [0.1, -0.42], [0.1, -1], [1, 0], [0.1, 1], [0.1, 0.42], [-1, 0.42]),
   squircle: () => [[0, -1, -0.86, 0, 0.86, 0], [1, 0, 0, -0.86, 0, 0.86], [0, 1, 0.86, 0, -0.86, 0], [-1, 0, 0, 0.86, 0, -0.86]],
-  pill: () => boxed(1),
+  pill: (mask, wide) => boxed(1, wide),
   half: () => [[-1, 1, 0, 0, 0, -1.105], [0, -1, -k, 0, k, 0], [1, 1, 0, -1.105, 0, 0]],
   ring: () => holed(circle(), circle(0.62)),
   drop: () => drawn('M50 0C62 22 92 42 92 66C92 85 73 100 50 100C27 100 8 85 8 66C8 42 38 22 50 0'),
@@ -129,13 +131,17 @@ const makers = {
 
 const exact = (value) => Math.round(value * 10000) / 10000 + 0;
 const known = new Map();
-// The points of a shape. `free` masks bring their own.
-export function shapePoints(mask) {
+// These start out wider than high.
+const wideShapes = { pill: 2, half: 2, brush: 2, ticket: 1.7, cloud: 1.6, wave: 1.6, film: 1.5 };
+export const shapeWide = (shape) => wideShapes[shape] ?? 1;
+// The points of a shape. `free` masks bring their own. `wide` keeps the ends of a box round.
+export function shapePoints(mask, wide = 1) {
   if (mask.shape === 'free') return mask.points;
   if (!makers[mask.shape]) return undefined;
-  const name = mask.shape === 'box' ? `box ${mask.round}` : mask.shape;
-  if (!known.has(name)) known.set(name, makers[mask.shape](mask).map((point) => point.map(exact)));
-  return known.get(name);
+  const make = () => makers[mask.shape](mask, wide).map((point) => point.map(exact));
+  if (['box', 'pill'].includes(mask.shape)) return make();
+  if (!known.has(mask.shape)) known.set(mask.shape, make());
+  return known.get(mask.shape);
 }
 
 export function tracePoints(context, points, rx = 1, ry = 1) {
@@ -152,9 +158,10 @@ export function tracePoints(context, points, rx = 1, ry = 1) {
 
 // The same line for a small picture, in a box of `size` with some room around it.
 export function shapeSvg(shape, size = 24, room = 3) {
-  const half = size / 2 - room;
+  const [half, wide] = [size / 2 - room, shapeWide(shape)];
   const points = shape === 'split' ? corners([-1, -0.9], [1, -0.9], [1, 0], [-1, 0]) : shape === 'strip' ? corners([-1, -0.4], [1, -0.4], [1, 0.4], [-1, 0.4])
-    : shape === 'box' ? corners([-1, -0.72], [1, -0.72], [1, 0.72], [-1, 0.72]) : shape === 'pill' ? shapePoints({ shape }).map(([x, y, a, b, c, d]) => [x, y * 0.5, a, b * 0.5, c, d * 0.5]) : shapePoints({ shape });
+    : shape === 'box' ? corners([-1, -0.72], [1, -0.72], [1, 0.72], [-1, 0.72])
+    : shapePoints({ shape }, wide).map(([x, y, a, b, c, d]) => [x, y / wide, a, b / wide, c, d / wide]);
   const place = (x, y) => `${(size / 2 + x * half).toFixed(2)} ${(size / 2 + y * half).toFixed(2)}`;
   return `${points.map(([x, y], index) => index ? segment(points[index - 1], points[index]) : `M${place(x, y)}`).join('')}${segment(points.at(-1), points[0])}Z`;
   function segment([x, y, , , a, b], [nx, ny, c, d]) { return `C${place(x + a, y + b)} ${place(nx + c, ny + d)} ${place(nx, ny)}`; }

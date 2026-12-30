@@ -85,11 +85,11 @@ export function maskMore(mask) {
 }
 export const knownMask = (mask) => Object.hasOwn(maskKinds, mask?.shape ?? '') && (mask.shape !== 'free' || Boolean(cleanPoints(mask.points)));
 
-// A ready shape as a free mask, at the same place.
-export function freed(mask) {
+// A ready shape as a free mask, at the same place in a picture of this size.
+export function freed(mask, { width = 1, height = 1 } = {}) {
   const { round, text, font, ...rest } = mask;
   const wide = mask.shape === 'split' ? { width: 1, height: 1 } : mask.shape === 'strip' ? { width: 1 } : {};
-  return { ...rest, ...wide, round: 0, shape: 'free', points: shapePoints(mask) };
+  return { ...rest, ...wide, round: 0, shape: 'free', points: shapePoints(mask, mask.width * width / (mask.height * height)) };
 }
 
 // Changes the shape of a free mask in every one of its keyframes, for adding and removing a point.

@@ -4,7 +4,7 @@ import { isNamedBackground } from './background-library.js';
 import { splitSecond } from './caption-second.js';
 import { blendGain, blendsOf, longer } from './sound-blend.js';
 import { carryKeys, clipAt, cropKeys, highestValue, valueNow } from './keyframes.js';
-import { maskKinds, maskShapes } from './mask-shapes.js';
+import { maskKinds, maskShapes, shapeWide } from './mask-shapes.js';
 import { knownMask, maskMore, masksOf, mostMasks, paintedMask } from './mask-tools.js';
 import { cleanCorners, cleanPin, cleanSpace } from './corners.js';
 import { cleanCard, cleanDevice } from './devices.js';
@@ -262,15 +262,16 @@ function movedMask({ mask, transform }, source) {
     width: mask.width * grown, height: mask.height * grown };
 }
 
-// A new mask covers the middle of the picture; round shapes start out round.
+// A new mask covers the middle of the picture; round shapes start out round, a cloud wider than high.
 export function newMask(shape, asset, previous) {
   if (['free', 'words'].includes(shape)) { const { points, text, font, ...rest } = previous ?? {}; return { ...newMask('box', asset, rest), shape, ...(shape === 'words' ? { width: 0.9, height: 0.6, text: text ?? 'WORDS', font: font ?? 'Noto Sans Arabic' } : { points: points ?? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x, y, 0, 0, 0, 0]) }) }; }
   if (previous) { const { points, text, font, ...rest } = previous; previous = rest; }
   const { width = 1, height = 1 } = asset ?? {};
-  const side = 0.7 * Math.min(width, height);
+  const wide = shapeWide(shape);
+  const tall = 0.7 * Math.min(width / wide, height);
   const even = !['split', 'strip', 'box'].includes(shape);
   return { x: 0, y: 0, angle: 0, feather: 0, round: 0, invert: false, ...previous, shape,
-    width: even ? roundTime(side / width) : 0.7, height: even ? roundTime(side / height) : shape === 'strip' ? 0.4 : 0.7 };
+    width: even ? roundTime(tall * wide / width) : 0.7, height: even ? roundTime(tall / height) : shape === 'strip' ? 0.4 : 0.7 };
 }
 
 export const cleanLoop = (loop) => loop && Object.hasOwn(clipLoops, loop.kind) ? { kind: loop.kind,

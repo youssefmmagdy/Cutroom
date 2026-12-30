@@ -9,7 +9,7 @@ export function maskPath(context, mask, w, h) {
   if (shape === 'split') context.rect(-far, -far, 2 * far, far);
   else if (shape === 'strip') context.rect(-far, -ry, 2 * far, 2 * ry);
   else if (shape === 'circle') context.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-  else if (shape === 'box') context.roundRect(-rx, -ry, 2 * rx, 2 * ry, round * Math.min(rx, ry));
+  else if (shape === 'box' || shape === 'pill') context.roundRect(-rx, -ry, 2 * rx, 2 * ry, (shape === 'pill' ? 1 : round) * Math.min(rx, ry));
   else if (shape === 'star') {
     for (let point = 0; point < 10; point++) {
       const [reach, angle] = [point % 2 ? 0.42 : 1, point * Math.PI / 5];

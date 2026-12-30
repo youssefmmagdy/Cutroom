@@ -844,7 +844,7 @@ const renderMasks = createMaskPanel({
   remove(index) { const entry = maskEntry(); if (!entry) return; maskPen.close(); listMasks(entry, removeMask(entry.real, index), Math.max(0, entry.index - Number(index <= entry.index))); },
   move(index, to) { const entry = maskEntry(); if (entry) listMasks(entry, moveMask(entry.real, index, to), to); },
   change(values, index) { const now = currentEntry(); const entry = maskEntry() && onMask(now, index); if (entry?.clip.mask) putMasked(entry, { mask: { ...entry.clip.mask, ...values } }); },
-  free() { const entry = maskEntry(); if (entry?.clip.mask) { putMasked(entry, { mask: freed(entry.clip.mask) }); paintPictureControls(); } },
+  free() { const entry = maskEntry(); if (entry?.clip.mask) { putMasked(entry, { mask: freed(entry.clip.mask, assets.get(entry.clip.assetId) ?? canvasAsset()) }); paintPictureControls(); } },
   redraw() { const entry = maskEntry(); if (entry) drawMask(entry); }
 });
 const maskPen = createMaskPen({
