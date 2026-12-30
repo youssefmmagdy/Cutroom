@@ -5638,7 +5638,7 @@ function howThingsStand() {
     undo: undo.length > 0, redo: redo.length > 0, paste: Boolean(clipboard || copiedOutside), range: Boolean(project.range), source: sourceViewer.active, cameras: allEntries.some(({ clip }) => clip.cams),
     cuts: project.tracks.some((track) => track.kind === 'video' && cutPairs(track).length), pictures: total ? picturesFor(project, assets, selectedClips, time).pictures.length : 0,
     files: { count: files.length, missing: files.length > 0 && files.every((id) => assets.get(id).missing), file: Boolean(assets.get(files[0])?.own), inside: levels.length > 0, free: files.length > 0 && withoutFiles(project, files).gone.size > 0 },
-    captions: project.captions, titles: allEntries.filter((item) => item.track.kind === 'title' && item.clip.text && !stickerEntry(item)), markers: project.markers ?? [],
+    timelines: closedTimelines(levels.length ? levels[0].project : project), captions: project.captions, titles: allEntries.filter((item) => item.track.kind === 'title' && item.clip.text && !stickerEntry(item)), markers: project.markers ?? [],
     holders: Object.fromEntries(Object.keys(inspectorTabs).map((kind) => [kind, Boolean(holderOf(kind))])),
     offers({ kind, tab, part }) { const item = holderOf(kind); return Boolean(item) && tabsFor(item).includes(tab) && (!part || partsOf(item, tab).includes(part)); } };
 }
@@ -5653,6 +5653,7 @@ const commandSearch = createCommandSearch({
     runMenu(choice);
   },
   library(tab, part) { editingLibrary.select(tab); if (part) editingLibrary.showAudio(part); },
+  timeline: showTimeline, timelines: (choice) => timelineTabs.run(choice), markers: () => markerList.open(true),
   project: projectAction, recent: () => bridge.recentProjects(), sounds: async () => atHome ? [] : bridge.mySounds(),
   goTo(at, clip) { if (clip) select(clip); seek(at); },
   add(type, id) {

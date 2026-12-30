@@ -6,6 +6,7 @@ import { otherNames } from './other-names.js';
 import { everyDay, libraryEntries, sorts, toolEntries, weightOf, whyNotCommand, whyNotLibrary, whyNotMenu } from './search-entries.js';
 import { because, plain, prepared, ranked } from './search-match.js';
 import { comesWith, hiddenBy, nameIn, readSettings } from './setting-list.js';
+import { timelineFormats } from './timelines.js';
 
 const $ = (id) => document.getElementById(id);
 const recentKey = 'search-recent';
@@ -94,6 +95,11 @@ export function createCommandSearch(app) {
       }))),
       ...[...document.querySelectorAll('[data-project]:not([data-command])')].map((item) => place(`project:${item.dataset.project}`, nameIn(item).replace(/…$/, ''), 'Project menu', () => app.project(item.dataset.project),
         { why: () => now.home && ['rename', 'versions', 'pack', 'find-missing', 'brand', 'home'].includes(item.dataset.project) ? 'Open a project first.' : '' })),
+      ...[['copy', 'Duplicate this timeline'], ...Object.entries(timelineFormats).map(([mode, name]) => [mode, `Duplicate the timeline in ${name}`])].map(([id, name]) => place(`timelines:${id}`, name, 'Timelines', () => app.timelines(id), open)),
+      place('markers:list', 'List of markers', 'Timeline', () => app.markers(), open),
+      place('media:folder', 'New folder in the library', 'Library › Media', () => { app.library('media'); $('media-new-folder').click(); }, open),
+      place('media:unused', 'Files that are not used', 'Library › Media', () => { app.library('media'); $('media-view').value = 'unused'; $('media-view').dispatchEvent(new Event('change', { bubbles: true })); },
+        { why: () => now.home ? 'Open a project first.' : $('media-tools').hidden ? 'The library has only a few files.' : '' }),
       ...buttons.map(([id, name, where]) => place(`window:${id}`, name, where, () => (id === 'claude-app' ? document.querySelector('[data-claude-app]') : $(id)).click(), { why: () => id === 'claude-app' ? '' : now.home ? 'Open a project first.' : $(id).disabled ? 'There is nothing on the timeline yet.' : '' }))
     ];
   }
@@ -109,9 +115,11 @@ export function createCommandSearch(app) {
   }
   const chapters = () => now.markers.filter(({ name }) => name).map(({ time, name }) => ({ id: `chapter:${time}`, kind: 'chapter', sort: 'place', name, where: `Chapter · ${app.clock(time)}`, run: () => app.goTo(time) }));
 
+  const timelines = () => now.timelines.map(({ id, name }) => ({ id: `timeline:${id}`, kind: 'chapter', sort: 'place', name, where: 'Another timeline', run: () => app.timeline(id) }));
+
   function gather(late = []) {
     steady ??= [...toolEntries(), ...libraryEntries({ tabs: libraryCards, ink: localStorage.getItem('sticker-ink') ?? undefined }), ...placeEntries()].map(ready);
-    entries = [...steady, ...settingEntries(), ...chapters().map(ready), ...late.map(ready), ...said()];
+    entries = [...steady, ...settingEntries(), ...chapters().map(ready), ...timelines().map(ready), ...late.map(ready), ...said()];
     byId = new Map(entries.map((entry) => [entry.id, entry]));
   }
 
