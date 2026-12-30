@@ -13,7 +13,7 @@ module.exports = async (tools) => {
     throw error;
   }
 };
-async function steps({ js, until, shot, wait, data, taken }) {
+async function steps({ js, until, shot, wait, data, shots, taken }) {
   const folder = path.join(data, 'recordings', 'screen');
   const click = (selector) => js(`const one = document.querySelector(${JSON.stringify(selector)}); if (!one || one.disabled || !one.checkVisibility()) throw new Error('Cannot be clicked: ' + ${JSON.stringify(selector)}); one.click()`);
   const check = (id, on) => js(`const box = document.getElementById('${id}'); if (box.checked !== ${on}) box.click();`);
@@ -69,8 +69,26 @@ async function steps({ js, until, shot, wait, data, taken }) {
   await until(`!document.querySelector('[data-record=start]').disabled && document.getElementById('record-mic').value`);
   await click('[data-record=start]');
   bar = await phase('running');
-  await wait(2500);
-  await bar.webContents.executeJavaScript(`document.getElementById('stop').click()`).catch(() => {});
+  // After a moment only a small button is left at the right end. A click brings the card back, and it stays while it is paused.
+  const press = (id) => bar.webContents.executeJavaScript(`document.getElementById('${id}').click()`);
+  const wide = async (wanted) => { for (let turn = 0; turn < 120 && bar.getBounds().width !== wanted; turn++) await wait(60); assert.equal(bar.getBounds().width, wanted); await wait(250); };
+  const right = () => { const { x, width } = bar.getBounds(); return x + width; };
+  const picture = async (name) => fs.writeFileSync(path.join(shots, `${name}.png`), (await bar.webContents.capturePage()).toPNG());
+  const edge = right();
+  await picture('card');
+  await wide(40);
+  assert.ok(Math.abs(right() - edge) <= 2, 'the button lies where the card ended');
+  await picture('button');
+  await press('open');
+  await wide(462);
+  await press('pause');
+  await wait(3600);
+  assert.equal(bar.getBounds().width, 462, 'the card stays while it is paused');
+  await picture('paused');
+  await press('pause');
+  await wide(40);
+  assert.ok(Math.abs(right() - edge) <= 2, 'and it comes back to the same place');
+  await press('stop').catch(() => {});
   await until(`document.querySelectorAll('.timeline-clip').length === 2`);
   await gone();
 
