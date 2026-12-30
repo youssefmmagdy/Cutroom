@@ -137,8 +137,8 @@ test('rates, time codes and what is missing', () => {
   assert.equal(framesOf('00:01:00;02', rateOf(29.97)), 1800);
   assert.equal(framesOf('00:10:00;00', rateOf(29.97)), 17982);
   const film = { kind: 'video', hasAudio: false, duration: 5 };
-  const project = { tracks: [{ id: 'fx', kind: 'filter', clips: [{ id: 'f1', start: 0, in: 0, out: 1 }] }, { id: 'main', kind: 'video', clips: [clip('c1', 'film', 0, 2, { mask: {}, grade: {} })] }], transitions: [], captions: [] };
+  const project = { tracks: [{ id: 'fx', kind: 'filter', clips: [{ id: 'f1', start: 0, in: 0, out: 1 }] }, { id: 'main', kind: 'video', clips: [clip('c1', 'film', 0, 2, { mask: {}, grade: {}, transform: { left: 0.1 } })] }], transitions: [], captions: [] };
   const lost = lostParts(project, new Map([['film', film]]), 'fcpxml').join('\n');
-  for (const words of ['1 filter or effect', 'the colors of 1 clip', 'the masks of 1 clip']) assert.ok(lost.includes(words), lost);
+  for (const words of ['1 filter or effect', 'the colors of 1 clip', 'the masks of 1 clip', 'the crop of 1 clip']) assert.ok(lost.includes(words), lost);
   assert.deepEqual(lostParts({ ...project, tracks: [{ ...project.tracks[1], clips: [clip('c1', 'film', 0, 2)] }] }, new Map([['film', film]]), 'edl'), []);
 });

@@ -29,6 +29,7 @@ export function lostParts(project, assets, kind) {
   tell(count(pictures, ({ motionIn, motionOut, motionLoop, motionBlur }) => motionIn || motionOut || motionLoop || motionBlur), (n) => `the animations of ${some(n, 'clip')}`);
   tell(count([...pictures, ...clipsOf('audio'), ...titles], ({ keys }) => keys), (n) => `the keyframes of ${some(n, 'item')}. They keep the values of their start`);
   tell(count(pictures, ({ transform }) => !simple && transform && (transform.flipX || transform.flipY || (transform.tall ?? 1) !== 1)), (n) => `the mirrored or stretched shape of ${some(n, 'clip')}`);
+  tell(count(pictures, ({ transform }) => kind !== 'xmeml' && transform && ['left', 'top', 'right', 'bottom'].some((side) => transform[side])), (n) => `the crop of ${some(n, 'clip')}. The whole picture is shown`);
   tell(count(pictures, ({ curve }) => curve) + count(clipsOf('audio'), ({ curve }) => curve), (n) => `the speed curves of ${some(n, 'clip')}. They get one even speed`);
   if (simple) tell(count(pictures, (clip) => clipSpeed(clip) !== 1), (n) => `the exact speed of ${some(n, 'clip')} in programs that do not read M2 lines`);
   tell(count(pictures, isFrozen), (n) => `${some(n, 'frozen picture')}. They play on as video`);
