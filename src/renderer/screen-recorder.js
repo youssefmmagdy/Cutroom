@@ -49,7 +49,8 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
       const add = (name, stream, track) => { if (!own.streams.includes(stream)) own.streams.push(stream); wanted.push({ name, track, kind: track.kind }); };
       if (source) {
         await bridge.choose(source, sound);
-        const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: fps, max: fps } }, audio: sound ? plainSound : false })
+        // Always 60: a screen that is read 30 times a second comes later than its sound. The newest picture of each place is kept.
+        const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 60, max: 60 } }, audio: sound ? plainSound : false })
           .catch((error) => { throw error.name === 'NotAllowedError' || error.name === 'AbortError' ? new Error('This screen or window cannot be recorded. Choose another one.') : error; });
         add('screen', stream, stream.getVideoTracks()[0]);
         if (stream.getAudioTracks()[0]) add('computer', stream, stream.getAudioTracks()[0]);

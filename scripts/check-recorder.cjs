@@ -95,7 +95,7 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   const id = stage.getMediaSourceId();
   const empty = { isEmpty: () => true };
   // One window that is really there, and a screen and a window that are only names.
-  desktopCapturer.getSources = async () => [{ id: 'screen:1:0', name: 'Screen 1', display_id: '1', thumbnail: empty }, { id, name: 'Stage of the test', display_id: '', thumbnail: await stage.webContents.capturePage() }, { id: 'window:9:0', name: 'Another window with a rather long name that does not fit', display_id: '', thumbnail: empty }];
+  desktopCapturer.getSources = async () => [{ id: 'screen:1:0', name: 'Screen 1', display_id: '1', thumbnail: empty }, { id, frame: options.windows ? undefined : stage.webContents.mainFrame, name: 'Stage of the test', display_id: '', thumbnail: await stage.webContents.capturePage() }, { id: 'window:9:0', name: 'Another window with a rather long name that does not fit', display_id: '', thumbnail: empty }];
   // The pointer walks a known way: it rests, goes to the upper left at 3 s, and to the lower right at 9 s.
   let pointer = () => [0.5, 0.5];
   const box = { x: 0, y: 0, width: 1280, height: 720 };

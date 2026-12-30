@@ -37,7 +37,8 @@ function createRecorder({ window, handle, tell, folder, run, ffmpeg, importPaths
   session.defaultSession.setDisplayMediaRequestHandler((request, answer) => {
     const source = open && request.frame === window()?.webContents.mainFrame && chosen && known.get(chosen.id);
     if (!source) { answer(null); return; }
-    answer({ video: { id: source.id, name: source.name }, ...(chosen.sound && request.audioRequested && { audio: 'loopback' }) });
+    // Only the stand-in of a check has a `frame`: Windows gives no steady pictures of a window that lies outside the screens.
+    answer({ video: source.frame ?? { id: source.id, name: source.name }, ...(chosen.sound && request.audioRequested && { audio: 'loopback' }) });
   });
 
   // Where the picture of the recording lies on the desk. Windows does not tell where a window is, so a window counts only when it
