@@ -114,8 +114,10 @@ export function createRecordPanel({ bridge, recorder, onError }) {
   async function listDevices() {
     const all = await navigator.mediaDevices.enumerateDevices();
     const real = (kind) => all.filter((device) => device.kind === kind && device.deviceId && device.deviceId !== 'communications');
-    fill($('record-mic'), real('audioinput'), choice.microphone, 'No microphone is connected');
-    fill($('record-cameras'), real('videoinput'), choice.camera, 'No camera is connected');
+    const [sounds, pictures] = [real('audioinput'), real('videoinput')];
+    // Windows can give an empty list for a moment. What is seen and heard right now stays chosen.
+    if (sounds.length || !microphone?.stream.active) fill($('record-mic'), sounds, choice.microphone, 'No microphone is connected');
+    if (pictures.length || !camera?.active) fill($('record-cameras'), pictures, choice.camera, 'No camera is connected');
   }
 
   function dropMicrophone() { cancelAnimationFrame(meter); microphone?.sound.close(); stopStream(microphone?.stream); microphone = undefined; $('record-meter').firstElementChild.style.transform = 'scaleX(0)'; }
