@@ -5,7 +5,7 @@ const { titlePresets, captionWords, normalizeCaptionAppearance, projectCaptionAp
 const { cleanCount } = require('../renderer/counting.js');
 const { cleanShape } = require('../renderer/shape-items.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
-const { cleanCams, cleanCurve, cleanFollow, cleanMarkers, cleanRange, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
+const { cleanCams, cleanCurve, cleanFollow, cleanItemInfo, cleanMarkers, cleanRange, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
   mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, storedTransitions, transitionKinds, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
 const { cleanMoving } = require('../renderer/moving-pictures.js');
 const { cleanGrade } = require('../renderer/color-grade.js');
@@ -203,6 +203,7 @@ function validatedProject(project, registry) {
   const markers = cleanMarkers(project.markers);
   const range = cleanRange(project.range);
   const loudness = cleanLoudness(project.loudness);
+  const itemInfo = cleanItemInfo(project.itemInfo, (id) => used.has(id) && registry.get(id));
   // What is inside compound clips is a project like this one. Those that no clip shows any more go.
   let compounds = [];
   if (project.compounds !== undefined) {
@@ -215,7 +216,7 @@ function validatedProject(project, registry) {
       return { id: entry.id, name, assetId: entry.assetId, ...(entry.length > 0 && entry.length < 1e6 && { length: entry.length }), ...(entry.stale === true && { stale: true }), project: validatedProject({ ...inside, name }, registry) };
     });
   }
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(markers.length && { markers }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }),
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(itemInfo && { itemInfo }), ...(markers.length && { markers }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: storedTransitions({ tracks, transitions }, registry),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
