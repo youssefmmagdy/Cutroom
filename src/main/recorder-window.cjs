@@ -77,6 +77,10 @@ function createRecorder({ window, handle, tell, folder, run, ffmpeg, importPaths
     if (live.blocker !== undefined) powerSaveBlocker.stop(live.blocker);
     const aside = live.aside;
     live = undefined;
+    // With the recording the permissions end too.
+    open = false;
+    chosen = undefined;
+    known.clear();
     const old = bar;
     bar = undefined;
     if (old && !old.isDestroyed()) old.destroy();

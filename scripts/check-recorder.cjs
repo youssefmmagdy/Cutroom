@@ -39,7 +39,7 @@ const standIns = `
   const Plain = Worker;
   window.Worker = class extends Plain { constructor(...all) { super(...all); this.addEventListener('message', ({ data }) => { if (data.type === 'stopped') window.recorderReport = data; }); } };
   const devices = navigator.mediaDevices;
-  const show = devices.getDisplayMedia.bind(devices);
+  const show = window.show = devices.getDisplayMedia.bind(devices);
   devices.getDisplayMedia = async (wish) => { const stream = await show({ ...wish, audio: false }); if (wish.audio) stream.addTrack(beeps()); return stream; };
   devices.getUserMedia = async (wish) => wish.video ? camera() : new MediaStream([beeps()]);
 `;
@@ -71,6 +71,18 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   const click = (selector) => js(`const one = document.querySelector(${JSON.stringify(selector)}); if (!one || one.disabled || !one.checkVisibility()) throw new Error('Cannot be clicked: ' + ${JSON.stringify(selector)}); one.click()`);
   const refused = (code) => js(`return navigator.mediaDevices.${code}.then((stream) => { stream.getTracks().forEach((track) => track.stop()); return 'allowed'; }, (error) => error.name)`);
 
+  if (part === 'rest') {
+    await until(`document.getElementById('record-rest')?.open`);
+    await shot('rest');
+    await click('#record-rest [value=rescue]');
+    await until(`document.querySelectorAll('.timeline-clip').length >= 4`, 30000);
+    const [name] = fs.readdirSync(folder);
+    const files = Object.fromEntries(fs.readdirSync(path.join(folder, name)).map((file) => [file.split(' ')[0].toLowerCase(), path.join(folder, name, file)]));
+    const lengths = [pictures(files.screen, 60).count / 60, pictures(files.camera, 30).count / 30, beepsOf(files.microphone).length, beepsOf(files.computer).length];
+    console.log('rescued seconds of about 6', lengths.map((one) => one.toFixed(2)).join(' '));
+    assert.ok(lengths.every((length) => length > 4 && length < 7));
+    return;
+  }
   assert.notEqual(await refused('getUserMedia({ video: true })'), 'allowed', 'the camera is refused while the recorder is closed');
   assert.notEqual(await refused('getUserMedia({ video: true, audio: true })'), 'allowed');
   assert.notEqual(await refused('getDisplayMedia({ video: true })'), 'allowed', 'the screen is refused while the recorder is closed');
@@ -122,7 +134,7 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   const inBar = (code) => bar.webContents.executeJavaScript(code, true);
   const phase = async (wanted) => { for (let turn = 0; turn < 150; turn++) { if (await inBar(`document.body.dataset.phase`) === wanted) return; await wait(60); } throw new Error(`The bar never showed ${wanted}`); };
   const barShot = async (name) => { const file = path.join(options.shots, `${name}.png`); fs.writeFileSync(file, (await bar.webContents.capturePage()).toPNG()); console.log('picture', file); };
-  if (part === 'main') { await phase('countdown'); assert.ok(bar.getPosition()[0] < -5000, 'nothing shows on the screen'); await barShot('bar-countdown'); }
+  if (part === 'main') { await phase('countdown'); assert.ok(BrowserWindow.getAllWindows().every((one) => !one.isVisible() || one.getPosition()[0] < -5000), 'nothing shows on the screen'); await barShot('bar-countdown'); }
   await phase('running');
   const begun = Date.now();
 
@@ -158,7 +170,7 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   await until(`document.querySelectorAll('.timeline-clip').length >= 4`, 30000);
   assert.ok(!taken.has('Control+F9'), 'the key is free again');
   assert.equal(BrowserWindow.getAllWindows().length, 2, 'the bar is gone');
-  // Asked for again, now that nothing records: both are refused.
+  assert.notEqual(await js(`return show({ video: true }).then(() => 'allowed', (error) => error.name)`).catch(() => 'refused'), 'allowed', 'the screen is refused again');
   await until(`document.getElementById('zoom-ideas').open`);
   await wait(1500);
   await shot('zooms');
@@ -187,6 +199,16 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   await click('[data-zoom=add]');
   await wait(600);
   await shot('landed');
-  const project = JSON.parse(fs.readFileSync(await until(`(await window.cutroom.recentProjects())[0]?.file`).catch(() => ''), 'utf8').toString()).project;
-  console.log('rows', project.tracks.map(({ kind, clips }) => `${kind} ${clips.length}`).join(', '));
+  const saved = () => { const [file] = fs.readdirSync(path.join(data, 'projects')).filter((one) => one.endsWith('.cutroom')); return JSON.parse(fs.readFileSync(path.join(data, 'projects', file), 'utf8')).project; };
+  const rows = (project) => project.tracks.map(({ kind, clips }) => `${kind} ${clips.length}`).join(', ');
+  for (let turn = 0; turn < 30 && rows(saved()) !== 'video 1, effect 2, video 1, audio 1, audio 1'; turn++) await wait(300);
+  assert.equal(rows(saved()), 'video 1, effect 2, video 1, audio 1, audio 1', 'the camera lies above the zooms, the screen below them');
+  const [first, second] = saved().tracks[1].clips;
+  console.log('first zoom', JSON.stringify(first), JSON.stringify(second.zoom));
+  assert.ok(first.start > 2.3 && first.start < 3.2 && first.zoom.x < 0.2 && second.zoom.x > 0.8, 'at the right time and place');
+  // One step of undo takes all of them back, and the list opens again from the clip.
+  await click('#undo');
+  await wait(1500);
+  assert.equal(rows(saved()), 'video 1, video 1, audio 1, audio 1');
+  assert.equal(saved().itemInfo[saved().tracks[1].clips[0].assetId].spots.length, 2);
 };

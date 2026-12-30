@@ -132,3 +132,21 @@ test('a sound is kept while it comes in, and a stopped program loses nothing tha
     await assert.rejects(third.begin(wanted), /2 GB/);
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 });
+
+// The real window, off-screen: it records only a window of its own, with a drawn camera and made-up sounds.
+const checked = (...options) => new Promise((resolve) => {
+  const child = spawn(process.execPath, ['scripts/look.cjs', 'scripts/check-recorder.cjs', 'seconds=110', ...options], { cwd: root, windowsHide: true });
+  let words = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', (part) => { words += part; });
+  child.on('exit', (code) => resolve({ code, words }));
+});
+test('screen, camera and sounds are in step before and after a pause, and the zooms fit the pointer', async () => { const { code, words } = await checked('size=1280x720'); assert.equal(code, 0, words); });
+test('a full disk stops the recording and keeps it', async () => { const { code, words } = await checked('part=full'); assert.equal(code, 0, words); });
+test('a recording whose program was stopped is offered at the next start', async () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-rescue-'));
+  try {
+    await checked('part=rescue', `data=${data}`);
+    const { code, words } = await checked('part=rest', `data=${data}`);
+    assert.equal(code, 0, words);
+  } finally { fs.rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
+});

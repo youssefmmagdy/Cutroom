@@ -2,6 +2,8 @@
 // is exactly as long as the others: a picture that stays is repeated, a sound with a gap is filled with silence.
 const now = () => performance.now();
 const lateBy = 0.25;
+// Windows hands a picture of the screen over about one picture after it was drawn. Measured against sounds of the same moment.
+const screenLate = 17;
 let segments = [];
 let running;
 let lastTick = now();
@@ -14,14 +16,18 @@ function timeOf(wall) {
 }
 const lengthNow = (wall = now()) => { const last = segments.at(-1); return last ? last.base + (Math.min(wall, last.until ?? Infinity) - last.from) / 1000 : 0; };
 
-// A stream counts time on a clock of its own. How far the two clocks are apart shows the piece that came with the least delay.
+// A stream counts time on a clock of its own. How far the two clocks are apart show the pieces of the last seconds that came with
+// little delay. Some sources begin with a few wrong times, so a jump starts the count again.
 function stationClock() {
-  let [best, older, since] = [Infinity, Infinity, now()];
+  let recent = [];
+  let shift;
   return (stamp, ready = stamp) => {
-    const arrived = now();
-    if (arrived - since > 5000) { [older, best, since] = [best, Infinity, arrived]; }
-    best = Math.min(best, arrived - ready);
-    return stamp + Math.min(best, older);
+    const gap = now() - ready;
+    if (shift !== undefined && Math.abs(gap - shift) > 1000) recent = [];
+    recent.push(gap);
+    if (recent.length > 120) recent.shift();
+    shift = recent.toSorted((a, b) => a - b)[Math.floor(recent.length / 10)];
+    return stamp + shift;
   };
 }
 
@@ -142,7 +148,7 @@ async function videoPart({ name, readable, width, height, fps, bitrate, software
     for (;;) {
       const { value: frame, done } = await reader.read();
       if (done || part.ended) { frame?.close(); break; }
-      const time = timeOf(clock(frame.timestamp / 1000));
+      const time = timeOf(clock(frame.timestamp / 1000) - (name === 'screen' ? screenLate : 0));
       const picture = fitted(frame);
       part.arrived();
       if (time === undefined || !running) { last?.close(); last = picture; continue; }

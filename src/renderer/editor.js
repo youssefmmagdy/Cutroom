@@ -2804,7 +2804,7 @@ function record() {
 }
 
 // The recorder of the screen and the camera. What it brings lands on the timeline as ordinary clips, in one step.
-const zoomPanel = createZoomPanel({ addressOf: (id) => assets.get(id).url, onShow: (moment) => listening.scrub(moment),
+const zoomPanel = createZoomPanel({ addressOf: (id) => assets.get(id).preview, onShow: (moment) => listening.scrub(moment),
   onAdd(entry, ideas, strength) {
     const now = allEntries.find(({ clip }) => clip.id === entry.clip.id);
     if (!now || !ideas.length) return;
