@@ -19,7 +19,7 @@ Start Electron only through `scripts/look.cjs` and the tests, never directly: an
 ## Keep merging easy
 
 - New code goes into new files. In files that everyone needs (`editor.js`, `index.html`, `style.css`, `index.cjs`, `preload.cjs`, `project-model.js`, `project-check.cjs`, `claude-edits.js`) make small additions next to related code. Do not move or reformat anything.
-- Do not change `package.json`, `package-lock.json`, `projectVersion` or the version in `README.md`. Do not build an installer, merge or push.
+- Do not change `package.json`, `package-lock.json`, `projectVersion` or the version in `docs/manual.md`. Do not build an installer, merge or push.
 - Commit to your own branch often, in steps that work. The Claude limit can run out in the middle, and only what is committed is safe. The working tree uses CRLF.
 
 ## What a new feature needs
@@ -34,7 +34,7 @@ Start Electron only through `scripts/look.cjs` and the tests, never directly: an
 - **Looks for the graphics chip** (warps, page turns, liquid, paint) use `shade()` in `src/renderer/picture-shader.js`: one piece of GLSL each, the same in the preview, the cards and the export.
 - **It stays fast.** Nothing heavy runs on every frame or on every edit.
 - **A test** that measures a result, not only that something was called.
-- **The manual:** the section about your feature in `README.md`.
+- **The manual:** the section about your feature in `docs/manual.md`.
 
 No downloads, no new packages and no online services without the user's yes.
 
