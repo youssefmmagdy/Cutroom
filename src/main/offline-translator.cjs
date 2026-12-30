@@ -2,13 +2,15 @@
 const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
-const { spoken, standardArabic } = require('./egyptian.cjs');
 const { engine, fileOf, models, packsFor, pathOf } = require('./translation-packs.cjs');
 
 const languages = Object.keys(models).flatMap((pair) => pair.split('-')).filter((language, index, all) => language !== 'en' && all.indexOf(language) === index);
 
-// `extras` gives the downloads. `need(ids, why)` shows the window where they are.
-function createOfflineTranslator({ extras, need = () => {} }) {
+// The code of the worker is handed over as text, because a worker cannot always start from inside the packed app.
+const code = (name) => readFileSync(path.join(__dirname, name), 'utf8');
+
+// `extras` gives the downloads. `need(ids, why)` shows the window where they are. `marian` is the code that runs the model for Arabic.
+function createOfflineTranslator({ extras, need = () => {}, marian = code('marian-model.cjs') }) {
   const missing = (from, to) => packsFor(from, to).filter((id) => !extras().has(id));
   return {
     // Every language it can have, and whether it is here.
@@ -21,11 +23,9 @@ function createOfflineTranslator({ extras, need = () => {} }) {
       if (missing(from, to).length) throw new Error('The offline translator for this language is not on this computer. Get it in the Downloads window.');
       const find = (name) => extras().find(name);
       const texts = lines.map(() => undefined);
-      const read = from === 'ar' && spoken(lines.map(({ text }) => text)) ? standardArabic : (text) => text;
-      const data = { wasm: find(engine[0].name), script: find(engine[1].name), texts: lines.map(({ text }) => read(text.replace(/[\s\u00ad]+/g, ' ').trim())),
-        models: pairs.map((pair) => ({ from: pair.split('-')[0], to: pair.split('-')[1], files: Object.fromEntries(Object.keys(models[pair].files).map((kind) => [kind, find(fileOf(pair, kind))])) })) };
-      // The code is handed over as text, because a worker cannot always start from inside the packed app.
-      const worker = new Worker(readFileSync(path.join(__dirname, 'offline-worker.cjs'), 'utf8'), { eval: true, workerData: data });
+      const data = { wasm: find(engine[0].name), script: find(engine[1].name), texts: lines.map(({ text }) => text.replace(/[\s\u00ad]+/g, ' ').trim()),
+        models: pairs.map((pair) => ({ from: pair.split('-')[0], to: pair.split('-')[1], marian: models[pair].marian, files: Object.fromEntries(Object.keys(models[pair].files).map((kind) => [kind, find(fileOf(pair, kind))])) })) };
+      const worker = new Worker(`${marian}\n${code('offline-worker.cjs')}`, { eval: true, workerData: data });
       const stop = () => worker.terminate();
       let done = 0;
       try {

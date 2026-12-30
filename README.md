@@ -5,7 +5,7 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 ## Open the app
 
 - Install **Cutroom-Setup-1.33.0-x64.exe**, then open Cutroom from the Start menu.
-- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB), the part that takes voice and music apart (68 MB) and the offline translator (26 to 79 MB for a language) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
+- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB), the part that takes voice and music apart (68 MB) and the offline translator (26 to 123 MB for a language) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`. It stops when the installer grows over 150 MB. Then try the finished program, unseen and unheard: `node scripts/check-packed.mjs "dist/win-unpacked/Cutroom.exe"`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -323,7 +323,7 @@ A caption can carry its translation as a second line. **Translate** in the capti
 
 - **Claude or ChatGPT**, with your own API key from the AI chat. The best choice, above all for Egyptian Arabic and other spoken dialect. Only the text of the captions goes there.
 - **Speech recognition** listens to the video again and writes it in English, on this computer.
-- **Offline translator**, an optional free download for each of 15 languages. It works without internet and is good for standard Arabic, but it makes mistakes in Egyptian Arabic: common Egyptian words are put into standard Arabic for it first, so check the result. Two languages without English go through English.
+- **Offline translator**, an optional free download for each of 15 languages. It works without internet and also understands Egyptian Arabic. It translates every caption on its own, so read the result through once. Two languages without English go through English.
 
 **Translate new captions into** does the same right after captions are generated. You can also type or correct every translation yourself, below the text of the caption. **Languages in the video** shows both, only the first or only the second. **Second language** in **Appearance** sets the place, size, color and font of that line. Beside **Save SRT** you choose the languages of the file. Captions of one or two words become short lines when they get a second language.
 
@@ -349,7 +349,7 @@ The app bundles the Gyan.dev FFmpeg and FFprobe 9.1 Windows essentials binaries 
 
 The caption engine bundles whisper.cpp and the Silero voice detector with their licenses under `resources/whisper`. The app downloads the Whisper Large V3 model (Q5_0, 1.08 GB) from Hugging Face and checks every byte. Downloads are in the `downloads` folder of the app data. [whisper.cpp release](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.8.6) · [Whisper model](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-large-v3-q5_0.bin) · [Silero model](https://huggingface.co/ggml-org/whisper-vad)
 
-The offline translator uses the Bergamot engine and the language models of Firefox by Mozilla (Mozilla Public License 2.0). The app downloads them from Mozilla, and the script that starts the engine from the source code of Firefox, and checks every byte. Nothing you translate leaves the computer. [Source of the engine and models](https://github.com/mozilla/translations)
+The offline translator uses the Bergamot engine and the language models of Firefox by Mozilla (Mozilla Public License 2.0). The app downloads them from Mozilla, and the script that starts the engine from the source code of Firefox, and checks every byte. Arabic into English uses [Arabic and Egyptian Arabic to English](https://huggingface.co/miscovery/arabic-egyptian-to-english-77m) by Miscovery (Apache License 2.0), made from OPUS-MT by the University of Helsinki. Cutroom runs that model with its own code. Nothing you translate leaves the computer. [Source of the engine and models](https://github.com/mozilla/translations)
 
 The tools for people and faces use MediaPipe by Google (Apache License 2.0) under `resources/vision`. The app downloads its models for segmentation, faces and poses from Google and checks every byte. They run on your graphics chip, in a hidden window without access to the network. Your videos stay on your computer, and the usage statistics MediaPipe would send to Google are blocked. [MediaPipe](https://github.com/google-ai-edge/mediapipe)
 
