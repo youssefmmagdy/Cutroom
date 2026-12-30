@@ -20,7 +20,7 @@ function createOfflineTranslator({ extras, need = () => {}, marian = code('maria
     async translate({ lines, from, to, signal, advance = () => {} }) {
       const pairs = pathOf(from, to);
       if (!pairs) throw new Error('The offline translator cannot translate between these languages.');
-      if (missing(from, to).length) throw new Error('The offline translator for this language is not on this computer. Get it under “Optional parts”.');
+      if (missing(from, to).length) throw new Error('The offline translator for this language is not on this computer. Get it from “Optional parts” on the Projects page.');
       const find = (name) => extras().find(name);
       const texts = lines.map(() => undefined);
       const data = { wasm: find(engine[0].name), script: find(engine[1].name), texts: lines.map(({ text }) => text.replace(/[\s\u00ad]+/g, ' ').trim()),
