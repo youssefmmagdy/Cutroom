@@ -37,3 +37,18 @@ test('names, words and formats fit together', () => {
   const { kind } = tools.find(({ name }) => name === 'export_video').inputSchema.properties;
   for (const name of kind.enum) assert.ok(Object.hasOwn(exportKinds, name), name);
 });
+
+test('the AI exports the new kinds through its one tool', async () => {
+  const { createActions } = require('../src/main/claude-actions.cjs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const asked = [];
+  const project = { tracks: [{ id: 'main', kind: 'video', name: 'Main', clips: [] }], captions: [] };
+  const call = createActions({ project: async () => ({ project, assets: new Map() }), media: () => new Map(), announce() {}, async exportMovie(_, file, options) { asked.push([path.basename(file), options]); } });
+  const run = (options) => call('export_video', { file: path.join(os.tmpdir(), `cutroom-none-${options.name}`), ...options, name: undefined });
+  await run({ name: 'a.mov', kind: 'prores', flavor: 'hq' });
+  await run({ name: 'a.mp4', max_mb: 16, captions: 'track' });
+  await run({ name: 'folder', kind: 'parts' });
+  assert.deepEqual(asked.map(([, { format, flavor, limit, captions }]) => [format, flavor, limit, captions]), [['prores', 'hq', undefined, undefined], ['mp4', undefined, 16, 'track'], ['parts', undefined, undefined, undefined]]);
+  for (const wrong of [{ name: 'a.mp4', kind: 'prores' }, { name: 'a.wav', max_mb: 5 }, { name: 'a.mov', kind: 'film' }]) await assert.rejects(run(wrong));
+});
