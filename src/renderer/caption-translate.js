@@ -70,9 +70,9 @@ export function createCaptionTranslation({ bridge, project, commit, flash, messa
       ...(to === 'en' && ways.speech && heard && from !== 'en' ? [{ id: 'speech', name: 'Speech recognition, on this computer' }] : []),
       ...(offline(from, to) === 'ready' ? [{ id: 'offline', name: 'Offline translator, on this computer', from }] : [])];
   }
-  const nothing = (to) => `${languageNames[to]} needs a translator. Connect Claude or ChatGPT with your own API key in the AI chat: they understand dialect best, above all Egyptian Arabic.${ways.offline[to] === false || to === 'en' && ways.offline.ar === false ? ' Or download the offline translator: it is free and needs no internet, but its translations are simpler.' : ''}${to === 'en' && !ways.speech ? ' For speech, the download “Captions, best quality” can also translate into English without internet.' : ''} You can also type every translation yourself.`;
+  const nothing = (to) => `${languageNames[to]} needs a translator. Connect Claude or ChatGPT with your own API key in the AI chat: they understand dialect best, above all Egyptian Arabic.${ways.offline[to] === false || to === 'en' && ways.offline.ar === false ? ' Or download the offline translator: it is free and needs no internet, but it often gets Egyptian Arabic wrong.' : ''}${to === 'en' && !ways.speech ? ' For speech, the download “Captions, best quality” can also translate into English without internet.' : ''} You can also type every translation yourself.`;
   const about = { ai: ({ service }, count) => `${many(count, 'caption goes', 'captions go')} to ${service}, paid with your API key.`, speech: (_way, count) => `Listens to the video again and writes ${many(count, 'caption')} in English. Nothing leaves this computer. Claude or ChatGPT understand dialect better.`,
-    offline: (_way, count) => `${many(count, 'caption')}, translated on this computer. Claude or ChatGPT understand dialect better, above all Egyptian Arabic.` };
+    offline: ({ from }, count) => `${many(count, 'caption')}, translated on this computer. ${from === 'ar' ? 'Good for standard Arabic, but Egyptian Arabic often comes out wrong. Claude or ChatGPT understand it.' : 'Claude or ChatGPT translate more freely, the way people speak.'}` };
 
   function paint() {
     if (working || $('caption-translate').hidden || !$('caption-translate').open) return;
