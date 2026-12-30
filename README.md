@@ -142,6 +142,21 @@ A GIF, a moving WebP or a moving PNG is a clip that plays. Import it with the bu
 - **Full**, **Half** and **Quarter** above the preview choose how finely the picture is drawn while the video plays. Choose a smaller one if playing is not smooth, for example with 4K video or many effects. The picture is full again as soon as you stop, and exports, covers and saved pictures are always full. The choice stays on this computer.
 - Use a horizontal scroll gesture or **Alt + mouse wheel** over the timeline to move left and right.
 
+## Watching a file before you use it
+
+Point at a card in the library and click its small play sign, double-click the card, or press **Shift+F** on a clip to see its whole file. It opens in a window of its own beside the preview, or as a tab in a small window. The project stays as it is until you put something on the timeline.
+
+- Play with **Space**, or with **L** and **K**. Press **I** and **O** to mark the part you want, or drag the two edges of the strip. The marks stay with the file in this project, and **+** and dragging the card use only that part. Click the length to use the whole file again.
+- **Insert** (**,**) puts the part at the playhead and moves everything after it along, on the other rows too. **Overwrite** (**.**) replaces what lies there. **On top** (**P**) puts it on a row above. **Fit** fills the range, or the gap at the playhead, and changes the speed for it.
+- The three signs below the picture choose picture and sound, only the picture, or only the sound. You can also drag the picture onto the timeline.
+
+## Trimming finely
+
+- The arrow above the timeline, beside snapping, chooses what dragging does. **Ripple** trims an edge and the rest of the row follows. **Roll** moves the cut between two clips. **Slip** shows another part of the clip in the same place. **Slide** moves a clip between its neighbours, which get longer and shorter. **Stretch** makes a clip longer or shorter by changing its speed. **Esc** goes back to the normal pointer.
+- **T** shows the two pictures beside the cut nearest to the playhead. Move the left side, the right side or both by 1 or 10 pictures, and press **Space** to watch the cut again and again.
+- **E** brings the nearest cut, or the edge of the selected clip, to the playhead.
+- **U** joins pieces that a split made, when they still run on in the file. The joined clip keeps the look of the first piece.
+
 ## Working with several items
 
 - Drag from an empty place over the items, or **Ctrl**+click them. Then drag one, and all of them move with the same spacing. Clips of the main video move as one block. Drag an edge, and every selected item that starts or ends at the same moment gets the same new edge.
@@ -223,6 +238,7 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 - Each edit arrives as one undo step. If you changed something since the AI last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
 - **Watch AI edits**, at the bottom right and at the top of the AI chat, chooses whether you see the work. While it is on, each edit is played back on the timeline: a pointer goes through one row at a time, says what it does there, and the preview shows that moment. The edit itself is already done, so the AI does not wait for the replay. Press **Skip** to see the result at once. Click, scroll or press a key in the editor to take over. While you are working yourself, the view stays where you are.
 - The AI searches the effects, filters, transitions, backgrounds, layouts, templates and animations by words, so you can ask in your own: “something like an old film”, “snow”, “a calm moving background”.
+- You can also ask it to insert an exact part of a file, to slide or stretch a clip, or to join pieces. It never cuts or trims your footage unless you ask for that.
 - While it is off, edits land without a replay. In the AI chat, **Watch** next to an edit still plays that one.
 - The AI never replaces a file on disk. Exports and covers always go to new files.
 - The connection stays between Cutroom and the Claude and Codex apps of your Windows account, with no network port. What they read from the project, including the frames they look at, goes to Anthropic or OpenAI like anything else you share in a chat.
@@ -280,7 +296,7 @@ The AI can do all of this too, for example "make only the red shirt a little dar
 
 - Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 148 styles in groups with a search, among them neon, fire, metal, gold, 3D, comic, paper and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**. **Counting number** makes a number in a text count up or down: write “10,000 people” or “0:30” and tick the box. A 0 at the end makes a countdown.
 - **Stickers** has 900 stickers. The buttons on top show one kind: **Shapes**, **Moving**, **Words**, **Drawn** and **Emoji**. The small pictures below jump to a group, the search looks through all of them, and the star keeps one in **Favorites**. **Moving** has 175 that pulse, swing or bounce, and they move in the list while the mouse is on them. **Words** has 51 moving words in English and Arabic, countdowns and still words. **Drawn** has 77 hand-drawn marks, such as arrows, circles, labels and speech bubbles: choose one of the six colors above them, and Cutroom remembers it. Click a sticker to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
-- **Transitions** has 150 kinds with moving pictures, in groups: basic, camera, 3D, shapes, patterns, blur, liquid, light, glitch, color panels, and phone and photo. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
+- **Transitions** has 150 kinds with moving pictures, in groups: basic, camera, 3D, shapes, patterns, blur, liquid, light, glitch, color panels, and phone and photo. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. They work on every video row, wherever two clips touch, and stay inside the size, the mask and the see-through parts of the clips. Click the sign on the cut to change its kind and length, or to put it on every cut of that row. A clip without spare footage holds its first or last frame.
 - The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
 - Drag the line between two sections to make the library, the settings, the chat or the timeline bigger or smaller. The preview takes the rest. Double-click the line for the usual size. Cutroom remembers the sizes.
 - Drag a picture, video or graphic from any place on it in the preview to move it. A click selects it. Drag a corner to resize it. When the preview is magnified, dragging the main video moves the view instead. Click the percentage above the preview to see all of it again, then drag the video.
