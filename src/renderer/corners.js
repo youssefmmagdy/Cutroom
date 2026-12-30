@@ -149,3 +149,26 @@ vec4 look(vec2 at) {
   vec2 s = small / size;
   return (pick(at + s * vec2(-.375, -.125)) + pick(at + s * vec2(.125, -.375)) + pick(at + s * vec2(.375, .125)) + pick(at + s * vec2(-.125, .375))) * .25;
 }`;
+
+// Where a clip stands when it is more than an ordinary picture: `quad` is around its middle, before it is turned and moved, `pinned` is on
+// the canvas already.
+export function standing({ corners, space, pin }, g, time, scene, entries, self) {
+  const on = pin && pinnedQuad(pin, time, scene, entries, self);
+  if (on) return { pinned: on.map(([x, y], index) => [x + (corners?.[`${names[index]}x`] ?? 0) * g.w, y + (corners?.[`${names[index]}y`] ?? 0) * g.h]) };
+  return { quad: pulledQuad(g.w, g.h, corners, space) };
+}
+
+// Brings points of a picture, measured from its middle, to the canvas.
+export function pictureView(g, { quad, pinned } = {}) {
+  const [c, s] = [Math.cos(g.angle), Math.sin(g.angle)];
+  const box = [-g.w / 2, -g.h / 2, g.w, g.h];
+  if (pinned) return ontoQuad(box, pinned);
+  const place = [c, -s, g.x, s, c, g.y, 0, 0, 1];
+  return quad ? times(place, ontoQuad(box, quad)) : place;
+}
+// The same for the points of a mask, whose box goes from -1 to 1.
+export function maskView(mask, g, form) {
+  const [c, s] = [Math.cos(mask.angle * Math.PI / 180), Math.sin(mask.angle * Math.PI / 180)];
+  const [w, h] = [mask.width * g.w / 2, mask.height * g.h / 2];
+  return times(pictureView(g, form), [c * w, -s * h, mask.x * g.w, s * w, c * h, mask.y * g.h, 0, 0, 1]);
+}

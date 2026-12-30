@@ -11,7 +11,7 @@ import { transitionPainters } from './picture-transitions.js';
 import { createRowTransitions } from './row-transitions.js';
 import { fillMask } from './mask-draw.js';
 import { paintedMask } from './mask-tools.js';
-import { ontoQuad, perspective, pinnedQuad, pulledQuad, through, times, turnedBack } from './corners.js';
+import { ontoQuad, perspective, standing, through, turnedBack } from './corners.js';
 import { deviceRoom, drawDevice, screenPath } from './devices.js';
 import { shade } from './picture-shader.js';
 import { clipAt } from './keyframes.js';
@@ -211,9 +211,8 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     // `pinned` is on the canvas.
     function formOf(entry, { corners, space, card, device, pin }, g, later) {
       if (!corners && !space && !card && !device && !pin) return undefined;
-      const on = pin && pinnedQuad(pin, position + later, { width, height, assets }, backdrop, backdrop.find(({ clip }) => clip.id === entry.clip.id));
-      const pinned = on?.map(([x, y], index) => { const name = ['tl', 'tr', 'br', 'bl'][index]; return [x + (corners?.[`${name}x`] ?? 0) * g.w, y + (corners?.[`${name}y`] ?? 0) * g.h]; });
-      return { card, device, pinned, quad: pinned ? undefined : pulledQuad(g.w, g.h, corners, space), light: pinned && pin.light };
+      const place = standing({ corners, space, pin }, g, position + later, { width, height, assets }, backdrop, backdrop.find(({ clip }) => clip.id === entry.clip.id));
+      return { card, device, ...place, light: place.pinned && pin.light };
     }
 
     function layer(entry, target) {
@@ -487,7 +486,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
             for (let turn = 0; turn < times; turn++) cutting.drawImage(around.canvas, 0, 0);
           }
         } else {
-          const steps = Math.max(12, Math.min(48, Math.ceil(wide * 2.5)));
+          const steps = Math.max(12, Math.min(given ? 24 : 48, Math.ceil(wide * 2.5)));
           for (let step = 0; step < steps; step++) cutting.drawImage(around.canvas, Math.cos(step / steps * Math.PI * 2) * wide, Math.sin(step / steps * Math.PI * 2) * wide);
         }
         cutting.restore();
