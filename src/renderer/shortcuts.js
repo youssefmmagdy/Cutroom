@@ -23,7 +23,7 @@ export const commands = {
   'range-start': ['Range', 'Start the range at the playhead', 'Shift+I'], 'range-end': ['Range', 'End the range at the playhead', 'Shift+O'], 'range-around': ['Range', 'Range around what is selected', 'Shift+X'], 'range-clear': ['Range', 'Remove the range', 'Alt+X'],
   guides: ['View', 'Show or hide the guides', 'G'], scopes: ['View', 'Show or hide the color scopes', 'Shift+V'], compare: ['View', 'Before and after: the picture without its color', 'Shift+D'], cameras: ['View', 'Show or hide the cameras of a multi-camera clip', 'Shift+C'],
   'zoom-in': ['View', 'Zoom in on the timeline', 'Ctrl+Plus', 'Ctrl+='], 'zoom-out': ['View', 'Zoom out of the timeline', 'Ctrl+-'], 'zoom-fit': ['View', 'Show the whole timeline', 'Shift+Z'],
-  snap: ['View', 'Snapping on or off', 'N'], 'scrub-sound': ['View', 'Sound while scrubbing on or off', 'Shift+S'], fullscreen: ['View', 'Full screen preview', 'Ctrl+Shift+F'],
+  snap: ['View', 'Snapping on or off', 'N'], 'scrub-sound': ['View', 'Sound while scrubbing on or off', 'Shift+S'], fullscreen: ['View', 'Full screen preview', 'Ctrl+Shift+F'], 'second-screen': ['View', 'Preview on a second screen', 'Ctrl+Shift+P'],
   search: ['Project', 'Search for everything', 'Ctrl+K'], undo: ['Project', 'Undo', 'Ctrl+Z'], redo: ['Project', 'Redo', 'Ctrl+Shift+Z', 'Ctrl+Y'], edits: ['Project', 'Past edits', 'Ctrl+Shift+H'], 'keep-state': ['Project', 'Keep this state under a name'], import: ['Project', 'Import media', 'Ctrl+I'], save: ['Project', 'Save', 'Ctrl+S'], 'save-as': ['Project', 'Save as', 'Ctrl+Alt+S'],
   new: ['Project', 'New project', 'Ctrl+N'], open: ['Project', 'Open a project', 'Ctrl+O'], shortcuts: ['Project', 'Show this window', '?']
 };

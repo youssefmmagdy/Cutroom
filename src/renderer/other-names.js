@@ -72,6 +72,7 @@ const names = {
   'command:undo': 'take back|step back|تراجع|رجوع',
   'command:redo': 'do again|إعادة|تقدم',
   'command:import': 'add media|add video|add photo|upload|add files|استيراد|إضافة فيديو|إضافة صور|رفع ملف',
+  'command:second-screen': 'external monitor|client monitor|dual screen|second display|second monitor|clean feed|شاشة ثانية|شاشة خارجية',
   'command:edits': 'history|undo history|history panel|edit log|سجل التعديلات|التعديلات السابقة',
   'command:keep-state': 'snapshot|save a version|checkpoint|حفظ نسخة|لقطة من المشروع',
   'command:save': 'حفظ|احفظ المشروع',

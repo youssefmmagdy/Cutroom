@@ -27,6 +27,7 @@ import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
 import { createCommandSearch } from './command-search.js';
 import { createEditList } from './edit-list.js';
+import { createSecondScreen } from './second-screen.js';
 import { editName } from './edit-names.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
@@ -222,6 +223,7 @@ function fitText() {
   $('text-stage').style.setProperty('--text-scale', $('monitor-frame').clientWidth / width);
 }
 new ResizeObserver(fitText).observe($('monitor-frame'));
+const secondScreen = createSecondScreen({ button: $('second-screen'), flash: (...words) => flash(...words), onDraw: (copy) => picturePreview.onDraw(copy), size: () => canvasSize(project, assets) });
 const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 
 let visuals = [];
@@ -4717,7 +4719,7 @@ const actions = {
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
   'scrub-sound': () => listening.toggleScrub(),
-  search: () => commandSearch.open(), undo: () => history(undo, redo), redo: () => history(redo, undo), edits: () => editList.toggle(), 'keep-state': () => editList.keep(), import: () => performImport(() => bridge.import(audioLibrary)),
+  search: () => commandSearch.open(), undo: () => history(undo, redo), redo: () => history(redo, undo), edits: () => editList.toggle(), 'second-screen': () => secondScreen.toggle(), 'keep-state': () => editList.keep(), import: () => performImport(() => bridge.import(audioLibrary)),
   save: () => projectAction('save'), 'save-as': () => projectAction('save-as'), new: () => projectAction('new'), open: () => projectAction('open'), shortcuts: () => shortcutKeys.open()
 };
 

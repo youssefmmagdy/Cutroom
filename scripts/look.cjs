@@ -45,6 +45,8 @@ if (!process.versions.electron) {
   const [width, height] = (options.size ?? '1680x1000').split('x').map(Number);
   BrowserWindow.prototype.show = function () { this.setSkipTaskbar(true); this.setPosition(-9000, 100); this.setSize(width, height); this.showInactive(); };
   BrowserWindow.prototype.maximize = BrowserWindow.prototype.focus = Notification.prototype.show = () => {};
+  // Full screen would bring a window back onto the display.
+  BrowserWindow.prototype.setFullScreen = () => {};
   let picked = [];
   dialog.showOpenDialog = async () => ({ canceled: !picked.length, filePaths: picked });
   dialog.showSaveDialog = async (...all) => ({ canceled: false, filePath: path.join(data, path.basename(all.at(-1).defaultPath ?? 'file')) });

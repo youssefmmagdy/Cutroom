@@ -16,6 +16,7 @@ const { createLog } = require('./log.cjs');
 const { findFiles, packProject } = require('./pack.cjs');
 const { assetId, clipId, repairedProject, validatedProject } = require('./project-check.cjs');
 const { createVersions } = require('./versions.cjs');
+const { setUpSecondScreen } = require('./second-screen.cjs');
 const { findBeats, saveRecording, workedCopy } = require('./clip-tools.cjs');
 const { useSeparator } = require('./separate.cjs');
 const { installedFonts } = require('./fonts.cjs');
@@ -1523,7 +1524,8 @@ app.whenReady().then(async () => {
       item('paste', editFlags.canPaste), { type: 'separator' }, item('selectAll', editFlags.canSelectAll)]
       : [item('copy', editFlags.canCopy)]).popup({ window });
   });
-  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Only the preview on a second screen may open as a window of its own.
+  setUpSecondScreen(window, path.join(app.getPath('userData'), 'second-screen.json'));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.on('close', (event) => {
     if (allowedToClose || window.webContents.isCrashed()) return;

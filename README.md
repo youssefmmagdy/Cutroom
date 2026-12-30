@@ -158,6 +158,14 @@ A GIF, a moving WebP or a moving PNG is a clip that plays. Import it with the bu
 - Pictures up to 60 MB, 4 million pixels and 6,000 single pictures can be used. For something larger, make a video of it first.
 - Projects from earlier versions look as before: their moving pictures stand still until you choose something else for **Play** in **Speed**.
 
+## The preview on a second screen
+
+The button with the two screens above the preview, or **Ctrl+Shift+P**, opens a window with nothing but the picture: no handles, guides or lines, and no sound of its own. It follows playing, scrubbing and every change.
+
+- With a second display the picture fills it. With only one display it is a free window that stays on top.
+- **F11** changes between full screen and a free window, which you can drag to another display. Cutroom remembers your choice for the next time.
+- **Escape** in that window or the button closes it. It also closes when its display is unplugged. All other keys work there as in the editor, for example **Space**.
+
 ## Past edits
 
 The clock beside Undo, or **Ctrl+Shift+H**, opens the list of what you did since the project was opened, newest first, with the time. Edits of the AI are marked with “AI:”.
