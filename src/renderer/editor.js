@@ -3684,7 +3684,7 @@ function exportChosen() {
   exportPanel.open((scene) => {
     const alone = { ...onlyChosen(project, assets, selectedClips, selectedCaptions, rate()), name: `${project.name} selection` };
     const { entries: left, duration } = evaluate(alone);
-    return { ...scene, project: alone, entries: left.filter(({ clip }) => !clip.off), total: duration, time: 0, markers: [], selectedClips: new Set(), title: count === 1 ? 'Only the selected clip' : `Only the ${count} selected items` };
+    return { ...scene, project: alone, timelines: undefined, entries: left.filter(({ clip }) => !clip.off), total: duration, time: 0, markers: [], selectedClips: new Set(), title: count === 1 ? 'Only the selected clip' : `Only the ${count} selected items` };
   });
 }
 
@@ -4673,7 +4673,7 @@ bridge?.onClaude('ask', async ({ id, action, args }) => {
 });
 
 const exportPanel = createExportPanel({ bridge: { ...bridge, export: async (project, options) => await fontNotice.ready(project) ? bridge.export(project, options) : { canceled: true },
-  exportSeveral: async (project, wanted) => await fontNotice.ready(project) ? bridge.exportSeveral(project, wanted) : { canceled: true } }, message, flash, chime,
+  exportSeveral: async (project, wanted) => await fontNotice.ready(wanted.map((one) => one.project ?? project)) ? bridge.exportSeveral(project, wanted) : { canceled: true } }, message, flash, chime,
   setSoundPart: (id, soundPart) => commit({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, soundPart } : track) }), ready() {
   if (levels.length) { flash('This is the inside of a compound clip. Go back to the whole video to export it.', true); return false; }
   const old = nextStale(project, assets);

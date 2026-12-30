@@ -596,6 +596,10 @@ input[type=range]:disabled { opacity: .35; cursor: default; }
 .timeline-tab[aria-selected=true] { background: var(--panel); color: var(--lime); }
 .timeline-tab-name { width: 150px; margin-bottom: 3px; padding: 0 8px; font-size: 12px; }
 .timeline-tab-add { flex: none; width: 27px; height: 25px; }
+.export-timelines { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+.export-timelines label { display: flex; align-items: center; gap: 7px; max-width: 100%; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; cursor: pointer; }
+.export-timelines label:has(:checked) { border-color: var(--lime); }
+.export-timelines span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .timeline-header { flex: 0 0 44px; display: flex; justify-content: space-between; min-width: 0; align-items: center; padding: 0 13px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .timeline-tools, .timeline-options { display: flex; align-items: center; gap: 7px; }
 .timeline-tools > i { color: #a6b79c; }

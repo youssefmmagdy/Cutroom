@@ -1473,19 +1473,22 @@ function connect() {
   handle('export:several', async (projectData, wanted) => {
     const project = validatedProject(projectData, assets);
     if (!Array.isArray(wanted) || !wanted.length || wanted.length > 50) throw new Error('Tick at least one preset.');
-    await fontsThere(project);
-    const used = await checkedSources(project);
+    // Another timeline of the project comes with its file.
+    const films = [];
+    for (const { project: other } of wanted) films.push(other === undefined ? project : validatedProject(other, assets));
+    const usedBy = new Map();
+    for (const film of new Set(films)) { await fontsThere(film); usedBy.set(film, await checkedSources(film)); }
     const { canceled, filePaths: [chosen] = [] } = await dialog.showOpenDialog(window, { title: 'Folder for the files', buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
     if (canceled || !chosen) return { canceled: true };
     const taken = new Set(exportsList.list().filter(({ state }) => ['waiting', 'running'].includes(state)).map(({ file }) => path.resolve(file).toLowerCase()));
-    for (const { name, options } of wanted) {
+    for (const [index, { name, options }] of wanted.entries()) {
       const { ending } = endingOf(kindOf(options?.format), options?.flavor);
       const stem = path.join(chosen, nameForFile(String(name ?? '').slice(0, 180)));
       // A file that is there is never replaced here, because nobody was asked about it.
       let destination;
       for (let turn = 1; !destination || taken.has(destination.toLowerCase()) || await fs.access(destination).then(() => true, () => false); turn++) destination = `${stem}${turn > 1 ? ` ${turn}` : ''}${ending ? `.${ending}` : ''}`;
       taken.add(destination.toLowerCase());
-      exportsList.add(destination, { project, used, options }).work.catch(() => {});
+      exportsList.add(destination, { project: films[index], used: usedBy.get(films[index]), options }).work.catch(() => {});
     }
     return { count: wanted.length };
   });

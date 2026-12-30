@@ -37,6 +37,22 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
   const kind = () => exportKinds[field('format').value];
   const soundOnly = () => Boolean(kind().sound);
   const several = () => ticked.size > 0;
+  // The ticked timelines when they are not just the open one. Each becomes a whole video of its own.
+  let films = new Set();
+  const chosenFilms = () => (scene.timelines ?? []).filter(({ id }) => films.has(id));
+  const otherFilms = () => scene.timelines?.length > 1 && !(films.size === 1 && chosenFilms()[0]?.open);
+  function paintFilms() {
+    field('timelines').hidden = !(scene.timelines?.length > 1);
+    field('timelines').replaceChildren(...(scene.timelines ?? []).map(({ id, name, project }) => {
+      const label = document.createElement('label');
+      const empty = !evaluate(project).duration;
+      const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: films.has(id), disabled: empty });
+      box.dataset.timeline = id;
+      box.addEventListener('change', () => { if (box.checked) films.add(id); else films.delete(id); paint(); });
+      label.append(box, Object.assign(document.createElement('span'), { textContent: empty ? `${name} (empty)` : name }));
+      return label;
+    }));
+  }
   const limitNow = () => field('limit').value === 'own' ? cleanLimit(Number(field('limit-own').value.trim().replace(',', '.') || NaN)) : cleanLimit(Number(field('limit').value));
   const large = () => Math.min(...canvasSize(scene.project, scene.assets)) >= 2160 && scene.entries.some(({ clip }) => Math.min(scene.assets.get(clip.assetId)?.width ?? 0, scene.assets.get(clip.assetId)?.height ?? 0) >= 2160);
   // What a preset says, for this project: YouTube takes 4K when there is any.
@@ -259,7 +275,18 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
       field('lost').textContent = `${lost.length ? `This does not come along: ${lost.join('; ')}. A text file beside it says so too.` : 'Everything on this timeline comes along.'} ${untested}`;
       field('media-name').textContent = `Copy the used files into the folder (${inWords(mediaBytes())})`;
     }
-    chapters = many || sound || handover || gif || !part ? undefined : chaptersOf(project.markers ?? [], part.to, part.from);
+    if (otherFilms()) {
+      const wanted = many ? [...ticked].map((id) => cleanSettings(suited(store.find(id)))) : [now];
+      const each = chosenFilms().flatMap(({ project: film }) => wanted.map((one) => weigh(one, evaluate(film).duration, canvasSize(film, assets), film)));
+      showRow('part', false);
+      field('times').hidden = field('sounds').hidden = true;
+      field('summary').textContent = each.length ? `${each.length} ${each.length === 1 ? 'file' : 'files'}${handover ? '' : ` · about ${inWords(each.reduce((sum, one) => sum + one.bytes, 0))} together`}` : 'Tick at least one timeline.';
+      field('note').textContent = 'Each ticked timeline becomes a whole video of its own, named after it.';
+      field('note').hidden = false;
+      field('submit').disabled = sending || !each.length || wrongLimit || each.some((one) => one.plan && !one.plan.possible);
+      field('submit-label').textContent = each.length === 1 ? 'Save 1 file' : `Save ${each.length} files`;
+    }
+    chapters = otherFilms() || many || sound || handover || gif || !part ? undefined : chaptersOf(project.markers ?? [], part.to, part.from);
     field('chapters').hidden = !chapters?.list.length;
     if (chapters?.list.length) field('chapters').firstElementChild.textContent = chapters.problems[0] ?? `${chapters.list.length} chapters for the description on YouTube.`;
   }
@@ -278,6 +305,8 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
     const canvas = canvasSize(project, assets);
     field('name').textContent = scene.title ?? project.name;
     ticked.clear();
+    films = new Set((scene.timelines ?? []).filter(({ open }) => open).map(({ id }) => id));
+    paintFilms();
     editing = undefined;
     for (const option of field('size').options) {
       const [width, height] = exportSize(canvas, option.value);
@@ -325,7 +354,7 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
   function choose(event) {
     const { target } = event;
     touched = true;
-    if (target.closest('#export-presets, #export-sounds')) return;
+    if (target.closest('#export-presets, #export-sounds, #export-timelines')) return;
     if (target === field('preset')) { if (store.find(target.value)) apply(suited(store.find(target.value))); }
     else if (['size', 'quality', 'format', 'flavor', 'loudness', 'limit', 'limit-own', 'captions', 'review', 'fps'].some((name) => target === field(name))) field('preset').value = 'own';
     if (target === field('format') || target === field('flavor')) fillChoices();
@@ -348,7 +377,7 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
   async function send(event) {
     event.preventDefault();
     const { handover } = kind();
-    const part = field('part').value === 'all' || handover && !several() ? undefined : typedRange();
+    const part = otherFilms() || field('part').value === 'all' || handover && !several() ? undefined : typedRange();
     // The Enter key sends the form too, even when the button is grey.
     if (sending || part === null || field('submit').disabled) return;
     const now = settings();
@@ -357,7 +386,12 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
     paint();
     try {
       let result;
-      if (several()) {
+      if (otherFilms()) {
+        const chosen = several() ? [...ticked].map((id) => suited(store.find(id))) : [undefined];
+        const wanted = chosenFilms().flatMap(({ name, project }) => fileNames(`${scene.project.name} - ${name}`, chosen.map((preset) => preset ?? {})).map((full, index) => ({ project,
+          name: chosen[index] ? full : `${scene.project.name} - ${name}`, options: { ...(chosen[index] ? cleanSettings(chosen[index]) : now), fps: (chosen[index] ? cleanSettings(chosen[index]) : now).fps ?? projectRate(project, scene.assets), ...(handover && !several() && { media: field('media').checked, compare: field('compare').checked }) } })));
+        result = await bridge.exportSeveral(scene.project, wanted);
+      } else if (several()) {
         const chosen = [...ticked].map((id) => suited(store.find(id)));
         const names = fileNames(scene.project.name, chosen);
         result = await bridge.exportSeveral(scene.project, chosen.map((preset, index) => ({ name: names[index], options: optionsOf(cleanSettings(preset)) })));

@@ -121,7 +121,7 @@ export function createTimelineTabs({ project, assets, view, ready, change, show,
   bar.addEventListener('drop', (event) => { if (!dragged) return; event.preventDefault(); event.stopPropagation(); const id = dragged; dragged = undefined; if (ready()) change(moveTimeline(project(), id, placeOf(event))); });
   bar.addEventListener('dragend', () => { dragged = undefined; });
   $('timelines-open').addEventListener('click', ({ currentTarget }) => { chosen = undefined; openMenu(currentTarget.getBoundingClientRect()); });
-  $('canvas-copy').addEventListener('change', ({ target }) => { const mode = target.value; target.value = ''; if (mode) duplicate(mode); });
+  $('canvas-copy').addEventListener('change', ({ target }) => { const mode = target.value; target.value = ''; if (!mode) return; target.blur(); $('canvas-button').click(); duplicate(mode); });
   $('canvas-copy').append(...Object.entries(timelineFormats).map(([mode, name]) => new Option(name, mode)));
   return { render, run, duplicate, get others() { return closedTimelines(project()).length; } };
 }
