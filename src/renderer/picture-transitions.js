@@ -1,11 +1,36 @@
 // Draws the moments between two shots. `from` and `to` are finished pictures of the whole frame, `at` runs from 0 to 1.
 // The preview, the library cards and the export share it.
-import { heartPath, jumpStrips, pixelate, ripple, smooth, splitChannels, starPath, streak, tiled } from './picture-effects.js';
+import { heartPath, jumpStrips, pixelate, ripple, sheet, smooth, splitChannels, starPath, streak, tiled } from './picture-effects.js';
+import { shade } from './picture-shader.js';
 import { chance } from './project-model.js';
 import { pieceTransitions } from './transition-pieces.js';
 import { shaderTransitions } from './transition-shaders.js';
 
 const { sin, cos, PI, min, max, abs, floor, hypot } = Math;
+// Above the main video the pictures can be see-through. There a picture that comes in takes the place of the old one instead of
+// covering it, and shadows and colors stay on the pictures.
+let apart = false;
+function comeIn(context, to, amount, draw = () => context.drawImage(to, 0, 0)) {
+  if (apart) {
+    context.save();
+    context.filter = 'none';
+    context.globalCompositeOperation = 'destination-out';
+    context.globalAlpha = amount;
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, context.canvas.width, context.canvas.height);
+    context.restore();
+    context.globalCompositeOperation = 'lighter';
+  }
+  context.globalAlpha = amount;
+  draw();
+  if (apart) context.globalCompositeOperation = 'source-over';
+}
+// The colors of a picture beside each other. Where all three are see-through nothing comes in.
+function splitColors(context, source, w, h, shift) {
+  const code = 'vec4 look(vec2 at) { vec2 to = vec2(.5 + (at.x - .5) / (1. + 2. * abs(shift)), at.y), by = vec2(shift / (1. + 2. * abs(shift)), 0.); vec4 r = first(to - by), g = first(to), b = first(to + by); vec3 c = vec3(r.r, g.g, b.b); return vec4(c, max((r.a + g.a + b.a) / 3., max(c.r, max(c.g, c.b)))); }';
+  if (!apart || !shade(context, 'split colors', code, [source], { shift: shift / w })) splitChannels(context, source, w, h, shift);
+}
+const onPictures = (context) => { if (apart) context.globalCompositeOperation = 'source-atop'; };
 
 function push(context, from, to, at, w, h, right, down) {
   const e = smooth(at);
@@ -18,6 +43,7 @@ function uncover(context, from, to, shape) {
   context.save();
   shape();
   context.clip();
+  if (apart) context.clearRect(0, 0, context.canvas.width, context.canvas.height);
   context.drawImage(to, 0, 0);
   context.restore();
 }
@@ -82,6 +108,7 @@ export const transitionPainters = {
     context.scale(wide, tall);
     context.drawImage(at < 0.5 ? from : to, -w / 2, -h / 2);
     context.globalAlpha = 0.45 * sin(at * PI);
+    onPictures(context);
     context.fillStyle = '#000';
     context.fillRect(-w / 2, -h / 2, w, h);
   },
@@ -90,16 +117,18 @@ export const transitionPainters = {
     for (const [picture, x, wide, dark] of [[from, 0, edge, smooth(at)], [to, edge, w - edge, 1 - smooth(at)]]) {
       if (wide < 1) continue;
       context.drawImage(picture, x, 0, wide, h);
+      context.save();
+      onPictures(context);
       context.fillStyle = `rgba(0,0,0,${0.55 * dark})`;
       context.fillRect(x, 0, wide, h);
+      context.restore();
     }
   },
   blurOver(context, from, to, at, w, h) {
     context.drawImage(from, 0, 0);
     context.filter = `blur(${h * 0.045 * sin(PI * at)}px)`;
     context.drawImage(from, 0, 0);
-    context.globalAlpha = smooth((at - 0.25) * 2);
-    context.drawImage(to, 0, 0);
+    comeIn(context, to, smooth((at - 0.25) * 2));
   },
   pixelOver(context, from, to, at, w, h) {
     const size = min(w, h) * 0.09 * sin(PI * at);
@@ -110,8 +139,11 @@ export const transitionPainters = {
   rippleOver(context, from, to, at, w, h) {
     const reach = w * 0.03 * sin(PI * at);
     ripple(context, from, w, h, at * 3, reach);
-    context.globalAlpha = smooth(at);
-    ripple(context, to, w, h, at * 3, reach);
+    if (!apart) { comeIn(context, to, smooth(at), () => ripple(context, to, w, h, at * 3, reach)); return; }
+    // The rows overlap by a pixel, so they come together on their own first.
+    const rows = sheet(7, w, h);
+    ripple(rows, to, w, h, at * 3, reach);
+    comeIn(context, to, smooth(at), () => context.drawImage(rows.canvas, 0, 0));
   },
   circle: grow('circle'), diamond: grow('diamond'), heart: grow('heart'), star: grow('star'),
   clock: (context, from, to, at, w, h) => uncover(context, from, to, () => {
@@ -146,30 +178,32 @@ export const transitionPainters = {
     context.drawImage(from, 0, 0);
     for (const [index, color] of ['#ffd43b', '#ff5a7a', '#5b6cff'].entries()) {
       side(edge(index * 0.08));
+      onPictures(context);
       context.fillStyle = color;
       context.fill();
     }
+    if (apart) context.globalCompositeOperation = 'source-over';
     side(edge(0.28));
     context.clip();
+    if (apart) context.clearRect(0, 0, w, h);
     context.drawImage(to, 0, 0);
   },
   glitchOver(context, from, to, at, w, h) {
     const force = 1 - abs(at * 2 - 1);
     const beat = floor(at * 9);
     const picture = (at + 0.3 * (chance(beat) - 0.5) * force) < 0.5 ? from : to;
-    splitChannels(context, picture, w, h, w * 0.03 * force * (chance(beat + 0.4) < 0.5 ? -1 : 1));
+    splitColors(context, picture, w, h, w * 0.03 * force * (chance(beat + 0.4) < 0.5 ? -1 : 1));
     jumpStrips(context, chance(beat + 0.7) < 0.5 ? from : to, w, h, beat + 40, force);
   },
   splitOver(context, from, to, at, w, h) {
-    splitChannels(context, at < 0.5 ? from : to, w, h, w * 0.14 * (1 - abs(at * 2 - 1)) ** 2);
+    splitColors(context, at < 0.5 ? from : to, w, h, w * 0.14 * (1 - abs(at * 2 - 1)) ** 2);
   },
   burn(context, from, to, at, w, h) {
     const heat = sin(PI * at);
     context.drawImage(from, 0, 0);
-    context.globalAlpha = smooth((at - 0.3) * 2.5);
-    context.drawImage(to, 0, 0);
-    context.globalAlpha = 1;
-    context.globalCompositeOperation = 'screen';
+    comeIn(context, to, smooth((at - 0.3) * 2.5));
+    context.globalAlpha = apart ? 0.8 : 1;
+    context.globalCompositeOperation = apart ? 'source-atop' : 'screen';
     for (const [x, y, size, color] of [[at * 1.4 - 0.2, 0.3, 0.75, '255,110,20'], [1.1 - at, 0.8, 0.6, '255,190,80'], [0.5, 0.5, 0.9, '255,150,60']]) {
       const light = context.createRadialGradient(x * w, y * h, 0, x * w, y * h, size * hypot(w, h) / 1.4);
       light.addColorStop(0, `rgba(${color},${heat})`);
@@ -184,10 +218,21 @@ export const transitionPainters = {
     context.drawImage(from, 0, 0);
     context.filter = light;
     context.drawImage(from, 0, 0);
-    context.globalAlpha = smooth((at - 0.2) / 0.6);
     context.filter = 'none';
-    context.drawImage(to, 0, 0);
+    comeIn(context, to, smooth((at - 0.2) / 0.6));
     context.filter = light;
     context.drawImage(to, 0, 0);
   }
 };
+
+// Every kind for two pictures that can be see-through, onto an empty canvas.
+const plainKinds = {
+  dissolve(context, from, to, at) { context.drawImage(from, 0, 0); comeIn(context, to, at); },
+  slide: (context, from, to, at, w, h) => push(context, from, to, at, w, h, -1, 0),
+  wipe: (context, from, to, at, w, h) => wipe(context, from, to, w * (1 - smooth(at)), 0, w * smooth(at), h)
+};
+export function paintApart(context, from, to, kind, at, w, h) {
+  apart = true;
+  context.save();
+  try { (transitionPainters[kind] ?? plainKinds[kind] ?? plainKinds.dissolve)(context, from, to, at, w, h, true); } finally { apart = false; context.restore(); }
+}

@@ -531,14 +531,19 @@ export const shownCaptions = (project) => (project.captions ?? []).filter(({ off
 // The transitions that are drawn: both of their clips have to be seen.
 export const drawnTransitions = (project, assets) => transitionWindows(project, assets).filter(({ left, right }) => isShown(left) && isShown(right));
 
-export function transitionWindows(project, assets) {
-  const track = project.tracks.find(({ id }) => id === mainTrackId);
+// The cuts of a row: [left, right] for all clips that meet. On the main video neighbours always do, above it only some.
+export function cutPairs(track) {
+  const main = track.id === mainTrackId;
   const entries = trackEntries(track);
-  const indices = new Map(entries.map(({ clip }, index) => [clip.id, index]));
-  return (project.transitions ?? []).flatMap(({ from, to, kind, duration, sound }) => {
-    const index = indices.get(from);
-    const left = entries[index];
-    const right = entries[index + 1];
+  if (!main) entries.sort((a, b) => a.start - b.start);
+  return entries.slice(1).flatMap((right, index) => main || Math.abs(right.start - entries[index].end) < 0.002 ? [[entries[index], right]] : []);
+}
+
+export function transitionWindows(project, assets) {
+  if (!project.transitions?.length) return [];
+  const nexts = new Map(project.tracks.filter(({ kind }) => kind === 'video').flatMap(cutPairs).map((pair) => [pair[0].clip.id, pair]));
+  return project.transitions.flatMap(({ from, to, kind, duration, sound }) => {
+    const [left, right] = nexts.get(from) ?? [];
     if (right?.clip.id !== to) return [];
     const length = Math.min(duration, transitionLimit(left, right, kind, assets));
     if (length < 0.08) return [];
@@ -1045,7 +1050,7 @@ export function splitClip(project, entry, asset, time, rate) {
   delete left.soundBlend;
   for (const piece of [left, right]) if (clip.fadeIn || clip.fadeOut) Object.assign(piece, clipFades(piece));
   const next = withClips(project, track.id, track.clips.flatMap((item) => item.id === clip.id ? [left, right] : item));
-  if (track.id === mainTrackId) next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: right.id } : edit);
+  if (next.transitions) next.transitions = next.transitions.map((edit) => edit.from === clip.id ? { ...edit, from: right.id } : edit);
   return { next, left, right, cutTime };
 }
 

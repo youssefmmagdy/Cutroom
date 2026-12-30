@@ -12,7 +12,7 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isMoving, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
   drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits,
   neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
-  trackEntries, transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
+  cutPairs, trackEntries, transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
 import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, near, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
@@ -1605,10 +1605,7 @@ const cutView = createCutView({ now: () => ({ allEntries, assets, rate: rate() }
 const workRow = () => currentEntry()?.track.id ?? (project.tracks.some(({ id, clips }) => id === targetTrack && clips.length) ? targetTrack : mainTrackId);
 function toggleCutView() {
   if (cutView.opened) return cutView.close();
-  const pairs = (id) => {
-    const list = allEntries.filter(({ track }) => track.id === id && track.kind === 'video').sort((a, b) => a.start - b.start);
-    return list.slice(1).flatMap((right, index) => near(list[index].end, right.start) ? [[list[index], right]] : []);
-  };
+  const pairs = (id) => project.tracks.filter((track) => track.id === id && track.kind === 'video').flatMap(cutPairs);
   const all = [workRow(), mainTrackId, ...project.tracks.map(({ id }) => id)].map(pairs).find((list) => list.length);
   if (!all) return flash('There is no cut yet. It is where two clips on the same row meet.', true);
   sourceViewer.aside();
@@ -1739,13 +1736,14 @@ function applyLibraryItem(type, id, position) {
   if (type === 'transitions') {
     // The cut nearest to where it was dropped, or to the playhead.
     const at = position?.time ?? time;
-    const cut = entries.slice(0, -1).reduce((closest, candidate) =>
-      !closest || Math.abs(candidate.end - at) < Math.abs(closest.end - at) ? candidate : closest, undefined);
-    if (!cut || mainTrack().locked) {
-      flash(cut ? 'The main track is locked.' : 'A transition goes between two clips on the main track. Split a clip or add another one first.', true);
+    // It goes on the row under the pointer. Without one on the row of the selected clip, or on the main video.
+    const rows = [position ? position.track : entry?.track.id, position ? undefined : targetTrack, mainTrackId].map((id) => project.tracks.find((track) => track.id === id && track.kind === 'video'));
+    const pairs = rows.map((track) => track ? cutPairs(track) : []).find((list) => list.length) ?? project.tracks.filter(({ kind }) => kind === 'video').flatMap(cutPairs);
+    const [cut, right] = pairs.reduce((closest, pair) => !closest || Math.abs(pair[0].end - at) < Math.abs(closest[0].end - at) ? pair : closest, undefined) ?? [];
+    if (!cut || cut.track.locked) {
+      flash(cut ? `The track “${cut.track.name}” is locked.` : 'A transition goes between two clips that touch. Split a clip or add another one first.', true);
       return;
     }
-    const right = entries[entries.indexOf(cut) + 1];
     const duration = Math.min(project.transitions.find(({ from }) => from === cut.clip.id)?.duration ?? 0.5, transitionLimit(cut, right, id, assets));
     if (duration < 0.08) { flash('The clips beside this cut are too short for a transition.', true); return; }
     commit({ ...project, transitions: [...project.transitions.filter(({ from }) => from !== cut.clip.id), { from: cut.clip.id, to: right.clip.id, kind: id, duration, sound: project.transitions.find(({ from }) => from === cut.clip.id)?.sound ?? true }] },
@@ -3526,9 +3524,9 @@ function refreshTransitionLimit() {
 }
 
 function editTransition(id, kind) {
-  const index = entries.findIndex(({ clip }) => clip.id === id);
-  if (index < 0 || !entries[index + 1] || mainTrack().locked) return;
-  transitionCut = [entries[index], entries[index + 1]];
+  const pair = project.tracks.filter(({ kind, locked }) => kind === 'video' && !locked).flatMap(cutPairs).find(([left]) => left.clip.id === id);
+  if (!pair) return;
+  transitionCut = pair;
   const existing = project.transitions.find(({ from }) => from === id);
   $('transition-style').value = kind ?? existing?.kind ?? 'dissolve';
   $('transition-duration').value = existing?.duration ?? 0.5;
@@ -3543,12 +3541,14 @@ function applyTransitionEverywhere() {
   const kind = $('transition-style').value;
   const wanted = $('transition-duration').valueAsNumber || 0.5;
   const sound = $('transition-sound').checked && { sound: true };
-  const transitions = entries.slice(0, -1).flatMap((left, index) => {
-    const right = entries[index + 1];
+  // Everywhere on the row of this cut. Other rows keep what they have.
+  const pairs = cutPairs(project.tracks.find(({ id }) => id === transitionCut[0].track.id));
+  const own = new Set(pairs.map(([left]) => left.clip.id));
+  const transitions = pairs.flatMap(([left, right]) => {
     const duration = Math.min(wanted, transitionLimit(left, right, kind, assets));
     return duration < 0.08 ? [] : [{ from: left.clip.id, to: right.clip.id, kind, duration, ...sound }];
   });
-  commit({ ...project, transitions });
+  commit({ ...project, transitions: [...project.transitions.filter(({ from }) => !own.has(from)), ...transitions] });
   $('transition-dialog').close();
   flash(`${transitionKinds[kind].name} is on ${transitions.length} ${transitions.length === 1 ? 'cut' : 'cuts'}.`);
 }

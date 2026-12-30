@@ -1,9 +1,9 @@
 // Shows pictures the way the preview does, on a page nobody sees, at several moments one after another. A test compares them with an export.
 const { BrowserWindow } = require('electron');
 const fs = require('node:fs');
-const { evaluate } = require('../src/renderer/project-model.js');
+const { drawnTransitions, evaluate } = require('../src/renderer/project-model.js');
 
-async function drawMoving({ tracks, canvas, assets, times, walk, destination }) {
+async function drawMoving({ tracks, canvas, assets, times, walk, transitions = [], destination }) {
   const { width, height } = canvas;
   const page = new BrowserWindow({ show: false, width: 400, height: 300, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true, backgroundThrottling: false } });
   try {
@@ -19,7 +19,7 @@ async function drawMoving({ tracks, canvas, assets, times, walk, destination }) 
       const canvas = document.createElement('canvas');
       const issues = [];
       const preview = createPicturePreview(canvas, document.createElement('div'), async () => {}, (issue) => { if (issue) issues.push(issue); });
-      preview.setTimeline(${JSON.stringify(entries)}, new Map(${JSON.stringify(list)}), ${width}, ${height}, 1000);
+      preview.setTimeline(${JSON.stringify(entries)}, new Map(${JSON.stringify(list)}), ${width}, ${height}, 1000, ${JSON.stringify(drawnTransitions({ tracks, transitions }, new Map(assets)))});
       const pictures = [];
       const waits = [];
       for (const time of ${JSON.stringify(times)}) {

@@ -9,7 +9,7 @@ import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers
   colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isMoving, isLayerKind,
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
-  cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+  cleanFace, cleanOutline, cutPairs, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
 import { onlineFonts } from './font-library.js';
 import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
@@ -1010,16 +1010,16 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       return [];
     },
     set_transition({ after, kind, duration = 0.5, sound = true }) {
-      const main = sequence(open(trackOf(mainTrackId)).clips);
-      const index = main.findIndex(({ clip }) => clip.id === after);
-      if (index < 0 || !main[index + 1]) fail('after must be the id of a main clip that has another clip after it.');
+      const [left, right] = project.tracks.filter((track) => track.kind === 'video').flatMap(cutPairs).find(([{ clip }]) => clip.id === after) ?? [];
+      if (!left) fail('after must be the id of a video clip that touches the next clip on its track.');
+      open(trackOf(left.track.id));
       const transitions = project.transitions.filter(({ from }) => from !== after);
       if (kind != null) {
         if (!Object.hasOwn(transitionKinds, kind)) fail(`Unknown transition "${kind}". ${unknownLook('transitions', kind)} null removes it.`);
         number(duration, 'duration', 0.08, 2);
-        const limit = transitionLimit(main[index], main[index + 1], kind, assets);
+        const limit = transitionLimit(left, right, kind, assets);
         if (limit < 0.08) fail('The clips beside this cut are too short for a transition.');
-        transitions.push({ from: after, to: main[index + 1].clip.id, kind, duration: Math.min(duration, limit), ...(sound && { sound: true }) });
+        transitions.push({ from: after, to: right.clip.id, kind, duration: Math.min(duration, limit), ...(sound && { sound: true }) });
       }
       project = { ...project, transitions };
       return [];
