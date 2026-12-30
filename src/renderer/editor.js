@@ -25,6 +25,7 @@ import { createCompare } from './compare.js';
 import { createCameraPanel } from './camera-panel.js';
 import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
+import { createCommandSearch } from './command-search.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { cleanMoving, movingLimits } from './moving-pictures.js';
@@ -3600,8 +3601,10 @@ function showSetting(tab, part, place) {
   if (part) chosenParts[`${entry.track.kind} ${tab}`] = part;
   renderInspector();
   paintPictureControls();
-  const target = $('inspector-content').querySelector(place);
-  if (!target) return;
+  const target = typeof place === 'string' ? $('inspector-content').querySelector(place) : place;
+  if (target) pointAt(target);
+}
+function pointAt(target) {
   for (let fold = target.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
   const shown = target.closest('label') ?? target;
   shown.scrollIntoView({ block: 'center' });
@@ -4689,7 +4692,7 @@ const actions = {
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
   'scrub-sound': () => listening.toggleScrub(),
-  undo: () => history(undo, redo), redo: () => history(redo, undo), import: () => performImport(() => bridge.import(audioLibrary)),
+  search: () => commandSearch.open(), undo: () => history(undo, redo), redo: () => history(redo, undo), import: () => performImport(() => bridge.import(audioLibrary)),
   save: () => projectAction('save'), 'save-as': () => projectAction('save-as'), new: () => projectAction('new'), open: () => projectAction('open'), shortcuts: () => shortcutKeys.open()
 };
 
@@ -5347,6 +5350,78 @@ $('rename-form').addEventListener('submit', (event) => {
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => $(button.dataset.close).close());
 }
+
+// ---- The search for everything. What it finds and how it looks is in command-search.js.
+
+// The item whose settings are meant: the selected one, or one of this kind at the playhead.
+function holderOf(kind) {
+  const entry = currentEntry();
+  return entry?.track.kind === kind ? entry : allEntries.find(({ track, start, end }) => track.kind === kind && time >= start && time < end);
+}
+function howThingsStand() {
+  const count = selectedClips.size + selectedCaptions.size;
+  const entry = selectedClips.size ? currentEntry() : count ? undefined : clipAtPlayhead();
+  const cue = count && !entry ? [...selectedCaptions][0] : undefined;
+  const files = chosenSources();
+  const held = pictureClip();
+  const heldFile = held && assets.get(held.clip.assetId);
+  return { home: atHome, total, count, own: count > 0, kind: currentEntry()?.track.kind, facts: total && (entry || cue) ? menuFacts(entry?.clip.id, cue) : undefined,
+    splits: !$('split').disabled, holds: Boolean(held && !held.track.locked && heldFile?.kind === 'video' && !heldFile.missing && !isFrozen(held.clip)), gap: project.tracks.some(({ id }) => gapAt(project, id, time)),
+    undo: undo.length > 0, redo: redo.length > 0, paste: Boolean(clipboard || copiedOutside), range: Boolean(project.range), source: sourceViewer.active, cameras: allEntries.some(({ clip }) => clip.cams),
+    cuts: project.tracks.some((track) => track.kind === 'video' && cutPairs(track).length), pictures: total ? picturesFor(project, assets, selectedClips, time).pictures.length : 0,
+    files: { count: files.length, missing: files.length > 0 && files.every((id) => assets.get(id).missing), file: Boolean(assets.get(files[0])?.own), inside: levels.length > 0, free: files.length > 0 && withoutFiles(project, files).gone.size > 0 },
+    captions: project.captions, titles: allEntries.filter((item) => item.track.kind === 'title' && item.clip.text && !stickerEntry(item)), markers: project.markers ?? [],
+    holders: Object.fromEntries(Object.keys(inspectorTabs).map((kind) => [kind, Boolean(holderOf(kind))])),
+    offers({ kind, tab, part }) { const item = holderOf(kind); return Boolean(item) && tabsFor(item).includes(tab) && (!part || partsOf(item, tab).includes(part)); } };
+}
+const commandSearch = createCommandSearch({
+  tabs: inspectorTabs, typing: typingField, clock: trimTime, now: howThingsStand,
+  isSearch: (event) => shortcutKeys.commandFor(event) === 'search', keyOf: (command) => shortcutKeys.key(command),
+  blocked: () => !ready || navigating || recorder.active || Boolean(document.querySelector('dialog[open]')),
+  command(id) { if (!sourceViewer.command(id)) actions[id](); },
+  menu(choice) {
+    // Without a choice the picture at the playhead is meant.
+    if (!selectedClips.size && !selectedCaptions.size && clipAtPlayhead() && !choice.startsWith('media-') && choice !== 'speed-lines') select(clipAtPlayhead().clip.id);
+    runMenu(choice);
+  },
+  library(tab, part) { editingLibrary.select(tab); if (part) editingLibrary.showAudio(part); },
+  project: projectAction, recent: () => bridge.recentProjects(), sounds: async () => atHome ? [] : bridge.mySounds(),
+  goTo(at, clip) { if (clip) select(clip); seek(at); },
+  add(type, id) {
+    if (type === 'backgrounds') return commit({ ...project, canvas: { ...project.canvas, background: id } });
+    if (type !== 'looks') return applyLibraryItem(type, id);
+    editingLibrary.select('captions');
+    const card = $('caption-looks').querySelector(`[value="${CSS.escape(id)}"]`);
+    card.scrollIntoView({ block: 'center' });
+    card.click();
+  },
+  animation(part, choices) {
+    const kind = ['title', 'video'].find((one) => choices[one] && currentEntry()?.track.kind === one) ?? ['title', 'video'].find((one) => choices[one] && holderOf(one));
+    const cards = $(kind === 'title' ? 'title-motion-cards' : 'clip-motion-cards');
+    if (currentEntry() !== holderOf(kind)) select(holderOf(kind).clip.id);
+    showSetting('Animation', undefined, cards);
+    cards.querySelectorAll('.motion-parts button')[['in', 'out', 'loop'].indexOf(part)].click();
+    const card = cards.querySelector(`[data-kind="${CSS.escape(choices[kind])}"]`);
+    card.click();
+    card.scrollIntoView({ block: 'nearest' });
+  },
+  async setting({ kind, tab, part, mode, opener, section }, find, press) {
+    if (kind) {
+      const entry = holderOf(kind);
+      if (currentEntry() !== entry) select(entry.clip.id);
+      showSetting(tab, part, find?.());
+    } else if (mode) {
+      captionPanel.open(captionPanel.selection);
+      $(mode).click();
+    } else if (opener && (section.hidden || section.matches('dialog:not([open])'))) {
+      $(opener).click();
+      for (let tries = 0; tries < 60 && section.matches('dialog:not([open])'); tries++) await new Promise(requestAnimationFrame);
+    }
+    const target = find?.();
+    if (target && !kind) pointAt(target);
+    if (target && press) target.click();
+  }
+});
 
 async function initialize() {
   const overlay = navigator.windowControlsOverlay;

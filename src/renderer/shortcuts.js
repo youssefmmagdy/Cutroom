@@ -24,7 +24,7 @@ export const commands = {
   guides: ['View', 'Show or hide the guides', 'G'], scopes: ['View', 'Show or hide the color scopes', 'Shift+V'], compare: ['View', 'Before and after: the picture without its color', 'Shift+D'], cameras: ['View', 'Show or hide the cameras of a multi-camera clip', 'Shift+C'],
   'zoom-in': ['View', 'Zoom in on the timeline', 'Ctrl+Plus', 'Ctrl+='], 'zoom-out': ['View', 'Zoom out of the timeline', 'Ctrl+-'], 'zoom-fit': ['View', 'Show the whole timeline', 'Shift+Z'],
   snap: ['View', 'Snapping on or off', 'N'], 'scrub-sound': ['View', 'Sound while scrubbing on or off', 'Shift+S'], fullscreen: ['View', 'Full screen preview', 'Ctrl+Shift+F'],
-  undo: ['Project', 'Undo', 'Ctrl+Z'], redo: ['Project', 'Redo', 'Ctrl+Shift+Z', 'Ctrl+Y'], import: ['Project', 'Import media', 'Ctrl+I'], save: ['Project', 'Save', 'Ctrl+S'], 'save-as': ['Project', 'Save as', 'Ctrl+Alt+S'],
+  search: ['Project', 'Search for everything', 'Ctrl+K'], undo: ['Project', 'Undo', 'Ctrl+Z'], redo: ['Project', 'Redo', 'Ctrl+Shift+Z', 'Ctrl+Y'], import: ['Project', 'Import media', 'Ctrl+I'], save: ['Project', 'Save', 'Ctrl+S'], 'save-as': ['Project', 'Save as', 'Ctrl+Alt+S'],
   new: ['Project', 'New project', 'Ctrl+N'], open: ['Project', 'Open a project', 'Ctrl+O'], shortcuts: ['Project', 'Show this window', '?']
 };
 const usual = (id) => commands[id].slice(2);

@@ -44,6 +44,9 @@ const library = {
     ] }
 };
 
+// The cards that are no looks, by tab. The search finds them too.
+export const libraryCards = library;
+
 // `extra` can add a part of its own at the top of a tab, and `shown` can work on a tab once it is built.
 export function createEditingLibrary({ change, apply, drag, sample, busy, own, frame, spacing, extra = {}, shown = {} }) {
   const lookCards = createLookCards({ apply, drag, sample, frame, spacing, busy });
