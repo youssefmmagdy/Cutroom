@@ -64,6 +64,8 @@ import { separateWork, withSeparated } from './separate.js';
 import { ToolProblem } from './cut-tools.js';
 import { createClipMenu, libraryMenuFor, lookParts } from './clip-menu.js';
 import { onlyChosen, pickOut, rangeWith, spanOf, switchOff } from './clip-extras.js';
+import { closedTimelines, everyTimeline, alone, openedTimeline, openTimelineId, viewOf } from './timelines.js';
+import { createTimelineTabs } from './timeline-tabs.js';
 import { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside, withoutFiles } from './compounds.js';
 import { createOwnPresets } from './own-presets.js';
 import { createTrimDialog } from './trim-dialog.js';
@@ -1537,6 +1539,7 @@ function refresh() {
     selectedCaptions = new Set([...selectedCaptions].filter((id) => visibleCaptions.has(id)));
   }
   $('project-name').textContent = project.name;
+  timelineTabs.render();
   clearTimeout(faceCheck);
   faceCheck = setTimeout(checkFaces, 700);
   clearTimeout(fontCheck);
@@ -1620,7 +1623,7 @@ function commit(nextProject, selection = selected, nextTime = time,
   if (!inputGroup && JSON.stringify(project) === JSON.stringify(nextProject)) return;
   pause();
   if (!inputGroup || inputGroup !== captionInputGroup) {
-    undo.push(snapshot());
+    undo.push({ ...snapshot(), to: openTimelineId(nextProject) });
     if (undo.length > 100) undo.shift();
   }
   captionInputGroup = inputGroup;
@@ -1654,7 +1657,7 @@ function commitPlaying(nextProject) {
   nextProject = keepTogether(project, nextProject);
   nextProject = { ...nextProject, transitions: storedTransitions(nextProject, assets) };
   if (!onTheRun) {
-    undo.push(snapshot());
+    undo.push({ ...snapshot(), to: openTimelineId(nextProject) });
     if (undo.length > 100) undo.shift();
     onTheRun = true;
   }
@@ -1724,13 +1727,65 @@ function toggleCameras(id) {
 function history(source, destination) {
   if (navigating || !source.length) return;
   pause();
-  destination.push(snapshot());
   const previous = source.pop();
+  // Going to another timeline is no step. The step back is seen in the timeline where it was made, and the step forward brings the same back.
+  const now = openTimelineId(project);
+  const kept = previous.to === now ? project : openedTimeline(project, previous.to, timelineView());
+  destination.push({ ...snapshot(), project: kept, ...(kept !== project && { time: viewOf(project, previous.to).time }), to: openTimelineId(previous.project) });
   captionInputGroup = undefined;
+  if (openTimelineId(previous.project) !== now) { showLevel({ ...previous, undo, redo }); scheduleSave(); return; }
   ({ project, selected, selectedClips, selectedCaptions, time } = previous);
   revision++;
   refresh();
   scheduleSave();
+}
+
+const timelineView = () => ({ time: aiReplay.home ?? time, zoom: $('zoom').valueAsNumber });
+// Opens a state of the project in which another timeline is open, where that one was left.
+function showTimelineOf(next, { time: at, zoom }) {
+  showLevel({ project: next, undo, redo, selected: null, selectedClips: new Set(), selectedCaptions: new Set(), time: at });
+  if (zoom !== undefined) { $('zoom').value = zoom; $('zoom').dispatchEvent(new Event('input', { bubbles: true })); }
+  scheduleSave();
+  redrawCompounds();
+}
+function timelinesReady() {
+  if (navigating || trial || atHome || !ready) return false;
+  if (captionPanel.busy || talkPanel.busy) { flash('Finish the current caption job first.'); return false; }
+  if (clipWork && clipWork.id !== compoundWork) { flash('Another clip is being worked on. Wait for it, or press Cancel at the bottom left.', true); return false; }
+  if (levels.length) leaveCompound(0);
+  return true;
+}
+function showTimeline(id) {
+  if (!timelinesReady()) return false;
+  const next = openedTimeline(project, id, timelineView());
+  if (next === project) return true;
+  const last = undo.at(-1);
+  const at = viewOf(project, id);
+  if (last?.after === project) last.after = next;
+  showTimelineOf(next, at);
+  return true;
+}
+function changeTimelines(next) {
+  if (next === project) return;
+  if (openTimelineId(next) === openTimelineId(project)) { commit(next); return; }
+  undo.push({ ...snapshot(), to: openTimelineId(next) });
+  if (undo.length > 100) undo.shift();
+  redo = [];
+  const from = openTimelineId(next) && closedTimelines(project).some(({ id }) => id === openTimelineId(next)) ? viewOf(project, openTimelineId(next)) : { time: Math.min(time, evaluate(next).duration) };
+  showTimelineOf(next, from);
+}
+// Where heads are in some clips, looked up in a short piece of each file. What is not found is framed as usual.
+async function headsIn(clips) {
+  if (!(await bridge.extras('list').catch(() => []))?.find?.(({ id }) => id === 'people')?.ready) return new Map();
+  return longWork('timeline', 'Looking for faces', async () => {
+    const [found, known] = [new Map(), new Map()];
+    for (const { id, assetId, from, to } of clips) {
+      const key = `${assetId} ${Math.round(from)}`;
+      if (!known.has(key)) known.set(key, await bridge.findPeople(assetId, { from, to, part: 'head' }).then(({ path }) => path[path.length >> 1], (error) => { if (/cancel|abort/i.test(message(error))) throw error; return null; }));
+      if (known.get(key)) found.set(id, { x: known.get(key)[1], y: known.get(key)[2] });
+    }
+    return found;
+  });
 }
 
 function newClip(asset) {
@@ -3644,8 +3699,10 @@ function toggleSpeedLines() {
   if (speedLines && !allEntries.some(({ clip }) => clip.curve)) flash('Clips with a speed curve show it from now on. You make one under Speed.');
 }
 
+const timelineTabs = createTimelineTabs({ project: () => levels.length ? levels[0].project : project, assets: () => assets, view: timelineView, ready: timelinesReady, change: changeTimelines, show: showTimeline, heads: headsIn, menu: clipMenu, flash });
 function runMenu(choice) {
   const [name, part] = choice.split(':');
+  if (name === 'timelines') { timelineTabs.run(part); return; }
   const entry = currentEntry();
   const only = {
     layout: () => part === 'all' ? editingLibrary.select('layouts') : part === 'next' ? layoutPanel.next() : layoutPanel.apply(part),
@@ -4007,7 +4064,7 @@ function importFiles(files) {
 }
 
 // Also those inside compound clips.
-const everyClip = () => { const whole = wholeProject(); return [whole, ...(whole.compounds ?? []).map((entry) => entry.project)].flatMap(({ tracks }) => tracks.flatMap(({ clips }) => clips)); };
+const everyClip = () => { const whole = wholeProject(); return [whole, ...closedTimelines(whole), ...(whole.compounds ?? []).map((entry) => entry.project)].flatMap(({ tracks }) => tracks.flatMap(({ clips }) => clips)); };
 
 // Files that were found again at another place.
 function replaceSources(found) {
@@ -4219,6 +4276,7 @@ async function projectAction(action, id) {
   let damaged;
   if (!ready || projectBusy || importBusy) return;
   if (action === 'find-missing') return findMissing();
+  if (action === 'timeline') { if (atHome) flash('Open a project first.'); else timelineTabs.run('add'); return; }
   projectBusy = true;
   try {
     if (action === 'versions') { if (await save(false, true)) await showVersions(); return; }
@@ -4623,7 +4681,7 @@ const exportPanel = createExportPanel({ bridge: { ...bridge, export: async (proj
   return !old;
 }, current() {
   pause();
-  return { project, assets, entries: allEntries, selectedClips, total, time, range: cleanRange(project.range, total), check: () => checkPanel.count(), showCheck: () => editingLibrary.select('check'), markers: (project.markers ?? []).filter(({ beat }) => !beat).map((mark) => mark.time).sort((a, b) => a - b) };
+  return { project: alone(project), timelines: everyTimeline(project), assets, entries: allEntries, selectedClips, total, time, range: cleanRange(project.range, total), check: () => checkPanel.count(), showCheck: () => editingLibrary.select('check'), markers: (project.markers ?? []).filter(({ beat }) => !beat).map((mark) => mark.time).sort((a, b) => a - b) };
 } });
 
 // Fields where Space types a character or opens a list; anywhere else Space plays and pauses.

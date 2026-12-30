@@ -637,9 +637,10 @@ async function chooseProject() {
 
 // The files behind a project, looked for at their old places. Without `look` nothing is read from the disk.
 async function sourcesOf(data, directory, look = true) {
+  const listed = (key) => Array.isArray(data.project?.[key]) ? data.project[key] : [];
   const used = [...(Array.isArray(data.project?.clips) ? data.project.clips : []),
     ...(Array.isArray(data.project?.audioClips) ? data.project.audioClips : []),
-    ...[data.project, ...(Array.isArray(data.project?.compounds) ? data.project.compounds.map((entry) => entry?.project) : [])]
+    ...[data.project, ...listed('compounds').map((entry) => entry?.project), ...listed('timelines')]
       .flatMap((project) => Array.isArray(project?.tracks) ? project.tracks.flatMap((track) => Array.isArray(track?.clips) ? track.clips : []) : [])];
   const registry = new Map();
   const left = [];
@@ -791,7 +792,7 @@ async function packOpenProject(projectData, position) {
   const result = await dialog.showOpenDialog(window, { title: 'Choose where to put the project folder', buttonLabel: 'Pack here', properties: ['openDirectory', 'createDirectory'] });
   if (result.canceled) return null;
   const known = new Set((await luts().list()).map(({ key }) => key));
-  const keys = new Set([...JSON.stringify([project.tracks, project.compounds]).matchAll(/"([a-f\d]{16})"/g)].map(([, key]) => key).filter((key) => known.has(key)));
+  const keys = new Set([...JSON.stringify([project.tracks, project.compounds, project.timelines]).matchAll(/"([a-f\d]{16})"/g)].map(([, key]) => key).filter((key) => known.has(key)));
   const { folder, project: file, missing } = await packProject({ name: nameForFile(project.name), parent: result.filePaths[0],
     assets: new Map(project.items.map((id) => [id, registry.get(id)])), luts: [...keys].map((key) => luts().fileOf(key)),
     write: (place, moved) => writeProject(project, place, moved, Number.isFinite(position) && position >= 0 ? position : 0),

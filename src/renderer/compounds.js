@@ -3,6 +3,7 @@
 // { id, name, assetId, length, project, stale }. A clip shows one through the file it was drawn into.
 import { movedBlend } from './sound-blend.js';
 import { onlyPart } from './cuts.js';
+import { rowsOfAll, withRowsOfAll } from './timelines.js';
 import { addTrack, adjustRipple, clipLength, evaluate, isFrozen, mainTrackId, roomFor, roundTime, withClips } from './project-model.js';
 
 export const compoundLimit = 200;
@@ -13,8 +14,8 @@ const ends = ({ end }) => end;
 export const insideLength = (inside) => Math.max(evaluate(inside).duration, ...inside.captions.map(ends));
 export const filesOf = (clip) => [clip.assetId, clip.source?.assetId, ...(clip.cams ?? []).map(({ assetId }) => assetId)].filter(Boolean);
 
-// The files that rows use, with everything inside their compound clips, and those compound clips.
-export function carried(project, tracks = project.tracks) {
+// The files that rows use, with everything inside their compound clips, and those compound clips. Without rows those of all timelines count.
+export function carried(project, tracks = rowsOfAll(project)) {
   const items = new Set();
   const found = new Set();
   const look = (rows) => { for (const { clips } of rows) for (const id of clips.flatMap(filesOf)) {
@@ -132,7 +133,7 @@ export function takeApart(project, assets, clipId, apart = (cue) => cue) {
 // The inside of a compound clip as the project that is open. All media of the project can be used in it.
 export const openedInside = (project, { project: inside }) => ({ ...inside, name: project.name, items: project.items, ...(project.compounds && { compounds: project.compounds }) });
 
-const content = ({ name, items, compounds, ...rest }) => rest;
+const content = ({ name, items, compounds, timelines, ...rest }) => rest;
 
 // The project after the inside of a compound clip was changed. Until it is drawn again its clips show how it was.
 export function withInside(project, id, open) {
@@ -181,7 +182,7 @@ export function redrawn(project, id, before, asset) {
     const tracks = inside.has(one) ? one.project.tracks : shown(one.project.tracks);
     return old === asset.id || tracks.every((track, index) => track === one.project.tracks[index]) ? one : { ...one, stale: true, project: { ...one.project, tracks, items: items(one.project.items) } };
   });
-  const next = { ...project, tracks: shown(project.tracks), items: items(project.items), compounds };
+  const next = { ...withRowsOfAll(project, shown), items: items(project.items), compounds };
   // One that was pasted into itself keeps its older file inside.
   return { ...next, items: [...new Set([...next.items, ...carried(next).items])] };
 }

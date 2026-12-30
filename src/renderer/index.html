@@ -34,6 +34,7 @@
         <button role="menuitem" data-project="save" data-command="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
         <button role="menuitem" data-project="save-as" data-command="save-as"><i data-icon="copy"></i>Save as…<kbd>Ctrl Alt S</kbd></button>
         <button role="menuitem" data-project="rename"><i data-icon="edit"></i>Rename project…</button>
+        <button role="menuitem" data-project="timeline"><i data-icon="timeline"></i>Add a timeline</button>
         <button role="menuitem" data-project="versions"><i data-icon="undo"></i>Earlier versions…</button>
         <hr>
         <button role="menuitem" data-project="pack" title="Copies the project and all its files into one folder, to move or to keep"><i data-icon="folder"></i>Pack project…</button>
@@ -356,6 +357,7 @@
                 <label>Width <input id="canvas-width" type="number" min="16" max="4096" step="2"></label>
                 <label>Height <input id="canvas-height" type="number" min="16" max="4096" step="2"></label>
               </div>
+              <label title="Makes a copy of this timeline and frames every picture anew. This one stays as it is">Copy it as <select id="canvas-copy"><option value="">Choose…</option></select></label>
               <label>Background <select id="canvas-fill"></select>
                 <span id="canvas-color-row"><input id="canvas-color" type="color" aria-label="Background color"></span></label>
               <div class="background-cards" id="canvas-cards" role="group" aria-label="Backgrounds" hidden></div>
@@ -1028,6 +1030,7 @@
   </aside>
 
   <section class="timeline" id="timeline" aria-labelledby="timeline-title">
+    <div class="timeline-tabs" id="timeline-tabs" role="tablist" aria-label="Timelines of this project" hidden></div>
     <div class="timeline-header">
       <div class="timeline-tools">
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
@@ -1046,6 +1049,7 @@
         <button type="button" class="icon-button" id="drag-tool" aria-haspopup="menu"></button>
         <button class="icon-button is-on" id="snap" data-command="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
         <button class="icon-button" id="scrub-sound" data-command="scrub-sound" aria-pressed="false" title="Sound while scrubbing" aria-label="Sound while scrubbing"><i data-icon="scrub"></i></button>
+        <button class="icon-button" id="timelines-open" aria-haspopup="menu" title="Another timeline in this project, such as the same video in 9:16" aria-label="Another timeline in this project"><i data-icon="copy"></i></button>
         <span class="action-divider"></span>
         <button class="icon-button" id="zoom-out" data-command="zoom-out" title="Zoom out from playhead, also Ctrl and mouse wheel" aria-label="Timeline zoom out"><i data-icon="minus"></i></button>
         <input type="range" id="zoom" min="0" max="100" step="0.1" value="34" aria-label="Timeline zoom">
