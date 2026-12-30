@@ -46,4 +46,4 @@ export function lostParts(project, assets, kind) {
   return lost;
 }
 
-export const untested = 'The file follows the published format. It was not opened in Final Cut, Premiere or Resolve, so look it over there.';
+export const untested = 'The file follows the published format. It was not opened in Final Cut, Premiere or Resolve, so check it there before you go on.';
