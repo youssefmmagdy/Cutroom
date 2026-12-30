@@ -1,7 +1,9 @@
 // The offline translator: the engine and the languages that Firefox uses, by Mozilla (MPL 2.0). They are optional downloads and come
 // from Mozilla. Every language translates from or into English, so two languages without English go through it.
+// Only Arabic into English is another model, by Miscovery (Apache License 2.0), because Mozilla's does not understand Egyptian Arabic.
 const { languageNames } = require('../renderer/caption-second.js');
 
+const egyptian = 'https://huggingface.co/miscovery/arabic-egyptian-to-english-77m-ct2-int8/resolve/ea1dd79e0ca57739e17f2237ca5500eb60ba306f/';
 const mozilla = 'https://firefox-settings-attachments.cdn.mozilla.net/main-workspace/';
 // The script that starts the engine belongs to exactly this build of it (1de4a085d).
 const engine = [
@@ -9,10 +11,10 @@ const engine = [
   { name: 'translate/bergamot-3.0.js', url: 'https://raw.githubusercontent.com/mozilla-firefox/firefox/2c8de06acae0a9edcbd1e0e49f951a0cbfe427a2/toolkit/components/translations/bergamot-translator/bergamot-translator.js', size: 99827, sha256: '972fa0450146fe06f4006a2ba56e8c4834403e27873cfe47fb3ba85aa7b9b082' }];
 // Captions are spoken in Arabic, English or German, so only these are also translated into English.
 const models = {
-  'ar-en': { version: '2.2', files: {
-    model: [31561787, '7b7af0282dc5f4d8805b9a298c2fa828967e3f09ca10f1942ebeea0b2cfc12fa', 'd66f948a-452f-45d4-adc1-e9cb9acb8766.bin'],
-    lex: [4627200, '4b45f14dbea40d368093a13563fc1ca48457ee70c1291c82b206f3baff210081', '856e509e-56c6-4b05-ab20-acd66650eaf0.bin'],
-    vocab: [860035, '51b4ee3f828d10015464523d0b4f5a6c086b0b2a9bde716a581001cf6c260366', '2dc6ab68-1f3e-4149-9c7c-d3dc1e6f70c3.spm'] } },
+  'ar-en': { version: '1', marian: true, files: {
+    model: [78440795, '25e0df3f468c36471fe9c911fda15a3736d240c421c4e0b9eb82c5987bfecd3a', 'model.bin'],
+    words: [1828507, 'fd300311c28d6d3e347df902da557d2c3de0a0028fc9fe3260084de8477dc7b2', 'shared_vocabulary.json'],
+    pieces: [917407, '484f7210e5f4466f7e5b99b660717c6ef2a6f90746196daba507795b69dc02a2', 'source.spm'] } },
   'en-ar': { version: '2.2', files: {
     model: [31561787, 'ae659d7045fc2e5d6ba50583586a5d94ee4358d92c019847e37b57a0e627faa8', 'e282aa49-a77e-466e-b1b7-f98f34a9ea58.bin'],
     lex: [3139692, '2b7194817c5dd9225ca90c0d908cc92e1d6d1f45625781a5feb037ac568d6a61', 'd821aec4-485b-4747-b643-6e63cda5117d.bin'],
@@ -82,12 +84,12 @@ const models = {
 };
 
 const fileOf = (pair, kind) => `translate/${pair}-${models[pair].version}.${kind}`;
-const filesOf = (pair) => Object.entries(models[pair].files).map(([kind, [size, sha256, place]]) => ({ name: fileOf(pair, kind), url: `${mozilla}translations-models/${place}`, size, sha256 }));
+const filesOf = (pair) => Object.entries(models[pair].files).map(([kind, [size, sha256, place]]) => ({ name: fileOf(pair, kind), url: models[pair].marian ? egyptian + place : `${mozilla}translations-models/${place}`, size, sha256 }));
 const languages = [...new Set(Object.keys(models).flatMap((pair) => pair.split('-')))].filter((language) => language !== 'en');
 const translationPacks = Object.freeze(Object.fromEntries(languages.map((language) => {
   const pairs = Object.keys(models).filter((pair) => pair.split('-').includes(language));
   return [`translate-${language}`, { name: pairs.length > 1 ? `Offline translator: ${languageNames[language]} and English` : `Offline translator: English to ${languageNames[language]}`, group: 'translate',
-    detail: 'Translates captions without internet. The AI understands spoken dialect better.', source: 'Mozilla Firefox Translations', license: 'Mozilla Public License 2.0', files: [...engine, ...pairs.flatMap(filesOf)] }];
+    detail: `Translates captions without internet${language === 'ar' ? ', also Egyptian Arabic' : ''}.`, source: `Mozilla Firefox Translations${language === 'ar' ? ', and Miscovery from Hugging Face' : ''}`, license: `Mozilla Public License 2.0${language === 'ar' ? ' and Apache License 2.0' : ''}`, files: [...engine, ...pairs.flatMap(filesOf)] }];
 })));
 
 // The pairs from one language to another, or nothing when that is not possible.

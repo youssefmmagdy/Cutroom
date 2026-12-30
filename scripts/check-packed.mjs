@@ -80,6 +80,8 @@ async function use() {
   if (translator) {
     const text = await js(`return (await window.cutroom.translate('run', { way: 'offline', from: 'en', to: 'ar', lines: [{ text: 'The weather is nice today', start: 0, end: 2 }] })).texts[0]`);
     check(/الطقس|الجو/.test(text), `the translator works without internet: ${text}`);
+    const egyptian = await js(`return (await window.cutroom.translate('run', { way: 'offline', from: 'ar', to: 'en', lines: [{ text: 'بلاش تضيع وقتك على كلام فاضي', start: 0, end: 2 }] })).texts[0]`);
+    check(/waste your time/i.test(egyptian), `and understands Egyptian Arabic: ${egyptian}`);
   }
 
   await js(`[...document.querySelectorAll('button')].find((one) => one.textContent.trim() === 'Export video' && one.offsetParent).click()`); await wait(900); await picture('export');

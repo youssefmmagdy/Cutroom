@@ -16,6 +16,7 @@ export const notices = Object.freeze([
   ['MediaPipe by Google', 'Apache License 2.0', 'github.com/google-ai-edge/mediapipe'],
   ['sherpa-onnx, and Spleeter by Deezer', 'Apache License 2.0, MIT License', 'github.com/k2-fsa/sherpa-onnx'],
   ['Firefox Translations and the Bergamot engine by Mozilla', 'Mozilla Public License 2.0', 'github.com/mozilla/translations'],
+  ['Arabic and Egyptian Arabic to English by Miscovery, from OPUS-MT by the University of Helsinki', 'Apache License 2.0', 'huggingface.co/miscovery/arabic-egyptian-to-english-77m'],
   ['Noto Animated Emoji by Google', 'CC BY 4.0', 'googlefonts.github.io/noto-emoji-animation'],
   ['Google Fonts, by the makers of each font', 'Open Font License 1.1 or Apache License 2.0', 'github.com/google/fonts']
 ]);
