@@ -66,6 +66,9 @@ import { createClipMenu, libraryMenuFor, lookParts } from './clip-menu.js';
 import { onlyChosen, pickOut, rangeWith, spanOf, switchOff } from './clip-extras.js';
 import { closedTimelines, everyTimeline, alone, openedTimeline, openTimelineId, viewOf } from './timelines.js';
 import { createTimelineTabs } from './timeline-tabs.js';
+import { createMediaView } from './media-view.js';
+import { createMediaDetails } from './media-details.js';
+import { markColors, markFiles } from './media-library.js';
 import { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside, withoutFiles } from './compounds.js';
 import { createOwnPresets } from './own-presets.js';
 import { createTrimDialog } from './trim-dialog.js';
@@ -225,7 +228,7 @@ const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 
 let visuals = [];
 function state() {
-  return { tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: project.markers ?? [], range: cleanRange(project.range, total), speedLines,
+  return { fileColor: (id) => fileColors ? markColors[outerProject().itemInfo?.[id]?.color] : undefined, tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: project.markers ?? [], range: cleanRange(project.range, total), speedLines,
     selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack, rate: rate(), solo: listening.alone,
     compounds: new Map(project.compounds?.map((entry) => [entry.assetId, entry])) };
 }
@@ -525,91 +528,84 @@ const goneFiles = () => {
   return [...assets.values()].filter((asset) => asset.missing && used.has(asset.id) && !compoundOf(whole, asset.id));
 };
 
-function renderMedia() {
-  const grid = $('media-grid');
-  const focus = grid.contains(document.activeElement) ? document.activeElement : null;
-  const focusId = focus?.closest('.media-card')?.dataset.asset;
+function mediaCard(id) {
+  const asset = assets.get(id);
   const current = active?.clip.assetId;
-  const fragment = document.createDocumentFragment();
-  let nextFocus;
+  const independent = asset.kind === 'audio';
+  const card = document.createElement('div');
+  card.className = `media-card${id === current ? ' active' : ''}`;
+  card.dataset.asset = id;
+  card.setAttribute('role', 'group');
+  card.setAttribute('aria-label', asset.name);
+  card.draggable = !asset.missing;
+  card.title = asset.missing ? `${asset.name} · Source missing` : `${asset.name} · Double-click to watch it and mark a part`;
+  card.innerHTML = `<button class="media-select" type="button">
+      <span class="media-card-cover${independent ? ' audio-cover' : ''}"><i class="dynamic-icon">${icon(independent ? 'wave' : 'film')}</i><span class="media-card-time"></span></span>
+      <span class="media-card-name"></span>
+    </button>
+    <span class="media-check" aria-hidden="true" hidden><i class="dynamic-icon">${icon('check')}</i></span>
+    <button class="media-add" type="button"><i class="dynamic-icon">${icon(asset.missing ? 'folder' : 'plus')}</i></button>
+    ${asset.missing ? '' : `<button class="media-watch" type="button"><i class="dynamic-icon">${icon('eye')}</i></button>`}`;
+  const watch = card.querySelector('.media-watch');
+  if (watch) { title(watch, `Watch ${asset.name} and mark a part`); watch.addEventListener('click', () => sourceViewer.open(asset)); }
+  const pick = card.querySelector('.media-select');
+  pick.setAttribute('aria-label', asset.name);
+  const cover = artwork.get(id)?.cover;
+  if (cover) {
+    const img = document.createElement('img');
+    img.src = cover;
+    img.alt = '';
+    img.draggable = false;
+    card.querySelector('.media-card-cover').prepend(img);
+  }
+  card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.moving ? 'Moving' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
+  card.querySelector('.media-card-name').textContent = asset.name;
+  if (!asset.missing && asset.kind !== 'image' && isMarked(project, id)) paintMarkedPart(card, asset);
+  const action = card.querySelector('.media-add');
+  title(action, asset.missing ? `Locate ${asset.name}` : `Add ${asset.name} at the playhead`);
+  action.addEventListener('click', () => asset.missing ? relink(id) : add(id));
+  pick.addEventListener('click', (event) => {
+    if (event.ctrlKey || event.metaKey) {
+      if (selectedSources.has(id)) selectedSources.delete(id);
+      else selectedSources.add(id);
+    } else {
+      selectedSources.clear();
+      selectedSources.add(id);
+    }
+    paintMediaSelection();
+  });
+  pick.addEventListener('dblclick', (event) => {
+    if (!event.ctrlKey && !event.metaKey) asset.missing ? relink(id) : sourceViewer.open(asset);
+  });
+  pick.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    if (asset.missing) relink(id);
+    else add(id);
+  });
+  card.addEventListener('dragstart', (event) => {
+    const sources = selectedSources.has(id) ? selectedMediaIds() : [id];
+    event.dataTransfer.setData(mediaDragType, '');
+    const audio = sources.every((assetId) => assets.get(assetId).kind === 'audio');
+    dragItem = { ids: sources, kind: audio ? 'audio' : 'video', drop: (position) => add(sources, position),
+      length: sources.reduce((sum, assetId) => sum + clipLength(sourceClip(assets.get(assetId))), 0) };
+    event.dataTransfer.effectAllowed = 'copy';
+  });
+  card.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    // The menu key of the keyboard has no place of its own.
+    const box = card.getBoundingClientRect();
+    openLibraryMenu(id, event.button === 2 ? event.clientX : box.left + 20, event.button === 2 ? event.clientY : box.top + 20);
+  });
+  return card;
+}
+
+function renderMedia() {
   const ids = librarySourceIds();
   const gone = goneFiles().length;
   $('missing-files').hidden = !gone;
   $('missing-files-text').textContent = `${gone} file${gone === 1 ? ' is' : 's are'} missing`;
-  for (const id of ids) {
-    const asset = assets.get(id);
-    if (!asset) continue;
-    const independent = asset.kind === 'audio';
-    const card = document.createElement('div');
-    card.className = `media-card${id === current ? ' active' : ''}`;
-    card.dataset.asset = id;
-    card.setAttribute('role', 'group');
-    card.setAttribute('aria-label', asset.name);
-    card.draggable = !asset.missing;
-    card.title = asset.missing ? `${asset.name} · Source missing` : `${asset.name} · Double-click to watch it and mark a part`;
-    card.innerHTML = `<button class="media-select" type="button">
-        <span class="media-card-cover${independent ? ' audio-cover' : ''}"><i class="dynamic-icon">${icon(independent ? 'wave' : 'film')}</i><span class="media-card-time"></span></span>
-        <span class="media-card-name"></span>
-      </button>
-      <span class="media-check" aria-hidden="true" hidden><i class="dynamic-icon">${icon('check')}</i></span>
-      <button class="media-add" type="button"><i class="dynamic-icon">${icon(asset.missing ? 'folder' : 'plus')}</i></button>
-      ${asset.missing ? '' : `<button class="media-watch" type="button"><i class="dynamic-icon">${icon('eye')}</i></button>`}`;
-    const watch = card.querySelector('.media-watch');
-    if (watch) { title(watch, `Watch ${asset.name} and mark a part`); watch.addEventListener('click', () => sourceViewer.open(asset)); }
-    const pick = card.querySelector('.media-select');
-    pick.setAttribute('aria-label', asset.name);
-    const cover = artwork.get(id)?.cover;
-    if (cover) {
-      const img = document.createElement('img');
-      img.src = cover;
-      img.alt = '';
-      img.draggable = false;
-      card.querySelector('.media-card-cover').prepend(img);
-    }
-    card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.moving ? 'Moving' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
-    card.querySelector('.media-card-name').textContent = asset.name;
-    if (!asset.missing && asset.kind !== 'image' && isMarked(project, id)) paintMarkedPart(card, asset);
-    const action = card.querySelector('.media-add');
-    title(action, asset.missing ? `Locate ${asset.name}` : `Add ${asset.name} at the playhead`);
-    action.addEventListener('click', () => asset.missing ? relink(id) : add(id));
-    pick.addEventListener('click', (event) => {
-      if (event.ctrlKey || event.metaKey) {
-        if (selectedSources.has(id)) selectedSources.delete(id);
-        else selectedSources.add(id);
-      } else {
-        selectedSources.clear();
-        selectedSources.add(id);
-      }
-      paintMediaSelection();
-    });
-    pick.addEventListener('dblclick', (event) => {
-      if (!event.ctrlKey && !event.metaKey) asset.missing ? relink(id) : sourceViewer.open(asset);
-    });
-    pick.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      if (asset.missing) relink(id);
-      else add(id);
-    });
-    card.addEventListener('dragstart', (event) => {
-      const sources = selectedSources.has(id) ? selectedMediaIds() : [id];
-      event.dataTransfer.setData(mediaDragType, '');
-      const audio = sources.every((assetId) => assets.get(assetId).kind === 'audio');
-      dragItem = { kind: audio ? 'audio' : 'video', drop: (position) => add(sources, position),
-        length: sources.reduce((sum, assetId) => sum + clipLength(sourceClip(assets.get(assetId))), 0) };
-      event.dataTransfer.effectAllowed = 'copy';
-    });
-    card.addEventListener('contextmenu', (event) => {
-      event.preventDefault();
-      // The menu key of the keyboard has no place of its own.
-      const box = card.getBoundingClientRect();
-      openLibraryMenu(id, event.button === 2 ? event.clientX : box.left + 20, event.button === 2 ? event.clientY : box.top + 20);
-    });
-    if (id === focusId) nextFocus = focus.classList.contains('media-add') ? action : pick;
-    fragment.append(card);
-  }
-  grid.replaceChildren(fragment);
-  nextFocus?.focus({ preventScroll: true });
+  mediaView.render();
   $('media-count').textContent = ids.length;
   $('media-tip').hidden = !ids.length;
   $('media-caption').hidden = !ids.length;
@@ -637,6 +633,27 @@ function selectedMediaIds() {
   return librarySourceIds().filter((id) => selectedSources.has(id) && assets.has(id) && !assets.get(id).missing);
 }
 
+// Folders and marks belong to the whole project, so they are changed there.
+const outerProject = () => levels.length ? levels[0].project : project;
+function changeLibrary(next) {
+  if (levels.length) { flash('Go back to the whole video first.', true); return false; }
+  if (navigating || trial) return false;
+  if (next !== project) commit(next, selected, time, selectedClips, selectedCaptions);
+  return true;
+}
+async function jumpTo({ timeline: id, clip }) {
+  if (id && id !== openTimelineId(outerProject()) || levels.length) { if (id ? showTimeline(id) === false : !timelinesReady()) return; }
+  const entry = findEntry(clip);
+  if (entry) { select(clip, false, true); seek(entry.start); }
+}
+const showDetails = createMediaDetails({ bridge, project: outerProject, assets: () => assets, change: changeLibrary, jump: jumpTo, trimTime });
+const mediaView = createMediaView({ bridge, project: outerProject, assets: () => assets, shown: librarySourceIds, flat: () => audioLibrary, card: mediaCard, change: changeLibrary, details: showDetails,
+  sign: (id) => [assets.get(id), artwork.get(id), artwork.get(id)?.cover, active?.clip.assetId === id], painted: paintMediaSelection, flash, menu: { open: (wish) => clipMenu.open(wish) },
+  dragType: mediaDragType, dragged: () => dragItem?.ids, chosen: { list: () => chosenSources(), clear: () => selectedSources.clear(), remove(ids) { selectedSources.clear(); for (const id of ids) selectedSources.add(id); removeSources(); } } });
+// Whether clips show the color of their file.
+let fileColors = localStorage.getItem('file-colors') === 'on';
+window.addEventListener('filecolors', () => { fileColors = !fileColors; localStorage.setItem('file-colors', fileColors ? 'on' : 'off'); timeline.render(state()); });
+
 function paintMediaSelection() {
   for (const card of $('media-grid').children) {
     const selected = selectedSources.has(card.dataset.asset);
@@ -657,7 +674,7 @@ function openLibraryMenu(id, x, y) {
   if (!selectedSources.has(id)) { selectedSources.clear(); selectedSources.add(id); paintMediaSelection(); }
   const ids = chosenSources();
   const asset = assets.get(id);
-  clipMenu.open({ x, y, sections: libraryMenuFor({ count: ids.length, missing: ids.every((item) => assets.get(item).missing), file: asset.own, inside: levels.length > 0, free: withoutFiles(project, ids).gone.size > 0 }) });
+  clipMenu.open({ x, y, sections: libraryMenuFor({ count: ids.length, missing: ids.every((item) => assets.get(item).missing), file: asset.own, inside: levels.length > 0, free: withoutFiles(project, ids).gone.size > 0 }).toSpliced(1, 0, ...mediaView.menuOf(ids)) });
 }
 function removeSources() {
   if (levels.length) return flash('Go back to the whole video first.', true);
@@ -1904,8 +1921,8 @@ function findCard(entry = currentEntry()) {
   editingLibrary.select('media');
   selectedSources.clear();
   selectedSources.add(asset.id);
+  const card = mediaView.reveal(asset.id);
   paintMediaSelection();
-  const card = $('media-grid').querySelector(`[data-asset="${asset.id}"]`);
   if (!card) return flash('This file is not in the library of the project.', true);
   card.scrollIntoView({ block: 'center' });
   card.querySelector('.media-select').focus({ preventScroll: true });
@@ -3703,6 +3720,7 @@ const timelineTabs = createTimelineTabs({ project: () => levels.length ? levels[
 function runMenu(choice) {
   const [name, part] = choice.split(':');
   if (name === 'timelines') { timelineTabs.run(part); return; }
+  if (name === 'files') { mediaView.run(part); return; }
   const entry = currentEntry();
   const only = {
     layout: () => part === 'all' ? editingLibrary.select('layouts') : part === 'next' ? layoutPanel.next() : layoutPanel.apply(part),
@@ -4046,7 +4064,10 @@ async function performImport(work) {
       if (!assets.has(asset.id) || assets.get(asset.id).missing) assets.set(asset.id, asset);
       items.add(asset.id);
     }
-    commit({ ...project, items: [...items] });
+    const next = { ...project, items: [...items] };
+    // New files land in the folder that is open.
+    const fresh = imported.map(({ id }) => id).filter((id) => !project.items.includes(id));
+    commit(!levels.length && mediaView.folder ? markFiles(next, fresh, { folder: mediaView.folder }) : next);
     if (imported.length) editingLibrary.showAudio('import');
     for (const asset of imported) loadArt(assets.get(asset.id));
     if (errors.length) flash(errors.join('\n'), true);
@@ -4082,6 +4103,20 @@ function replaceSources(found) {
   redrawCompounds();
 }
 
+const missingNeeds = () => { const needs = Object.fromEntries(goneFiles().map(({ id }) => [id, 0])); for (const clip of everyClip()) if (clip.assetId in needs) needs[clip.assetId] = Math.max(needs[clip.assetId], clip.out); return needs; };
+// Where one missing file was, the others often are too.
+async function offerNearby() {
+  const needs = missingNeeds();
+  if (!Object.keys(needs).length) return;
+  const { found } = await bridge.findNearby(needs, false);
+  if (!found.length) return;
+  const names = found.slice(0, 6).map(({ name }) => name).join(', ');
+  const heading = `${found.length} more missing ${found.length === 1 ? 'file is' : 'files are'} in this folder`;
+  if (await confirmChoice({ heading, question: `${names}${found.length > 6 ? ` and ${found.length - 6} more` : ''}. The name, the length and the size are the same.`, discard: found.length === 1 ? 'Use it' : 'Use all', cancel: 'Not now', canSave: false }) !== 'discard') return;
+  replaceSources((await bridge.findNearby(needs, true)).found);
+  flash(`${found.length} more ${found.length === 1 ? 'file is' : 'files are'} back.`);
+}
+
 async function relink(id) {
   if (importBusy || navigating) return;
   importBusy = true;
@@ -4090,6 +4125,7 @@ async function relink(id) {
     const result = await bridge.relink(id, Math.max(0, ...inUse.map((clip) => clip.out)));
     if (!result || !project.items.includes(id)) return;
     replaceSources([result]);
+    await offerNearby();
   } catch (error) { flash(message(error), true); }
   finally { importBusy = false; }
 }
@@ -4120,6 +4156,7 @@ function setProject(result) {
 
 
   selectedSources.clear();
+  mediaView.fresh();
   listening.reset();
   undo = [];
   redo = [];
@@ -4363,9 +4400,7 @@ async function findMissing() {
   importBusy = true;
   status('Searching for the missing files…', true);
   try {
-    const needs = Object.fromEntries(goneFiles().map(({ id }) => [id, 0]));
-    for (const clip of everyClip()) if (clip.assetId) needs[clip.assetId] = Math.max(needs[clip.assetId] ?? 0, clip.out);
-    const result = await bridge.findMissing(needs);
+    const result = await bridge.findMissing(missingNeeds());
     if (!result) return;
     replaceSources(result.found);
     flash(`Found ${result.found.length} of ${result.found.length + result.left} missing files.${result.left ? ' Try another folder, or click a missing file to choose it yourself.' : ''}`, !result.found.length);
@@ -4798,7 +4833,7 @@ mediaPanel.addEventListener('click', (event) => {
 $('media-grid').addEventListener('keydown', (event) => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
     event.preventDefault();
-    for (const id of librarySourceIds()) selectedSources.add(id);
+    for (const id of mediaView.ids) selectedSources.add(id);
   } else if (event.key === 'Escape') {
     event.preventDefault();
     selectedSources.clear();

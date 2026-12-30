@@ -8,7 +8,7 @@ export const timelineLimit = 30;
 export const timelineFormats = Object.freeze({ portrait: '9:16', landscape: '16:9', square: '1:1', social: '4:5' });
 
 // These belong to the whole project, everything else to one timeline.
-const shared = new Set(['name', 'items', 'itemInfo', 'compounds', 'timelines']);
+const shared = new Set(['name', 'items', 'itemInfo', 'folders', 'compounds', 'timelines']);
 const own = new Set(['id', 'name', 'open', 'time', 'zoom']);
 const pick = (value, wanted) => Object.fromEntries(Object.entries(value).filter(([key, item]) => item !== undefined && wanted(key)));
 export const contentOf = (project) => pick(project, (key) => !shared.has(key));

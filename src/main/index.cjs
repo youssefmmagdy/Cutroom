@@ -18,6 +18,7 @@ const { cleanLimit } = require('../renderer/file-size.js');
 const { stopHelpers, tidyTemporary } = require('./helpers.cjs');
 const { createLog } = require('./log.cjs');
 const { findFiles, packProject } = require('./pack.cjs');
+const { detailsOf, differences, factsOf } = require('./media-details.cjs');
 const { assetId, clipId, repairedProject, validatedProject } = require('./project-check.cjs');
 const { createVersions } = require('./versions.cjs');
 const { findBeats, saveRecording, workedCopy } = require('./clip-tools.cjs');
@@ -802,22 +803,28 @@ async function packOpenProject(projectData, position) {
 }
 
 // Looks for all missing files at once. A file counts when its name, kind and length are the same.
+// The folder in which the last missing file was found again.
+let foundIn = '';
+const stillMissing = (needs) => [...assets.values()].filter((asset) => asset.missing && Object.hasOwn(needs ?? {}, asset.id) && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && !media.drawnPart(asset));
 async function findMissing(needs) {
-  const missing = [...assets.values()].filter((asset) => asset.missing && Object.hasOwn(needs ?? {}, asset.id) && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && !media.drawnPart(asset));
+  const missing = stillMissing(needs);
   if (!missing.length) return { found: [], left: 0 };
   const result = await dialog.showOpenDialog(window, { title: 'Choose a folder to search', buttonLabel: 'Search here', properties: ['openDirectory'] });
   if (result.canceled) return null;
+  return missingIn(result.filePaths[0], missing, needs);
+}
+// The missing files that are in a folder: the same name, kind, length and picture size. Without `take` they are only named.
+async function missingIn(folder, missing, needs, take = true) {
   const names = (asset) => [...new Set([asset.name, asset.file && path.basename(asset.file)].filter(Boolean))];
-  const places = await findFiles(result.filePaths[0], [...new Set(missing.flatMap(names))]);
+  const places = await findFiles(folder, [...new Set(missing.flatMap(names))]);
   const found = [];
   for (const original of missing) {
     for (const file of names(original).flatMap((name) => places.get(name)).slice(0, 8)) {
       const asset = await media.inspect(file, null, cache).catch(() => null);
-      if (asset?.kind !== original.kind || asset.kind !== 'image' && Math.abs(asset.duration - original.duration) > 0.1 ||
+      if (!asset || differences(original, asset).length ||
           asset.duration + 0.002 < (Number(needs?.[original.id]) || 0) || assets.get(original.id) !== original) continue;
-      asset.id = original.id;
-      assets.set(original.id, asset);
-      found.push(media.publicAsset(asset));
+      if (take) { asset.id = original.id; assets.set(original.id, asset); }
+      found.push(take ? media.publicAsset(asset) : { id: original.id, name: original.name });
       break;
     }
   }
@@ -1253,9 +1260,23 @@ function connect() {
     const asset = await media.inspect(result.filePaths[0], null, cache);
     if (asset.kind !== original.kind) throw new Error(`Choose a replacement ${original.kind} file.`);
     if (asset.duration + 0.002 < minimumDuration) throw new Error('The replacement is shorter than the timeline trim points.');
+    // Another file can be wanted, but never without saying so.
+    const other = differences(original, asset);
+    if (other.length || asset.name.toLowerCase() !== original.name.toLowerCase()) {
+      const { response } = await dialog.showMessageBox(window, { type: 'question', title: 'Cutroom', message: `Use “${asset.name}” for “${original.name}”?`, detail: other.length ? `It is not the same file: ${other.join(', ')}.` : 'The length and the size are the same, only the name is another one.', buttons: ['Use it', 'Cancel'], defaultId: other.length ? 1 : 0, cancelId: 1 });
+      if (response !== 0 || assets.get(id) !== original) return null;
+    }
+    foundIn = path.dirname(result.filePaths[0]);
     asset.id = id;
     assets.set(id, asset);
     return media.publicAsset(asset);
+  });
+  handle('media:nearby', async (needs, take) => foundIn ? missingIn(foundIn, stillMissing(needs), needs, take === true) : { found: [], left: 0 });
+  handle('media:facts', () => factsOf(assets));
+  handle('media:details', async (id) => {
+    const asset = assets.get(id);
+    if (!asset) throw new Error('This file is not part of the project.');
+    return asset.missing ? { missing: true, folder: asset.file ? path.dirname(asset.file) : '' } : detailsOf(asset);
   });
   handle('media:artwork', async (id) => {
     const asset = assets.get(id);

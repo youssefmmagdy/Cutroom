@@ -18,6 +18,7 @@ const { cleanLoudness } = require('../renderer/loudness-goals.js');
 const { cleanBalance, cleanSides } = require('../renderer/sound-sides.js');
 const { cleanTone } = require('../renderer/sound-mix.js');
 const { cleanSoundPart } = require('../renderer/sound-rows.js');
+const { cleanFolders, cleanMarks } = require('../renderer/media-library.js');
 const { cleanTimelineName, contentOf, timelineLimit } = require('../renderer/timelines.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
@@ -208,7 +209,8 @@ function validatedProject(project, registry) {
   const markers = cleanMarkers(project.markers);
   const range = cleanRange(project.range);
   const loudness = cleanLoudness(project.loudness);
-  const itemInfo = cleanItemInfo(project.itemInfo, (id) => used.has(id) && registry.get(id));
+  const folders = cleanFolders(project.folders, clipId);
+  const itemInfo = cleanItemInfo(project.itemInfo, (id) => used.has(id) && registry.get(id), (info) => cleanMarks(info, folders));
   // What is inside compound clips is a project like this one. Those that no clip shows any more go.
   let compounds = [];
   if (project.compounds !== undefined) {
@@ -222,7 +224,7 @@ function validatedProject(project, registry) {
     });
   }
   const timelines = checkedTimelines(project, items, registry);
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(itemInfo && { itemInfo }), ...(markers.length && { markers }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }), ...(timelines && { timelines }),
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(itemInfo && { itemInfo }), ...(folders.length && { folders }), ...(markers.length && { markers }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }), ...(timelines && { timelines }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: storedTransitions({ tracks, transitions }, registry),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
@@ -242,7 +244,7 @@ function checkedTimelines({ timelines }, items, registry) {
   return timelines.map(({ id, name, open, time, zoom, timelines: none, ...entry }, index) => {
     const named = { id, name: cleanTimelineName(name) || `Timeline ${index + 1}` };
     if (open === true) return { ...named, open };
-    return { ...named, ...(time > 0 && time < 1e6 && { time }), ...(zoom >= 0 && zoom <= 100 && { zoom }), ...contentOf(validatedProject({ ...entry, name: named.name, items, itemInfo: undefined, compounds: undefined }, registry)) };
+    return { ...named, ...(time > 0 && time < 1e6 && { time }), ...(zoom >= 0 && zoom <= 100 && { zoom }), ...contentOf(validatedProject({ ...entry, name: named.name, items, itemInfo: undefined, folders: undefined, compounds: undefined }, registry)) };
   });
 }
 
@@ -262,7 +264,7 @@ function repairedProject(project, registry) {
   const plain = { id: mainTrackId, kind: 'video', name: 'Main video', clips: [] };
   const base = { name: typeof project.name === 'string' ? project.name : 'Untitled project', tracks: [plain],
     items: [...new Set(Array.isArray(project.items) ? project.items : [])].filter((id) => assetId(id) && registry.has(id)).slice(0, 500) };
-  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', range: '', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
+  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', folders: '', itemInfo: '', range: '', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
     if (project[key] === undefined) continue;
     if (works({ ...base, [key]: project[key] })) base[key] = project[key];
     else if (name) left.push(name);

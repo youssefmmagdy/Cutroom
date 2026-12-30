@@ -694,14 +694,14 @@ export function cleanRange(range, duration = 1e6) {
 }
 
 // What a person noted about the files of the library, by the id of the file. `in` and `out` mark the good part, in seconds of the file.
-export function cleanItemInfo(value, assetOf) {
+export function cleanItemInfo(value, assetOf, marksOf = () => ({})) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const all = Object.entries(value).slice(0, 500).flatMap(([id, info]) => {
     const asset = assetOf(id);
     if (!asset || !info) return [];
     const mark = (time) => Number.isFinite(time) && time >= 0 && time <= asset.duration + 0.05 ? roundTime(Math.min(time, asset.duration)) : undefined;
     const [from, until] = [mark(info.in), mark(info.out)];
-    const entry = { ...(from !== undefined && { in: from }), ...(until !== undefined && until > (from ?? 0) + 0.001 && { out: until }) };
+    const entry = { ...(from !== undefined && { in: from }), ...(until !== undefined && until > (from ?? 0) + 0.001 && { out: until }), ...marksOf(info) };
     return Object.keys(entry).length ? [[id, entry]] : [];
   });
   return all.length ? Object.fromEntries(all) : undefined;

@@ -334,7 +334,7 @@ export function createTimeline(callbacks) {
     const compound = asset && state.compounds.get(clip.assetId);
     const artwork = state.artwork.get(clip.assetId);
     return [clip, track.kind, track.muted, track.locked, asset, asset?.missing, asset?.name, asset?.hasAudio, asset?.duration, compound?.name, compound?.stale, Boolean(compound),
-      artwork?.strip, artwork?.peaks, artwork?.cover, state.selectedClips.has(clip.id), Boolean(state.speedLines && clip.curve), state.chosenKey?.id === clip.id ? state.chosenKey.time : undefined, labelRoom(width)];
+      artwork?.strip, artwork?.peaks, artwork?.cover, state.selectedClips.has(clip.id), Boolean(state.speedLines && clip.curve), state.chosenKey?.id === clip.id ? state.chosenKey.time : undefined, labelRoom(width), state.fileColor?.(clip.assetId)];
   }
 
   // The element of a clip: the one it has, where only its place or its width changed, or else a new one.
@@ -399,6 +399,8 @@ export function createTimeline(callbacks) {
     if (clip.by === 'claude') block.classList.add('by-claude');
     if (compound) { block.classList.add('compound-clip'); block.title += compound.stale ? ' · shows how it was until it is drawn again' : ' · double-click to open it'; block.classList.toggle('is-stale', Boolean(compound.stale)); }
     if (clip.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
+    const mark = state.fileColor?.(clip.assetId);
+    if (mark) { block.classList.add('has-mark'); block.style.setProperty('--mark', mark); }
     block.style.width = `${width}px`;
     const label = node('span', 'timeline-label');
     const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : compound ? 'layers' : independent ? 'wave' : 'film';

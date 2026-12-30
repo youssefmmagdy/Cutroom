@@ -133,7 +133,7 @@ export function takeApart(project, assets, clipId, apart = (cue) => cue) {
 // The inside of a compound clip as the project that is open. All media of the project can be used in it.
 export const openedInside = (project, { project: inside }) => ({ ...inside, name: project.name, items: project.items, ...(project.compounds && { compounds: project.compounds }) });
 
-const content = ({ name, items, compounds, timelines, ...rest }) => rest;
+const content = ({ name, items, compounds, folders, timelines, ...rest }) => rest;
 
 // The project after the inside of a compound clip was changed. Until it is drawn again its clips show how it was.
 export function withInside(project, id, open) {
