@@ -41,6 +41,8 @@ No downloads, no new packages and no online services without the user's yes.
 ## Pieces to build on
 
 - **Timeline:** only what is near the view has an element. Ask the project (`trackEntries`, `selectedClips`), never `querySelectorAll('[data-clip]')`. A clip on the timeline is `.timeline-clip[data-clip="…"]`. If something new changes how a clip looks there, add it to `signOf` in `timeline.js`.
+- **Several timelines:** the open one is in the usual fields, the closed ones in `project.timelines`. For "is this file used?" ask `rowsOfAll()` or `everyTimeline()` (`timelines.js`). A new field that belongs to the whole project goes into `shared` there.
+- **Library, rows, markers:** `markFiles()` and `mediaList()` in `media-library.js`, `changeRows()` and `duplicateRow()` in `rows.js`. Read markers through `allMarks(project)` (`markers.js`), because some lie on clips. `paintColors()` draws the eight colors.
 - **Parts of a file:** `insertPart()` in `source-edits.js` puts the marked part of a file on the timeline in four ways. What a project knows about a file is in `itemInfo[assetId]` and changes through `withItemInfo()`: more about a file (folder, stars, color) goes there too.
 - **Trimming:** everything in `trim-tools.js` takes a project and gives a new one, with linked sound in step. A new way to drag is one entry in `dragTools` and one in `forDrag` (`drag-tools.js`).
 - **Cuts and transitions:** `cutPairs(track)` gives the cuts of any video row. On upper rows a transition has to keep see-through places empty: `comeIn` and `onPictures` for drawn kinds, `ground`, `cover` and `dark` for the graphics chip. `scripts/check-transitions.cjs` checks all kinds.
