@@ -1,4 +1,5 @@
 // The window where a clip is trimmed against its whole file: the file plays, and two handles say which part is used.
+import { paintStrip } from './file-strip.js';
 import { clipLength, clipStep, sourceLimit } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,41 +19,7 @@ export function createTrimDialog({ artOf, proxy, parseTime, formatTime, pause, a
   const onStep = (time) => tidy(clamp(Math.round(time / scene.step) * scene.step, 0, scene.end));
   const now = () => clamp(player.currentTime || 0, 0, scene.end);
 
-  function drawStrip() {
-    const canvas = $('trim-frames');
-    const { width, height } = strip.getBoundingClientRect();
-    if (!width) return;
-    canvas.width = Math.round(width * devicePixelRatio);
-    canvas.height = Math.round(height * devicePixelRatio);
-    const context = canvas.getContext('2d');
-    const { asset, view: [from, to] } = scene;
-    const { strip: frames, peaks } = artOf(asset.id) ?? {};
-    if (frames?.image?.naturalWidth) {
-      const { image, count } = frames;
-      const wide = image.naturalWidth / count;
-      const tile = canvas.height * wide / image.naturalHeight;
-      for (let x = 0; x < canvas.width; x += tile) {
-        const time = from + (x + tile / 2) / canvas.width * (to - from);
-        const index = clamp(Math.floor(time / asset.duration * count), 0, count - 1);
-        context.drawImage(image, index * wide, 0, wide, image.naturalHeight, x, 0, tile, canvas.height);
-      }
-    }
-    if (!peaks?.length) return;
-    // Under the frames the sound is a low band, alone it fills the strip.
-    const tall = frames ? canvas.height * 0.36 : canvas.height;
-    if (frames) { context.fillStyle = '#10140fb8'; context.fillRect(0, canvas.height - tall, canvas.width, tall); }
-    const loudest = peaks.reduce((most, value) => Math.max(most, value), 8);
-    const perSecond = peaks.length / asset.duration;
-    const bar = Math.max(2, Math.round(2 * devicePixelRatio));
-    context.fillStyle = frames ? '#c6e59b' : '#7bc5d1';
-    for (let x = 0; x < canvas.width; x += bar) {
-      const [first, last] = [x, x + bar].map((place) => (from + place / canvas.width * (to - from)) * perSecond);
-      let value = 0;
-      for (let index = Math.max(0, Math.floor(first)); index <= Math.min(peaks.length - 1, Math.floor(last)); index++) value = Math.max(value, peaks[index]);
-      const high = Math.max(devicePixelRatio, value / loudest * tall * 0.86);
-      context.fillRect(x, canvas.height - tall / 2 - high / 2, bar - Math.max(1, devicePixelRatio / 2), high);
-    }
-  }
+  const drawStrip = () => paintStrip($('trim-frames'), scene.asset, artOf(scene.asset.id), scene.view);
 
   function paint() {
     const { from, to, clip } = scene;

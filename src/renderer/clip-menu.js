@@ -17,7 +17,7 @@ const cutting = [item('split', 'Split at the playhead', { command: 'split' }), i
 const together = [item('compound', 'Create compound clip', { command: 'compound' }), item('open-compound', 'Open compound clip'), item('undo-compound', 'Take compound clip apart', { command: 'undo-compound' }),
   item('cameras', 'Create multi-camera clip'), item('switch-cameras', 'Switch cameras…'), item('save-preset', 'Save preset…'),
   item('group', 'Group', { command: 'group' }), item('ungroup', 'Ungroup or unlink', { command: 'ungroup' })];
-const files = [item('relink', 'Link to media…'), item('reveal', 'Open file location')];
+const files = [item('show-source', 'Show in the source viewer', { command: 'show-source' }), item('find-card', 'Find in the library'), item('relink', 'Link to media…'), item('reveal', 'Open file location')];
 const range = item('range', 'Range', { items: [[item('range-around', 'Around the selection', { command: 'range-around' }), item('range-start', 'Starts at the playhead', { command: 'range-start' }), item('range-end', 'Ends at the playhead', { command: 'range-end' })],
   [item('range-clear', 'Remove the range', { command: 'range-clear' })]] });
 const speedLines = item('speed-lines', 'Show variable speed animation');
@@ -131,11 +131,12 @@ export function menuFor(facts, { restore = [], layouts = [] } = {}) {
 
 // The menu of the files that are selected in the library.
 const libraryMenu = [
-  [item('media-add', 'Add at the playhead')],
+  [item('media-watch', 'Open in the source viewer'), item('media-add', 'Add at the playhead')],
   [item('media-relink', 'Link to media…'), item('media-reveal', 'Open file location')],
   [item('media-remove', 'Remove from the project', { command: 'delete' })]
 ];
 const libraryRules = {
+  'media-watch': ({ count, missing }) => count > 1 ? 'Select only one file.' : missing ? 'Its file is missing. Use “Link to media” first.' : '',
   'media-add': ({ missing }) => missing ? 'Its file is missing. Use “Link to media” first.' : '',
   'media-relink': ({ count, missing }) => count > 1 ? 'Select only one file.' : missing ? '' : 'Its file is where it belongs.',
   'media-reveal': ({ count, missing, file }) => count > 1 ? 'Select only one file.' : missing ? 'Its file is missing. Use “Link to media” first.' : file ? '' : 'It comes with Cutroom and has no file of its own.',

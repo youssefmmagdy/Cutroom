@@ -1,0 +1,42 @@
+.viewer { position: relative; }
+.viewer.source-beside { padding-left: 50%; }
+.source-viewer { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; min-width: 0; background: var(--panel, #1a1c18); }
+.source-viewer[hidden] { display: none; }
+.source-beside > .source-viewer { right: 50%; border-right: 1px solid var(--line); }
+.source-viewer .panel-heading h2 { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.viewer-tabs { display: none; flex: none; gap: 2px; padding: 2px; border-radius: 7px; background: var(--stage); }
+.viewer-tabs button { padding: 4px 9px; border-radius: 5px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.viewer-tabs [aria-selected=true] { background: var(--hover); color: var(--text); }
+.with-source:not(.source-beside) .viewer-tabs { display: flex; }
+.with-source:not(.source-beside) > .panel-heading > i, .with-source:not(.source-beside) #preview-title, .with-source:not(.source-beside) .source-mark { display: none; }
+/* The viewer that gets the keys has a line on top. */
+.source-beside:not(.source-used) > .panel-heading, .source-viewer.is-used > .panel-heading { box-shadow: inset 0 2px var(--lime); }
+.source-stage { position: relative; flex: 1 1 0; display: grid; place-items: center; min-height: 0; margin: 12px 14px 0; border-radius: 4px; overflow: hidden; background: #0b0d0a; cursor: grab; }
+.source-stage > :is(video, img, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.source-stage p { position: absolute; padding: 6px 11px; border-radius: 6px; background: #1a1e17e6; }
+[data-kind=image] :is(#source-video, #source-wave), [data-kind=video] :is(#source-image, #source-wave), [data-kind=audio] :is(#source-image, #source-video) { display: none; }
+.source-viewer .source-strip { flex: none; height: 38px; margin: 14px 26px 0; }
+.source-strip canvas { display: block; width: 100%; height: 100%; }
+[data-kind=image] .source-strip { visibility: hidden; }
+.trim-part.is-whole { border-color: #cbea8b66; }
+.source-row { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 14px 0; }
+.source-row > :first-child, .source-row > :last-child { flex: 1; min-width: 0; }
+.source-time { font: 11px var(--mono); color: var(--lime); white-space: nowrap; }
+.source-marks, .source-parts { display: flex; align-items: center; gap: 4px; }
+.source-length { text-align: right; font: 11px var(--mono); color: var(--muted); white-space: nowrap; }
+.source-length:enabled { color: var(--lime); }
+.source-length:enabled:hover { text-decoration: underline; }
+.source-length:disabled { opacity: 1; }
+.source-viewer .when-playing, .is-playing .when-still { display: none; }
+.source-viewer.is-playing .when-playing { display: block; }
+.source-ways { padding-bottom: 9px; gap: 5px; }
+.source-ways .button { flex: 0 1 auto; min-height: 29px; padding: 0 9px; }
+.source-ways > .source-parts { flex: 1; gap: 1px; }
+.source-parts .icon-button { width: 27px; height: 27px; }
+.source-parts .is-on { background: var(--hover); color: var(--lime); }
+.media-card-part { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: #0b0d0ab0; }
+.media-card-part b { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--lime); }
+.media-watch { position: absolute; top: 31px; right: 4px; display: grid; place-items: center; width: 23px; height: 23px; padding: 3px; border-radius: 4px; background: #1b2119ed; border: 1px solid #55604a; color: #dbe1d3; opacity: 0; }
+.media-watch i { width: 13px; height: 13px; }
+.media-card:hover .media-watch, .media-watch:focus-visible { opacity: 1; }
+.media-watch:hover { background: #384630; }

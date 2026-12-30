@@ -67,6 +67,8 @@ import { onlyChosen, pickOut, rangeWith, spanOf, switchOff } from './clip-extras
 import { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redrawn, takeApart, withCompounds, withInside, withoutFiles } from './compounds.js';
 import { createOwnPresets } from './own-presets.js';
 import { createTrimDialog } from './trim-dialog.js';
+import { createSourceViewer } from './source-viewer.js';
+import { insertPart, isMarked, markedPart, partClip, rowKind, withItemInfo } from './source-edits.js';
 import { logs } from './camera-logs.js';
 import { chaptersOf } from './chapters.js';
 import { partOf, shortOf } from './shorts.js';
@@ -464,6 +466,7 @@ function loadArt(asset) {
   bridge.artwork(asset.id).then((images) => {
     if (generation !== currentGeneration || assets.get(asset.id) !== asset) return;
     images.strip = null;
+    setTimeout(() => sourceViewer.render(inProject));
     if (images.cover) Object.assign(images.picture = new Image(), { crossOrigin: 'anonymous', src: images.cover });
     artwork.set(asset.id, images);
     renderMedia();
@@ -476,6 +479,7 @@ function loadArt(asset) {
         if (artwork.get(asset.id) !== images) return;
         images.strip = { image, count: strip.count };
         timeline.render(state());
+        sourceViewer.render(inProject);
       };
       image.src = strip.url;
     });
@@ -512,13 +516,16 @@ function renderMedia() {
     card.setAttribute('role', 'group');
     card.setAttribute('aria-label', asset.name);
     card.draggable = !asset.missing;
-    card.title = asset.missing ? `${asset.name} · Source missing` : `${asset.name} · Double-click to add to timeline`;
+    card.title = asset.missing ? `${asset.name} · Source missing` : `${asset.name} · Double-click to watch it and mark a part`;
     card.innerHTML = `<button class="media-select" type="button">
         <span class="media-card-cover${independent ? ' audio-cover' : ''}"><i class="dynamic-icon">${icon(independent ? 'wave' : 'film')}</i><span class="media-card-time"></span></span>
         <span class="media-card-name"></span>
       </button>
       <span class="media-check" aria-hidden="true" hidden><i class="dynamic-icon">${icon('check')}</i></span>
-      <button class="media-add" type="button"><i class="dynamic-icon">${icon(asset.missing ? 'folder' : 'plus')}</i></button>`;
+      <button class="media-add" type="button"><i class="dynamic-icon">${icon(asset.missing ? 'folder' : 'plus')}</i></button>
+      ${asset.missing ? '' : `<button class="media-watch" type="button"><i class="dynamic-icon">${icon('eye')}</i></button>`}`;
+    const watch = card.querySelector('.media-watch');
+    if (watch) { title(watch, `Watch ${asset.name} and mark a part`); watch.addEventListener('click', () => sourceViewer.open(asset)); }
     const pick = card.querySelector('.media-select');
     pick.setAttribute('aria-label', asset.name);
     const cover = artwork.get(id)?.cover;
@@ -531,6 +538,7 @@ function renderMedia() {
     }
     card.querySelector('.media-card-time').textContent = asset.missing ? 'Missing' : asset.moving ? 'Moving' : asset.kind === 'image' ? 'Still' : bareTime(asset.duration);
     card.querySelector('.media-card-name').textContent = asset.name;
+    if (!asset.missing && asset.kind !== 'image' && isMarked(project, id)) paintMarkedPart(card, asset);
     const action = card.querySelector('.media-add');
     title(action, asset.missing ? `Locate ${asset.name}` : `Add ${asset.name} at the playhead`);
     action.addEventListener('click', () => asset.missing ? relink(id) : add(id));
@@ -545,7 +553,7 @@ function renderMedia() {
       paintMediaSelection();
     });
     pick.addEventListener('dblclick', (event) => {
-      if (!event.ctrlKey && !event.metaKey) asset.missing ? relink(id) : add(id);
+      if (!event.ctrlKey && !event.metaKey) asset.missing ? relink(id) : sourceViewer.open(asset);
     });
     pick.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter') return;
@@ -558,7 +566,7 @@ function renderMedia() {
       event.dataTransfer.setData(mediaDragType, '');
       const audio = sources.every((assetId) => assets.get(assetId).kind === 'audio');
       dragItem = { kind: audio ? 'audio' : 'video', drop: (position) => add(sources, position),
-        length: sources.reduce((sum, assetId) => sum + clipLength(newClip(assets.get(assetId))), 0) };
+        length: sources.reduce((sum, assetId) => sum + clipLength(sourceClip(assets.get(assetId))), 0) };
       event.dataTransfer.effectAllowed = 'copy';
     });
     card.addEventListener('contextmenu', (event) => {
@@ -578,6 +586,16 @@ function renderMedia() {
   const inLibrary = new Set(project.items);
   for (const id of selectedSources) if (!inLibrary.has(id)) selectedSources.delete(id);
   paintMediaSelection();
+}
+
+// The card of a file shows which part of it is marked.
+function paintMarkedPart(card, asset) {
+  const part = markedPart(project, assets, asset);
+  const line = Object.assign(document.createElement('span'), { className: 'media-card-part', innerHTML: '<b></b>' });
+  Object.assign(line.firstChild.style, { left: `${part.in / asset.duration * 100}%`, width: `${(part.out - part.in) / asset.duration * 100}%` });
+  card.querySelector('.media-card-cover').append(line);
+  card.querySelector('.media-card-time').textContent = `${bareTime(part.out - part.in)} of ${bareTime(asset.duration)}`;
+  card.title = `${asset.name} · Only the marked part is used: ${trimTime(part.in)} to ${trimTime(part.out)}`;
 }
 
 function librarySourceIds() {
@@ -1354,6 +1372,7 @@ function refresh() {
   updatePreview();
   renderMedia();
   renderInspector();
+  sourceViewer.render(inProject);
   captionPanel.render();
   timeline.render(state());
   listening.render();
@@ -1512,6 +1531,70 @@ function newClip(asset) {
   const shown = asset.moving ? cleanTime(clamp(asset.moving.length, 3, 10)) : 3;
   return { id: crypto.randomUUID(), assetId: asset.id, in: 0, out: asset.kind === 'image' ? shown : whole || asset.duration, ...(asset.moving && { moving: {} }),
     volume: startingVolume(asset), muted: false };
+}
+
+// A clip from the library: only the marked part of its file, where there is one.
+const sourceClip = (asset, parts) => partClip(project, assets, newClip(asset), asset, parts);
+
+const sourceViewer = createSourceViewer({ artOf: (id) => artwork.get(id), proxy: (id) => bridge.proxy(id), formatTime: trimTime, pausePreview: () => pause(),
+  marksOf: (id) => project.itemInfo?.[id] ?? {},
+  mark: (id, marks) => commit(withItemInfo(project, id, marks), selected, time, selectedClips, selectedCaptions),
+  insert: insertSource,
+  startDrag(event, asset, parts) {
+    event.dataTransfer.setData(mediaDragType, '');
+    event.dataTransfer.effectAllowed = 'copy';
+    dragItem = { kind: rowKind(asset, parts), drop: (position) => insertSources([asset], project.items, position, parts), length: clipLength(sourceClip(asset, parts)) };
+  } });
+
+shortcutKeys.paint();
+const inProject = (id) => project.items.includes(id) && !assets.get(id)?.missing;
+
+// Puts the marked part of the file in the source viewer, or of the one that is chosen in the library, at the playhead.
+function insertSource(way) {
+  const chosen = selectedMediaIds();
+  const asset = sourceViewer.asset ?? (chosen.length === 1 ? assets.get(chosen[0]) : undefined);
+  if (!asset || asset.missing) return flash('Double-click a file in the library first. The part that you mark there goes to the playhead.', true);
+  const parts = sourceViewer.asset ? sourceViewer.parts : 'both';
+  const clip = sourceClip(asset, parts);
+  const { next, id, at, note, problem } = insertPart(project, assets, clip, { way, kind: rowKind(asset, parts), time, target: targetTrack });
+  if (problem) return flash(problem, true);
+  // The playhead goes behind the new clip, so several parts one after another keep their order.
+  const placed = next.tracks.flatMap(({ clips }) => clips).find((item) => item.id === id);
+  commit(next, id, cleanTime(at + clipLength(placed)));
+  if (note) flash(note);
+}
+
+// The clip that a person means at the playhead: the selected one, or the picture on top.
+function clipAtPlayhead() {
+  const here = ({ start, end }) => time >= start - 0.000001 && time < end - 0.000001;
+  const entry = currentEntry();
+  return entry?.clip.assetId && here(entry) ? entry : allEntries.find((item) => item.track.kind === 'video' && isShown(item) && here(item)) ?? (entry?.clip.assetId ? entry : undefined);
+}
+function fileOf(entry) {
+  if (!entry) return void flash('Put the playhead on a clip first.', true);
+  if (compoundOf(project, entry.clip.assetId)) return void flash('A compound clip has no file of its own. Double-click it to see what is inside.', true);
+  const recording = recordingOf(entry.clip);
+  const asset = assets.get(recording.assetId) ?? assets.get(entry.clip.assetId);
+  if (!asset || asset.missing) return void flash('The file of this clip is missing. Right-click the clip and choose “Link to media”.', true);
+  return { asset, recording };
+}
+function showSource(entry = clipAtPlayhead()) {
+  const { asset, recording } = fileOf(entry) ?? {};
+  if (!asset) return;
+  const inside = clamp(time, entry.start, Math.max(entry.start, entry.end - 0.0001));
+  sourceViewer.open(asset, asset.kind === 'image' ? undefined : recording.at(mediaTime(entry, inside)));
+}
+function findCard(entry = currentEntry()) {
+  const { asset } = fileOf(entry) ?? {};
+  if (!asset) return;
+  editingLibrary.select('media');
+  selectedSources.clear();
+  selectedSources.add(asset.id);
+  paintMediaSelection();
+  const card = $('media-grid').querySelector(`[data-asset="${asset.id}"]`);
+  if (!card) return flash('This file is not in the library of the project.', true);
+  card.scrollIntoView({ block: 'center' });
+  card.querySelector('.media-select').focus({ preventScroll: true });
 }
 
 function blockedEdit(track = chosenEntries().find((entry) => entry.track.locked)?.track) {
@@ -2841,9 +2924,9 @@ $('row-menu').addEventListener('keydown', (event) => {
 });
 document.addEventListener('pointerdown', (event) => { if (!event.target.closest('#row-menu')) $('row-menu').hidden = true; }, true);
 
-function insertSources(sources, items, position) {
+function insertSources(sources, items, position, parts) {
   const groups = { video: [], audio: [] };
-  for (const asset of sources) groups[asset.kind === 'audio' ? 'audio' : 'video'].push(newClip(asset));
+  for (const asset of sources) groups[rowKind(asset, parts)].push(sourceClip(asset, parts));
   let next = { ...project, items };
   let first;
   let at = time;
@@ -3318,7 +3401,7 @@ function runMenu(choice) {
     'export-chosen': exportChosen, swap: () => cutMenu.openSwap(entry.clip.id), relink: () => relink(entry.clip.assetId), reveal: () => showFile(entry.clip.assetId),
     restore: () => changePictures(({ clip }) => ({ ...clip, grade: cleanGrade({ ...clip.grade, log: part === 'none' ? undefined : part }) })),
     'speed-lines': toggleSpeedLines, 'close-gap': () => clickedGap && closeGapAt(clickedGap.at, clickedGap.track),
-    'media-add': () => add(selectedMediaIds()), 'media-relink': () => relink(chosenSources()[0]), 'media-reveal': () => showFile(chosenSources()[0]), 'media-remove': removeSources
+    'find-card': () => findCard(), 'media-watch': () => sourceViewer.open(assets.get(chosenSources()[0])), 'media-add': () => add(selectedMediaIds()), 'media-relink': () => relink(chosenSources()[0]), 'media-reveal': () => showFile(chosenSources()[0]), 'media-remove': removeSources
   };
   (only[name] ?? actions[name])();
 }
@@ -3602,6 +3685,7 @@ function play(value) {
   if (!allEntries.length) return;
   if (!playing && value > 0 && time >= total - 0.000001) seek(0);
   if (value < 0 && time <= 0) return;
+  sourceViewer.stop();
   cancelAnimationFrame(playbackFrame);
   setPace(value);
   clock = { position: time, at: performance.now(), shown: 0 };
@@ -4273,7 +4357,7 @@ function shortcuts(event) {
   if (spaceTakesPlayback(event)) {
     // Stop the focused button, checkbox or slider from also reacting to Space.
     event.preventDefault();
-    if (!event.repeat) togglePlayback();
+    if (!event.repeat && !sourceViewer.command('play')) togglePlayback();
     return;
   }
   if (event.repeat && event.key === ' ') return;
@@ -4286,6 +4370,7 @@ function shortcuts(event) {
     return;
   }
   if (document.querySelector('dialog[open]') || !ready) return;
+  if (key === 'escape' && sourceViewer.active && !event.target.matches(typingField)) { sourceViewer.close(); return; }
   const command = event.ctrlKey || event.metaKey;
   // Text selected in the chat is copied as text.
   if (wanted === 'copy' && String(getSelection())) return;
@@ -4305,12 +4390,13 @@ function shortcuts(event) {
   // Holding a key down repeats steps, but nothing that changes a lot at once.
   if (!wanted || event.repeat && !['previous-frame', 'next-frame', 'previous-cut', 'next-cut', 'slip-back', 'slip-on', 'previous-key', 'next-key', 'zoom-in', 'zoom-out', 'undo', 'redo'].includes(wanted)) return;
   event.preventDefault();
-  actions[wanted]();
+  if (!sourceViewer.command(wanted)) actions[wanted]();
 }
 const actions = {
   play: togglePlayback, backward: () => shuttle(-1), stop: pause, forward: () => shuttle(1), 'previous-frame': () => step(-1), 'next-frame': () => step(1),
   'previous-cut': () => cut(-1), 'next-cut': () => cut(1), start: () => seek(0), end: () => seek(total),
   split, 'remove-left': () => removeSide('in'), 'remove-right': () => removeSide('out'), 'mark-in': () => mark('in'), 'mark-out': () => mark('out'),
+  'source-insert': () => insertSource('insert'), 'source-overwrite': () => insertSource('overwrite'), 'source-top': () => insertSource('top'), 'source-fit': () => insertSource('fit'), 'show-source': () => showSource(),
   'slip-back': () => slipSelected(-1), 'slip-on': () => slipSelected(1), freeze: freezeFrame, 'close-gap': () => closeGapAt(time), delete: removeClip,
   'select-all': () => selectAll(), 'select-after': () => selectAll(time), group: groupSelected, ungroup: ungroupSelected,
   cut: cutClips, copy: copyClips, paste: pasteHere, duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
