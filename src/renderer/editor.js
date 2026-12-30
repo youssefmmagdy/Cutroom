@@ -112,7 +112,7 @@ import { createAiReplay, editSteps } from './ai-replay.js';
 import { createClaudeChat } from './claude-chat.js';
 import { createClaudePanel } from './claude-panel.js';
 import { createScreenRecorder } from './screen-recorder.js';
-import { askAboutRest, createRecordPanel } from './record-panel.js';
+import { askAboutRest, askWhatNext, createRecordPanel } from './record-panel.js';
 import { landRecording } from './record-landing.js';
 import { createZoomPanel } from './zoom-panel.js';
 import { addZooms, hasIdeas, ideasIn, spotsOf, zoomIdeas } from './zoom-ideas.js';
@@ -2933,12 +2933,17 @@ async function takeRecording({ parts, errors, points, reason }) {
   const ideas = parts.screen ? zoomIdeas(points, parts.screen.duration) : [];
   if (ideas.length) next = withItemInfo(next, parts.screen.id, { spots: spotsOf(ideas) });
   commit(next, id, at);
-  const words = [reason, ...errors].filter(Boolean).join(' ');
-  flash(words ? `${words} What was recorded until then is on the timeline.` : 'The recording is on the timeline.', Boolean(words));
-  if (ideas.length) openZoomIdeas(allEntries.find(({ clip }) => clip.id === id));
+  return { id, parts, clips: new Set(selectedClips), ideas: ideas.length, words: [reason, ...errors].filter(Boolean).join(' ') };
+}
+// The recording is on the timeline by now, so no answer loses it.
+async function afterRecording({ id, parts, clips, ideas, words }) {
+  if (await askWhatNext({ parts, words }) === 'save') {
+    const [{ name }] = Object.values(parts);
+    exportOnly(clips, new Set(), name.replace(/^.*?(?=\d{4}-\d\d-\d\d)/, 'Recording ').replace(/\.\w+$/, ''), 'Only the recording');
+  } else if (ideas) openZoomIdeas(allEntries.find(({ clip }) => clip.id === id));
 }
 const recorderFailed = (error) => flash(message(error), true);
-const screenRecorder = createScreenRecorder({ bridge: bridge.recorder, onDone: takeRecording, onError: recorderFailed, beforeSave: () => placeForRecording() });
+const screenRecorder = createScreenRecorder({ bridge: bridge.recorder, onDone: async (result) => { afterRecording(await takeRecording(result)).catch(recorderFailed); }, onError: recorderFailed, beforeSave: () => placeForRecording() });
 const recordPanel = createRecordPanel({ bridge: bridge.recorder, recorder: screenRecorder, onError: recorderFailed });
 function recordScreen() {
   if (!ready || importBusy || projectBusy || recorder.active || document.querySelector('dialog[open]')) return;
@@ -2954,7 +2959,9 @@ async function offerRest() {
     status('Saving the recording…', true);
     try {
       await placeForRecording(true);
-      await takeRecording(await bridge.recorder.rescue(rest.id));
+      const { id, ideas, words } = await takeRecording(await bridge.recorder.rescue(rest.id));
+      flash(words ? `${words} What was recorded until then is on the timeline.` : 'The recording is on the timeline.', Boolean(words));
+      if (ideas) openZoomIdeas(allEntries.find(({ clip }) => clip.id === id));
     } catch (error) { recorderFailed(error); }
     finally { status('Ready'); }
     return;
@@ -3849,10 +3856,14 @@ function chosenInWords() {
 
 function exportChosen() {
   const count = selectedClips.size + selectedCaptions.size;
+  exportOnly(selectedClips, selectedCaptions, `${project.name} selection`, count === 1 ? 'Only the selected clip' : `Only the ${count} selected items`);
+}
+
+function exportOnly(clips, captions, name, title) {
   exportPanel.open((scene) => {
-    const alone = { ...onlyChosen(project, assets, selectedClips, selectedCaptions, rate()), name: `${project.name} selection` };
+    const alone = { ...onlyChosen(project, assets, clips, captions, rate()), name };
     const { entries: left, duration } = evaluate(alone);
-    return { ...scene, project: alone, timelines: undefined, entries: left.filter(({ clip }) => !clip.off), total: duration, time: 0, markers: [], selectedClips: new Set(), title: count === 1 ? 'Only the selected clip' : `Only the ${count} selected items` };
+    return { ...scene, project: alone, timelines: undefined, entries: left.filter(({ clip }) => !clip.off), total: duration, time: 0, markers: [], selectedClips: new Set(), title };
   });
 }
 
