@@ -75,7 +75,14 @@ const edits = [
   ['Imported “Sun.jpg”', { ...base, items: [...base.items, 'sun'] }],
   ['Renamed the project to “Holiday”', { ...base, name: 'Holiday' }],
   ['Muted the row “Music”', rows(base, 's', () => ({ muted: true }))],
-  ['Added the row “More”', { ...base, tracks: [...base.tracks, { id: 'x', kind: 'title', name: 'More', clips: [] }] }]
+  ['Added the row “More”', { ...base, tracks: [...base.tracks, { id: 'x', kind: 'title', name: 'More', clips: [] }] }],
+  ['Added the timeline “Short”', { ...base, timelines: [{ id: 'f1', name: 'Timeline 1', open: true }, { id: 'f2', name: 'Short' }] }],
+  ['Added a folder to the library', { ...base, folders: [{ id: 'd1', name: 'Phone' }] }],
+  ['Sorted “Beach.mp4” into a folder', { ...base, itemInfo: { beach: { folder: 'd1' } } }],
+  ['Marked 2 files in the library', { ...base, itemInfo: { beach: { stars: 5 }, city: { stars: 4 } } }],
+  ['Wrote a note on “Beach.mp4”', { ...base, itemInfo: { beach: { note: 'the good one' } } }],
+  ['Marked a part of a file', { ...base, itemInfo: { beach: { in: 1, out: 3 } } }],
+  ['Chose the markers that become chapters', { ...base, chapterColor: 'blue' }]
 ];
 
 test(`${edits.length} kinds of edits get a plain name`, () => {
