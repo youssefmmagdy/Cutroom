@@ -323,7 +323,7 @@ A caption can carry its translation as a second line. **Translate** in the capti
 
 - **Claude or ChatGPT**, with your own API key from the AI chat. The best choice, above all for Egyptian Arabic and other spoken dialect. Only the text of the captions goes there.
 - **Speech recognition** listens to the video again and writes it in English, on this computer.
-- **Offline translator**, an optional free download for each of 15 languages. It works without internet and is good for standard Arabic, but it often gets Egyptian Arabic wrong. Two languages without English go through English.
+- **Offline translator**, an optional free download for each of 15 languages. It works without internet and is good for standard Arabic, but it makes mistakes in Egyptian Arabic: common Egyptian words are put into standard Arabic for it first, so check the result. Two languages without English go through English.
 
 **Translate new captions into** does the same right after captions are generated. You can also type or correct every translation yourself, below the text of the caption. **Languages in the video** shows both, only the first or only the second. **Second language** in **Appearance** sets the place, size, color and font of that line. Beside **Save SRT** you choose the languages of the file. Captions of one or two words become short lines when they get a second language.
 

@@ -55,6 +55,7 @@ async function shop(t) {
   const needs = [];
   return { extras, asked, needs, folder, offline: createOfflineTranslator({ extras: () => extras, need: (ids) => needs.push(ids) }) };
 }
+const { spoken, standardArabic } = require('../src/main/egyptian.cjs');
 const lines = (...texts) => texts.map((text, index) => ({ text, start: index, end: index + 1 }));
 const signal = () => new AbortController().signal;
 
@@ -118,6 +119,17 @@ test('stop ends the translator at once, and what was done before a stop or a pro
   const before = new AbortController();
   before.abort();
   assert.deepEqual((await offline.translate({ lines: lines('one'), from: 'en', to: 'ar', signal: before.signal })).texts, [undefined]);
+});
+
+test('Egyptian speech is put into standard Arabic for the translator, and standard Arabic stays as it is', async (t) => {
+  for (const [said, wanted] of [['اشتريت الكاميرا دي من شهر', 'اشتريت هذه الكاميرا من شهر'], ['مش هتصدق اللي حصل بعد كده', 'لن تصدق الذي حصل بعد ذلك'], ['إحنا بنعمل كده وبس', 'نحن نفعل ذلك ولكن'],
+    ['النهارده هنتكلم عن موضوع مهم أوي', 'اليوم سنتكلم عن موضوع مهم جدا'], ['ليه محدش بيتكلم عن الموضوع ده', 'لماذا لا يتكلم أحد عن هذا الموضوع'], ['بيقولوا كلام كويس', 'يقولون كلام جيد'], ['الناس كلها بتسألني جبت الكاميرا منين', 'الناس كلها تسألني من أين جبت الكاميرا']]) assert.equal(standardArabic(said), wanted);
+  for (const text of ['هنا بيت جديد بين الحياة والبحر', 'حتى هناك بيانات وبناء', 'يعيش هنا حيوان متوحش']) assert.equal(standardArabic(text), text);
+  assert.deepEqual([spoken(['اليوم سنتحدث عن أهم خطوات النجاح', 'هذا رجل قوي']), spoken(['السلام عليكم', 'عايز أقولك حاجة'])], [false, true]);
+  const { extras, offline } = await shop(t);
+  await extras.download('translate-ar');
+  const { texts } = await offline.translate({ lines: lines('الفيديو ده'), from: 'ar', to: 'en', signal: signal() });
+  assert.match(texts[0], /: هذا الفيديو$/);
 });
 
 const real = process.env.CUTROOM_TRANSLATOR;
