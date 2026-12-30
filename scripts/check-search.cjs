@@ -88,6 +88,16 @@ module.exports = async ({ js, open, key, wait, until, data, window, options, sho
   assert.equal(await active(), 'project-button');
 
   if (options.part === 'words') {
+    // From the middle of a text, the caret stands there again afterwards.
+    await js(`document.querySelector('[data-library=captions]').click(); [...document.querySelectorAll('.library-card')].find((card) => card.textContent.includes('Appearance')).click(); document.getElementById('caption-text-mode').click(); document.querySelector('#caption-list button').click(); `);
+    await wait(500);
+    await js(`const words = document.getElementById("caption-text"); words.focus(); words.setSelectionRange(3, 5)`);
+    await begin();
+    await type('zoom');
+    key('Escape');
+    await until(`!document.getElementById('command-search').open`);
+    await wait(80);
+    assert.deepEqual(JSON.parse(await js(`const { id, selectionStart, selectionEnd } = document.activeElement; return JSON.stringify([id, selectionStart, selectionEnd])`)), ['caption-text', 3, 5]);
     // Every other name leads to its thing, so none is left behind when something gets a new id.
     const lost = JSON.parse(await js(`const { otherNames } = await import('./other-names.js'); document.getElementById('search-open').click(); const field = document.getElementById('search-words'); const lost = [];
       for (const [id, names] of Object.entries(otherNames)) for (const name of [names[0], names.at(-1)]) { field.value = name; field.dispatchEvent(new Event('input', { bubbles: true })); if (!document.querySelector('.search-row[data-id=' + CSS.escape(id) + ']')) lost.push(id + ' = ' + name); }

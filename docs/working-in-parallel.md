@@ -55,5 +55,6 @@ No downloads, no new packages and no online services without the user's yes.
 - **Fonts:** `fontPicker.dress(select, none)` puts the font list in front of a `<select>`. `fontsIn(project)` finds every `font` in a project, so an export waits for fonts that still have to be loaded.
 - **Moving pictures:** the media have `moving`, and a clip plays them only with `moving: {}`. Whoever makes a clip from media has to set it.
 - **Optional parts:** every entry of `packs` needs `source` and `license`, and its maker a line in `notices` of `online-sources.js`. Single files come through `online-files.cjs`.
+- **Search (Ctrl+K):** new commands, menu entries, library cards and settings with a label are found by themselves. Other names, also Arabic, are one line in `other-names.js`. Why something is gray is in `whyNotCommand`, `whyNotMenu` and `whyNotLibrary` (`search-entries.js`). A new window needs one line in `buttons` of `command-search.js`, a new state in which nothing may open one word in `blocked` (`editor.js`). `scripts/check-search.cjs` tests it.
 - **Layouts and templates** are lists of data: `layout-library.js` and `template-library.js`. Their words are explained at the top.
 - **Without internet:** `scripts/stand-in.cjs` and `CUTROOM_ONLINE_URL` for the hidden app. With Mozilla's files in a folder, `CUTROOM_TRANSLATOR=<folder>` tests the real translator.

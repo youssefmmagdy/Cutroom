@@ -236,8 +236,13 @@ export function createCommandSearch(app) {
   }
   chips.append(...[['', 'All'], ...Object.entries(sorts)].map(([id, name]) => { const chip = element('button', '', name); chip.dataset.sort = id; return chip; }));
 
+  // Where the caret was in a text field, so that typing goes on there after closing.
+  let caret;
+
   function open() {
     if (dialog.open || app.blocked()) return;
+    const from = document.activeElement;
+    caret = from?.matches('textarea, input') && typeof from.selectionStart === 'number' ? { from, range: [from.selectionStart, from.selectionEnd, from.selectionDirection] } : undefined;
     turn++;
     now = app.now();
     only = '';
@@ -290,7 +295,11 @@ export function createCommandSearch(app) {
   list.addEventListener('mousedown', (event) => { if (event.target.closest('.search-row')) event.preventDefault(); });
   list.addEventListener('click', (event) => { const found = event.target.closest('.search-row'); if (found) use(Number(found.dataset.at)); });
   dialog.addEventListener('mousedown', (event) => { if (event.target === dialog) dialog.close(); });
-  dialog.addEventListener('close', () => { turn++; entries = []; byId = new Map(); rows = []; list.replaceChildren(); });
+  dialog.addEventListener('close', () => {
+    if (caret && document.activeElement === caret.from) caret.from.setSelectionRange(...caret.range);
+    caret = undefined;
+    turn++; entries = []; byId = new Map(); rows = []; list.replaceChildren();
+  });
   // It has to work in text fields too, which keep all other keys for themselves. A key without Ctrl or Alt is a letter there.
   document.addEventListener('keydown', (event) => {
     if (dialog.open || !app.isSearch(event) || !event.ctrlKey && !event.metaKey && !event.altKey && !/^F\d/.test(event.key) && event.target.closest?.(app.typing)) return;
