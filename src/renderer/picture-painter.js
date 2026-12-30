@@ -9,11 +9,15 @@ import { developPicture, gradePicture, loadLut, touchFaces } from './picture-chi
 import { gradeWorks } from './color-tools.js';
 import { transitionPainters } from './picture-transitions.js';
 import { createRowTransitions } from './row-transitions.js';
-import { maskPath } from './mask-path.js';
+import { fillMask } from './mask-draw.js';
+import { paintedMask } from './mask-tools.js';
+import { ontoQuad, perspective, standing, through, turnedBack } from './corners.js';
+import { deviceRoom, drawDevice, screenPath } from './devices.js';
+import { shade } from './picture-shader.js';
 import { clipAt } from './keyframes.js';
 import { pictureDrawn } from './magnifier.js';
 import { moveLook } from './clip-looks.js';
-import { blurSigma, chance, clipMotion, colorStages, followedMask, followShift, isLayerKind, maskAt, layerLook, mainTrackId, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
+import { blurSigma, chance, clipMotion, colorStages, followedMask, followShift, isLayerKind, masksAt, layerLook, mainTrackId, pictureGeometry, shutter, speedAt, transformAt, transitionKinds } from './project-model.js';
 
 // Removes a green or blue screen: the more a point's screen color stands out from its other two, the clearer it gets.
 // The green or blue light that the screen throws on the subject goes too.
@@ -102,6 +106,8 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
   let squares;
   let shape;
   let around;
+  let shadows;
+  let devices;
   let developed;
 
   function keepSheet() {
@@ -138,8 +144,11 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
     // A layer whose mask follows something rests while that is not on screen.
     function lookOf(entry) {
       const look = layerLook(entry, position);
-      if (!look?.within?.mask?.follow) return look;
-      const mask = followedMask(look.within.mask, position, { width, height, assets }, backdrop, backdrop.find(({ clip }) => clip.id === entry.clip.id));
+      const { mask: wanted } = look?.within ?? {};
+      if (!wanted?.follow && !wanted?.list) return look;
+      const now = (one) => one.follow ? followedMask(one, position, { width, height, assets }, backdrop, backdrop.find(({ clip }) => clip.id === entry.clip.id)) : one;
+      const mask = wanted.follow ? paintedMask([now(wanted)]) : paintedMask(wanted.list.map(now));
+      if (!mask && wanted.list?.every(({ off }) => off)) return { ...look, within: { ...look.within, mask } };
       return mask && { ...look, within: { ...look.within, mask } };
     }
     // A zoom above plain pictures is applied while drawing them, which keeps all the detail the source has.
@@ -195,7 +204,15 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         const shift = followShift(clip.follow, position + later, { width, height, assets }, backdrop, backdrop.find((other) => other.clip.id === clip.id));
         Object.assign(g, { x: g.x + shift.x * width, y: g.y + shift.y * height, w: g.w * shift.scale, h: g.h * shift.scale });
       }
-      return { g, color: now.color, mask: maskAt(now, then), motion: clipMotion(clip, position + later - entry.start, entry.end - position - later) };
+      return { g, color: now.color, mask: masksAt(now, then), motion: clipMotion(clip, position + later - entry.start, entry.end - position - later), ...formOf(entry, now, g, later) };
+    }
+
+    // The four corners, the edge and the device of a clip. An ordinary picture has none of these. `quad` is around the middle of the clip,
+    // `pinned` is on the canvas.
+    function formOf(entry, { corners, space, card, device, pin }, g, later) {
+      if (!corners && !space && !card && !device && !pin) return undefined;
+      const place = standing({ corners, space, pin }, g, position + later, { width, height, assets }, backdrop, backdrop.find(({ clip }) => clip.id === entry.clip.id));
+      return { card, device, ...place, light: place.pinned && pin.light };
     }
 
     function layer(entry, target) {
@@ -238,7 +255,8 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       const open = shutter * entry.clip.motionBlur;
       const [first, last] = [Math.max(-open / 2, entry.start - position), Math.min(open / 2, entry.end - 0.0001 - position)];
       const corners = [first, (first + last) / 2, last].map((later) => {
-        const { g, motion } = placeOf(entry, later);
+        const { g, motion, pinned } = placeOf(entry, later);
+        if (pinned) return pinned;
         const angle = g.angle + motion.angle;
         return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([right, down]) => {
           const [x, y] = [right * g.w / 2 * motion.scale * motion.wide, down * g.h / 2 * motion.scale * motion.tall];
@@ -251,7 +269,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       return Array.from({ length: count }, (_, index) => first + (last - first) * (index + 0.5) / count);
     }
 
-    function stamp(entry, target, { g, color, mask, motion }, share = 1) {
+    function stamp(entry, target, { g, color, mask, motion, quad, pinned, card, device, light }, share = 1) {
       const { clip } = entry;
       const asset = assets.get(clip.assetId);
       const { log, ...finer } = !plain && clip.grade || {};
@@ -278,27 +296,149 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       target.globalAlpha = g.opacity * motion.opacity * share;
       target.globalCompositeOperation = share < 1 ? 'lighter' : clip.blend ?? 'source-over';
       const { vignette = 0, grain = 0 } = stages[0] ?? {};
-      if (mask || vignette || grain || graded || clip.outline || motion.looks) {
+      const form = quad || pinned || card || device;
+      if (mask || vignette || grain || graded || clip.outline || motion.looks || form) {
         // The picture is finished on a canvas of its own first: darker edges and grain stay on it, and a mask cuts only it.
         cutting ??= document.createElement('canvas').getContext('2d');
         const sheet = cutting.canvas;
         if (sheet.width !== canvas.width || sheet.height !== canvas.height) Object.assign(sheet, { width: canvas.width, height: canvas.height });
         cutting.resetTransform();
         cutting.clearRect(0, 0, sheet.width, sheet.height);
-        cutting.setTransform(target.getTransform());
+        // A picture in perspective is finished flat first, about as large as it is going to be.
+        const flat = quad || pinned ? flatPlace() : undefined;
+        cutting.setTransform(flat?.matrix ?? target.getTransform());
+        const unit = flat?.scale ?? zoom * motion.scale * canvas.height / height;
         cutting.save();
         draw(cutting);
         cutting.restore();
         if (graded) regrade(cutting, finer, 1, shown);
         if (vignette || grain) finish(vignette, grain);
-        if (mask?.effect) disguise();
-        else if (mask) cutOut();
+        if (mask?.effect) disguise(unit);
+        else if (mask) cutOut(unit);
+        if (card || device) dress(unit);
+        if (flat) stand(flat);
+        if (light) shine(light);
         if (clip.outline) surround(clip.outline);
+        if (card?.shadow > 0) castShadow(card);
         if (motion.looks) moveLook(cutting, motion.looks, boxOf(target.getTransform()));
         target.resetTransform();
         target.drawImage(sheet, 0, 0);
       } else draw(target);
       target.restore();
+
+      // Room for a picture lying flat, and where its corners go from there.
+      function flatPlace() {
+        const room = deviceRoom(device, g.w, g.h);
+        const edge = (card?.border ?? 0) * 0.1 * Math.min(g.w, g.h) + 2;
+        const [w, h] = [2 * (Math.max(room.left, room.right) + edge) + g.w, 2 * (Math.max(room.top, room.bottom) + edge) + g.h];
+        const whole = new DOMMatrix([canvas.width / width, 0, 0, canvas.height / height, 0, 0]).multiply(new DOMMatrix([zoom, 0, 0, zoom, x, y]));
+        const matrix = pinned ? whole : target.getTransform();
+        const goal = (pinned ?? quad).map(([px, py]) => { const spot = matrix.transformPoint(new DOMPoint(px, py)); return [spot.x, spot.y]; });
+        const side = (a, b) => Math.hypot(goal[a][0] - goal[b][0], goal[a][1] - goal[b][1]);
+        const scale = Math.max(0.001, Math.min(canvas.width / w, canvas.height / h, Math.max(Math.max(side(0, 1), side(2, 3)) / g.w, Math.max(side(1, 2), side(3, 0)) / g.h)));
+        return { scale, goal, matrix: new DOMMatrix([scale, 0, 0, scale, canvas.width / 2, canvas.height / 2]) };
+      }
+
+      function stand({ scale, goal }) {
+        const [w, h] = [g.w * scale, g.h * scale];
+        const back = turnedBack(ontoQuad([(canvas.width - w) / 2, (canvas.height - h) / 2, w, h], goal));
+        // What lies in front of the eye has a positive depth.
+        const middle = through(ontoQuad([0, 0, 1, 1], goal), [0.5, 0.5]);
+        const sign = Math.sign(back[6] * middle[0] + back[7] * middle[1] + back[8]) || 1;
+        const rows = back.map((value) => value * sign);
+        if (rows.every(Number.isFinite) && shade(cutting, 'perspective', perspective, [cutting.canvas], { one_: rows.slice(0, 3), two_: rows.slice(3, 6), three_: rows.slice(6) })) return;
+        // Without a graphics chip the picture leans as well as a flat drawing can.
+        keepSheet();
+        cutting.save();
+        cutting.resetTransform();
+        cutting.clearRect(0, 0, canvas.width, canvas.height);
+        const [a, b, , d] = goal;
+        cutting.setTransform(new DOMMatrix([(b[0] - a[0]) / w, (b[1] - a[1]) / w, (d[0] - a[0]) / h, (d[1] - a[1]) / h, a[0], a[1]]).translate(-(canvas.width - w) / 2, -(canvas.height - h) / 2));
+        cutting.drawImage(shape.canvas, 0, 0);
+        cutting.restore();
+      }
+
+      // Rounded corners, a border and a device belong to the picture itself and lean with it.
+      function dress(unit) {
+        const least = Math.min(g.w, g.h);
+        const room = deviceRoom(device, g.w, g.h);
+        const round = Math.max(room.round, (card?.round ?? 0) * least / 2);
+        const border = (card?.border ?? 0) * 0.1 * least;
+        const masked = mask && !mask.effect;
+        cutting.save();
+        cutting.fillStyle = '#000';
+        if (round) { cutting.globalCompositeOperation = 'destination-in'; screenPath(cutting, device, g.w, g.h, round); cutting.fill(); }
+        // Behind another shape than the picture itself the border goes along that shape.
+        if (border && masked) surround({ kind: 'line', color: card.color ?? '#ffffff' }, border * unit);
+        cutting.globalCompositeOperation = 'destination-over';
+        // Half a point more, so that nothing shines through between the two.
+        const slack = 0.5 / unit;
+        if (border && !masked) {
+          if (device) { const { left, right, top, bottom } = room; cutting.beginPath(); cutting.roundRect(-g.w / 2 - left - border, -g.h / 2 - top - border, g.w + left + right + 2 * border, g.h + top + bottom + 2 * border, round + left + border); drawDeviceBehind(); }
+          else { cutting.beginPath(); cutting.roundRect(-g.w / 2 - border, -g.h / 2 - border, g.w + 2 * border, g.h + 2 * border, round ? round + border : 0); if (round > slack) cutting.roundRect(-g.w / 2 + slack, -g.h / 2 + slack, g.w - 2 * slack, g.h - 2 * slack, round - slack); else cutting.rect(-g.w / 2 + slack, -g.h / 2 + slack, g.w - 2 * slack, g.h - 2 * slack); }
+          cutting.fillStyle = card.color ?? '#ffffff';
+          cutting.fill(device ? 'nonzero' : 'evenodd');
+        } else if (device) drawDeviceBehind();
+        if (device) { cutting.globalCompositeOperation = 'source-over'; drawDevice(cutting, device, g.w, g.h, true); }
+        cutting.restore();
+
+        // The device is put together on a sheet of its own, because its parts lie on each other but all behind the picture.
+        function drawDeviceBehind() {
+          const spot = cutting.getTransform();
+          const key = [device.kind, device.color, g.w, g.h, canvas.width, canvas.height, spot.a, spot.b, spot.c, spot.d, spot.e, spot.f].join();
+          devices ??= document.createElement('canvas').getContext('2d');
+          if (devices.key !== key) {
+            if (devices.canvas.width !== canvas.width || devices.canvas.height !== canvas.height) Object.assign(devices.canvas, { width: canvas.width, height: canvas.height });
+            devices.reset();
+            devices.setTransform(spot);
+            drawDevice(devices, device, g.w, g.h);
+            devices.key = key;
+          }
+          cutting.save();
+          cutting.resetTransform();
+          cutting.drawImage(devices.canvas, 0, 0);
+          cutting.restore();
+        }
+      }
+
+      // A little of the light that the real screen shows, such as a lamp or a window.
+      function shine(light) {
+        keepSheet();
+        cutting.save();
+        cutting.resetTransform();
+        cutting.globalCompositeOperation = 'screen';
+        cutting.globalAlpha = light * 0.6;
+        cutting.drawImage(canvas, 0, 0);
+        cutting.globalAlpha = 1;
+        cutting.globalCompositeOperation = 'destination-in';
+        cutting.drawImage(shape.canvas, 0, 0);
+        cutting.restore();
+      }
+
+      function castShadow({ shadow, distance, soft, direction, shade: dark = '#000000' }) {
+        const { width: w, height: h } = canvas;
+        const least = Math.min(g.w, g.h) * zoom * Math.abs(motion.scale) * h / height;
+        const blur = soft * 0.12 * least;
+        // A very soft shadow has nothing fine in it, so a small one is enough.
+        const small = blur > 12 ? 4 : blur > 5 ? 2 : 1;
+        shadows ??= document.createElement('canvas').getContext('2d');
+        const [sw, sh] = [Math.ceil(w / small), Math.ceil(h / small)];
+        if (shadows.canvas.width !== sw || shadows.canvas.height !== sh) Object.assign(shadows.canvas, { width: sw, height: sh });
+        shadows.globalCompositeOperation = 'copy';
+        shadows.filter = blur > 0.05 ? `blur(${(blur / small).toFixed(2)}px)` : 'none';
+        shadows.drawImage(cutting.canvas, 0, 0, w / small, h / small);
+        shadows.filter = 'none';
+        shadows.globalCompositeOperation = 'source-in';
+        shadows.fillStyle = dark;
+        shadows.fillRect(0, 0, sw, sh);
+        const angle = direction * Math.PI / 180;
+        cutting.save();
+        cutting.resetTransform();
+        cutting.globalCompositeOperation = 'destination-over';
+        cutting.globalAlpha = shadow;
+        cutting.drawImage(shadows.canvas, Math.cos(angle) * distance * 0.2 * least, Math.sin(angle) * distance * 0.2 * least, sw * small, sh * small);
+        cutting.restore();
+      }
 
       // Where the clip stands in pixels, with some room for a line around it.
       function boxOf({ a, b, c, d, e, f }) {
@@ -326,7 +466,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       }
 
       // Draws a line or a glow behind the picture, around what can be seen of it.
-      function surround({ kind, color, size }) {
+      function surround({ kind, color, size }, given) {
         keepSheet();
         const { width: w, height: h } = canvas;
         around ??= document.createElement('canvas').getContext('2d');
@@ -339,21 +479,21 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         cutting.save();
         cutting.resetTransform();
         cutting.globalCompositeOperation = 'destination-over';
-        const wide = Math.min(w, h) * (kind === 'glow' ? 0.05 : 0.022) * size * zoom * motion.scale;
+        const wide = given ?? Math.min(w, h) * (kind === 'glow' ? 0.05 : 0.022) * size * zoom * motion.scale;
         if (kind === 'glow') {
           for (const [soft, times] of [[0.35, 2], [1, 2]]) {
             cutting.filter = `blur(${(wide * soft).toFixed(2)}px)`;
             for (let turn = 0; turn < times; turn++) cutting.drawImage(around.canvas, 0, 0);
           }
         } else {
-          const steps = Math.max(12, Math.min(48, Math.ceil(wide * 2.5)));
+          const steps = Math.max(12, Math.min(given ? 24 : 48, Math.ceil(wide * 2.5)));
           for (let step = 0; step < steps; step++) cutting.drawImage(around.canvas, Math.cos(step / steps * Math.PI * 2) * wide, Math.sin(step / steps * Math.PI * 2) * wide);
         }
         cutting.restore();
       }
 
       // The part under the mask becomes blurred or made of large squares, the rest stays as it is.
-      function disguise() {
+      function disguise(unit) {
         keepSheet();
         const { width: w, height: h } = canvas;
         cutting.save();
@@ -373,7 +513,7 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
           cutting.drawImage(squares.canvas, 0, 0, across * cell, down * cell);
         }
         cutting.restore();
-        cutOut();
+        cutOut(unit);
         cutting.save();
         cutting.resetTransform();
         cutting.globalCompositeOperation = 'destination-over';
@@ -381,15 +521,10 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
         cutting.restore();
       }
 
-      function cutOut() {
+      function cutOut(unit) {
         cutting.save();
         cutting.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in';
-        const soft = mask.feather * 0.15 * Math.min(g.w, g.h) * zoom * motion.scale * canvas.height / height;
-        if (soft > 0.05) cutting.filter = `blur(${soft}px)`;
-        cutting.translate(mask.x * g.w, mask.y * g.h);
-        cutting.rotate(mask.angle * Math.PI / 180);
-        maskPath(cutting, mask, g.w, g.h);
-        cutting.fill();
+        fillMask(cutting, mask, g.w, g.h, unit);
         cutting.restore();
       }
     }
@@ -431,12 +566,8 @@ export function createPainter(canvas, { smoothing = 'low', clear = false } = {})
       if (!mask) cutting.fillRect(0, 0, w, h);
       else {
         if (mask.invert) { cutting.fillRect(0, 0, w, h); cutting.globalCompositeOperation = 'destination-out'; cutting.globalAlpha = 1; }
-        const soft = mask.feather * 0.15 * Math.min(w, h);
-        if (soft > 0.05) cutting.filter = `blur(${soft}px)`;
-        cutting.translate(w / 2 + mask.x * w, h / 2 + mask.y * h);
-        cutting.rotate(mask.angle * Math.PI / 180);
-        maskPath(cutting, mask, w, h);
-        cutting.fill();
+        cutting.translate(w / 2, h / 2);
+        fillMask(cutting, mask, w, h, 1);
         cutting.resetTransform();
         cutting.filter = 'none';
         cutting.globalAlpha = 1;

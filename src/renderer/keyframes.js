@@ -3,6 +3,10 @@
 // picture when a clip is moved, cut or played at another speed. `ease` says how the value goes on to the next keyframe.
 import { normalizeCaptionAppearance } from './caption-styles.js';
 import { animatedProperties, colorAdjustments, colorProperties, defaultTransform, layerZoom, maskProperties, roundTime, volumeLimit, zoomProperties } from './project-model.js';
+import { maskExtras, maskGroup, maskIndex, masksOf, putMask } from './mask-tools.js';
+import { cleanPoints } from './mask-shapes.js';
+import { cornerLimits, cornersRest, spaceLimits, spaceRest } from './corners.js';
+import { cardLimits, cardRest } from './devices.js';
 
 export const keyLimit = 1000;
 // The four numbers are the two handles of the curve, as in CSS: across is time, up is the way done.
@@ -12,6 +16,13 @@ const mirrored = { slowStart: 'slowEnd', slowEnd: 'slowStart' };
 // Keyframes this close together are one.
 export const sameMoment = (a, b) => Math.abs(a - b) < 0.004;
 const between = (value, [low, high]) => Math.max(low, Math.min(high, value));
+// The points of a free mask move all at once: their value is the whole list.
+const shape = 'points';
+const fits = (value, range) => range === shape ? Boolean(cleanPoints(value)) : Number.isFinite(value);
+const held = (value, range) => range === shape ? cleanPoints(value) : roundTime(between(value, range));
+const mixed = (a, b, part) => !Array.isArray(a) ? a + (b - a) * part : a.length === b.length ? a.map((value, index) => mixed(value, b[index], part)) : a;
+// Read when it is needed: these files load each other, and which one is first depends on who asks.
+const formRest = (group) => group === 'corners' ? cornersRest : group === 'space' ? spaceRest : group === 'card' ? { ...cardRest, color: '#ffffff', shade: '#000000' } : undefined;
 
 export const easeHandles = (ease) => Array.isArray(ease) ? ease : eases[ease ?? 'even']?.[1] ?? null;
 export function cleanEase(ease) {
@@ -51,7 +62,7 @@ export function valueAt(points, source) {
   const index = indexAt(points, source);
   if (index < 0) return points[0].value;
   const [a, b] = [points[index], points[index + 1]];
-  return b ? a.value + (b.value - a.value) * easeAt(a.ease, (source - a.time) / (b.time - a.time)) : a.value;
+  return b ? mixed(a.value, b.value, easeAt(a.ease, (source - a.time) / (b.time - a.time))) : a.value;
 }
 
 const isText = (clip) => typeof clip.text === 'string';
@@ -64,11 +75,13 @@ export function keyLimits(clip, sound = false) {
   if (isText(clip)) return textKeys;
   if (sound) return { volume: [0, volumeLimit] };
   if (clip.assetId !== undefined) {
-    pictureKeys ??= { ...animatedProperties, volume: [0, volumeLimit], ...prefixed('color', colorProperties) };
-    return clip.mask ? { ...pictureKeys, ...prefixed('mask', { ...maskProperties, strength: [0, 1] }) } : pictureKeys;
+    pictureKeys ??= { ...animatedProperties, volume: [0, volumeLimit], ...prefixed('color', colorProperties), ...prefixed('corners', cornerLimits), ...prefixed('space', spaceLimits), ...prefixed('card', cardLimits) };
+    return clip.mask ? { ...pictureKeys, ...maskKeys(clip), 'mask.strength': [0, 1] } : pictureKeys;
   }
-  return { intensity: [0, 1], opacity: [0, 1], ...(clip.mask && prefixed('mask', maskProperties)), ...(clip.preset === 'zoom' && prefixed('zoom', { x: zoomProperties.x, y: zoomProperties.y })), ...(clip.preset === 'adjust' && prefixed('color', colorProperties)) };
+  return { intensity: [0, 1], opacity: [0, 1], ...maskKeys(clip), ...(clip.preset === 'zoom' && prefixed('zoom', { x: zoomProperties.x, y: zoomProperties.y })), ...(clip.preset === 'adjust' && prefixed('color', colorProperties)) };
 }
+
+const maskKeys = (clip) => Object.assign({}, ...masksOf(clip).map((mask, index) => prefixed(maskGroup(index), { ...maskProperties, ...maskExtras, ...(mask.shape === 'free' && { points: shape }) })));
 
 // Kept in the item itself. The opacity of a filter or an effect is too, a picture has it in its transform.
 const ofItself = (clip, name) => name === 'volume' || name === 'intensity' || name === 'opacity' && clip.preset !== undefined && clip.assetId === undefined;
@@ -78,7 +91,8 @@ export function restValue(clip, name) {
   if (isText(clip)) return name === 'opacity' ? clip.appearance?.opacity ?? 1 : clip.appearance?.layout?.[name] ?? { x: 50, y: 50, scale: 100, angle: 0 }[name];
   const [group, key] = name.split('.');
   if (group === 'color') return colorAdjustments(clip)[key];
-  if (group === 'mask') return clip.mask?.[key] ?? (key === 'strength' ? 0.5 : 0);
+  if (maskIndex(group) >= 0) return masksOf(clip)[maskIndex(group)]?.[key] ?? (key === 'strength' ? 0.5 : 0);
+  if (formRest(group)) return clip[group]?.[key] ?? formRest(group)[key];
   if (group === 'zoom') return layerZoom(clip)?.[key] ?? 0.5;
   if (ofItself(clip, name)) return clip[name] ?? 1;
   return clip.transform?.[name] ?? defaultTransform[name];
@@ -93,7 +107,8 @@ export function withRest(clip, values) {
     const [group, key] = name.split('.');
     if (isText(clip)) next.appearance = name === 'opacity' ? { ...next.appearance, opacity: value } : { ...next.appearance, layout: { ...next.appearance?.layout, [name]: value } };
     else if (group === 'color') next.color = { ...colorAdjustments(next), [key]: value };
-    else if (group === 'mask') { if (next.mask) next.mask = { ...next.mask, [key]: value }; }
+    else if (maskIndex(group) >= 0) { const [index, all] = [maskIndex(group), masksOf(next)]; if (all[index]) Object.assign(next, putMask(next, index, { ...all[index], [key]: value })); }
+    else if (formRest(group)) next[group] = { ...formRest(group), ...next[group], [key]: value };
     else if (group === 'zoom') next.zoom = { ...layerZoom(next), [key]: value };
     else if (ofItself(clip, name)) next[name] = value;
     else next.transform = { ...defaultTransform, ...next.transform, [name]: value };
@@ -112,6 +127,7 @@ export function clipAt(clip, source) {
   return next;
 }
 
+// Only for numbers.
 export const highestValue = (clip, name) => clip.keys?.[name] ? Math.max(...clip.keys[name].map(({ value }) => value)) : restValue(clip, name);
 
 const withKeys = ({ keys, ...clip }, next) => Object.values(next).some((points) => points?.length)
@@ -123,13 +139,13 @@ export function putKeys(clip, source, values) {
   const next = { ...clip.keys };
   const limits = keyLimits(clip);
   for (const [name, value] of Object.entries(values)) {
-    if (!limits[name] || !Number.isFinite(value)) continue;
+    if (!limits[name] || !fits(value, limits[name])) continue;
     const points = next[name] ?? [];
     const here = points.find(({ time }) => sameMoment(time, source));
     const before = points[indexAt(points, source)];
     if (!here && points.length >= keyLimit) throw new Error('There is no room for more keyframes.');
-    const point = here ? { ...here, value: roundTime(between(value, limits[name])) }
-      : { time: roundTime(source), value: roundTime(between(value, limits[name])), ...(before?.ease !== undefined && { ease: before.ease }) };
+    const point = here ? { ...here, value: held(value, limits[name]) }
+      : { time: roundTime(source), value: held(value, limits[name]), ...(before?.ease !== undefined && { ease: before.ease }) };
     next[name] = [...points.filter((item) => item !== here), point].sort((a, b) => a.time - b.time);
   }
   return withKeys(clip, next);
@@ -235,10 +251,10 @@ export function cleanKeys(keys, limits, last = Infinity) {
     let previous = -Infinity;
     const list = points.map((point) => {
       if (!Number.isFinite(point?.time) || point.time <= previous || point.time > last || last < Infinity && point.time < 0 ||
-          !Number.isFinite(point.value) || point.value < range[0] || point.value > range[1]) throw new Error('Invalid keyframe.');
+          !fits(point.value, range) || range !== shape && (point.value < range[0] || point.value > range[1])) throw new Error('Invalid keyframe.');
       previous = point.time;
       const ease = cleanEase(point.ease);
-      return { time: point.time, value: point.value, ...(ease !== undefined && { ease }) };
+      return { time: point.time, value: range === shape ? cleanPoints(point.value) : point.value, ...(ease !== undefined && { ease }) };
     });
     if (list.length) clean[name] = list;
   }

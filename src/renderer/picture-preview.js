@@ -118,10 +118,11 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
   return {
     // Drags the shown picture from any place on it. A mask is dragged by its own outline.
     grab(event) { if (active && !active.mask) start(event, 'move', 3); },
-    render(entry, asset, width, height, transform = { ...defaultTransform, ...entry?.clip.transform }, mask = undefined) {
+    render(entry, asset, width, height, transform = { ...defaultTransform, ...entry?.clip.transform }, mask = undefined, formed = false) {
       if (dragging) return;
       overlay.hidden = !entry;
       if (!entry) { active = undefined; return; }
+      box.classList.toggle('is-formed', formed);
       active = { entry, asset, width, height, transform, mask };
       paint(transform);
     }

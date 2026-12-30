@@ -373,7 +373,7 @@ test('masks, cutouts, blend modes and clip animations come out in the export', a
 });
 
 test('looks are checked, and splitting keeps each animation on its own end', () => {
-  assert.deepEqual(pictureLooks({ mask: { shape: 'hexagon' }, blend: 'source-over', key: { color: 'red' }, motionIn: { kind: 'explode' } }), {});
+  assert.deepEqual(pictureLooks({ mask: { shape: 'banana' }, blend: 'source-over', key: { color: 'red' }, motionIn: { kind: 'explode' } }), {});
   assert.deepEqual(pictureLooks({ blend: 'screen', motionOut: { kind: 'pop', duration: 99 } }), { blend: 'screen', motionOut: { kind: 'pop', duration: 5 } });
   const whole = { ...clip('a', 0, 4), motionIn: { kind: 'fade', duration: 0.5 }, motionOut: { kind: 'fade', duration: 0.5 } };
   const track = main([whole]);

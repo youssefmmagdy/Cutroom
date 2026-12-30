@@ -1,6 +1,6 @@
 // Transitions between two clips above the main video. They have a place, a mask and see-through areas of their own, so the transition
 // happens inside of that: both pictures are finished on a canvas as large as their place, and the result goes onto the picture below.
-import { maskPath } from './mask-path.js';
+import { fillMask } from './mask-draw.js';
 import { transitionKinds } from './project-model.js';
 import { paintApart } from './picture-transitions.js';
 
@@ -32,10 +32,11 @@ export function createRowTransitions() {
     const [one, two] = places;
     const still = resting(one.motion) && resting(two.motion);
     // Two clips behind the same mask change behind it: the mask stands still while the pictures move.
-    const mask = still && one.mask && !one.mask.effect && same(one.mask, two.mask) && ['x', 'y', 'w', 'h', 'angle'].every((name) => Math.abs(one.g[name] - two.g[name]) < 0.01) ? one.mask : undefined;
+    const formed = places.some(({ quad, pinned, card, device }) => quad || pinned || card || device);
+    const mask = still && !formed && one.mask && !one.mask.list && !one.mask.effect && same(one.mask, two.mask) && ['x', 'y', 'w', 'h', 'angle'].every((name) => Math.abs(one.g[name] - two.g[name]) < 0.01) ? one.mask : undefined;
     const spots = mask && !mask.invert && mask.shape !== 'split'
       ? around(base.translate(one.g.x, one.g.y).rotate(one.g.angle * 180 / Math.PI).translate(mask.x * one.g.w, mask.y * one.g.h), 0, 0, mask.width * one.g.w, mask.height * one.g.h, mask.angle * Math.PI / 180)
-      : places.flatMap(({ g, motion }) => around(base, g.x + motion.x * width, g.y + motion.y * height, Math.abs(g.w * motion.scale * motion.wide), Math.abs(g.h * motion.scale * motion.tall), g.angle + motion.angle));
+      : formed ? [new DOMPoint(0, 0), new DOMPoint(canvas.width, canvas.height)] : places.flatMap(({ g, motion }) => around(base, g.x + motion.x * width, g.y + motion.y * height, Math.abs(g.w * motion.scale * motion.wide), Math.abs(g.h * motion.scale * motion.tall), g.angle + motion.angle));
     // Lines, glows and soft edges reach out of the picture itself.
     const reach = left.clip.outline || right.clip.outline || mask?.feather || !still ? 0.06 * Math.min(canvas.width, canvas.height) : 0;
     const x = Math.max(0, Math.floor(Math.min(...spots.map((spot) => spot.x)) - reach + 0.01));
@@ -45,10 +46,10 @@ export function createRowTransitions() {
     if (w < 1 || h < 1) return;
 
     function picture(which, name) {
-      const { mask: own, blend, ...clip } = which.clip;
+      const { mask: own, masks, blend, ...clip } = which.clip;
       const full = sheet('full', canvas.width, canvas.height);
       full.setTransform(canvas.width / width, 0, 0, canvas.height / height, 0, 0);
-      layer({ ...which, clip: { ...clip, ...(!mask && own && { mask: own }) } }, full);
+      layer({ ...which, clip: { ...clip, ...(!mask && own && { mask: own, ...(masks && { masks }) }) } }, full);
       const part = sheet(name, w, h);
       part.drawImage(full.canvas, -x, -y);
       return part;
@@ -72,16 +73,11 @@ export function createRowTransitions() {
       const { g } = one;
       result.globalAlpha = 1;
       result.globalCompositeOperation = mask.invert ? 'destination-out' : 'destination-in';
-      const soft = mask.feather * 0.15 * Math.min(g.w, g.h) * view.zoom * canvas.height / height;
-      if (soft > 0.05) result.filter = `blur(${soft}px)`;
       result.setTransform(new DOMMatrix([1, 0, 0, 1, -x, -y]).multiply(base));
       result.translate(g.x, g.y);
       result.rotate(g.angle);
-      result.translate(mask.x * g.w, mask.y * g.h);
-      result.rotate(mask.angle * Math.PI / 180);
       result.fillStyle = '#000';
-      maskPath(result, mask, g.w, g.h);
-      result.fill();
+      fillMask(result, mask, g.w, g.h, view.zoom * canvas.height / height);
     }
     context.save();
     context.resetTransform();

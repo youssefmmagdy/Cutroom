@@ -7,7 +7,7 @@ const recordings = 'Select two or more recordings of the same moment first. Hold
 const locked = 'Its row is locked.';
 
 // The parts of a look that can be pasted alone, for each kind of item.
-export const lookParts = Object.freeze({ place: 'Position and size', color: 'Color', mask: 'Mask, blend and cutout', movement: 'Animation', sound: 'Sound' });
+export const lookParts = Object.freeze({ place: 'Position and size', color: 'Color', mask: 'Mask, blend and cutout', screen: 'Screen, border and shadow', movement: 'Animation', sound: 'Sound' });
 
 const copying = [item('copy', 'Copy', { command: 'copy' }), item('cut', 'Cut', { command: 'cut' }), item('paste', 'Paste', { command: 'paste' }), item('duplicate', 'Duplicate', { command: 'duplicate' })];
 const looks = [item('copy-look', 'Copy attributes', { command: 'copy-look' }), item('paste-look', 'Paste attributes', { command: 'paste-look' })];

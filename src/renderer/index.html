@@ -605,9 +605,58 @@
           <p class="layer-hint">Good for turning a wide video into a tall one. The first button finds the person by itself. With the second one, click on a thing and the picture moves with it.</p>
           </details>
         </fieldset>
+        <fieldset class="clip-settings" id="form-settings" aria-label="Screen" hidden>
+          <details class="fold" data-fold="card-looks" open>
+            <summary><span class="fold-name">Ready looks</span></summary>
+            <div class="form-cards" id="card-looks" role="group" aria-label="Ready looks"></div>
+          </details>
+          <details class="fold" data-fold="device" open>
+            <summary><span class="fold-name">Device</span></summary>
+            <div class="form-cards" id="device-kinds" role="group" aria-label="Device"></div>
+            <div class="device-colors" id="device-colors" role="group" aria-label="Color of the device"></div>
+          </details>
+          <details class="fold" data-fold="card">
+            <summary><span class="fold-name">Corners, border and shadow</span><span class="fold-tools"><button type="button" class="fold-reset" data-form-reset="card" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
+            <label class="slider-row">Round corners <input type="range" data-form="card.round" min="0" max="100" step="1"><output></output></label>
+            <label class="slider-row">Border <input type="range" data-form="card.border" min="0" max="100" step="1"><output></output></label>
+            <div class="setting-row"><label for="card-color">Border color</label><input id="card-color" type="color" data-paint="color"></div>
+            <label class="slider-row">Shadow <input type="range" data-form="card.shadow" min="0" max="100" step="1"><output></output></label>
+            <label class="slider-row">Distance <input type="range" data-form="card.distance" min="0" max="100" step="1"><output></output></label>
+            <label class="slider-row">Softness <input type="range" data-form="card.soft" min="0" max="100" step="1"><output></output></label>
+            <label class="slider-row" title="0° is to the right, 90° is down">Direction <input type="range" data-form="card.direction" min="0" max="360" step="1"><output></output></label>
+            <div class="setting-row"><label for="card-shade">Shadow color</label><input id="card-shade" type="color" data-paint="shade"></div>
+          </details>
+          <details class="fold" data-fold="space" open>
+            <summary><span class="fold-name">Turn in space</span><span class="fold-tools"><button type="button" class="fold-reset" data-form-reset="space" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
+            <label class="slider-row">Left and right <input type="range" data-form="space.turn" min="-80" max="80" step="1"><output></output></label>
+            <label class="slider-row">Up and down <input type="range" data-form="space.tilt" min="-80" max="80" step="1"><output></output></label>
+            <label class="slider-row" title="How strongly the near side grows">Depth <input type="range" data-form="space.depth" min="0" max="100" step="1"><output></output></label>
+            <div class="form-cards is-words" id="space-moves" role="group" aria-label="Ready moves"></div>
+          </details>
+          <details class="fold" data-fold="corners" data-own-keys>
+            <summary><span class="fold-name">Four corners</span><span class="fold-tools"><button type="button" class="fold-reset" data-form-reset="corners" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
+            <div class="setting-row"><span>Top left</span><span class="number" data-unit="%"><b>X</b><input type="number" data-form="corners.tlx" min="-300" max="300" step=".1" aria-label="Top left corner X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-form="corners.tly" min="-300" max="300" step=".1" aria-label="Top left corner Y"></span><span class="key-nav" data-keys="corners.tlx corners.tly" data-name="the top left corner"></span></div>
+            <div class="setting-row"><span>Top right</span><span class="number" data-unit="%"><b>X</b><input type="number" data-form="corners.trx" min="-300" max="300" step=".1" aria-label="Top right corner X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-form="corners.try" min="-300" max="300" step=".1" aria-label="Top right corner Y"></span><span class="key-nav" data-keys="corners.trx corners.try" data-name="the top right corner"></span></div>
+            <div class="setting-row"><span>Bottom right</span><span class="number" data-unit="%"><b>X</b><input type="number" data-form="corners.brx" min="-300" max="300" step=".1" aria-label="Bottom right corner X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-form="corners.bry" min="-300" max="300" step=".1" aria-label="Bottom right corner Y"></span><span class="key-nav" data-keys="corners.brx corners.bry" data-name="the bottom right corner"></span></div>
+            <div class="setting-row"><span>Bottom left</span><span class="number" data-unit="%"><b>X</b><input type="number" data-form="corners.blx" min="-300" max="300" step=".1" aria-label="Bottom left corner X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-form="corners.bly" min="-300" max="300" step=".1" aria-label="Bottom left corner Y"></span><span class="key-nav" data-keys="corners.blx corners.bly" data-name="the bottom left corner"></span></div>
+            <p class="layer-hint">Drag the corners on the preview. Shift moves them slowly.</p>
+          </details>
+          <details class="fold" data-fold="screen" open>
+            <summary><span class="fold-name">Put on a screen</span></summary>
+            <div class="follow-row"><button type="button" class="button secondary" id="screen-pin">Follow the screen from here</button><button type="button" class="button secondary" id="screen-unpin" hidden>Stop following</button></div>
+            <label class="slider-row" id="screen-light-row" title="A little of the light of the real screen">Light of the shot <input type="range" id="screen-light" min="0" max="100" step="1"><output></output></label>
+            <p class="layer-hint">Put this clip above a shot of a phone, a laptop or a wall. Drag its four corners onto the screen in the shot, then let it follow. For a finger in front of the screen, draw a mask around it and choose “Hide the inside instead”.</p>
+          </details>
+        </fieldset>
         <fieldset class="clip-settings" id="mask-settings" aria-label="Mask" hidden>
+          <div id="mask-many"><div class="mask-list" id="mask-list" role="group" aria-label="Masks"></div>
+          <button type="button" class="button secondary" id="mask-add">+ Add another mask</button></div>
           <div class="mask-shapes" id="mask-shapes" role="group" aria-label="Mask shape"></div>
           <div id="mask-fields">
+            <div class="setting-row" id="mask-join-row"><label for="mask-join">With the others</label><select id="mask-join"></select></div>
+            <div id="mask-words" class="clip-fields" hidden><label class="wide">Words <textarea id="mask-text" rows="2" maxlength="200" dir="auto"></textarea></label><label class="wide">Font <select id="mask-font"></select></label></div>
+            <div class="setting-row" id="mask-free-row" hidden><span>Shape</span><button type="button" class="button secondary" id="mask-redraw">Draw it again</button><span class="key-nav" data-keys="mask.points" data-name="the shape of the mask"></span></div>
+            <button type="button" class="button secondary" id="mask-free">Change its points</button>
             <div data-own-keys>
               <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input type="number" data-mask="x" data-percent min="-100" max="100" step=".1" aria-label="Mask position X"></span><span class="number" data-unit="%"><b>Y</b><input type="number" data-mask="y" data-percent min="-100" max="100" step=".1" aria-label="Mask position Y"></span><span class="key-nav" data-keys="mask.x mask.y" data-name="the position of the mask"></span></div>
               <div class="setting-row" data-sizes><span>Size</span><span class="number" data-size data-unit="%"><b>W</b><input type="number" data-mask="width" data-percent min="2" max="300" step=".1" aria-label="Mask width"></span><span class="number" data-size data-unit="%"><b>H</b><input type="number" data-mask="height" data-percent min="2" max="300" step=".1" aria-label="Mask height"></span><span class="key-nav" data-keys="mask.width mask.height" data-name="the size of the mask"></span></div>
@@ -616,6 +665,7 @@
             <div class="setting-row" id="mask-effect-row"><label for="mask-effect">Inside</label><select id="mask-effect" data-mask="effect"><option value="">Show only this part</option><option value="blur">Blur it</option><option value="mosaic">Pixelate it</option></select></div>
             <label class="slider-row" id="mask-strength">Strength <input type="range" data-mask="strength" data-percent min="0" max="100" step="1"><output></output></label>
             <label class="slider-row">Soft edge <input type="range" data-mask="feather" data-percent min="0" max="100" step="1"><output></output></label>
+            <label class="slider-row" title="Below zero the mask gets smaller, above zero it gets larger">Grow or shrink <input type="range" data-mask="grow" data-percent min="-100" max="100" step="1"><output></output></label>
             <label class="slider-row" data-round>Round corners <input type="range" data-mask="round" data-percent min="0" max="100" step="1"><output></output></label>
             <label class="check-setting"><input type="checkbox" data-mask="invert"> <span id="mask-invert-name">Hide the inside instead</span></label>
             <div class="follow-row" id="mask-follow-row">

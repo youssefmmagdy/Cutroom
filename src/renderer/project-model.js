@@ -4,6 +4,10 @@ import { isNamedBackground } from './background-library.js';
 import { splitSecond } from './caption-second.js';
 import { blendGain, blendsOf, longer } from './sound-blend.js';
 import { carryKeys, clipAt, cropKeys, highestValue, valueNow } from './keyframes.js';
+import { maskKinds, maskShapes } from './mask-shapes.js';
+import { knownMask, maskMore, masksOf, mostMasks, paintedMask } from './mask-tools.js';
+import { cleanCorners, cleanPin, cleanSpace } from './corners.js';
+import { cleanCard, cleanDevice } from './devices.js';
 
 export { clipLoops, clipMotions, effectPresets, filterPresets, loopLimits, pacedEffects, paceLimits, speedCurves, transitionKinds };
 export const mainTrackId = 'main';
@@ -106,7 +110,7 @@ export const neutralColor = Object.freeze({ brightness: 1, contrast: 1, saturati
 export const layerPresets = Object.freeze({ filter: filterPresets, effect: effectPresets });
 export const isLayerKind = (kind) => Object.hasOwn(layerPresets, kind);
 // A mask shows one part of a picture. Its place and size are parts of the picture, so it follows every move and zoom.
-export const maskShapes = Object.freeze({ split: 'Split', strip: 'Strip', circle: 'Circle', box: 'Rectangle', heart: 'Heart', star: 'Star' });
+export { maskKinds, maskShapes };
 export const maskProperties = Object.freeze({ x: [-1, 1], y: [-1, 1], width: [0.02, 3], height: [0.02, 3], angle: [-360, 360], feather: [0, 1], round: [0, 1] });
 export const blendModes = Object.freeze({ 'source-over': 'Normal', lighten: 'Lighten', screen: 'Screen', 'color-dodge': 'Color dodge', lighter: 'Add',
   darken: 'Darken', multiply: 'Multiply', 'color-burn': 'Color burn', overlay: 'Overlay', 'soft-light': 'Soft light', 'hard-light': 'Hard light' });
@@ -238,8 +242,17 @@ export function followShift(follow, time, scene, entries, self) {
 }
 
 // A mask can follow something in its own picture.
-export function maskAt(clip, source) {
-  const { mask, transform } = clipAt(clip, source);
+export const maskAt = (clip, source) => movedMask(clipAt(clip, source), source);
+// All masks of a picture together, as the painter takes them.
+export const masksAt = (clip, source) => clip.masks || clip.mask ? paintedMask(masksOf(clip).map((_, index) => movedMask(clipAt(putFirst(clip, index), source), source)), clipAt(clip, source).mask) : undefined;
+// Only for reading: one of the masks in the place of the first, with its own keyframes.
+function putFirst(clip, index) {
+  if (!index) return clip;
+  const group = `mask${index + 1}.`;
+  const keys = clip.keys && Object.fromEntries(Object.entries(clip.keys).flatMap(([name, points]) => name.startsWith(group) ? [[`mask.${name.slice(group.length)}`, points]] : /^mask/.test(name) ? [] : [[name, points]]));
+  return { ...clip, mask: clip.masks[index - 1], masks: undefined, keys };
+}
+function movedMask({ mask, transform }, source) {
   if (!mask?.follow) return mask;
   const { base, path, resize } = mask.follow;
   const [x, y, size] = pathAt(path, source);
@@ -251,6 +264,8 @@ export function maskAt(clip, source) {
 
 // A new mask covers the middle of the picture; round shapes start out round.
 export function newMask(shape, asset, previous) {
+  if (['free', 'words'].includes(shape)) { const { points, text, font, ...rest } = previous ?? {}; return { ...newMask('box', asset, rest), shape, ...(shape === 'words' ? { width: 0.9, height: 0.6, text: text ?? 'WORDS', font: font ?? 'Noto Sans Arabic' } : { points: points ?? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x, y, 0, 0, 0, 0]) }) }; }
+  if (previous) { const { points, text, font, ...rest } = previous; previous = rest; }
   const { width = 1, height = 1 } = asset ?? {};
   const side = 0.7 * Math.min(width, height);
   const even = !['split', 'strip', 'box'].includes(shape);
@@ -290,19 +305,27 @@ export function cleanOutline(outline) {
   return { kind: outline.kind, color: /^#[a-f\d]{6}$/i.test(outline.color ?? '') ? outline.color.toLowerCase() : '#ffffff', size: Number.isFinite(outline.size) ? Math.max(0.05, Math.min(1, outline.size)) : 0.3 };
 }
 
-export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow, face, outline }) {
+// One mask with only what is valid, or nothing.
+export function cleanMask(mask, first = true) {
+  if (!knownMask(mask)) return undefined;
+  const number = (value, [low, high], fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
+  const fallback = { width: 0.7, height: 0.7 };
+  const clean = { shape: mask.shape, ...Object.fromEntries(Object.entries(maskProperties).map(([name, limits]) => [name, number(mask[name], limits, fallback[name] ?? 0)])),
+    invert: Boolean(mask.invert), ...(first && Object.hasOwn(maskEffects, mask.effect ?? '') && { effect: mask.effect, strength: number(mask.strength, [0, 1], 0.5) }) };
+  const { path, base, resize } = mask.follow ?? {};
+  const way = cleanPath(path);
+  if (way.length && ['x', 'y', 'size'].every((name) => Number.isFinite(base?.[name])) && base.size > 0)
+    clean.follow = { base: { x: base.x, y: base.y, size: base.size }, resize: Boolean(resize), path: way };
+  return Object.assign(clean, maskMore(mask));
+}
+export const cleanMasks = (mask, masks) => mask && Array.isArray(masks) ? masks.slice(0, mostMasks - 1).map((one) => cleanMask(one, false)).filter(Boolean) : [];
+
+export function pictureLooks({ mask, masks, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow, face, outline, corners, space, pin, card, device }) {
   const number = (value, [low, high], fallback) => Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : fallback;
   const motion = (value) => value && Object.hasOwn(clipMotions, value.kind) && { kind: value.kind, duration: number(value.duration, motionLimits, 0.5) };
   const looks = {};
-  if (mask && Object.hasOwn(maskShapes, mask.shape)) {
-    const fallback = { width: 0.7, height: 0.7 };
-    looks.mask = { shape: mask.shape, ...Object.fromEntries(Object.entries(maskProperties).map(([name, limits]) => [name, number(mask[name], limits, fallback[name] ?? 0)])),
-      invert: Boolean(mask.invert), ...(Object.hasOwn(maskEffects, mask.effect ?? '') && { effect: mask.effect, strength: number(mask.strength, [0, 1], 0.5) }) };
-    const { path, base, resize } = mask.follow ?? {};
-    const way = cleanPath(path);
-    if (way.length && ['x', 'y', 'size'].every((name) => Number.isFinite(base?.[name])) && base.size > 0)
-      looks.mask.follow = { base: { x: base.x, y: base.y, size: base.size }, resize: Boolean(resize), path: way };
-  }
+  if (cleanMask(mask)) looks.mask = cleanMask(mask);
+  if (cleanMasks(looks.mask, masks).length) looks.masks = cleanMasks(looks.mask, masks);
   if (blend !== 'source-over' && Object.hasOwn(blendModes, blend ?? '')) looks.blend = blend;
   if (key && ['green', 'blue'].includes(key.color)) looks.key = { color: key.color, strength: number(key.strength, [0, 1], 0.4) };
   if (motion(motionIn)) looks.motionIn = motion(motionIn);
@@ -314,6 +337,7 @@ export function pictureLooks({ mask, blend, key, motionIn, motionOut, motionLoop
   if (motionBlur > 0) looks.motionBlur = number(motionBlur, [0, 1], 0);
   if (cleanFace(face)) looks.face = cleanFace(face);
   if (cleanOutline(outline)) looks.outline = cleanOutline(outline);
+  for (const [name, value] of Object.entries({ corners: cleanCorners(corners), space: cleanSpace(space), pin: cleanPin(pin), card: cleanCard(card), device: cleanDevice(device) })) if (value) looks[name] = value;
   return looks;
 }
 
@@ -433,7 +457,8 @@ const shakeRange = 0.09;
 // With `within` it works only there: { mask, opacity }.
 export function layerLook(entry, time) {
   const clip = clipAt(entry.clip, sourceAt(entry, time));
-  const { mask, opacity = 1 } = clip;
+  const { opacity = 1 } = clip;
+  const mask = clip.masks ? { list: masksOf(clip) } : clip.mask?.follow ? clip.mask : clip.mask && paintedMask([clip.mask]);
   const look = opacity > 0 ? plainLook(entry, clip, time) : null;
   return look && (mask || opacity < 1) ? { ...look, within: { mask, opacity } } : look;
 }
@@ -742,7 +767,9 @@ export function workClip(clip, work, copy, range = workRange(clip)) {
     points.map((point) => ({ ...point, time: Math.min(point.time, copy.duration) })).filter(({ time }, index, all) => !index || time > all[index - 1].time)]));
   // Times in the new file are different ones.
   const { follow, ...mask } = moved.mask ?? {};
-  return { ...moved, ...(follow && { mask }), assetId: copy.id, out: Math.min(copy.duration, moved.out), source: { assetId, in: from, out: to }, work };
+  // The others do not follow into the new file either.
+  const masks = moved.masks?.map(({ follow: _, ...other }) => other);
+  return { ...moved, ...(follow && { mask }), ...(masks && { masks }), assetId: copy.id, out: Math.min(copy.duration, moved.out), source: { assetId, in: from, out: to }, work };
 }
 
 export const trackVolume = (track) => track?.volume ?? 1;

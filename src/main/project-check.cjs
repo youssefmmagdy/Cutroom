@@ -75,12 +75,15 @@ function validatedProject(project, registry) {
         throw new Error(`This project has an invalid ${kind}.`);
       clipIds.add(clip.id);
       // Blur belongs to the masks of pictures. A layer has no picture of its own, so it says which one it follows.
-      const { mask: { follow, effect, strength, ...mask } = {} } = pictureLooks({ mask: clip.mask });
-      const { part, ...followed } = cleanFollow(clip.mask?.follow) ?? {};
-      if (mask.shape && followed.path) mask.follow = followed;
+      const seen = pictureLooks({ mask: clip.mask, masks: clip.masks });
+      const [mask = {}, ...masks] = [seen.mask, ...seen.masks ?? []].map(({ follow, effect, strength, ...mask } = {}, index) => {
+        const { part, ...followed } = cleanFollow((index ? clip.masks[index - 1] : clip.mask)?.follow) ?? {};
+        if (mask.shape && followed.path) mask.follow = followed;
+        return mask;
+      });
       return { id: clip.id, start: clip.start, in: clip.in, out: clip.out, preset: clip.preset, ...animated(clip),
         intensity: bounded(clip.intensity, 0, 1, 1, 'intensity'), ...(clip.opacity !== undefined && { opacity: bounded(clip.opacity, 0, 1, 1, 'opacity') }),
-        ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1, 'pace') }), ...(mask.shape && { mask }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
+        ...(clip.pace !== undefined && pacedEffects.has(clip.preset) && { pace: bounded(clip.pace, ...paceLimits, 1, 'pace') }), ...(mask.shape && { mask }), ...(masks.length && { masks }), ...maker(clip), ...(clip.preset === 'adjust' && coloring(clip)),
         ...(layerPresets[kind][clip.preset].whole && /^#[a-f\d]{6}$/i.test(clip.ink) && { ink: clip.ink }), ...(clip.preset === 'progress' && clip.edge === 'bottom' && { edge: 'bottom' }),
         ...(clip.preset === 'zoom' && { zoom: Object.fromEntries(Object.entries(zoomProperties)
           .map(([key, [low, high]]) => [key, bounded(clip.zoom?.[key], low, high, defaultZoom[key], `zoom ${key}`)])) }) };

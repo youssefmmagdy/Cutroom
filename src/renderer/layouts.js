@@ -3,6 +3,7 @@
 import { inStep, place as placeItems, tidyRow } from './arrange.js';
 import { clipAt, stillKeys } from './keyframes.js';
 import { layouts } from './layout-library.js';
+import { maskGroup, maskIndex, masksOf, notFollowing } from './mask-tools.js';
 import { addTrack, adjustRipple, adjustRipples, canvasSize, clipLength, cropInto, defaultTransform, evaluate, headSpot, mainTrackId, pictureGeometry, quarterOf, roomFor, roundTime, trackEntries, transformAt, withClips } from './project-model.js';
 
 export { layouts, sortedLayouts } from './layout-library.js';
@@ -90,9 +91,11 @@ export function intoBox(clip, asset, box, width, height) {
   const { opacity, flipX, flipY } = { ...defaultTransform, ...clip.transform };
   const transform = { ...defaultTransform, ...crop, x: clean(box.x / width - 0.5), y: clean(box.y / height - 0.5), angle: angleOf(quarter * 90 + box.tilt), opacity, flipX, flipY };
   // A mask that hides something, such as a face, stays on what it hides. Any other mask belonged to the old place.
+  // Corners, a turn in space and a screen are places too.
   const hides = clip.mask?.effect;
-  const next = { ...stillKeys(clip, hides ? placeKeys : [...placeKeys, ...maskKeys, 'mask.feather', 'mask.strength']), transform };
-  delete next.follow;
+  const old = ['corners', 'space', ...masksOf(clip).slice(1).map((_, index) => maskGroup(index + 1))];
+  const next = { ...stillKeys(clip, hides ? [...placeKeys, 'corners', 'space'] : [...placeKeys, ...maskKeys, 'mask.feather', 'mask.strength', 'mask.grow', 'mask.points', ...old]), transform };
+  for (const name of ['follow', 'corners', 'space', 'pin', ...(hides ? [] : ['masks'])]) delete next[name];
   if (hides) Object.assign(next, carriedMask(next, clip, before, transform));
   else if (box.mask) {
     const [x, y] = turned(box.mask.x, box.mask.y, -quarter * 90);
@@ -101,7 +104,8 @@ export function intoBox(clip, asset, box, width, height) {
     const [mw, mh] = flat && quarter % 2 && !['heart', 'star'].includes(box.mask.shape) ? [own.h, own.w] : [own.w, own.h];
     const limit = (value) => clean(Math.max(0.02, Math.min(3, value)));
     next.mask = { shape: box.mask.shape, x: clean(x / along), y: clean(y / across), width: limit(mw / along), height: limit(mh / across),
-      angle: box.mask.shape === 'circle' || box.mask.shape === 'box' ? angleOf(box.mask.angle) : angleOf(box.mask.angle - quarter * 90), feather: box.mask.feather ?? 0, round: clean(box.mask.round ?? 0), invert: Boolean(box.mask.invert) };
+      angle: box.mask.shape === 'circle' || box.mask.shape === 'box' ? angleOf(box.mask.angle) : angleOf(box.mask.angle - quarter * 90), feather: box.mask.feather ?? 0, round: clean(box.mask.round ?? 0), invert: Boolean(box.mask.invert), ...box.mask.form };
+    if (box.mask.others) next.masks = box.mask.others;
   } else delete next.mask;
   if (next.keys && !Object.keys(next.keys).length) delete next.keys;
   return next;
@@ -118,12 +122,13 @@ function carriedMask(next, clip, before, after) {
     return clean(Math.max(-1, Math.min(1, sign * ((spot - to[low]) / now - 0.5))));
   };
   const names = ['x', 'y', 'width', 'height'];
-  const mask = { ...clip.mask, ...Object.fromEntries(names.map((name) => [name, change(clip.mask[name], before, after, name)])) };
+  const moved = (mask) => ({ ...mask, ...Object.fromEntries(names.map((name) => [name, change(mask[name], before, after, name)])) });
   const keys = next.keys && Object.fromEntries(Object.entries(next.keys).map(([key, points]) => {
-    const name = key.startsWith('mask.') && key.slice(5);
+    const [group, part] = key.split('.');
+    const name = maskIndex(group) >= 0 && part;
     return [key, names.includes(name) ? points.map((point) => ({ ...point, value: change(point.value, before, after, name) })) : points];
   }));
-  return { mask, ...(keys && { keys }) };
+  return { mask: moved(clip.mask), ...(clip.masks && { masks: clip.masks.map(moved) }), ...(keys && { keys }) };
 }
 
 const allEntries = (project) => project.tracks.flatMap(trackEntries);
@@ -233,6 +238,9 @@ function unevenEnd(order) {
   return Math.max(...ends) - Math.min(...ends) > 0.1 ? Math.min(...ends) : undefined;
 }
 
+// What a mask has besides its place: its own points, its words, and how far its edge grew.
+const formOf = ({ points, text, font, grow, off }) => ({ ...(off && { off }), ...(points && { points }), ...(text && { text }), ...(font && { font }), ...(grow && { grow }) });
+
 // The box in which a clip is now, whoever put it there.
 function boxNow(clip, asset, width, height) {
   const transform = transformAt(clip, clip.in);
@@ -245,7 +253,8 @@ function boxNow(clip, asset, width, height) {
   const [dx, dy] = turned(mask.x * w, mask.y * h, quarter * 90);
   const upright = ['circle', 'box'].includes(mask.shape);
   const [mw, mh] = upright ? quarterTurn(quarter, mask.width * w, mask.height * h) : [mask.width * w, mask.height * h];
-  return { ...box, mask: { shape: mask.shape, x: dx, y: dy, w: mw, h: mh, angle: upright ? mask.angle : angleOf(mask.angle + quarter * 90), round: mask.round, feather: mask.feather, invert: mask.invert } };
+  return { ...box, mask: { shape: mask.shape, x: dx, y: dy, w: mw, h: mh, angle: upright ? mask.angle : angleOf(mask.angle + quarter * 90), round: mask.round, feather: mask.feather, invert: mask.invert, form: formOf(mask),
+    ...(clip.masks && { others: notFollowing(clip).masks }) } };
 }
 
 const seenSize = ({ w, h, mask }) => mask && !['split', 'strip'].includes(mask.shape) ? mask.w * mask.h : w * h;

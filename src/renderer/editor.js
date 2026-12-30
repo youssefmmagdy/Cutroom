@@ -80,6 +80,16 @@ import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
 import { onlineFonts } from './font-library.js';
+import { createMaskPanel } from './mask-panel.js';
+import { createMaskPen } from './mask-pen.js';
+import { createCornerPen } from './corner-pen.js';
+import { createScreenPanel } from './screen-panel.js';
+import { addMask, addPoint, freed, maskExtras, maskGroup, masksOf, moveMask, removeMask, removePoint, swapMask } from './mask-tools.js';
+import { boxQuad, cleanCorners, cornersFor, cornersRest, isFlat, maskView, ontoQuad, pictureView, standing, through } from './corners.js';
+import { cardRest } from './devices.js';
+import { spaceMoves } from './space-moves.js';
+import { cardLook, deviceOn, spaceMoveOn } from './form-edits.js';
+import { screenPath } from './screen-follow.js';
 import { createFontLoader, createFontNotice, createFontPicker } from './font-picker.js';
 import { createEmojiCards } from './emoji-cards.js';
 import { stickers } from './sticker-library.js';
@@ -190,11 +200,12 @@ const pictureControls = createPictureControls({
     updatePreview();
     paintPictureControls();
   },
-  draftMask(entry, mask) { draftClip(entry, { mask: restingMask(entry, mask) }); },
-  finishMask(entry, mask) {
-    if (currentEntry()?.clip === entry.clip) {
+  draftMask(real, mask) { const entry = onMask(real); draftMasked(entry, restingMask(entry, mask)); },
+  finishMask(real, mask) {
+    if (currentEntry()?.clip === real.clip) {
+      const entry = onMask(real);
       const [next, before] = [restingMask(entry, mask), clipAt(entry.clip, keyframeTime(entry)).mask];
-      setValues(entry, Object.fromEntries(['x', 'y', 'width', 'height'].filter((key) => next[key] !== before[key]).map((key) => [`mask.${key}`, next[key]])));
+      setMasked(entry, Object.fromEntries(['x', 'y', 'width', 'height'].filter((key) => next[key] !== before[key]).map((key) => [`mask.${key}`, next[key]])));
     }
     updatePreview();
     paintPictureControls();
@@ -679,7 +690,7 @@ function parseTrim(value) {
 // The settings of the selected item are sorted into tabs, and each kind of item has its own. Some tabs have parts, in a
 // row of their own below the tabs.
 const inspectorTabs = {
-  video: { Video: { Basic: ['picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], 'Remove BG': ['person-settings', 'cutout-settings'], Mask: ['mask-settings', 'keyframe-settings'], Retouch: ['face-settings'] },
+  video: { Video: { Basic: ['picture-settings', 'keep-settings', 'improve-settings', 'keyframe-settings', 'order-section'], 'Remove BG': ['person-settings', 'cutout-settings'], Mask: ['mask-settings', 'keyframe-settings'], Screen: ['form-settings', 'keyframe-settings'], Retouch: ['face-settings'] },
     Audio: { Basic: ['clip-audio-settings', 'keyframe-settings'], 'Voice changer': ['voice-settings'] }, Speed: ['speed-settings'], Animation: ['motion-settings', 'keyframe-settings'], Tracking: ['tracking-settings'], Adjust: ['color-settings', 'keyframe-settings'] },
   audio: { Basic: ['clip-audio-settings', 'keyframe-settings'], 'Voice changer': ['voice-settings'], Speed: ['speed-settings'] },
   title: { Text: { Basic: ['title-settings', 'keyframe-settings'], Bubble: ['title-bubbles'], Effects: ['title-effects'] }, Animation: ['title-moves', 'keyframe-settings'], Tracking: ['tracking-settings'], 'Text to speech': ['title-speech'] },
@@ -787,32 +798,204 @@ const motionField = (name) => $('motion-settings').querySelector(`[data-motion=$
 const motionTime = (name) => $('motion-settings').querySelector(`[data-motion-time=${name}]`).closest('label');
 const clipCards = createMotionCards($('clip-motion-cards'), [{ id: 'in', name: 'In', select: motionField('motionIn'), time: motionTime('motionIn') },
   { id: 'out', name: 'Out', select: motionField('motionOut'), time: motionTime('motionOut') }, { id: 'loop', name: 'Loop', select: $('motion-loop'), time: $('motion-loop-time').closest('label') }], clipPose, rehearse);
-const maskGlyphs = { '': '<path d="M5 5l14 14"/><circle cx="12" cy="12" r="9.5"/>', split: '<path d="M3 13h18" /><path d="M4 4h16v9H4z" fill="currentColor"/>',
-  strip: '<path d="M3 8h18v8H3z" fill="currentColor"/>', circle: '<circle cx="12" cy="12" r="8" fill="currentColor"/>', box: '<rect x="4" y="6" width="16" height="12" rx="1.5" fill="currentColor"/>',
-  heart: '<path d="M12 20C8 17 3 13.500 3 8.800A4.700 4.700 0 0 1 12 7a4.700 4.700 0 0 1 9 1.800C21 13.500 16 17 12 20Z" fill="currentColor"/>',
-  star: '<path d="m12 3 2.700 5.800 6.300.8-4.600 4.300 1.200 6.200L12 17l-5.600 3.100 1.200-6.200L3 9.600l6.300-.8Z" fill="currentColor"/>' };
-$('mask-shapes').append(...Object.entries({ '': 'None', ...maskShapes }).map(([id, name]) => {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.dataset.shape = id;
-  button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">${maskGlyphs[id]}</svg><span>${name}</span>`;
-  return button;
-}));
+// Which mask of the selected item the settings are for.
+let maskPick = {};
+const pickedMask = (clip) => maskPick.id === clip.id && maskPick.index < masksOf(clip).length ? maskPick.index : 0;
+// The settings work on `clip.mask`, so the chosen mask takes that place while they do. `real` is the clip as it is stored.
+const onMask = (entry, index = pickedMask(entry.clip)) => ({ ...entry, clip: swapMask(entry.clip, index), real: entry.clip, index });
+function putMasked(entry, changes) {
+  const { mask, masks, keys } = swapMask({ ...entry.clip, ...changes }, entry.index ?? 0);
+  replaceClip(entry.real ?? entry.clip, { mask, masks, keys });
+}
+const setMasked = (entry, values) => putMasked(entry, { keys: undefined, ...editValues(entry.clip, keyframeTime(entry), values) });
+const draftMasked = (entry, mask) => { const { keys, ...clip } = swapMask({ ...clipAt(entry.clip, keyframeTime(entry)), mask }, entry.index ?? 0); draftClip(entry, clip); };
+// Puts a changed list of masks into the item and shows one of them.
+function listMasks(entry, made, index) {
+  maskPick = { id: made.id ?? entry.clip.id, index };
+  replaceClip(entry.real ?? entry.clip, { mask: made.mask, masks: made.masks, keys: made.keys });
+  renderInspector();
+  paintPictureControls();
+}
+const wholeMask = () => ({ shape: 'free', x: 0, y: 0, width: 1, height: 1, angle: 0, feather: 0, round: 0, invert: false });
+function drawMask(entry) {
+  if (time < entry.start || time >= entry.end) seek(entry.start);
+  pause();
+  const { g, form, width, height } = standingNow(entry);
+  pictureControls.render(null);
+  maskPen.draw(maskView(wholeMask(), g, form), width, height);
+  flash('Click on the preview to set points, pull for a curve, and click on the first point to close the shape. Escape stops.');
+}
+const renderMasks = createMaskPanel({
+  choose(shape) {
+    const entry = maskEntry();
+    if (!entry || shape && entry.clip.mask?.shape === shape) return;
+    maskPen.close();
+    if (shape === 'free') { drawMask(entry); return; }
+    if (!shape) { if (entry.clip.mask) listMasks(entry, { ...stillKeys(entry.real, masksOf(entry.real).map((_, index) => maskGroup(index))), mask: undefined, masks: undefined }, 0); return; }
+    putMasked(entry, { ...keysWithout(entry.clip, ['mask.points']), mask: newMask(shape, assets.get(entry.clip.assetId) ?? canvasAsset(), entry.clip.mask) });
+    paintPictureControls();
+  },
+  pick(index) { const entry = currentEntry(); if (!entry) return; maskPick = { id: entry.clip.id, index }; maskPen.close(); renderInspector(); paintPictureControls(); },
+  add() {
+    const entry = maskEntry();
+    if (!entry) return;
+    try { const made = addMask(entry.real, newMask('circle', assets.get(entry.clip.assetId) ?? canvasAsset())); listMasks(entry, made, masksOf(made).length - 1); } catch (error) { flash(message(error), true); }
+  },
+  remove(index) { const entry = maskEntry(); if (!entry) return; maskPen.close(); listMasks(entry, removeMask(entry.real, index), Math.max(0, entry.index - Number(index <= entry.index))); },
+  move(index, to) { const entry = maskEntry(); if (entry) listMasks(entry, moveMask(entry.real, index, to), to); },
+  change(values, index) { const now = currentEntry(); const entry = maskEntry() && onMask(now, index); if (entry?.clip.mask) putMasked(entry, { mask: { ...entry.clip.mask, ...values } }); },
+  free() { const entry = maskEntry(); if (entry?.clip.mask) { putMasked(entry, { mask: freed(entry.clip.mask) }); paintPictureControls(); } },
+  redraw() { const entry = maskEntry(); if (entry) drawMask(entry); }
+});
+const maskPen = createMaskPen({
+  flash, cancel() { updatePreview(); paintPictureControls(); },
+  draft(points) { const entry = maskEntry(); if (entry?.clip.mask) draftMasked(entry, { ...clipAt(entry.clip, keyframeTime(entry)).mask, points }); },
+  finish(points) { const entry = maskEntry(); if (entry?.clip.mask) setMasked(entry, { 'mask.points': points }); updatePreview(); paintPictureControls(); },
+  add(index, part) { const entry = maskEntry(); if (entry?.clip.mask) putMasked(entry, { keys: undefined, ...addPoint(entry.clip, 0, index, part) }); paintPictureControls(); },
+  remove(index) { const entry = maskEntry(); if (entry?.clip.mask) putMasked(entry, { keys: undefined, ...removePoint(entry.clip, 0, index) }); paintPictureControls(); },
+  drawn(made) {
+    const entry = maskEntry();
+    if (!entry) return;
+    const { points, text, font, follow, ...before } = entry.clip.mask ?? newMask('box', canvasAsset());
+    putMasked(entry, { ...keysWithout(entry.clip, ['mask.points', 'mask.x', 'mask.y', 'mask.width', 'mask.height', 'mask.angle']), mask: { ...before, round: 0, ...made, shape: 'free' } });
+    paintPictureControls();
+  }
+});
+// Where the picture of an item stands now, without its animations.
+function standingNow(entry) {
+  const [width, height] = canvasSize(project, assets);
+  if (isLayerKind(entry.track.kind)) return { g: { x: width / 2, y: height / 2, w: width, h: height, angle: 0 }, form: {}, width, height };
+  const { width: w, height: h } = assets.get(entry.clip.assetId);
+  const clip = clipAt(entry.clip, keyframeTime(entry));
+  const g = pictureGeometry(shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)), w, h, width, height);
+  const shown = onScreen(time);
+  return { g, form: standing(clip, g, time, sceneNow(), shown, shown.find((other) => other.clip.id === entry.clip.id)), clip, width, height };
+}
+// The four corners on the canvas.
+const cornersNow = ({ g, form }) => form.pinned ?? boxQuad(g.w, g.h).map((point) => through(pictureView(g, form), point));
+// What was dragged as changes of the four corner values. A turn in space is worked in, because the corners say everything then.
+function cornerValues(entry, quad) {
+  const { g, form } = standingNow(entry);
+  if (form.pinned) {
+    const was = cornersNow({ g, form });
+    const { corners = cornersRest } = clipAt(entry.clip, keyframeTime(entry));
+    return Object.fromEntries(quad.flatMap(([x, y], index) => ['x', 'y'].map((side, at) => { const name = `${['tl', 'tr', 'br', 'bl'][index]}${side}`; return [`corners.${name}`, clamp(corners[name] + ((at ? y : x) - was[index][at]) / (at ? g.h : g.w), -3, 3)]; })));
+  }
+  return Object.fromEntries(Object.entries(cornersFor(quad, g)).map(([name, value]) => [`corners.${name}`, value]));
+}
+const flatAgain = (clip) => ({ ...keysWithout(clip, ['space']), space: undefined });
+const cornerPen = createCornerPen({
+  cancel() { updatePreview(); paintPictureControls(); },
+  draft(quad) { const entry = pictureEntry(); if (entry) draftClip(entry, { ...(!entry.clip.pin && { space: undefined }), corners: Object.fromEntries(Object.entries(cornerValues(entry, quad)).map(([name, value]) => [name.slice(8), value])) }); },
+  finish(quad) {
+    const entry = pictureEntry();
+    if (entry) {
+      const values = cornerValues(entry, quad);
+      const next = entry.clip.pin || !entry.clip.space && !Object.keys(entry.clip.keys ?? {}).some((name) => name.startsWith('space.')) ? entry.clip : flatAgain(entry.clip);
+      // When one corner moves with keyframes, all of them do.
+      const names = Object.keys(values);
+      const moving = names.find((name) => next.keys?.[name]);
+      setValues(entry, values, moving ? { ...next, keys: { ...next.keys, ...Object.fromEntries(names.filter((name) => !next.keys[name]).map((name) => [name, next.keys[moving].map(({ time: at }) => ({ time: at, value: valueNow(next, name, at) }))])) } } : next);
+    }
+    updatePreview();
+    paintPictureControls();
+  }
+});
+const screenPanel = createScreenPanel({
+  draft(values) {
+    const entry = pictureEntry();
+    if (!entry || time < entry.start || time >= entry.end) return;
+    pause();
+    const { keys, ...clip } = withRest(clipAt(entry.clip, keyframeTime(entry)), values);
+    draftClip(entry, clip);
+  },
+  set(values) { const entry = pictureEntry(); if (entry) setValues(entry, values); renderInspector(); paintPictureControls(); },
+  change(part, values) { const entry = pictureEntry(); if (entry) replaceClip(entry.clip, { [part]: { ...(part === 'card' ? { ...cardRest, color: '#ffffff', shade: '#000000' } : {}), ...entry.clip[part], ...values } }); renderInspector(); },
+  reset(part) { const entry = pictureEntry(); if (entry) replaceClip(entry.clip, { ...keysWithout(entry.clip, [part]), [part]: undefined }); renderInspector(); paintPictureControls(); },
+  look(id) { const entry = pictureEntry(); if (entry) replaceClip(entry.clip, cardLook(entry.clip, assets.get(entry.clip.assetId), id)); renderInspector(); paintPictureControls(); },
+  device(values) {
+    const entry = pictureEntry();
+    if (!entry) return;
+    replaceClip(entry.clip, deviceOn(entry.clip, values && { color: 'dark', ...entry.clip.device, ...values }, assets.get(entry.clip.assetId), canvasAsset()));
+    renderInspector();
+    paintPictureControls();
+  },
+  move(id) { const entry = pictureEntry(); if (entry) { replaceClip(entry.clip, spaceMoveOn(entry, id)); flash(`${spaceMoves[id].name}: change it with the keyframes below.`); } renderInspector(); paintPictureControls(); },
+  async pin() {
+    const entry = pictureEntry();
+    if (!entry) return;
+    if (time < entry.start || time >= entry.end) seek(entry.start);
+    const made = await longWork(entry.clip.id, 'Following the screen', () => pinToScreen(entry, time));
+    const now = made && findEntry(entry.clip.id);
+    if (!now || now.track.locked) return;
+    replaceClip(now.clip, made.changes);
+    flash(`It is on the screen now.${lostTimes(made.lost)}`);
+    paintPictureControls();
+  },
+  unpin() {
+    const entry = pictureEntry();
+    if (!entry?.clip.pin) return;
+    replaceClip(entry.clip, unpinned(entry));
+    renderInspector();
+    paintPictureControls();
+  }
+});
+function unpinned(entry) {
+  const { g, form } = standingNow(entry);
+  return { ...keysWithout(entry.clip, ['corners', 'space']), pin: undefined, space: undefined, corners: form.pinned ? cleanCorners(cornersFor(form.pinned, g)) : entry.clip.corners };
+}
+const lostTimes = (lost) => lost.length ? ` The screen was out of sight for a while (${lost.slice(0, 3).map(([from, to]) => `${formatTime(from)} to ${formatTime(to)}`).join(', ')}${lost.length > 3 ? ' and more' : ''}). The picture waits there: set its corners by hand.` : '';
+
+// Follows the screen in the shot beneath, from the place where the four corners are now. `quad` are other corners on the canvas.
+async function pinToScreen(entry, moment, quad, advance) {
+  const shown = onScreen(moment);
+  const self = shown.find(({ clip }) => clip.id === entry.clip.id);
+  const scene = sceneNow();
+  const corners = quad ?? cornersNow(standingNow(entry));
+  const middle = through(ontoQuad([0, 0, 1, 1], corners), [0.5, 0.5]);
+  const target = shown.slice(shown.indexOf(self) + 1).find((other) => {
+    const asset = assets.get(other.clip.assetId);
+    return other.track.kind === 'video' && ['video', 'image'].includes(asset?.kind) && !asset.missing && !other.clip.follow && !other.clip.pin && sourceSpot(other, { x: middle[0] / scene.width, y: middle[1] / scene.height }, moment, scene, shown, self).inside;
+  });
+  if (!target) throw new Error('There is no shot under this picture. Put it on a row above the shot with the screen first.');
+  const { clip } = target;
+  const asset = assets.get(clip.assetId);
+  const spots = corners.map(([x, y]) => sourceSpot(target, { x: x / scene.width, y: y / scene.height }, moment, scene, shown, self));
+  const still = [Math.max(0, mediaTime(target, moment)), ...spots.flatMap(({ x, y }) => [x, y])];
+  const changes = (path) => ({ ...keysWithout(entry.clip, ['corners', 'space']), corners: undefined, space: undefined, pin: { assetId: clip.assetId, ...(entry.clip.pin?.light && { light: entry.clip.pin.light }), path } });
+  if (asset.kind === 'image' || isFrozen(clip)) return { changes: changes([still]), lost: [] };
+  const outside = spots.filter(({ x, y }) => x < 0.005 || x > 0.995 || y < 0.005 || y > 0.995).length;
+  if (outside > 1) throw new Error('Go to a moment where at least three corners of the screen can be seen, and start there.');
+  const [from, to] = [Math.max(entry.start, target.start), Math.min(entry.end, target.end)].map((edge) => sourceAfter(clip, edge - target.start)).sort((a, b) => a - b);
+  const at = clamp(sourceAt(target, moment), from, to);
+  const side = Math.min(...corners.map((point, index) => Math.hypot(point[0] - corners[(index + 1) % 4][0], point[1] - corners[(index + 1) % 4][1]))) / Math.min(scene.width, scene.height);
+  const ways = [];
+  for (const { x, y } of spots) {
+    const seen = x > 0.005 && x < 0.995 && y > 0.005 && y < 0.995;
+    ways.push(seen ? (await bridge.track(asset.id, { from: Math.max(0, from - 0.05), to: to + 0.05, at, x, y, size: clamp(side * 0.5, 0.07, 0.16) })).path : [[at, x, y, 1]]);
+  }
+  const { path, lost } = screenPath(ways, from, to, Math.min(30, asset.fps || 30));
+  return { changes: changes(path), lost };
+}
 
 const slide = (input, value) => {
   input.value = value;
   input.style.setProperty('--fill', `${value}%`);
   input.nextElementSibling.value = `${Math.round(value)}%`;
 };
+// A slider that goes below zero is filled up to its own place.
+function slideMask(input, value) { slide(input, value); if (Number(input.min) < 0) input.style.setProperty('--fill', `${(value - input.min) / (input.max - input.min) * 100}%`); }
 // The mask of a picture, or of the place where a filter or an effect works.
-function renderMask(clip, asset, layer) {
+function renderMask(real, asset, layer) {
+  const index = pickedMask(real);
+  const clip = swapMask(real, index);
   const { mask } = clip;
-  for (const button of $('mask-shapes').children) button.setAttribute('aria-pressed', String(button.dataset.shape === (mask?.shape ?? '')));
+  renderMasks(real, index);
   $('mask-fields').hidden = !mask;
   for (const input of mask ? $('mask-fields').querySelectorAll('[data-mask]') : []) {
-    const value = mask[input.dataset.mask] ?? (input.dataset.mask === 'strength' ? 0.5 : '');
+    const value = mask[input.dataset.mask] ?? { strength: 0.5, grow: 0 }[input.dataset.mask] ?? '';
     if (input.type === 'checkbox') input.checked = value;
-    else if (input.type === 'range') slide(input, value * 100);
+    else if (input.type === 'range') slideMask(input, value * 100);
     else if (input.tagName === 'SELECT') input.value = value;
     else input.value = input.dataset.percent !== undefined ? Math.round(value * 1000) / 10 : value;
   }
@@ -843,7 +1026,10 @@ function renderLooks({ clip, track }, asset) {
     $(id).hidden = track.kind !== 'video';
     $(id).disabled = locked;
   }
+  $('form-settings').hidden = track.kind !== 'video';
+  $('form-settings').disabled = locked;
   if (track.kind !== 'video') return;
+  screenPanel.render(clip, { busy: Boolean(clipWork), still: track.id === mainTrackId });
   const { key } = clip;
   $('picture-blend').value = clip.blend ?? 'source-over';
   $('key-color').value = key?.color ?? '';
@@ -880,15 +1066,8 @@ function renderLooks({ clip, track }, asset) {
   clipCards.render();
 }
 
-const maskEntry = () => { const entry = currentEntry(); return entry && (entry.track.kind === 'video' || isLayerKind(entry.track.kind)) && !entry.track.locked ? entry : undefined; };
+const maskEntry = () => { const entry = currentEntry(); return entry && (entry.track.kind === 'video' || isLayerKind(entry.track.kind)) && !entry.track.locked ? onMask(entry) : undefined; };
 const pictureEntry = () => { const entry = currentEntry(); return entry?.track.kind === 'video' && !entry.track.locked ? entry : undefined; };
-$('mask-shapes').addEventListener('click', (event) => {
-  const shape = event.target.closest('[data-shape]')?.dataset.shape;
-  const entry = maskEntry();
-  if (shape === undefined || !entry || (entry.clip.mask?.shape ?? '') === shape) return;
-  replaceClip(entry.clip, { ...(shape ? {} : keysWithout(entry.clip, ['mask'])), mask: shape ? newMask(shape, assets.get(entry.clip.assetId) ?? canvasAsset(), entry.clip.mask) : undefined });
-  paintPictureControls();
-});
 // Filters and effects cover the whole canvas, so their masks are measured on it.
 function canvasAsset() { const [width, height] = canvasSize(project, assets); return { width, height }; }
 function maskFrom({ clip }, field) {
@@ -896,15 +1075,15 @@ function maskFrom({ clip }, field) {
   if (field.type === 'checkbox') return { ...clip.mask, [name]: field.checked };
   if (name === 'effect') return { ...clip.mask, effect: field.value || undefined, strength: field.value ? clip.mask.strength ?? 0.5 : undefined };
   if (!Number.isFinite(field.valueAsNumber)) return clip.mask;
-  return { ...clip.mask, [name]: clamp(field.valueAsNumber / (field.dataset.percent !== undefined ? 100 : 1), ...maskProperties[name] ?? [0, 1]) };
+  return { ...clip.mask, [name]: clamp(field.valueAsNumber / (field.dataset.percent !== undefined ? 100 : 1), ...maskProperties[name] ?? maskExtras[name] ?? [0, 1]) };
 }
 $('mask-fields').addEventListener('change', (event) => {
   const entry = maskEntry();
   const name = event.target.dataset.mask;
   if (entry?.clip.mask && name) {
     const made = maskFrom(entry, event.target);
-    if (`mask.${name}` in keyLimits(entry.clip) && event.target.type !== 'checkbox') setValues(entry, { [`mask.${name}`]: made[name] });
-    else replaceClip(entry.clip, { mask: made });
+    if (`mask.${name}` in keyLimits(entry.clip) && event.target.type !== 'checkbox') setMasked(entry, { [`mask.${name}`]: made[name] });
+    else putMasked(entry, { mask: made });
   }
   renderInspector();
 });
@@ -913,14 +1092,13 @@ for (const id of ['mask-fields', 'cutout-settings']) $(id).addEventListener('inp
   const entry = maskEntry();
   if (!entry || event.target.type !== 'range') return;
   const { value } = event.target;
-  event.target.style.setProperty('--fill', `${value}%`);
-  event.target.nextElementSibling.value = `${value}%`;
+  slideMask(event.target, value);
   if (time < entry.start || time >= entry.end) return;
   pause();
   const look = event.target.id === 'key-strength' ? { key: { ...entry.clip.key, strength: value / 100 } }
     : event.target.id === 'outline-size' ? { outline: { ...entry.clip.outline, size: value / 100 } } : { mask: maskFrom(entry, event.target) };
   const { mask } = look;
-  if (mask) draftClip(entry, { mask: { ...clipAt(entry.clip, keyframeTime(entry)).mask, [event.target.dataset.mask]: mask[event.target.dataset.mask] } });
+  if (mask) draftMasked(entry, { ...clipAt(entry.clip, keyframeTime(entry)).mask, [event.target.dataset.mask]: mask[event.target.dataset.mask] });
   else draftClip(entry, look);
 });
 $('cutout-settings').addEventListener('change', ({ target }) => {
@@ -1055,7 +1233,7 @@ function renderInspector() {
   $('picture-place').value = placeOf(entry) ?? '';
   $('keep-settings').hidden = track.kind !== 'video' || asset?.kind !== 'video' || isFrozen(clip);
   $('keep-settings').disabled = track.locked || asset?.missing || Boolean(clipWork);
-  keyframePanel.paint(entry);
+  keyframePanel.paint(entry?.clip.masks ? undefined : entry);
 }
 
 // Numbers read from the resting place of each slider, so 0 always means unchanged.
@@ -1115,10 +1293,11 @@ const listening = createListening({ preview: audioPreview, getProject: () => pro
 const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash, solo: listening, setRowSound,
   setGoal: (change) => commit({ ...project, loudness: cleanLoudness({ ...goalOf(project), ...change }) }),
   setTrack: (id, change) => commit({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, ...change } : track) }) });
-const keyframePanel = createKeyframePanel({ getEntry: () => captionPanel.opened ? undefined : currentEntry(), getTime: () => time, sourceOf: keyframeTime, seek,
-  flash, change: (clip, next) => replaceClip(clip, { keys: undefined, ...next }), show: showValue });
+const keyframePanel = createKeyframePanel({ getEntry: () => { const entry = captionPanel.opened ? undefined : currentEntry(); return entry?.clip.masks && openPart(entry) === 'Mask' ? onMask(entry) : entry; }, getTime: () => time, sourceOf: keyframeTime, seek,
+  flash, change(clip, next) { const now = currentEntry(); if (now?.clip.masks && openPart(now) === 'Mask' && now.clip.id === clip.id) putMasked(onMask(now), { keys: undefined, ...next }); else replaceClip(clip, { keys: undefined, ...next }); }, show: showValue });
 // Shows the value of a property in its field, without changing anything.
 function showValue(field, name, value) {
+  if (field.dataset.form) { screenPanel.paintField(field, value); return; }
   if (field.dataset.color) paintColor(field, value * 100);
   else if (field.id === 'volume') paintVolume(value);
   else if (field.id.startsWith('layer-')) slide(field, value * 100);
@@ -1248,7 +1427,7 @@ function paintTime(follow) {
   titleEditor.showTime(time);
   paintPictureControls();
   const selection = currentEntry();
-  keyframePanel.paint(selection);
+  keyframePanel.paint(selection?.clip.masks ? undefined : selection);
   speedCurve.paintTime();
   paintSplit();
 }
@@ -1288,12 +1467,25 @@ function paintPictureControls() {
   const asset = entry && assets.get(entry.clip.assetId);
   const visible = entry?.track.kind === 'video' && isShown(entry) && !entry.track.locked &&
     asset && !asset.missing && !playing && !captionPanel.opened && time >= entry.start && time < entry.end;
+  const ready = entry && !entry.track.locked && isShown(entry) && !playing && !captionPanel.opened && time >= entry.start && time < entry.end;
+  const part = entry && openPart(entry);
+  const masked = ready && part === 'Mask' && (isLayerKind(entry.track.kind) || visible) ? onMask(entry) : undefined;
+  // A shape that is being drawn stays while its clip is selected and at rest.
+  if (maskPen.drawing) {
+    if (masked) { const { g, form, width, height } = standingNow(entry); maskPen.place(maskView(wholeMask(), g, form), width, height); pictureControls.render(null); cornerPen.render(null); return; }
+    maskPen.close();
+  }
+  const bent = visible ? standingNow(entry) : undefined;
+  const formed = Boolean(bent?.form.quad || bent?.form.pinned);
+  cornerPen.render(visible && part === 'Screen' ? cornersNow(bent) : null, ...canvasSize(project, assets));
+  const free = masked?.clip.mask?.shape === 'free' ? maskNow(masked) : undefined;
+  if (free) { const { g, form, width, height } = bent ?? standingNow(entry); maskPen.edit(free.points, maskView(free, g, form), width, height); } else maskPen.close();
   if (entry && isLayerKind(entry.track.kind) && entry.clip.mask && openPart(entry) === 'Mask' && isShown(entry) && !entry.track.locked && !playing && !captionPanel.opened && time >= entry.start && time < entry.end) {
-    const mask = maskNow(entry);
+    const mask = maskNow(onMask(entry));
     if (mask) { pictureControls.render(entry, canvasAsset(), ...canvasSize(project, assets), defaultTransform, mask); return; }
   }
   pictureControls.render(visible ? entry : null, asset, ...canvasSize(project, assets),
-    visible ? shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)) : undefined, visible && openPart(entry) === 'Mask' ? maskAt(entry.clip, keyframeTime(entry)) : undefined);
+    visible ? shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)) : undefined, masked && !formed ? maskAt(masked.clip, keyframeTime(entry)) : undefined, formed || part === 'Screen');
 }
 
 // The picture that a press at this place of the preview takes, or undefined.
@@ -2336,7 +2528,7 @@ async function followInMask() {
   const made = await longWork(entry.clip.id, 'Following', () => isLayerKind(entry.track.kind) ? layerFollow(entry, time) : maskFollow(entry));
   const now = made && findEntry(entry.clip.id);
   if (!now?.clip.mask || now.track.locked) return;
-  replaceClip(now.clip, made.changes);
+  putMasked(onMask(now, entry.index), made.changes);
   flash(`The mask follows it now.${lostNote(made.lost)}`);
 }
 
@@ -2425,11 +2617,11 @@ $('mask-unfollow').addEventListener('click', () => {
   const entry = maskEntry();
   if (!entry?.clip.mask?.follow) return;
   const { follow, ...mask } = maskNow(entry) ?? clipAt(entry.clip, keyframeTime(entry)).mask;
-  replaceClip(entry.clip, { ...keysWithout(entry.clip, ['mask']), mask });
+  putMasked(entry, { ...keysWithout(entry.clip, ['mask']), mask });
 });
 $('mask-resize').addEventListener('change', ({ target }) => {
   const entry = maskEntry();
-  if (entry?.clip.mask?.follow) replaceClip(entry.clip, { mask: { ...entry.clip.mask, follow: { ...entry.clip.mask.follow, resize: target.checked } } });
+  if (entry?.clip.mask?.follow) putMasked(entry, { mask: { ...entry.clip.mask, follow: { ...entry.clip.mask.follow, resize: target.checked } } });
 });
 
 // Texts, stickers and clips above the main video follow something in the video beneath them.
@@ -3218,8 +3410,8 @@ function copyClips() {
 
 // The look of a clip without its place, its length and its source.
 let copiedLook;
-const lookKeys = { title: ['appearance'], layer: ['intensity', 'opacity', 'pace', 'mask', 'zoom', 'color', 'grade'], sound: ['volume', 'fadeIn', 'fadeOut', 'voice', 'voiceEffect', 'tone', 'level'], picture: ['color', 'grade', 'transform', 'mask', 'blend', 'key', 'outline', 'motionIn', 'motionOut', 'motionLoop', 'motionBlur'] };
-const partKeys = { place: ['transform'], color: ['color', 'grade'], mask: ['mask', 'blend', 'key', 'outline'], movement: ['motionIn', 'motionOut', 'motionLoop', 'motionBlur'], sound: lookKeys.sound };
+const lookKeys = { title: ['appearance'], layer: ['intensity', 'opacity', 'pace', 'mask', 'masks', 'zoom', 'color', 'grade'], sound: ['volume', 'fadeIn', 'fadeOut', 'voice', 'voiceEffect', 'tone', 'level'], picture: ['color', 'grade', 'transform', 'mask', 'masks', 'blend', 'key', 'outline', 'corners', 'space', 'card', 'device', 'motionIn', 'motionOut', 'motionLoop', 'motionBlur'] };
+const partKeys = { place: ['transform'], color: ['color', 'grade'], mask: ['mask', 'masks', 'blend', 'key', 'outline'], screen: ['corners', 'space', 'card', 'device'], movement: ['motionIn', 'motionOut', 'motionLoop', 'motionBlur'], sound: lookKeys.sound };
 const lookKind = (kind) => isLayerKind(kind) ? 'layer' : kind;
 const looksOf = (kind) => kind === 'video' ? [...lookKeys.picture, ...lookKeys.sound] : kind === 'audio' ? lookKeys.sound : lookKeys[lookKind(kind)];
 
@@ -4131,7 +4323,7 @@ const downloads = createDownloads({ bridge, message, flash,
 
 const fontLoader = createFontLoader({ bridge, changed() { titleEditor.refreshFonts(); captionPanel.refreshFonts(); fontPicker.paint(); refresh(); } });
 const fontPicker = createFontPicker({ loader: fontLoader, message });
-for (const id of ['title-font', 'caption-font', 'brand-font']) fontPicker.dress($(id));
+for (const id of ['title-font', 'caption-font', 'brand-font', 'mask-font']) fontPicker.dress($(id));
 fontPicker.dress($('caption-second-font'), likeFirst);
 const fontNotice = createFontNotice({ loader: fontLoader, project: () => wholeProject(), flash, message,
   confirm: async (heading, question, yes) => await confirmChoice({ heading, question, discard: yes, canSave: false }) === 'discard' });
@@ -4258,20 +4450,33 @@ const claudeRequests = {
       } };
     });
   },
-  follow({ revision: expected, task: { id, what, at, x, y, resize, part } }) {
+  follow({ revision: expected, task: { id, what, at, x, y, resize, part, corners, mask: number = 1 } }) {
     const place = { x, y };
     if (part !== undefined && !(what === 'frame' ? part === 'person' : what === 'item' && Object.hasOwn(followParts, part))) throw new Error('part must be head, body, left_hand or right_hand for item, and person for frame.');
     const placed = !part && (what === 'item' || what === 'frame');
-    if (!['item', 'mask', 'frame', 'stop'].includes(what)) throw new Error('what must be item, mask, frame or stop.');
+    if (!['item', 'mask', 'frame', 'screen', 'stop'].includes(what)) throw new Error('what must be item, mask, frame, screen or stop.');
+    if (corners !== undefined && (!Array.isArray(corners) || corners.length !== 4 || !corners.every((point) => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)) || !isFlat(corners))) throw new Error('corners takes four points [x, y] on the canvas (0-1): top left, top right, bottom right, bottom left.');
     if (what !== 'stop' && !(part && what === 'frame') && !Number.isFinite(at)) throw new Error('Give at, the second on the timeline where the spot can be seen.');
     if (placed && ![x, y].every((value) => Number.isFinite(value) && value >= 0 && value <= 1)) throw new Error('x and y must be from 0 to 1.');
-    return changeForClaude(expected, id, what === 'stop' ? 'Stop following' : what === 'frame' ? 'Keep it in the middle' : 'Follow something', async (entry) => {
+    return changeForClaude(expected, id, what === 'stop' ? 'Stop following' : what === 'frame' ? 'Keep it in the middle' : 'Follow something', async (real) => {
+      // Another mask than the first takes its place while it is worked on.
+      const index = what === 'mask' || what === 'stop' ? number - 1 : 0;
+      if (index && !real.clip.masks?.[index - 1]) throw new Error('There is no mask with this number.');
+      const entry = index ? onMask(real, index) : real;
+      const back = (made) => { if (!index) return made; const { mask, masks, keys } = swapMask({ ...entry.clip, ...made.changes }, index); return { ...made, changes: { mask, masks, keys } }; };
       if (what !== 'stop' && at !== undefined && (at < entry.start || at >= entry.end)) throw new Error('at must be a moment when this item is on screen.');
       if (what === 'stop') {
+        if (entry.clip.pin) return { changes: unpinned(entry) };
         if (entry.clip.follow) return { changes: withFollow(entry, undefined, clamp(time, entry.start, entry.end - 0.01)) };
         if (!entry.clip.mask?.follow) throw new Error('This item follows nothing.');
         const { follow, ...mask } = maskNow(entry) ?? entry.clip.mask;
-        return { changes: { mask } };
+        return back({ changes: { mask } });
+      }
+      if (what === 'screen') {
+        if (entry.track.kind !== 'video' || entry.track.id === mainTrackId) throw new Error('Put the app picture on a row above the shot first (add_clip with start and end).');
+        const [width, height] = canvasSize(project, assets);
+        const made = await pinToScreen(entry, at, corners?.map(([px, py]) => [px * width, py * height]));
+        return { ...made, lost: made.lost.flat() };
       }
       if (what === 'item') {
         if (!['title', 'video'].includes(entry.track.kind) || entry.track.id === mainTrackId) throw new Error('Only text, stickers and clips above the main video can follow something. Use what "frame" for a main clip.');
@@ -4282,13 +4487,13 @@ const claudeRequests = {
         if (!entry.clip.mask) throw new Error('Give this layer a mask first, with its middle on what it should follow.');
         const made = await layerFollow(entry, at);
         if (resize !== undefined) made.changes.mask.follow.resize = resize;
-        return made;
+        return back(made);
       }
       if (entry.track.kind !== 'video' || assets.get(entry.clip.assetId)?.kind !== 'video' || isFrozen(entry.clip)) throw new Error('This works only for a video clip.');
       if (what === 'frame') return part ? framePerson(entry) : frameFollow(entry, place, at);
       const made = await maskFollow(entry, sourceAt(entry, at));
       if (resize !== undefined) made.changes.mask.follow.resize = resize;
-      return made;
+      return back(made);
     });
   },
   white({ revision: expected, task: { id, at, x, y } }) {

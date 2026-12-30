@@ -4,6 +4,7 @@
 import { inStep, place, splitTogether, tidyRow } from './arrange.js';
 import { ToolProblem } from './cut-tools.js';
 import { stillKeys } from './keyframes.js';
+import { notFollowing } from './mask-tools.js';
 import { adjustRipple, clipFades, elapsedAt, evaluate, fileShift, isFrozen, mainTrackId, onFrame, originalClip, roundTime, sourceLimit, withClips } from './project-model.js';
 
 export const cameraLimit = 9;
@@ -25,7 +26,7 @@ const shares = (clip, other) => Boolean(clip.cams && other.cams?.some(({ assetId
 
 // What a clip says about its sound, without its picture.
 export function soundPart(clip) {
-  const { transform, keys, color, grade, mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow, face, outline, cams, ...sound } = clip;
+  const { transform, keys, color, grade, mask, blend, key, motionIn, motionOut, motionLoop, motionBlur, follow, face, outline, masks, corners, space, pin, card, device, cams, ...sound } = clip;
   return { ...sound, ...(keys?.volume && { keys: { volume: keys.volume } }) };
 }
 
@@ -156,9 +157,9 @@ const timing = ['id', 'start', 'in', 'out', 'speed', 'curve', 'preservePitch', '
 const pick = (clip, keys) => Object.fromEntries(keys.filter((key) => clip[key] !== undefined).map((key) => [key, clip[key]]));
 // How the pieces of a camera look: color, place and the rest. What belongs to one moment of a file stays out.
 function lookOf(clip) {
-  const { assetId, source, work, face, follow, keys, freeze, mask: { follow: held, ...mask } = {}, ...rest } = originalClip(clip);
+  const { assetId, source, work, face, follow, keys, freeze, ...rest } = notFollowing(originalClip(clip));
   const look = Object.fromEntries(Object.entries(rest).filter(([key]) => !timing.includes(key)));
-  return { ...look, ...(mask.shape && { mask }) };
+  return look;
 }
 const shifted = (clip, assetId, by) => ({ ...clip, assetId, in: roundTime(Math.max(0, clip.in + by)), out: roundTime(clip.out + by),
   ...(clip.curve && { curve: clip.curve.map((point) => ({ ...point, time: roundTime(Math.max(0, point.time + by)) })) }) });

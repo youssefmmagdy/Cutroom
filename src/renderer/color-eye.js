@@ -50,8 +50,8 @@ export function pickPlace({ hint, status }) {
 // An item without what hides it or changes its color. `before` leaves out all of its color, otherwise only its grade goes. Normal
 // colors for log footage always stay.
 function bare({ clip, ...entry }, before) {
-  const { mask, opacity, outline, blend, face, grade, color, keys = {}, ...rest } = clip;
-  const left = Object.fromEntries(Object.entries(keys).filter(([name]) => name !== 'opacity' && !name.startsWith('mask.') && !(before && name.startsWith('color.'))));
+  const { mask, opacity, outline, blend, face, grade, color, masks, card, keys = {}, ...rest } = clip;
+  const left = Object.fromEntries(Object.entries(keys).filter(([name]) => name !== 'opacity' && !/^(mask[2-8]?|card)\./.test(name) && !(before && name.startsWith('color.'))));
   return { ...entry, clip: { ...rest, ...(Object.keys(left).length && { keys: left }), ...(rest.transform && { transform: { ...rest.transform, opacity: 1 } }),
     ...(grade?.log && !isLayerKind(entry.track.kind) && { grade: { log: grade.log } }), ...(!before && color && { color: { ...color, sharpen: neutralColor.sharpen, vignette: 0, grain: 0 } }) } };
 }
