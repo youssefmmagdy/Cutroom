@@ -761,12 +761,21 @@ async function openProject(file, previousFile) {
 
 // Opens an earlier copy as a new project, so the current one stays.
 async function openVersion(key, id) {
-  const { file, data: kept, time } = await versions().read(key, id);
+  const { file, data: kept, time, title } = await versions().read(key, id);
   const data = readProject(JSON.stringify(kept));
   const { registry } = await sourcesOf(data, path.dirname(file));
   const { project } = repairedProject(data.project, registry);
   const day = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(time);
-  return createProject({ ...project, name: `${project.name.replace(/ \([A-Z][a-z]{2} \d+, \d\d:\d\d\)$/, '').slice(0, 80)} (${day})` }, registry, Number.isFinite(data.position) ? data.position : 0);
+  return createProject({ ...project, name: `${project.name.replace(/ \([A-Z][a-z]{2} \d+, \d\d:\d\d\)$/, '').slice(0, title ? 36 : 80)} (${title ?? day})` }, registry, Number.isFinite(data.position) ? data.position : 0);
+}
+
+// Keeps the project as it was just saved, under a name of the user.
+async function keepState(token, name) {
+  if (!projectSession || projectSession.token !== token) throw new Error('Open the project again.');
+  const title = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 60) : '';
+  if (!title) throw new Error('Give this state a name.');
+  const { file } = projectSession;
+  return versions().keep(file, readProject(await fs.readFile(file, 'utf8')), true, title);
 }
 
 async function listVersions() {
@@ -774,9 +783,9 @@ async function listVersions() {
   const key = versions().keyOf(projectSession.file);
   return { key, versions: (await Promise.all((await versions().list(key)).map(async ({ id, time }) => {
     try {
-      const { project } = (await versions().read(key, id)).data;
+      const { data: { project }, title } = await versions().read(key, id);
       const tracks = project.tracks ?? legacyTracks(project.clips, project.audioClips ?? []);
-      return { id, time, duration: evaluate({ ...project, tracks }).duration, clips: tracks.reduce((sum, track) => sum + track.clips.length, 0), captions: project.captions?.length ?? 0 };
+      return { id, time, title, duration: evaluate({ ...project, tracks }).duration, clips: tracks.reduce((sum, track) => sum + track.clips.length, 0), captions: project.captions?.length ?? 0 };
     } catch { return null; }
   }))).filter(Boolean) };
 }
@@ -1169,6 +1178,7 @@ function connect() {
   });
   projectAction('project:versions', listVersions);
   projectAction('project:version', openVersion);
+  projectAction('project:keep', keepState);
   projectAction('project:pack', packOpenProject);
   handle('project:missing', findMissing);
   handle('log:show', async () => {

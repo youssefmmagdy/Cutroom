@@ -158,6 +158,15 @@ A GIF, a moving WebP or a moving PNG is a clip that plays. Import it with the bu
 - Pictures up to 60 MB, 4 million pixels and 6,000 single pictures can be used. For something larger, make a video of it first.
 - Projects from earlier versions look as before: their moving pictures stand still until you choose something else for **Play** in **Speed**.
 
+## Past edits
+
+The clock beside Undo, or **Ctrl+Shift+H**, opens the list of what you did since the project was opened, newest first, with the time. Edits of the AI are marked with “AI:”.
+
+- Click an entry to go back to that point in one step, or forward again. The picture and the timeline show it at once. If you go on working from there, what came after goes away, as with Undo.
+- **Keep this state** saves the project as it is now under a name, such as “Before the client's changes”. It is in **Project menu › Earlier versions**, opens as a new project and is never cleaned up on its own.
+
+The list goes back 200 edits. It starts anew when you open a project.
+
 ## Search for everything
 
 Press **Ctrl+K** or click **Search** at the top. One field finds what the whole app can do:

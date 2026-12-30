@@ -26,6 +26,8 @@ import { createCameraPanel } from './camera-panel.js';
 import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
 import { createCommandSearch } from './command-search.js';
+import { createEditList } from './edit-list.js';
+import { editName } from './edit-names.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { cleanMoving, movingLimits } from './moving-pictures.js';
@@ -1545,6 +1547,7 @@ function refresh() {
   paintSaveStatus();
   $('undo').disabled = !undo.length;
   $('redo').disabled = !redo.length;
+  editList.changed();
   paintSelection();
   $('export').disabled = !allEntries.length;
   for (const id of ['play', 'previous-cut', 'previous-frame', 'next-cut', 'next-frame', 'preview-audio', 'fullscreen', 'save-cover']) $(id).disabled = !allEntries.length;
@@ -1609,6 +1612,13 @@ function snapshot() {
   return { project, selected, selectedClips, selectedCaptions, time: aiReplay.home ?? time };
 }
 
+// A step for undo keeps the moment of the edit too, for the list of past edits.
+const undoLimit = 200;
+function remember() {
+  undo.push({ ...snapshot(), at: Date.now() });
+  if (undo.length > undoLimit) undo.shift();
+}
+
 function commit(nextProject, selection = selected, nextTime = time,
   group = selection === selected ? selectedClips : withGroups(nextProject, new Set(selection ? [selection] : [])),
   captionGroup = selection === selected ? selectedCaptions : new Set(), inputGroup) {
@@ -1620,10 +1630,7 @@ function commit(nextProject, selection = selected, nextTime = time,
   }
   if (!inputGroup && JSON.stringify(project) === JSON.stringify(nextProject)) return;
   pause();
-  if (!inputGroup || inputGroup !== captionInputGroup) {
-    undo.push(snapshot());
-    if (undo.length > 100) undo.shift();
-  }
+  if (!inputGroup || inputGroup !== captionInputGroup) remember();
   captionInputGroup = inputGroup;
   redo = [];
   project = nextProject;
@@ -1639,6 +1646,7 @@ function commit(nextProject, selection = selected, nextTime = time,
     captionPanel.render(true);
     timeline.renderCaptions(state());
     paintPictureControls();
+    editList.changed();
   } else refresh();
   scheduleSave();
 }
@@ -1655,8 +1663,7 @@ function commitPlaying(nextProject) {
   nextProject = keepTogether(project, nextProject);
   nextProject = { ...nextProject, transitions: storedTransitions(nextProject, assets) };
   if (!onTheRun) {
-    undo.push(snapshot());
-    if (undo.length > 100) undo.shift();
+    remember();
     onTheRun = true;
   }
   captionInputGroup = undefined;
@@ -1722,17 +1729,32 @@ function toggleCameras(id) {
   cameraPanel.show(Boolean(id) || !cameraPanel.open);
 }
 
-function history(source, destination) {
+// Several steps at once are shown only at their end.
+function history(source, destination, steps = 1) {
   if (navigating || !source.length) return;
   pause();
-  destination.push(snapshot());
-  const previous = source.pop();
+  let previous = snapshot();
+  for (let left = Math.min(steps, source.length); left > 0; left--) {
+    const { project, selected, selectedClips, selectedCaptions, time } = previous;
+    previous = source.pop();
+    destination.push({ project, selected, selectedClips, selectedCaptions, time, at: previous.at, claude: previous.claude });
+  }
   captionInputGroup = undefined;
   ({ project, selected, selectedClips, selectedCaptions, time } = previous);
   revision++;
   refresh();
   scheduleSave();
 }
+
+// Every step has its name from the project before and after it.
+function pastEdits() {
+  const step = (before, after, { at, claude }) => ({ ...editName(before, after, { assets, summary: claude }), at });
+  return { past: undo.map((state, index) => step(state.project, undo[index + 1]?.project ?? project, state)),
+    next: redo.map((state, index) => step(redo[index + 1]?.project ?? project, state.project, state)).reverse(),
+    start: undo.length + redo.length >= undoLimit ? 'Earlier edits are not kept' : levels.length ? `Opened “${levels.at(-1).name}”` : 'Opened the project' };
+}
+const editList = createEditList({ steps: pastEdits, flash, message, go: (by) => by < 0 ? history(undo, redo, -by) : history(redo, undo, by),
+  async keep(name) { return await save(false, true) && bridge.keepState(projectToken, name); } });
 
 function newClip(asset) {
   // A video ends on a whole frame of the project, so the next clip starts on one too.
@@ -4272,13 +4294,16 @@ async function showVersions() {
   const { key, versions } = await bridge.versions();
   const days = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const hours = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
-  $('versions-list').replaceChildren(...versions.map((version) => {
+  // What somebody kept under a name comes first.
+  $('versions-list').replaceChildren(...versions.toSorted((a, b) => Boolean(b.title) - Boolean(a.title)).map((version) => {
     const item = document.createElement('li');
     const text = document.createElement('div');
     const name = document.createElement('strong');
-    name.textContent = `${days.format(version.time)}, ${hours.format(version.time)}`;
+    const moment = `${days.format(version.time)}, ${hours.format(version.time)}`;
+    name.textContent = version.title ?? moment;
+    item.classList.toggle('kept-state', Boolean(version.title));
     const detail = document.createElement('small');
-    detail.textContent = `${bareTime(version.duration)} long · ${version.clips} item${version.clips === 1 ? '' : 's'}${version.captions ? ` · ${version.captions} captions` : ''}`;
+    detail.textContent = `${version.title ? `Kept on ${moment} · ` : ''}${bareTime(version.duration)} long · ${version.clips} item${version.clips === 1 ? '' : 's'}${version.captions ? ` · ${version.captions} captions` : ''}`;
     text.append(name, detail);
     const open = document.createElement('button');
     open.type = 'button';
@@ -4692,7 +4717,7 @@ const actions = {
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
   'scrub-sound': () => listening.toggleScrub(),
-  search: () => commandSearch.open(), undo: () => history(undo, redo), redo: () => history(redo, undo), import: () => performImport(() => bridge.import(audioLibrary)),
+  search: () => commandSearch.open(), undo: () => history(undo, redo), redo: () => history(redo, undo), edits: () => editList.toggle(), 'keep-state': () => editList.keep(), import: () => performImport(() => bridge.import(audioLibrary)),
   save: () => projectAction('save'), 'save-as': () => projectAction('save-as'), new: () => projectAction('new'), open: () => projectAction('open'), shortcuts: () => shortcutKeys.open()
 };
 

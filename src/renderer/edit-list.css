@@ -1,0 +1,21 @@
+/* The list of past edits. It lies over the settings, so that the picture stays free. */
+.popup.edit-list { position: fixed; inset: auto 8px auto auto; z-index: 45; width: 320px; padding: 0; }
+.edit-list header { display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 6px 14px; border-bottom: 1px solid var(--line); }
+.popup.edit-list header strong { flex: 1; padding: 0; white-space: nowrap; }
+.popup.edit-list header .icon-button { width: 28px; min-height: 28px; padding: 0; justify-content: center; }
+.edit-list ol { margin: 0; padding: 5px; list-style: none; max-height: min(46vh, 420px); overflow-y: auto; }
+.popup .edit-row { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 9px; width: 100%; min-height: 30px; padding: 3px 9px; border-radius: 6px; text-align: start; font-size: 12.5px; }
+.edit-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-row svg { width: 14px; height: 14px; }
+.edit-row time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.edit-row.taken-back { color: var(--muted); }
+.edit-row.taken-back span { text-decoration: line-through; text-decoration-color: #ffffff40; }
+.popup .edit-row[aria-current] { background: #3a4630; font-weight: 600; }
+.edit-list form { display: flex; align-items: end; gap: 8px; padding: 10px 12px 0; border-top: 1px solid var(--line); }
+.edit-list form label { flex: 1; display: grid; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.edit-list form input { width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; background: #161a14; color: inherit; font: inherit; font-size: 12.5px; }
+.edit-list form [hidden] { display: none; }
+.edit-list form > .button { width: auto; }
+.edit-list #keep-open { width: 100%; justify-content: center; }
+.edit-list .setting-note { margin: 8px 12px 11px; }
+.versions-list .kept-state strong { color: var(--accent); }

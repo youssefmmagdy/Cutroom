@@ -78,6 +78,7 @@ const strokes = {
   'wave': '<path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/>',
   'keyboard': '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 10h.01m4 0h.01m4 0h.01m4 0h.01M7 14h10"/>',
   'search': '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
+  'clock': '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
   'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   'check': '<path d="m5 12 4 4L19 6"/>',
   'x': '<path d="m6 6 12 12m0-12L6 18"/>'
