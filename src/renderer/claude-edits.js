@@ -19,6 +19,10 @@ import { addTrack, pictureGeometry, transformAt, adjustRipple, blendModes, canva
 import { insertPart, insertParts, rowKind } from './source-edits.js';
 import { joinClips, slideClip, stretchClip } from './trim-tools.js';
 import { onlineFonts } from './font-library.js';
+import { allMarks, changeMark, markOnClip } from './markers.js';
+import { cleanMarkColor, markColors } from './mark-colors.js';
+import { addFolder, foldersOf, markFiles } from './media-library.js';
+import { openTimelineId, timelinesOf } from './timelines.js';
 import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
 import { logs } from './camera-logs.js';
@@ -214,8 +218,11 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
   const [width, height] = canvasSize(project, assets);
   const inside = ({ start, end }) => end > from && start < to;
   const range = cleanRange(project.range, duration);
+  const marks = allMarks(project);
+  const folders = new Map(foldersOf(project).map((folder) => [folder.id, folder]));
+  const inFolder = (id) => { const folder = folders.get(project.itemInfo?.[id]?.folder); return folder && [folders.get(folder.parent)?.name, folder.name].filter(Boolean).join('/'); };
   return {
-    name: project.name, duration: round(duration), canvas: { width, height, background: project.canvas.background, fps: projectRate(project, assets) },
+    name: project.name, ...(project.timelines && { timelines: project.timelines.map(({ id, name, open }) => ({ id, name, ...(open && { open: true }) })) }), duration: round(duration), canvas: { width, height, background: project.canvas.background, fps: projectRate(project, assets) },
     loudness: (({ goal, peak }) => ({ goal, peak }))(goalOf(project)),
     ...(range && { range: { from: round(range.start), to: round(range.end) } }),
     tracks: tracks.map(({ track, entries }) => ({ track: track.id, name: track.name, kind: track.kind,
@@ -223,11 +230,12 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
       items: entries.filter(inside).map((entry) => describeClip(entry, assets, project.compounds)) })),
     captions: { default_look: writeLook(projectCaptionAppearance(project)), ...(project.captionShow && { languages: project.captionShow }), items: project.captions.filter(inside).map(describeCaption) },
     transitions: project.transitions.map(({ from: left, to: right, kind, duration: length, sound }) => ({ after: left, before: right, kind, duration: length, blends_sound: Boolean(sound) })),
-    ...(project.markers && { markers: project.markers.filter(({ time, beat }) => !beat && time >= from && time <= to).map(({ time, name }) => name ? { time, name } : time),
-      beats: project.markers.filter(({ time, beat }) => beat && time >= from && time <= to).map(({ time }) => time) }),
+    ...(marks.length && { markers: marks.filter(({ time, beat }) => !beat && time >= from && time <= to).map(({ time, name, color, note, length, clip }) => name || color || note || length || clip ? shorten({ time, name, color, note, length, on: clip }) : time),
+      beats: marks.filter(({ time, beat }) => beat && time >= from && time <= to).map(({ time }) => time) }),
     media: project.items.map((id) => assets.get(id)).filter(Boolean).map(({ id, name, kind, duration: length, width: w, height: h, fps, hasAudio, missing, file, moving }) =>
       shorten({ asset: id, name, kind, moves_for: moving && round(moving.length), file, duration: kind === 'image' ? undefined : round(length), size: kind === 'audio' ? undefined : `${w}x${h}`,
-        fps: kind === 'video' ? round(fps) : undefined, sound: kind === 'video' ? hasAudio : undefined, missing: missing || undefined }))
+        fps: kind === 'video' ? round(fps) : undefined, sound: kind === 'video' ? hasAudio : undefined, missing: missing || undefined,
+        folder: inFolder(id), stars: project.itemInfo?.[id]?.stars, color: project.itemInfo?.[id]?.color, note: project.itemInfo?.[id]?.note }))
   };
 }
 
@@ -238,6 +246,7 @@ export function changesBetween(before, after) {
   ...project.captions.map((cue) => [cue.id, { value: JSON.stringify(cue), label: `caption at ${round(cue.start)}s "${cue.text.replaceAll('\n', ' / ')}"` }])]);
   const [old, now] = [list(before), list(after)];
   const changes = [];
+  if (openTimelineId(before) !== openTimelineId(after)) return [`opened the timeline "${timelinesOf(after).find(({ open }) => open)?.name}". What you read before is another timeline`];
   for (const [id, item] of now) {
     if (!old.has(id)) changes.push(`added ${item.label} (${id})`);
     else if (old.get(id).value !== item.value) changes.push(`changed ${item.label} (${id})`);
@@ -248,7 +257,7 @@ export function changesBetween(before, after) {
   const rowSound = (project) => JSON.stringify(project.tracks.map(({ id, volume, balance, tone, even }) => [id, volume, balance, tone, even]).sort());
   if (rowSound(before) !== rowSound(after)) changes.push('changed the sound of a track');
   if (JSON.stringify(before.transitions) !== JSON.stringify(after.transitions)) changes.push('changed the transitions');
-  if (JSON.stringify(before.markers) !== JSON.stringify(after.markers)) changes.push('changed the markers');
+  if (JSON.stringify(allMarks(before)) !== JSON.stringify(allMarks(after))) changes.push('changed the markers');
   return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
 }
 
@@ -286,6 +295,7 @@ const editFields = {
   set_loudness: ['goal', 'peak'],
   fill_room_tone: ['id', 'room'], fit_music: ['id', 'from', 'to', 'plan'],
   set_markers: ['times', 'beats'],
+  mark_files: ['assets', 'folder', 'stars', 'color', 'note'], open_timeline: ['timeline'], copy_timeline: ['format', 'name'],
   set_canvas: ['width', 'height', 'background', 'fps'],
   set_transition: ['after', 'kind', 'duration', 'sound'],
   set_caption_look: ['ready', 'rhythm', 'look', 'languages', 'clear_own_looks'],
@@ -1068,15 +1078,51 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
     set_markers({ times, beats }) {
       const list = (values, name) => { if (!Array.isArray(values)) fail(`${name} must be a list of seconds.`); return values.map((time) => number(time, name)); };
       const old = project.markers ?? [];
-      // A mark is a time, or a time with a name. One that stays where it was keeps its name.
+      const extra = ['name', 'color', 'note', 'length'];
+      const onClips = [];
+      // A mark is a time, or a time with a name and more. One that stays where it was keeps what it had. Those on clips are only added or changed.
       const marks = (values) => {
         const places = list(Array.isArray(values) ? values.map((mark) => mark?.time ?? mark) : values, 'times');
-        return places.map((time, index) => ({ time, name: values[index]?.name === undefined ? old.find((mark) => mark.name && Math.abs(mark.time - time) < 0.02)?.name : typeof values[index].name === 'string' ? values[index].name : fail('The name of a marker must be a text.') }));
+        const wished = (mark, before) => {
+          for (const key of ['name', 'note']) if (mark?.[key] !== undefined && typeof mark[key] !== 'string') fail(`The ${key} of a marker must be a text.`);
+          if (mark?.color && !cleanMarkColor(mark.color)) fail(`color must be one of ${Object.keys(markColors).join(', ')}.`);
+          if (mark?.length !== undefined) number(mark.length, 'length');
+          return Object.fromEntries(extra.map((key) => [key, mark?.[key] ?? before?.[key]]).filter(([, value]) => value !== undefined));
+        };
+        places.forEach((time, index) => { if (values[index]?.on !== undefined) onClips.push({ time, clip: values[index].on, wished: (before) => wished(values[index], before) }); });
+        return places.flatMap((time, index) => values[index]?.on === undefined ? [{ time, ...wished(values[index], old.find((mark) => !mark.beat && Math.abs(mark.time - time) < 0.02)) }] : []);
       };
       const { markers, ...rest } = project;
       const next = cleanMarkers([...(times === undefined ? old.filter(({ beat }) => !beat) : marks(times)),
         ...(beats === undefined ? old.filter(({ beat }) => beat) : list(beats, 'beats').map((time) => ({ time, beat: true })))]);
       project = next.length ? { ...rest, markers: next } : rest;
+      for (const { time, clip, wished } of onClips) {
+        const entry = find(clip);
+        if (time < entry.start - 0.001 || time >= entry.end) fail(`${time} is not inside the item ${clip}.`);
+        const there = allMarks(project).find((mark) => mark.clip === clip && Math.abs(mark.time - time) < 0.02);
+        project = there ? changeMark(project, there, wished(there)) : markOnClip(project, entry, time, wished());
+      }
+      return [];
+    },
+    open_timeline: () => fail('open_timeline must be the only edit of its call, outside of a short. Read get_project after it.'),
+    copy_timeline: () => fail('copy_timeline must be the only edit of its call, outside of a short. Read get_project after it.'),
+    // Sorts and marks files in the library. It never takes one out.
+    mark_files({ assets: files, folder, stars, color, note }) {
+      if (!Array.isArray(files) || !files.length) fail('assets must be a list of asset ids.');
+      for (const file of files) if (!project.items.includes(file)) fail(`There is no file "${file}" in this project.`);
+      if (stars !== undefined && !(Number.isInteger(stars) && stars >= 0 && stars <= 5)) fail('stars must be a whole number from 0 to 5.');
+      if (color && !cleanMarkColor(color)) fail(`color must be one of ${Object.keys(markColors).join(', ')}.`);
+      for (const [key, value] of Object.entries({ folder, note })) if (value !== undefined && typeof value !== 'string') fail(`${key} must be a text.`);
+      let home;
+      for (const name of folder ? folder.split('/').map((part) => part.trim()).filter(Boolean).slice(0, 2) : []) {
+        const there = foldersOf(project).find((one) => one.name === name && one.parent === home);
+        if (there) { home = there.id; continue; }
+        const made = addFolder(project, name, home);
+        if (made.problem) fail(made.problem);
+        project = made.next;
+        home = made.id;
+      }
+      project = markFiles(project, files, { ...(folder !== undefined && { folder: home }), ...(stars !== undefined && { stars }), ...(color !== undefined && { color }), ...(note !== undefined && { note }) });
       return [];
     },
     // Grouped items move together when the user drags one of them, or when the main video under them moves.

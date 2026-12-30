@@ -227,12 +227,22 @@ function markerEdit(before, after) {
   if (same(old, now)) return;
   const what = (count) => count === 1 ? 'a marker' : `${count} markers`;
   if (now.length !== old.length) return { text: `${now.length > old.length ? 'Set' : 'Deleted'} ${what(Math.abs(now.length - old.length))}`, sort: now.length > old.length ? 'add' : 'remove' };
-  return { text: same(old.map(({ time }) => time), now.map(({ time }) => time)) ? 'Changed a marker' : 'Moved a marker', sort: 'move' };
+  return same(old.map(({ time }) => time), now.map(({ time }) => time)) ? { text: 'Changed a marker', sort: 'text' } : { text: 'Moved a marker', sort: 'move' };
 }
 
 function projectEdit(before, after, assets) {
   const differs = (key) => !same(before[key], after[key]);
   const made = (text, sort = 'project') => ({ text, sort });
+  if (differs('timelines')) {
+    const [had, has] = [before.timelines ?? [], after.timelines ?? []];
+    const [added, gone] = [has.filter(({ id }) => !had.some((entry) => entry.id === id)), had.filter(({ id }) => !has.some((entry) => entry.id === id))];
+    // The first timeline gets its entry only when there is a second one.
+    if (has.length > had.length) return made(`Added the timeline “${short(added.at(-1).name)}”`, 'add');
+    if (has.length < had.length) return made(gone.length === 1 ? `Deleted the timeline “${short(gone[0].name)}”` : 'Deleted a timeline', 'remove');
+    const renamed = has.find(({ id, name }) => had.some((entry) => entry.id === id && entry.name !== name));
+    if (renamed) return made(`Renamed a timeline to “${short(renamed.name)}”`, 'text');
+    if (!same(had.map(({ id }) => id), has.map(({ id }) => id))) return made('Moved a timeline', 'move');
+  }
   if (differs('compounds')) {
     const old = new Map((before.compounds ?? []).map((entry) => [entry.id, entry]));
     const changed = (after.compounds ?? []).find((entry) => old.has(entry.id) && !same(old.get(entry.id).project, entry.project));
@@ -254,7 +264,19 @@ function projectEdit(before, after, assets) {
   if (more.length) return made(`Imported ${file(more)}`, 'add');
   if (less.length) return made(`Took ${file(less)} out of the library`, 'remove');
   if (differs('items')) return made('Sorted the library');
-  if (differs('itemInfo')) return made('Marked a part of a file', 'cut');
+  if (differs('folders')) {
+    const [count, now] = [(before.folders ?? []).length, (after.folders ?? []).length];
+    return made(now > count ? 'Added a folder to the library' : now < count ? 'Deleted a folder of the library' : 'Changed a folder of the library', now > count ? 'add' : now < count ? 'remove' : 'text');
+  }
+  if (differs('itemInfo')) {
+    const ids = [...new Set([...Object.keys(before.itemInfo ?? {}), ...Object.keys(after.itemInfo ?? {})])].filter((id) => !same(before.itemInfo?.[id], after.itemInfo?.[id]));
+    const changed = (key) => ids.some((id) => !same(before.itemInfo?.[id]?.[key], after.itemInfo?.[id]?.[key]));
+    if (changed('folder')) return made(`Sorted ${file(ids)} into a folder`, 'move');
+    if (changed('stars') || changed('color')) return made(`Marked ${file(ids)} in the library`, 'look');
+    if (changed('note')) return made(`Wrote a note on ${file(ids)}`, 'text');
+    return made('Marked a part of a file', 'cut');
+  }
+  if (differs('chapterColor')) return made('Chose the markers that become chapters');
   if (differs('name')) return made(`Renamed the project to “${short(after.name)}”`, 'text');
   if (differs('rippleOthers')) return made(`Turned “Ripple other tracks” ${after.rippleOthers ? 'on' : 'off'}`);
 }

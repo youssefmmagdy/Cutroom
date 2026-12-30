@@ -18,6 +18,10 @@ const { cleanLoudness } = require('../renderer/loudness-goals.js');
 const { cleanBalance, cleanSides } = require('../renderer/sound-sides.js');
 const { cleanTone } = require('../renderer/sound-mix.js');
 const { cleanSoundPart } = require('../renderer/sound-rows.js');
+const { cleanFolders, cleanMarks } = require('../renderer/media-library.js');
+const { cleanRowLook } = require('../renderer/rows.js');
+const { cleanMarkColor } = require('../renderer/mark-colors.js');
+const { cleanTimelineName, contentOf, timelineLimit } = require('../renderer/timelines.js');
 
 const clipId = (value) => typeof value === 'string' && /^[a-f0-9-]{1,48}$/.test(value);
 const assetId = (value) => typeof value === 'string' && /^(?:[a-f0-9]{32}|sample-(?:basalt|surf|headland))$/.test(value) ||
@@ -48,7 +52,7 @@ function validatedProject(project, registry) {
   if (!items.every((id) => assetId(id) && registry.has(id))) throw new Error('This project has invalid media references.');
   const used = new Set(items);
   const clipIds = new Set();
-  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }), ...(item.off === true && { off: true }) });
+  const maker = (item) => ({ ...(item.by === 'claude' && { by: 'claude' }), ...(clipId(item.group) && { group: item.group }), ...(item.off === true && { off: true }), ...(item.marks && cleanMarkers(item.marks).length && { marks: cleanMarkers(item.marks).filter(({ beat }) => !beat).slice(0, 200) }) });
   function bounded(value, low, high, fallback, name) {
     if (value === undefined) return fallback;
     if (!Number.isFinite(value) || value < low || value > high) throw new Error(`A setting is out of range: ${name} must be a number from ${low} to ${high}.`);
@@ -174,7 +178,7 @@ function validatedProject(project, registry) {
     return { id: track.id, kind: track.kind, name: String(track.name || (main ? 'Main video' : track.kind)).slice(0, 60),
       locked: Boolean(track.locked), hidden: track.kind !== 'audio' && Boolean(track.hidden),
       muted: !isLayerKind(track.kind) && Boolean(track.muted),
-      ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), ...(['video', 'audio'].includes(track.kind) && rowSound(track)), clips };
+      ...(['video', 'audio'].includes(track.kind) && Number.isFinite(track.volume) && track.volume !== 1 && { volume: Math.max(0, Math.min(volumeLimit, track.volume)) }), ...(['video', 'audio'].includes(track.kind) && rowSound(track)), ...cleanRowLook(track), clips };
   });
   // A blend with a clip that is gone goes too.
   for (const { clips } of tracks) for (const clip of clips) if (clip.soundBlend && !clips.some(({ id }) => id === clip.soundBlend.to)) delete clip.soundBlend;
@@ -207,20 +211,22 @@ function validatedProject(project, registry) {
   const markers = cleanMarkers(project.markers);
   const range = cleanRange(project.range);
   const loudness = cleanLoudness(project.loudness);
-  const itemInfo = cleanItemInfo(project.itemInfo, (id) => used.has(id) && registry.get(id));
+  const folders = cleanFolders(project.folders, clipId);
+  const itemInfo = cleanItemInfo(project.itemInfo, (id) => used.has(id) && registry.get(id), (info) => cleanMarks(info, folders));
   // What is inside compound clips is a project like this one. Those that no clip shows any more go.
   let compounds = [];
   if (project.compounds !== undefined) {
     if (!Array.isArray(project.compounds) || project.compounds.length > compoundLimit || project.compounds.some((entry) => !entry || !clipId(entry.id) || !assetId(entry.assetId) || !Array.isArray(entry.project?.tracks) || !entry.project.tracks.every((track) => Array.isArray(track?.clips))) ||
         new Set(project.compounds.map(({ id }) => id)).size !== project.compounds.length) throw new Error('This project has invalid compound clips.');
-    compounds = carried({ compounds: project.compounds }, tracks).compounds.map((entry) => {
-      const { compounds: none, ...inside } = entry.project;
+    compounds = carried({ compounds: project.compounds }, [...tracks, ...Array.isArray(project.timelines) ? project.timelines.flatMap((entry) => Array.isArray(entry?.tracks) ? entry.tracks.filter((track) => Array.isArray(track?.clips)) : []) : []]).compounds.map((entry) => {
+      const { compounds: none, timelines, ...inside } = entry.project;
       const name = String(entry.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Compound clip';
       if (!used.has(entry.assetId) || !Array.isArray(inside.items) || inside.items.some((id) => !used.has(id))) throw new Error('A compound clip needs a file that is not part of this project.');
       return { id: entry.id, name, assetId: entry.assetId, ...(entry.length > 0 && entry.length < 1e6 && { length: entry.length }), ...(entry.stale === true && { stale: true }), project: validatedProject({ ...inside, name }, registry) };
     });
   }
-  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(itemInfo && { itemInfo }), ...(markers.length && { markers }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }),
+  const timelines = checkedTimelines(project, items, registry);
+  return { name: project.name.trim().slice(0, 100) || 'Untitled project', items, ...(itemInfo && { itemInfo }), ...(folders.length && { folders }), ...(markers.length && { markers }), ...(cleanMarkColor(project.chapterColor) && { chapterColor: project.chapterColor }), ...(range && { range }), ...(loudness && { loudness }), ...(frameRates.includes(project.fps) && { fps: project.fps }), ...(compounds.length && { compounds }), ...(timelines && { timelines }),
     tracks, canvas, rippleOthers: Boolean(project.rippleOthers),
     transitions: storedTransitions({ tracks, transitions }, registry),
     captions: captions.map(validateCue).sort((a, b) => a.start - b.start),
@@ -229,6 +235,19 @@ function validatedProject(project, registry) {
     captionLayout: captionAppearance.layout,
     ...(project.captionAppearance && { captionAppearance }), ...(cleanShow(project.captionShow) && { captionShow: project.captionShow }),
     ...(Object.hasOwn(languageNames, project.captionSecond ?? '') && { captionSecond: project.captionSecond }) };
+}
+
+// The other timelines of a project. Each follows the same rules as the open one, which has only its place and its name in the list.
+function checkedTimelines({ timelines }, items, registry) {
+  if (timelines === undefined) return undefined;
+  if (!Array.isArray(timelines) || timelines.length > timelineLimit || timelines.some((entry) => !entry || !clipId(entry.id)) ||
+      new Set(timelines.map(({ id }) => id)).size !== timelines.length || timelines.filter(({ open }) => open === true).length !== 1) throw new Error('This project has invalid timelines.');
+  if (timelines.length < 2) return undefined;
+  return timelines.map(({ id, name, open, time, zoom, timelines: none, ...entry }, index) => {
+    const named = { id, name: cleanTimelineName(name) || `Timeline ${index + 1}` };
+    if (open === true) return { ...named, open };
+    return { ...named, ...(time > 0 && time < 1e6 && { time }), ...(zoom >= 0 && zoom <= 100 && { zoom }), ...contentOf(validatedProject({ ...entry, name: named.name, items, itemInfo: undefined, folders: undefined, compounds: undefined }, registry)) };
+  });
 }
 
 // What a clip loses first when one of its settings is damaged, in words.
@@ -247,7 +266,7 @@ function repairedProject(project, registry) {
   const plain = { id: mainTrackId, kind: 'video', name: 'Main video', clips: [] };
   const base = { name: typeof project.name === 'string' ? project.name : 'Untitled project', tracks: [plain],
     items: [...new Set(Array.isArray(project.items) ? project.items : [])].filter((id) => assetId(id) && registry.has(id)).slice(0, 500) };
-  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', range: '', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
+  for (const [key, name] of Object.entries({ canvas: 'the canvas size', markers: 'the markers', folders: '', itemInfo: '', range: '', fps: '', rippleOthers: '', captionLanguage: '', captionStyle: 'the caption style', captionLayout: 'the caption position', captionAppearance: 'the caption look' })) {
     if (project[key] === undefined) continue;
     if (works({ ...base, [key]: project[key] })) base[key] = project[key];
     else if (name) left.push(name);
@@ -258,6 +277,15 @@ function repairedProject(project, registry) {
   base.compounds = [];
   for (const entry of insides) if (works(shows([...base.compounds, entry]))) base.compounds.push(entry); else left.push(`the inside of ${short(entry?.name) ? `“${short(entry.name)}”` : 'a compound clip'}`);
   if (!base.compounds.length) delete base.compounds;
+  // Each of the other timelines is saved as far as possible, like the open one below.
+  const others = (Array.isArray(project.timelines) ? project.timelines : []).filter((entry) => entry && clipId(entry.id)).slice(0, timelineLimit);
+  const openOne = others.find(({ open }) => open === true);
+  const rescued = !openOne ? [] : others.filter((entry, index) => others.findIndex(({ id }) => id === entry.id) === index && (entry === openOne || entry.open !== true)).map(({ id, name, open, time, zoom, ...entry }) => {
+    if (open) return { id, name, open };
+    const saved = repairedProject({ ...entry, timelines: undefined, compounds: undefined, name: short(name) || 'Timeline', items: base.items }, registry);
+    left.push(...saved.left.map((what) => `${what} (${saved.project.name})`));
+    return { id, name, ...contentOf(saved.project) };
+  });
   // The whole item, or the item without its damaged setting, or nothing.
   function rescue(item, name, fits) {
     if (!item || typeof item !== 'object') { left.push(name); return null; }
@@ -308,7 +336,7 @@ function repairedProject(project, registry) {
     if (good) cuts.add(edit.from); else left.push('one transition');
     return good;
   });
-  return { project: validatedProject({ ...base, tracks, captions, transitions }, registry), left };
+  return { project: validatedProject({ ...base, tracks, captions, transitions, ...(rescued.length > 1 && { timelines: rescued }) }, registry), left };
 }
 
 module.exports = { assetId, clipId, repairedProject, validatedProject };

@@ -36,6 +36,7 @@
         <button role="menuitem" data-project="save" data-command="save"><i data-icon="save"></i>Save project<kbd>Ctrl S</kbd></button>
         <button role="menuitem" data-project="save-as" data-command="save-as"><i data-icon="copy"></i>Save as…<kbd>Ctrl Alt S</kbd></button>
         <button role="menuitem" data-project="rename"><i data-icon="edit"></i>Rename project…</button>
+        <button role="menuitem" data-project="timeline"><i data-icon="timeline"></i>Add a timeline</button>
         <button role="menuitem" data-project="versions"><i data-icon="undo"></i>Earlier versions…</button>
         <hr>
         <button role="menuitem" data-project="pack" title="Copies the project and all its files into one folder, to move or to keep"><i data-icon="folder"></i>Pack project…</button>
@@ -156,6 +157,16 @@
           <span id="media-caption-label" aria-live="polite">PROJECT MEDIA</span>
           <button class="button secondary" id="add-selected-media" type="button" hidden><i data-icon="plus"></i>Add to timeline</button>
         </div>
+        <div class="media-tools" id="media-tools" hidden>
+          <input id="media-search" type="search" placeholder="Search files and notes" aria-label="Search the media library" autocomplete="off" spellcheck="false">
+          <select id="media-view" aria-label="Which files"></select><select id="media-sort" aria-label="Order" title="The order of the files"></select>
+          <button class="icon-button" id="media-list" type="button" aria-pressed="false" title="As a list with columns" aria-label="As a list with columns"><i data-icon="align-left"></i></button>
+          <button class="icon-button" id="media-new-folder" type="button" title="New folder" aria-label="New folder"><i data-icon="folder"></i></button>
+        </div>
+        <button class="button secondary" id="media-clean" type="button" hidden>Remove what is not used…</button>
+        <div class="media-folders" id="media-folders" hidden></div>
+        <div class="media-columns" id="media-columns" hidden><button type="button" data-sort="name">Name</button><button type="button" class="c0" data-sort="length">Length</button><span class="c1">Picture</span><button type="button" class="c2" data-sort="size">Size</button><button type="button" class="c3" data-sort="date">Date</button></div>
+        <div class="media-none" id="media-none" hidden><p></p></div>
         <div class="media-grid" id="media-grid"></div>
         <p class="media-tip" id="media-tip" hidden><i data-icon="info"></i><span>Click + to add at the playhead, or drag a card onto a track. Ctrl-click to select several. Delete takes a file out of the project.</span></p>
         </div>
@@ -360,6 +371,7 @@
                 <label>Width <input id="canvas-width" type="number" min="16" max="4096" step="2"></label>
                 <label>Height <input id="canvas-height" type="number" min="16" max="4096" step="2"></label>
               </div>
+              <label title="Makes a copy of this timeline and frames every picture anew. This one stays as it is">Copy it as <select id="canvas-copy"><option value="">Choose…</option></select></label>
               <label>Background <select id="canvas-fill"></select>
                 <span id="canvas-color-row"><input id="canvas-color" type="color" aria-label="Background color"></span></label>
               <div class="background-cards" id="canvas-cards" role="group" aria-label="Backgrounds" hidden></div>
@@ -1032,6 +1044,7 @@
   </aside>
 
   <section class="timeline" id="timeline" aria-labelledby="timeline-title">
+    <div class="timeline-tabs" id="timeline-tabs" role="tablist" aria-label="Timelines of this project" hidden></div>
     <div class="timeline-header">
       <div class="timeline-tools">
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
@@ -1039,6 +1052,7 @@
         <button class="button toolbar-button" id="freeze" data-command="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
         <button class="icon-button" id="reverse" title="Play the clip backwards. Press again to turn it back" aria-label="Play the clip backwards"><i data-icon="reverse"></i></button>
         <button class="icon-button" id="marker" data-command="marker" title="Add or remove a marker at the playhead (M)" aria-label="Add or remove a marker"><i data-icon="flag"></i></button>
+        <button class="icon-button" id="markers-open" aria-expanded="false" aria-controls="marker-list" title="All markers" aria-label="All markers" hidden><i data-icon="checklist"></i></button>
         <button class="icon-button" id="record" data-command="record" title="Record your voice from the playhead (R)" aria-label="Record your voice" aria-pressed="false"><i data-icon="microphone"></i></button>
         <button class="icon-button" id="delete" data-command="delete" title="Remove clip (Delete)" aria-label="Remove clip"><i data-icon="trash"></i></button>
         <span class="action-divider"></span>
@@ -1050,6 +1064,7 @@
         <button type="button" class="icon-button" id="drag-tool" aria-haspopup="menu"></button>
         <button class="icon-button is-on" id="snap" data-command="snap" aria-pressed="true" title="Snapping" aria-label="Snapping"><i data-icon="magnet"></i></button>
         <button class="icon-button" id="scrub-sound" data-command="scrub-sound" aria-pressed="false" title="Sound while scrubbing" aria-label="Sound while scrubbing"><i data-icon="scrub"></i></button>
+        <button class="icon-button" id="timelines-open" aria-haspopup="menu" title="Another timeline in this project, such as the same video in 9:16" aria-label="Another timeline in this project"><i data-icon="copy"></i></button>
         <span class="action-divider"></span>
         <button class="icon-button" id="zoom-out" data-command="zoom-out" title="Zoom out from playhead, also Ctrl and mouse wheel" aria-label="Timeline zoom out"><i data-icon="minus"></i></button>
         <input type="range" id="zoom" min="0" max="100" step="0.1" value="34" aria-label="Timeline zoom">
@@ -1119,6 +1134,7 @@
       <div class="dialog-heading"><span class="dialog-icon"><i data-icon="export"></i></span><h2>Export video</h2>
         <button class="icon-button dialog-close" type="button" data-close="export-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
       <p class="dialog-note" id="export-name"></p>
+      <div class="export-timelines" id="export-timelines" role="group" aria-label="Timelines to export" hidden></div>
       <div class="export-fields">
         <label>Made for <select id="export-preset"></select></label>
         <label class="export-one">Format <select id="export-format">
@@ -1174,11 +1190,23 @@
 
   <form class="popup marker-card" id="marker-card" hidden>
     <label>Name of this marker <input id="marker-name" maxlength="100" dir="auto" placeholder="Such as: The first trick" autocomplete="off"></label>
+    <div class="mark-colors" id="marker-colors" role="group" aria-label="Color of the marker"></div>
+    <textarea id="marker-note" rows="2" maxlength="500" dir="auto" placeholder="A longer note" aria-label="Note"></textarea>
+    <label class="marker-length">Marks a stretch of <input id="marker-length" inputmode="decimal" placeholder="0" autocomplete="off"> seconds</label>
+    <label class="check-setting"><input id="marker-on-clip" type="checkbox"> Moves with the clip under it</label>
+    <button class="marker-done">Done</button>
     <p>Markers with a name are the chapters of your video.</p>
     <hr>
     <button type="button" id="marker-chapters">Copy chapters for YouTube</button>
     <button type="button" id="marker-remove">Remove this marker</button>
   </form>
+
+  <section class="popup marker-list" id="marker-list" aria-label="All markers" hidden>
+    <div class="marker-list-top"><input id="marker-search" type="search" placeholder="Search markers" aria-label="Search markers" autocomplete="off"><select id="marker-filter" aria-label="Which color"></select><button type="button" class="icon-button" id="marker-list-close" aria-label="Close the list" title="Close"><i data-icon="x"></i></button></div>
+    <ul id="marker-rows"></ul>
+    <p id="marker-nothing"></p>
+    <div class="marker-list-end"><label>Chapters: <select id="marker-chapter-color"></select></label><button type="button" class="button secondary" id="marker-copy">Copy for YouTube</button></div>
+  </section>
 
   <dialog id="shortcuts-dialog">
     <div class="dialog-heading"><span class="dialog-icon"><i data-icon="keyboard"></i></span><h2>Keyboard shortcuts</h2>
@@ -1317,6 +1345,24 @@
     <p class="dialog-note" id="swap-note"></p>
     <div class="media-grid swap-files" id="swap-files"></div>
     <div class="dialog-actions"><button class="button secondary" type="button" id="swap-import">Import a file…</button></div>
+  </dialog>
+  <dialog id="details-dialog">
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="info"></i></span><h2 id="details-name" dir="auto"></h2>
+      <button class="icon-button dialog-close" type="button" data-close="details-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+    <div class="details-marks"><div id="details-stars" role="group" aria-label="Stars"></div><div class="mark-colors" id="details-colors" role="group" aria-label="Color"></div><select id="details-folder" aria-label="Folder"></select></div>
+    <textarea id="details-note" rows="2" maxlength="500" dir="auto" placeholder="A note, such as: best take, smile at the end" aria-label="Note"></textarea>
+    <dl id="details-facts"></dl>
+    <h3 id="details-used"></h3>
+    <ul id="details-uses"></ul>
+  </dialog>
+  <dialog id="clean-dialog">
+    <form id="clean-form">
+      <div class="dialog-heading"><span class="dialog-icon"><i data-icon="library"></i></span><h2>Remove what is not used</h2>
+        <button class="icon-button dialog-close" type="button" data-close="clean-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
+      <p class="dialog-note" id="clean-count"></p>
+      <div id="clean-files"></div>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close="clean-dialog">Cancel</button><button class="button" type="submit">Remove from the project</button></div>
+    </form>
   </dialog>
   <dialog id="confirm-dialog">
     <form method="dialog">

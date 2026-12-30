@@ -4,6 +4,7 @@ import { createArt, framesHeight } from './timeline-art.js';
 import { icon } from './icons.js';
 import { easeAt, highestValue, keyTimes, sameMoment } from './keyframes.js';
 import { heightOf, volumeAt } from './sound-mix.js';
+import { markColors } from './mark-colors.js';
 import { captionRows, clipFades, clipLength, clipSpeed, clipStep, cutPairs, elapsedAt, frameEdge, isFrozen, isLayerKind, layerPresets, mainTrackId, onFrame, retimeCaption, roomFor, sourceAfter, sourceLimit, speedAt, trackEntries, trimRoom } from './project-model.js';
 
 export const mediaDragType = 'application/x-cutroom-assets';
@@ -263,23 +264,29 @@ export function createTimeline(callbacks) {
       const space = (next - mark.time) * pixels - 12;
       if (mark.name) next = mark.time;
       const x = xAt(mark.time);
-      return x < span[0] || x > span[1] ? [] : [{ ...mark, space }];
+      return x + (mark.length ?? 0) * pixels < span[0] || x > span[1] ? [] : [{ ...mark, space }];
     }).reverse();
-    $('ruler-marks').replaceChildren(...near.flatMap(({ time, beat, name, space }) => {
+    $('ruler-marks').replaceChildren(...near.flatMap(({ time, beat, name, space, color, note, length, clip, key }) => {
       const flag = node('button', beat ? 'ruler-mark beat' : 'ruler-mark');
       flag.type = 'button';
       flag.tabIndex = -1;
       flag.style.left = `${xAt(time)}px`;
-      flag.title = beat ? 'Beat. Double-click removes it' : `${name ? `${name}. ` : ''}Double-click for its name`;
+      flag.classList.toggle('has-color', Boolean(color));
+      flag.classList.toggle('on-clip', Boolean(clip));
+      if (color) flag.style.setProperty('--mark', markColors[color]);
+      flag.title = beat ? 'Beat. Double-click removes it' : `${name ? `${name}. ` : ''}${note ? `${note}\n` : ''}Double-click for its name and more`;
       flag.addEventListener('pointerdown', (event) => event.stopPropagation());
       flag.addEventListener('click', () => callbacks.seek(clamp(time, 0, duration)));
-      flag.addEventListener('dblclick', () => beat ? callbacks.removeMarker(time) : callbacks.openMarker(time, flag.getBoundingClientRect()));
-      if (!name) return [flag];
+      flag.addEventListener('dblclick', () => beat ? callbacks.removeMarker(time) : callbacks.openMarker(key, flag.getBoundingClientRect()));
+      flag.addEventListener('contextmenu', (event) => { event.preventDefault(); event.stopPropagation(); if (!beat) callbacks.openMarker(key, flag.getBoundingClientRect()); });
+      const stretch = length ? [node('i', 'ruler-stretch')] : [];
+      if (length) { Object.assign(stretch[0].style, { left: `${xAt(time)}px`, width: `${length * pixels}px` }); if (color) stretch[0].style.setProperty('--mark', markColors[color]); }
+      if (!name) return [...stretch, flag];
       const label = node('span', 'ruler-name');
       label.textContent = name;
       label.dir = 'auto';
       Object.assign(label.style, { left: `${xAt(time) + 7}px`, maxWidth: `${Math.max(0, Math.min(150, space))}px` });
-      return [flag, label];
+      return [...stretch, flag, label];
     }));
   }
 
@@ -333,8 +340,8 @@ export function createTimeline(callbacks) {
     const asset = state.assets.get(clip.assetId);
     const compound = asset && state.compounds.get(clip.assetId);
     const artwork = state.artwork.get(clip.assetId);
-    return [clip, track.kind, track.muted, track.locked, asset, asset?.missing, asset?.name, asset?.hasAudio, asset?.duration, compound?.name, compound?.stale, Boolean(compound),
-      artwork?.strip, artwork?.peaks, artwork?.cover, state.selectedClips.has(clip.id), Boolean(state.speedLines && clip.curve), state.chosenKey?.id === clip.id ? state.chosenKey.time : undefined, labelRoom(width)];
+    return [clip, track.kind, track.size, track.muted, track.locked, asset, asset?.missing, asset?.name, asset?.hasAudio, asset?.duration, compound?.name, compound?.stale, Boolean(compound),
+      artwork?.strip, artwork?.peaks, artwork?.cover, state.selectedClips.has(clip.id), Boolean(state.speedLines && clip.curve), state.chosenKey?.id === clip.id ? state.chosenKey.time : undefined, labelRoom(width), state.fileColor?.(clip.assetId)];
   }
 
   // The element of a clip: the one it has, where only its place or its width changed, or else a new one.
@@ -380,9 +387,10 @@ export function createTimeline(callbacks) {
     const artwork = state.artwork.get(clip.assetId);
     const selected = state.selectedClips.has(clip.id);
     const independent = track.kind === 'audio';
+    const grow = grownBy(track);
     const wants = {};
     const paintedOn = (kind, values) => {
-      wants[kind] = { kind, clip, asset, ...values };
+      wants[kind] = { kind, clip, asset, grow, ...values };
       const part = art.part({ ...wants[kind], width }, before.find((item) => item.kind === kind));
       parts.push(part);
       return part.canvas;
@@ -399,6 +407,8 @@ export function createTimeline(callbacks) {
     if (clip.by === 'claude') block.classList.add('by-claude');
     if (compound) { block.classList.add('compound-clip'); block.title += compound.stale ? ' · shows how it was until it is drawn again' : ' · double-click to open it'; block.classList.toggle('is-stale', Boolean(compound.stale)); }
     if (clip.off) { block.classList.add('is-off'); block.title += ' · deactivated'; }
+    const mark = state.fileColor?.(clip.assetId);
+    if (mark) { block.classList.add('has-mark'); block.style.setProperty('--mark', mark); }
     block.style.width = `${width}px`;
     const label = node('span', 'timeline-label');
     const picture = title ? 'text' : layer ? (track.kind === 'filter' ? 'sliders' : 'sparkles') : compound ? 'layers' : independent ? 'wave' : 'film';
@@ -439,10 +449,10 @@ export function createTimeline(callbacks) {
       holder.title = clip.muted || track.muted ? 'Clip audio muted' : 'Clip audio waveform';
       holder.append(paintedOn('wave', { peaks: artwork?.peaks || noPeaks, selected, independent }));
       block.append(holder);
-      if (selected && !clip.muted && !track.muted && !track.locked && !asset.missing) block.append(makeVolumeLine(clip, width, independent));
+      if (selected && !clip.muted && !track.muted && !track.locked && !asset.missing && track.size !== 'small') block.append(makeVolumeLine(clip, width, (independent ? 28 : 62) + grow));
     }
-    if (state.speedLines && clip.curve) {
-      const [line, height] = [document.createElementNS('http://www.w3.org/2000/svg', 'svg'), independent ? 28 : framesHeight(clip, asset)];
+    if (state.speedLines && clip.curve && track.size !== 'small') {
+      const [line, height] = [document.createElementNS('http://www.w3.org/2000/svg', 'svg'), (independent ? 28 : framesHeight(clip, asset)) + grow];
       line.classList.add('speed-line');
       line.setAttribute('viewBox', `0 0 ${width} ${height}`);
       line.style.height = `${height}px`;
@@ -498,8 +508,7 @@ export function createTimeline(callbacks) {
 
   // The volume of a selected clip as a line: drag it up or down, double-click it for a point, drag the points.
   const volumePoints = (clip) => clip.keys?.volume?.map(({ time, value, ease }) => [elapsedAt(clip, time), value, ease]) ?? [[0, clip.volume]];
-  function makeVolumeLine(clip, width, independent) {
-    const height = independent ? 28 : 62;
+  function makeVolumeLine(clip, width, height) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.classList.add('volume-line');
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -515,9 +524,19 @@ export function createTimeline(callbacks) {
         `<circle data-volume="${index}" class="${state.chosenKey?.id === clip.id && sameMoment(state.chosenKey.time, clip.keys.volume[index]?.time) ? 'chosen' : ''}" cx="${across(time).toFixed(1)}" cy="${up(value).toFixed(1)}" r="4.5"><title>${percent(value)}. Drag it. Double-click removes it</title></circle>`).join('') : ''}`;
   }
 
+  // How many pixels a row is higher than usual. These follow the heights in the style sheet.
+  const grownBy = ({ kind, size }) => size === 'large' ? (kind === 'video' ? 59 : 45) : size === 'small' ? (kind === 'video' ? -57 : -21) : 0;
+  // The color and the height of a row, on its header and on its clips.
+  function rowLook(element, { color, size }) {
+    element.classList.toggle('has-color', Boolean(color));
+    if (color) element.style.setProperty('--mark', markColors[color]); else element.style.removeProperty('--mark');
+    for (const one of ['small', 'large']) element.classList.toggle(`is-${one}`, size === one);
+  }
+
   function makeTrack(track, index) {
     const header = node('div', `track media-track ${track.kind}-track`);
     header.dataset.track = track.id;
+    rowLook(header, track);
     const name = node('div', 'track-name');
     const glyph = { title: 'text', audio: 'wave', filter: 'sliders', effect: 'sparkles' }[track.kind] ?? 'video';
     name.innerHTML = `<i class="dynamic-icon">${icon(glyph)}</i><span></span>`;
@@ -543,7 +562,8 @@ export function createTimeline(callbacks) {
       button.innerHTML = `<i class="dynamic-icon">${icon(picture)}</i>`;
       controls.append(button);
     }
-    name.title = 'Drag to move this row. Click to put new items here';
+    name.title = 'Drag to move this row. Click to put new items here. Double-click to rename it';
+    header.addEventListener('contextmenu', (event) => { event.preventDefault(); event.stopPropagation(); callbacks.trackMenu(track.id, event.clientX, event.clientY); });
     header.append(name, controls);
     for (const [side, row, label] of [['above', index, 'New row above'], ['below', index + 1, 'New row below']]) {
       const button = node('button', `row-add ${side}`);
@@ -581,7 +601,7 @@ export function createTimeline(callbacks) {
     const videos = state.tracks.filter((track) => track.kind === 'video').length;
     const sounds = state.tracks.length - videos;
     // The panel keeps its height during a drag, so nothing moves away from the pointer.
-    if (!trial) setSpace('--extra-track-space', `${Math.min(198, (videos - 1) * 99 + Math.max(0, sounds - 1) * 53)}px`);
+    if (!trial) setSpace('--extra-track-space', `${clamp((videos - 1) * 99 + Math.max(0, sounds - 1) * 53 + state.tracks.reduce((sum, track) => sum + grownBy(track), 0), 0, 198)}px`);
     if (!keepScale) {
       const ceiling = Math.min(600, 8_000_000 / Math.max(1, duration));
       const fit = Math.min(ceiling, Math.max(1, viewportWidth() - origin * 2) / Math.max(12, duration * 1.13));
@@ -626,6 +646,7 @@ export function createTimeline(callbacks) {
       const lane = lanesBefore.get(track.id) ?? node('div', '');
       lane.className = `clip-lane ${track.kind}-lane${track.locked ? ' is-locked' : ''}${track.hidden ? ' is-hidden' : ''}`;
       lane.dataset.lane = track.id;
+      rowLook(lane, track);
       const inside = [];
       // The one with the keyboard stays, with its neighbours, so that Tab goes on from it. So does the one that is dragged.
       const focused = focus ? items.findIndex(({ clip }) => clip.id === (focus.clip ?? focus.cut)) : -1;
@@ -1358,6 +1379,11 @@ export function createTimeline(callbacks) {
     else callbacks.aimTrack(id);
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) headers.addEventListener(type, dropRow);
+  // The header holds on to the pointer for a drag, so the name is looked up by its place.
+  headers.addEventListener('dblclick', (event) => {
+    const name = document.elementFromPoint(event.clientX, event.clientY)?.closest('.track-name');
+    if (name) callbacks.renameRow(name.closest('[data-track]').dataset.track);
+  });
   headers.addEventListener('click', (event) => {
     const add = event.target.closest('[data-row]');
     if (add) {

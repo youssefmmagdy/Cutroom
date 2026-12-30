@@ -18,6 +18,7 @@ const { cleanLimit } = require('../renderer/file-size.js');
 const { stopHelpers, tidyTemporary } = require('./helpers.cjs');
 const { createLog } = require('./log.cjs');
 const { findFiles, packProject } = require('./pack.cjs');
+const { detailsOf, differences, factsOf } = require('./media-details.cjs');
 const { assetId, clipId, repairedProject, validatedProject } = require('./project-check.cjs');
 const { createVersions } = require('./versions.cjs');
 const { setUpSecondScreen } = require('./second-screen.cjs');
@@ -638,9 +639,10 @@ async function chooseProject() {
 
 // The files behind a project, looked for at their old places. Without `look` nothing is read from the disk.
 async function sourcesOf(data, directory, look = true) {
+  const listed = (key) => Array.isArray(data.project?.[key]) ? data.project[key] : [];
   const used = [...(Array.isArray(data.project?.clips) ? data.project.clips : []),
     ...(Array.isArray(data.project?.audioClips) ? data.project.audioClips : []),
-    ...[data.project, ...(Array.isArray(data.project?.compounds) ? data.project.compounds.map((entry) => entry?.project) : [])]
+    ...[data.project, ...listed('compounds').map((entry) => entry?.project), ...listed('timelines')]
       .flatMap((project) => Array.isArray(project?.tracks) ? project.tracks.flatMap((track) => Array.isArray(track?.clips) ? track.clips : []) : [])];
   const registry = new Map();
   const left = [];
@@ -801,7 +803,7 @@ async function packOpenProject(projectData, position) {
   const result = await dialog.showOpenDialog(window, { title: 'Choose where to put the project folder', buttonLabel: 'Pack here', properties: ['openDirectory', 'createDirectory'] });
   if (result.canceled) return null;
   const known = new Set((await luts().list()).map(({ key }) => key));
-  const keys = new Set([...JSON.stringify([project.tracks, project.compounds]).matchAll(/"([a-f\d]{16})"/g)].map(([, key]) => key).filter((key) => known.has(key)));
+  const keys = new Set([...JSON.stringify([project.tracks, project.compounds, project.timelines]).matchAll(/"([a-f\d]{16})"/g)].map(([, key]) => key).filter((key) => known.has(key)));
   const { folder, project: file, missing } = await packProject({ name: nameForFile(project.name), parent: result.filePaths[0],
     assets: new Map(project.items.map((id) => [id, registry.get(id)])), luts: [...keys].map((key) => luts().fileOf(key)),
     write: (place, moved) => writeProject(project, place, moved, Number.isFinite(position) && position >= 0 ? position : 0),
@@ -811,22 +813,28 @@ async function packOpenProject(projectData, position) {
 }
 
 // Looks for all missing files at once. A file counts when its name, kind and length are the same.
+// The folder in which the last missing file was found again.
+let foundIn = '';
+const stillMissing = (needs) => [...assets.values()].filter((asset) => asset.missing && Object.hasOwn(needs ?? {}, asset.id) && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && !media.drawnPart(asset));
 async function findMissing(needs) {
-  const missing = [...assets.values()].filter((asset) => asset.missing && Object.hasOwn(needs ?? {}, asset.id) && !asset.sampleKey && !asset.soundKey && !asset.shapeKey && !media.drawnPart(asset));
+  const missing = stillMissing(needs);
   if (!missing.length) return { found: [], left: 0 };
   const result = await dialog.showOpenDialog(window, { title: 'Choose a folder to search', buttonLabel: 'Search here', properties: ['openDirectory'] });
   if (result.canceled) return null;
+  return missingIn(result.filePaths[0], missing, needs);
+}
+// The missing files that are in a folder: the same name, kind, length and picture size. Without `take` they are only named.
+async function missingIn(folder, missing, needs, take = true) {
   const names = (asset) => [...new Set([asset.name, asset.file && path.basename(asset.file)].filter(Boolean))];
-  const places = await findFiles(result.filePaths[0], [...new Set(missing.flatMap(names))]);
+  const places = await findFiles(folder, [...new Set(missing.flatMap(names))]);
   const found = [];
   for (const original of missing) {
     for (const file of names(original).flatMap((name) => places.get(name)).slice(0, 8)) {
       const asset = await media.inspect(file, null, cache).catch(() => null);
-      if (asset?.kind !== original.kind || asset.kind !== 'image' && Math.abs(asset.duration - original.duration) > 0.1 ||
+      if (!asset || differences(original, asset).length ||
           asset.duration + 0.002 < (Number(needs?.[original.id]) || 0) || assets.get(original.id) !== original) continue;
-      asset.id = original.id;
-      assets.set(original.id, asset);
-      found.push(media.publicAsset(asset));
+      if (take) { asset.id = original.id; assets.set(original.id, asset); }
+      found.push(take ? media.publicAsset(asset) : { id: original.id, name: original.name });
       break;
     }
   }
@@ -1263,9 +1271,23 @@ function connect() {
     const asset = await media.inspect(result.filePaths[0], null, cache);
     if (asset.kind !== original.kind) throw new Error(`Choose a replacement ${original.kind} file.`);
     if (asset.duration + 0.002 < minimumDuration) throw new Error('The replacement is shorter than the timeline trim points.');
+    // Another file can be wanted, but never without saying so.
+    const other = differences(original, asset);
+    if (other.length || asset.name.toLowerCase() !== original.name.toLowerCase()) {
+      const { response } = await dialog.showMessageBox(window, { type: 'question', title: 'Cutroom', message: `Use “${asset.name}” for “${original.name}”?`, detail: other.length ? `It is not the same file: ${other.join(', ')}.` : 'The length and the size are the same, only the name is another one.', buttons: ['Use it', 'Cancel'], defaultId: other.length ? 1 : 0, cancelId: 1 });
+      if (response !== 0 || assets.get(id) !== original) return null;
+    }
+    foundIn = path.dirname(result.filePaths[0]);
     asset.id = id;
     assets.set(id, asset);
     return media.publicAsset(asset);
+  });
+  handle('media:nearby', async (needs, take) => foundIn ? missingIn(foundIn, stillMissing(needs), needs, take === true) : { found: [], left: 0 });
+  handle('media:facts', () => factsOf(assets));
+  handle('media:details', async (id) => {
+    const asset = assets.get(id);
+    if (!asset) throw new Error('This file is not part of the project.');
+    return asset.missing ? { missing: true, folder: asset.file ? path.dirname(asset.file) : '' } : detailsOf(asset);
   });
   handle('media:artwork', async (id) => {
     const asset = assets.get(id);
@@ -1483,19 +1505,22 @@ function connect() {
   handle('export:several', async (projectData, wanted) => {
     const project = validatedProject(projectData, assets);
     if (!Array.isArray(wanted) || !wanted.length || wanted.length > 50) throw new Error('Tick at least one preset.');
-    await fontsThere(project);
-    const used = await checkedSources(project);
+    // Another timeline of the project comes with its file.
+    const films = [];
+    for (const { project: other } of wanted) films.push(other === undefined ? project : validatedProject(other, assets));
+    const usedBy = new Map();
+    for (const film of new Set(films)) { await fontsThere(film); usedBy.set(film, await checkedSources(film)); }
     const { canceled, filePaths: [chosen] = [] } = await dialog.showOpenDialog(window, { title: 'Folder for the files', buttonLabel: 'Save here', properties: ['openDirectory', 'createDirectory'] });
     if (canceled || !chosen) return { canceled: true };
     const taken = new Set(exportsList.list().filter(({ state }) => ['waiting', 'running'].includes(state)).map(({ file }) => path.resolve(file).toLowerCase()));
-    for (const { name, options } of wanted) {
+    for (const [index, { name, options }] of wanted.entries()) {
       const { ending } = endingOf(kindOf(options?.format), options?.flavor);
       const stem = path.join(chosen, nameForFile(String(name ?? '').slice(0, 180)));
       // A file that is there is never replaced here, because nobody was asked about it.
       let destination;
       for (let turn = 1; !destination || taken.has(destination.toLowerCase()) || await fs.access(destination).then(() => true, () => false); turn++) destination = `${stem}${turn > 1 ? ` ${turn}` : ''}${ending ? `.${ending}` : ''}`;
       taken.add(destination.toLowerCase());
-      exportsList.add(destination, { project, used, options }).work.catch(() => {});
+      exportsList.add(destination, { project: films[index], used: usedBy.get(films[index]), options }).work.catch(() => {});
     }
     return { count: wanted.length };
   });

@@ -100,6 +100,25 @@ Click a place in the list to go there. Many findings have a button that repairs 
 
 **Brand kit…** in the project menu keeps your colors, one font and your logo for every project, on this computer. New texts start with the font, and every color field offers the colors. **Use on all texts** gives the font and the first color to the texts and captions of the open project. **Put the logo on this video** adds it in the corner you chose, from start to end.
 
+## Several timelines
+
+One project can hold several timelines, such as the long video and a short of it. They share the files of the library, and each has its own rows, captions, markers and format.
+
+- **Add a timeline** in the project menu adds an empty one. From then on, tabs stand above the timeline: click one to open it, double-click it to rename it, drag it to another place, and right-click it for the rest.
+- To make a 9:16 version of a 16:9 video, open the format menu below the preview and choose **Copy it as**. The copy frames every picture anew and keeps heads in view where it finds them. Look through it once: every picture can be moved. The first timeline stays as it is.
+- Undo works across timelines and opens the one where the edit was made. Deleting a timeline can be undone too.
+- With more than one timeline, the export window lets you tick which ones you want. Each becomes a file of its own.
+
+## Sorting your files
+
+The tools for this appear in the library as soon as there are eight files, or a folder.
+
+- Make folders, and one more level of folders in them. Drag files onto a folder, or right-click them.
+- Search by name and note, show only some files, such as those you have not used yet, change the order, and switch between cards and a list.
+- Right-click a file for one to five stars, a color, or **Details**. There you can write a note, and see the facts of the file and every place where it is used. Click a place to go there.
+- Show **Not used yet**, then press **Remove what is not used** to clear them out together. It first shows the files. One that is used in another timeline always stays. Nothing is deleted from your disk.
+- When files were moved, find one of them. Cutroom then offers the others from the same folder if name, length and picture size fit. It asks before it takes a file that is different.
+
 ## Rows
 
 Rows work like layers: the row above covers the row below, in the preview and in the export. Video, text, filter, effect and audio rows can stand in any order.
@@ -108,6 +127,7 @@ Rows work like layers: the row above covers the row below, in the preview and in
 - Drag a clip, or a card from the library, onto the line between two rows to make a new row there. The same happens when it has no room on the row, or when the row is for something else.
 - Point at a row and click **+** at its top or bottom to add an empty row above or below it. New items of that kind go there. Click the name of a row to choose it, or to let it go.
 - Drag a row by its name, or use its arrows, to move it.
+- Double-click the name of a row to rename it. Right-click it for a color, a small, usual or large height for this row or for all, and a copy of the row with its clips.
 - A filter or effect changes every picture on the rows below it. It does not change text. Captions always stay on top.
 - A trimmed edge stops at the next clip on the row.
 
@@ -309,6 +329,7 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 - The AI searches the effects, filters, transitions, backgrounds, layouts, templates and animations by words, so you can ask in your own: “something like an old film”, “snow”, “a calm moving background”.
 - You can also ask it to insert an exact part of a file, to slide or stretch a clip, or to join pieces. It never cuts or trims your footage unless you ask for that.
 - While it is off, edits land without a replay. In the AI chat, **Watch** next to an edit still plays that one.
+- It works in the timeline that is open. It can open another one, copy it in another format, sort files into folders, and use stars, notes and markers. It never deletes a timeline or a file.
 - The AI never replaces a file on disk. Exports and covers always go to new files.
 - The connection stays between Cutroom and the Claude and Codex apps of your Windows account, with no network port. What they read from the project, including the frames they look at, goes to Anthropic or OpenAI like anything else you share in a chat.
 - **Disconnect** in the same window removes the entry. **Set it up by hand** shows the command and the settings for other setups.
@@ -371,7 +392,7 @@ The AI can do all of this too, for example "make only the red shirt a little dar
 - Drag a picture, video or graphic from any place on it in the preview to move it. A click selects it. Drag a corner to resize it. When the preview is magnified, dragging the main video moves the view instead. Click the percentage above the preview to see all of it again, then drag the video.
 - Press **F** or click **Freeze** to hold the frame at the playhead. The sound pauses with it, and later items move along.
 - The **Reverse** button plays a clip backwards. Press it again to turn the clip back. Clips can be up to 10 minutes long.
-- Press **M** to add or remove a marker at the playhead. Clips snap to markers. Double-click a marker to give it a name. The names are the chapters of your video, and **Copy chapters for YouTube** in the same card copies them for the description. YouTube needs at least three, the first at 0:00 and each at least 10 seconds long, and Cutroom tells you what is missing. With music selected, **Mark the beats** puts a small marker on every beat, and **Cuts to the beat** moves the cuts of the main video to the nearest beat. The video keeps its length.
+- Press **M** to add or remove a marker at the playhead. Clips snap to markers. Double-click a marker to give it a name, a color, a longer note, or a length when it marks a stretch. **Moves with the clip under it** ties it to that clip. You can also right-click a clip for a marker on it. The button beside the flag lists all markers, with a search, to go there, rename or remove them. The names are the chapters of your video, and **Copy chapters for YouTube** in the same card copies them for the description. YouTube needs at least three, the first at 0:00 and each at least 10 seconds long, and Cutroom tells you what is missing. In the list you can choose that only markers of one color become chapters. With music selected, **Mark the beats** puts a small marker on every beat, and **Cuts to the beat** moves the cuts of the main video to the nearest beat. The video keeps its length.
 - Press **R** or the microphone button to record your voice while the video plays. Press it again to stop. The recording lands on an audio row.
 - The **Zoom** effect moves in on a point you drag in the preview. At its end it zooms back out the same way. Set how strong it is and how long each way takes. **Zoom back** at 0 keeps the zoom until the end.
 - **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part, and **Progress bar** fills up along the edge, so people see how much is left.

@@ -1,6 +1,7 @@
 // Hands a timeline over to other editors: FCPXML 1.9 for Final Cut and Resolve, the XML of Final Cut 7 for Premiere and Resolve,
 // and an EDL. Everything lands in one new folder: the timeline, a text about what is missing, and the media if wanted.
 const { randomUUID } = require('node:crypto');
+const { allMarks } = require('../renderer/markers.js');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -82,7 +83,7 @@ function plain(project, assets, facts, fps) {
     }).filter(Boolean).sort((a, b) => a.from - b.from);
     return [{ id: track.id, kind: track.kind, name: track.name, lane: main - row, clips }];
   });
-  return { rows, blends, fps, canvas, length: frame(duration), markers: (project.markers ?? []).filter(({ beat }) => !beat).map(({ time, name }) => ({ at: frame(time), name: name || 'Marker' })) };
+  return { rows, blends, fps, canvas, length: frame(duration), markers: allMarks(project).filter(({ beat }) => !beat).map(({ time, name }) => ({ at: frame(time), name: name || 'Marker' })) };
 }
 
 // Where a picture stands: the middle of the whole picture from the middle of the canvas, in points, and its size against the file.

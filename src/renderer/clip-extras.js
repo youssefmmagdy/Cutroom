@@ -58,7 +58,7 @@ export function pickOut(project, assets, clips, captions, { exact = false } = {}
     const left = track.clips.filter(({ id }) => clips.has(id));
     return left.length ? [{ ...track, locked: false, clips: left }] : [];
   });
-  const { markers, range, compounds, transitions = [], ...plain } = project;
+  const { markers, range, compounds, folders, timelines, transitions = [], ...plain } = project;
   const [width, height] = canvasSize(project, assets);
   const open = { ...plain, rippleOthers: false, fps: projectRate(project, assets), canvas: { ...project.canvas, mode: 'custom', width, height }, tracks, captions: cues, transitions: transitions.filter(({ from, to }) => clips.has(from) && clips.has(to)) };
   const part = onlyPart(open, assets, start, end);

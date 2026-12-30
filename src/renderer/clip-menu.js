@@ -22,6 +22,7 @@ const joining = [item('cut-here', 'Move the nearest edge to the playhead', { com
 const range = item('range', 'Range', { items: [[item('range-around', 'Around the selection', { command: 'range-around' }), item('range-start', 'Starts at the playhead', { command: 'range-start' }), item('range-end', 'Ends at the playhead', { command: 'range-end' })],
   [item('range-clear', 'Remove the range', { command: 'range-clear' })]] });
 const speedLines = item('speed-lines', 'Show variable speed animation');
+const markClip = item('mark-clip', 'Marker on this clip at the playhead');
 const listening = [item('transcript', 'Transcript'), item('make-sound', 'Generate audio', { items: [[item('sound-effects', 'Fitting sound effects with AI…'), item('sound-maker', 'Sound from a description…')]] })];
 
 const apart = item('separate', 'Separate audio', { items: [[item('separate:voice', 'Keep only the voice'), item('separate:music', 'Keep only the music and sounds'), item('separate:both', 'Voice and music on two rows')], [item('separate:all', 'Back to the whole sound')]] });
@@ -37,21 +38,21 @@ const menus = {
     [item('layout', 'Layout', { items: 'layouts' }), ...together],
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'),
       item('restore', 'Restore LUT', { items: 'restore' }), ...files],
-    [range, speedLines]
+    [range, speedLines, markClip]
   ],
   item: [
     [...copying, ...looks, remove],
     [item('edit', 'Edit', { items: [cutting, joining] }), item('read-aloud', 'Read it aloud'), item('align', 'Sync video and audio')],
     together,
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' })],
-    [speedLines, range]
+    [speedLines, range, markClip]
   ],
   audio: [
     [...copying, ...looks, remove],
     [item('edit', 'Edit', { items: [cutting, [item('reverse', 'Play backwards')], joining] }), item('crossfade', 'Crossfade'), ...listening, apart, item('align', 'Sync video and audio'), item('on-beat', 'Cuts on the beat')],
     together,
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'), ...files],
-    [range, speedLines]
+    [range, speedLines, markClip]
   ],
   caption: [
     [...copying, remove],
@@ -62,7 +63,7 @@ const menus = {
   gap: [
     [item('paste', 'Paste', { command: 'paste' }), item('close-gap', 'Close this gap', { command: 'close-gap' })],
     [item('select-after', 'Select everything after the playhead', { command: 'select-after' }), item('marker', 'Add or remove a marker', { command: 'marker' })],
-    [range, speedLines]
+    [range, speedLines, markClip]
   ]
 };
 

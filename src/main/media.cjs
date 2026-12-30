@@ -553,4 +553,4 @@ async function prepareSpeechAudio({ assets, staging, signal, advance, ...project
 }
 
 module.exports = { extensions, audioExtensions, drawnPart, inspect, measure, smallPicture, publicAsset, makePreview, voiceFile, voicePreview, soundBlock, soundFile, thumbnail, projectCover, filmstrip, stripFrames, waveform, prepareSpeechAudio, run,
-  base, ffmpeg, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, stillFile, toSdr };
+  base, ffmpeg, ffprobe, imageFormat, imageFormats, inputs, limiter, mixAudio, progressReader, silentAudio, stillFile, toSdr };
