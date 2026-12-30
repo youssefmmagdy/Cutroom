@@ -10,6 +10,12 @@ const { feed, readyFaces } = require('./people.cjs');
 const { base, ffmpeg, inputs, limiter, mixAudio, progressReader, run, silentAudio, toSdr } = require('./media.cjs');
 const { audioStems, canvasSize, cleanCurve, clipLength, defaultCanvas, evaluate, exportSize, speedPieces, videoBitrate } = require('../renderer/project-model.js');
 
+const { addTracks, captionSets, writeBeside } = require('./caption-files.cjs');
+const { av1Encoder, packToSize, renderRaw } = require('./export-formats.cjs');
+const { renderParts } = require('./sound-parts.cjs');
+const { exportKinds } = require('../renderer/export-kinds.js');
+const { megabyte, sizePlan } = require('../renderer/file-size.js');
+
 const origin = 'cutroom://editor/';
 const jobs = new Map();
 
@@ -330,9 +336,39 @@ async function writeGif({ video, fps, staging, output, packing }) {
 }
 
 // With a `part`, its length in seconds, the file is made to be edited further: nearly without loss, and without silence for a sound.
-async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, loudnessTarget, peakLimit, part, destination, signal, advance, ...wanted }) {
-  if (Object.hasOwn(soundFormats, format)) return renderSound({ ...wanted, assets, format, fps, range, loudnessTarget, peakLimit, part, destination, signal, advance });
-  const project = await readyFaces(wanted, assets, signal);
+// `limit` is the largest size in MB, `review` what stands over the picture of a review copy, and `captionMode` can be 'track' or 'files'.
+async function renderMovie({ assets, size: wantedSize, fps, quality, format: kind = 'mp4', flavor, limit, review, captionMode, range, loudnessTarget, peakLimit, part, destination, signal, advance, ...wanted }) {
+  if (Object.hasOwn(soundFormats, kind)) return renderSound({ ...wanted, assets, format: kind, fps, range, loudnessTarget, peakLimit, part, destination, signal, advance });
+  if (kind === 'parts') return renderParts({ project: wanted, assets, fps, range, loudnessTarget, peakLimit, destination, signal, advance }, { frameRange, soundOf });
+  const words = ['track', 'files'].includes(captionMode);
+  const project = await readyFaces(words ? { ...wanted, captions: [] } : wanted, assets, signal);
+  const setsOf = (time) => words ? captionSets(wanted, time) : [];
+  if (exportKinds[kind].raw) {
+    // The tracks go in with a copy, so the file is only given its name when they are there.
+    const track = captionMode === 'track' ? path.join(path.dirname(destination), `.cutroom-${randomUUID()}.mov`) : undefined;
+    const replace = await fs.access(destination).then(() => true, () => false);
+    try {
+      const time = await renderRaw({ assets, project, size: wantedSize, fps, format: kind, flavor, range, loudnessTarget, peakLimit, destination: track ?? destination, signal, advance }, { inPage, sceneOf, frameRange, soundOf });
+      const sets = setsOf(time);
+      if (track) await withTracks({ file: track, destination, sets, length: time.length, signal });
+      else if (sets.length) await writeBeside({ file: destination, sets, length: time.length, replace });
+    } finally { if (track) await fs.rm(track, { force: true }).catch(() => {}); }
+    return;
+  }
+  const format = kind === 'review' ? 'mp4' : kind;
+  let size = wantedSize;
+  let plan;
+  if (limit && format === 'mp4') {
+    const all = evaluate(project).duration;
+    const seconds = range ? Math.min(all, range.to) - range.from : all;
+    // The words of a track need a little room too.
+    const extra = captionMode === 'track' ? 4000 + 400 * wanted.captions.length : 0;
+    plan = { ...sizePlan({ canvas: canvasSize(project, assets), size, fps, seconds, limit, extra }), seconds };
+    if (!plan.possible) throw new Error(`${seconds < 90 ? `${Math.round(seconds)} seconds` : `${Math.round(seconds / 60)} minutes`} of video do not fit into ${limit} MB. Choose a larger file size, or export a part.`);
+    if (plan.lowered) size = Math.max(plan.width, plan.height);
+  }
+  const av1 = format === 'av1' && await av1Encoder();
+  if (format === 'av1' && !av1) throw new Error('The graphics chip of this computer cannot make AV1. Choose HEVC, which makes small files too.');
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const gif = format === 'gif';
   const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.${gif ? 'gif' : 'mp4'}`);
@@ -341,8 +377,9 @@ async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, 
   const { first, last } = frameRange(range, frames, fps);
   const length = (last - first) / fps;
   const hevc = format === 'hevc';
+  const recoded = hevc || av1 || plan;
   const bitrate = part ? Math.min(160e6, Math.max(12e6, width * height * fps * 0.32)) : gif ? Math.max(4e6, videoBitrate({ width, height, fps, quality: 'high' }) * 3) : videoBitrate({ width, height, fps, quality, format });
-  const drawn = hevc || gif ? 0.65 : 0.95;
+  const drawn = recoded || gif ? 0.65 : 0.95;
   const video = path.join(staging, 'video.h264');
   const stop = new AbortController();
   const cancel = () => stop.abort();
@@ -351,29 +388,55 @@ async function renderMovie({ assets, size, fps, quality, format = 'mp4', range, 
   try {
     const sound = gif ? Promise.resolve({}) : soundOf({ project, assets, staging, duration: frames / fps, from: first / fps, length, loudnessTarget, peakLimit, signal: stop.signal });
     const picture = inPage('renderVideo', { ...scene, output: video, fps, first, last, signal: stop.signal,
-      bitrate: hevc ? Math.min(240e6, Math.max(bitrate * 3, width * height * fps * 0.5)) : bitrate,
+      ...(review && { review }),
+      bitrate: recoded ? Math.min(240e6, Math.max(bitrate * 3, width * height * fps * 0.5)) : bitrate,
       advance: (frame) => advance(Math.max(0, Math.min(1, (frame - first) / (last - first))) * drawn) });
     const [{ mixed, filters }] = await Promise.all([sound, picture].map((work) => work.catch((error) => { cancel(); throw error; })));
     const packing = { signal, onOutput: progressReader((time) => advance(drawn + Math.min(1, time / length) * (0.99 - drawn))) };
     if (gif) await writeGif({ video, fps, staging, output, packing });
     const pack = (encoding) => run(ffmpeg, [...base, '-fflags', '+genpts', '-r', String(fps), '-f', 'h264', '-i', video,
       ...(mixed ? ['-i', mixed] : part ? [] : silentAudio(length)), '-map', '0:v:0', ...(mixed || !part ? ['-map', '1:a:0'] : []), ...(mixed ? ['-af', filters.join(',')] : []),
-      ...encoding, '-bsf:v', `${hevc ? 'hevc' : 'h264'}_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0`,
-      '-c:a', 'aac', '-ar', '48000', '-b:a', part ? '320k' : '192k', '-movflags', '+faststart', '-progress', 'pipe:1', output], packing);
-    if (format === 'mp4') await pack(['-c:v', 'copy']);
+      ...encoding, '-bsf:v', av1 ? 'av1_metadata=color_primaries=1:transfer_characteristics=1:matrix_coefficients=1:color_range=tv' : `${hevc ? 'hevc' : 'h264'}_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0`,
+      '-c:a', 'aac', '-ar', '48000', '-b:a', part ? '320k' : plan ? String(plan.audio) : '192k', '-movflags', '+faststart', '-progress', 'pipe:1', output], packing);
+    const tracks = captionMode === 'track' ? setsOf({ from: first / fps, length }) : [];
+    const finished = path.join(staging, 'tracks.mp4');
+    if (plan) await packToSize({ film: ['-r', String(fps), '-f', 'h264', '-i', video], fps, plan, limit: limit * megabyte, staging, output, signal,
+      advance: (part) => advance(drawn + part * (0.98 - drawn)),
+      async pack(encoding) {
+        packing.onOutput = undefined;
+        await pack(encoding);
+        if (tracks.length) { await addTracks({ file: output, output: finished, sets: tracks, length, staging, signal }); await fs.copyFile(finished, output); }
+      } });
+    else if (format === 'mp4') await pack(['-c:v', 'copy']);
+    // AV1 holds the same picture with about a fifth less than HEVC.
+    if (av1) await pack(['-c:v', ...av1, '-pix_fmt', 'nv12', '-b:v', String(Math.round(bitrate * 0.5)), '-maxrate', String(bitrate), '-bufsize', String(bitrate), '-g', String(fps * 2)]);
     if (hevc) for (const [index, encoder] of hevcEncoders.entries()) {
       try {
         await pack(['-c:v', ...encoder, '-pix_fmt', encoder[0] === 'libx265' ? 'yuv420p' : 'nv12', '-b:v', String(bitrate), '-maxrate', String(bitrate * 2), '-bufsize', String(bitrate * 2), '-g', String(fps * 2), '-tag:v', 'hvc1']);
         break;
       } catch (error) { if (signal?.aborted || index === hevcEncoders.length - 1) throw error; }
     }
+    if (tracks.length && !plan) { await addTracks({ file: output, output: finished, sets: tracks, length, staging, signal }); await fs.copyFile(finished, output); }
     if (signal?.aborted) throw new Error('Operation cancelled.');
+    const replace = captionMode === 'files' && await fs.access(destination).then(() => true, () => false);
     await fs.rename(output, destination);
+    if (captionMode === 'files') await writeBeside({ file: destination, sets: setsOf({ from: first / fps, length }), length, replace });
     advance(1);
   } finally {
     signal?.removeEventListener('abort', cancel);
     await Promise.allSettled([fs.rm(staging, { recursive: true, force: true }), fs.rm(output, { force: true })]);
   }
+}
+
+// Gives a film its caption tracks and then its name. Without captions it only gets its name.
+async function withTracks({ file, destination, sets, length, signal }) {
+  if (!sets.length) { await fs.rename(file, destination); return; }
+  const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
+  const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.mov`);
+  try {
+    await addTracks({ file, output, sets, length, staging, signal });
+    await fs.rename(output, destination);
+  } finally { await Promise.allSettled([fs.rm(staging, { recursive: true, force: true }), fs.rm(output, { force: true })]); }
 }
 
 // A part of a timeline that has no main video, with everything around its pictures see-through. VP9 keeps that, and the preview can play it.

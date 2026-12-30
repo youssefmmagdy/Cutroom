@@ -11,6 +11,7 @@ import { barColor } from './text-layer.js';
 import { drawnCaption } from './caption-second.js';
 import { fitted, motionFilter, needsBox } from './text-moves.js';
 import { createMovies } from './moving-pictures.js';
+import { drawReview } from './review-copy.js';
 import { clipSpeed, followShift, speedAt, evaluate, isFrozen, isLayerKind, isMoving, layerZoom, pictureGeometry, pictureGroups, shownCaptions, sourceAt, transformAt, transitionKinds, drawnTransitions } from './project-model.js';
 
 const even = (number) => Math.max(2, Math.round(number / 2) * 2);
@@ -326,7 +327,7 @@ async function encoderSettings(width, height, fps, bitrate) {
 
 window.renderVideo = async (settings) => {
   await prepare(settings);
-  const { job, fps, width, height, first, last, bitrate } = settings;
+  const { job, fps, width, height, first, last, bitrate, review } = settings;
   const scene = createScene(settings);
   let failure;
   let waiting = [];
@@ -356,6 +357,7 @@ window.renderVideo = async (settings) => {
     for (let frame = first; frame < last; frame++) {
       const canvas = await scene.draw(frame);
       if (failure) throw failure;
+      if (review) drawReview(canvas.getContext('2d'), review, frame, fps);
       const image = new VideoFrame(canvas, { timestamp: Math.round((frame - first) * 1e6 / fps), duration: Math.round(1e6 / fps) });
       encoder.encode(image, { keyFrame: (frame - first) % (fps * 2) === 0 });
       image.close();
@@ -385,17 +387,27 @@ function spreadColor(pixels, width, height, reach = 16) {
 }
 
 // The pictures alone. They go out as plain pixels, because the encoder of this page knows nothing see-through.
+// `solid` pictures have their background. They are for formats that FFmpeg makes from the untouched pixels.
 window.renderClear = async (settings) => {
   await prepare(settings);
   const { job, first, last, width, height } = settings;
-  const scene = createScene(settings, true);
+  const { solid } = settings;
+  const scene = createScene(settings, !solid);
+  // Reading a canvas again and again makes the page keep it outside the graphics chip, and everything slow. A frame is read without that.
+  const pixelsOf = async (canvas) => {
+    if (!solid) return canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    const image = new VideoFrame(canvas, { timestamp: 0, alpha: 'discard' });
+    const data = new Uint8Array(width * height * 4);
+    try { await image.copyTo(data, { format: 'RGBA', layout: [{ offset: 0, stride: width * 4 }] }); } finally { image.close(); }
+    return data;
+  };
   let failure;
   let sending = Promise.resolve();
   try {
     for (let frame = first; frame < last; frame++) {
       const canvas = await scene.draw(frame);
-      const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
-      spreadColor(new Uint32Array(data.buffer), width, height);
+      const data = await pixelsOf(canvas);
+      if (!solid) spreadColor(new Uint32Array(data.buffer), width, height);
       await sending;
       if (failure) throw failure;
       sending = fetch(`render/${job}/out?frame=${frame + 1}`, { method: 'POST', body: data }).then(check);
