@@ -213,7 +213,8 @@ function xmeml(name, scene, place) {
     // The first picture in steps of the timeline. Where that is another picture, the steps of the file are used.
     let own = { base: fps, ntsc: false, value: fps };
     let first = fact.still ? 0 : Math.round(inside / speed * fps);
-    if (picture !== undefined && speed === 1 && Math.floor(first / fps * fact.rate.value + 0.501) !== picture && Math.ceil(first / fps * fact.rate.value - 0.001) !== picture) { own = fact.rate; first = picture; }
+    const meets = (way) => way(first / fps * speed * fact.rate.value) === picture;
+    if (picture !== undefined && !meets((at) => Math.floor(at + 0.501)) && !meets((at) => Math.ceil(at - 0.001))) { own = fact.rate; first = Math.round(picture / speed); }
     const steps = (frames) => Math.round(frames / fps * own.value);
     // Beside a transition the edge of a clip is -1, and its media reach to the end of the transition.
     const begin = first - (comes ? steps(from - comes.first) : 0);

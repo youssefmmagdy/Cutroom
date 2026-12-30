@@ -6,6 +6,8 @@ const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
 const { base, ffmpeg, imageFormat, inputs, run, stillFile, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
+const { endingOf, exportKinds } = require('../renderer/export-kinds.js');
+const { cleanLimit } = require('../renderer/file-size.js');
 const { findLooks, unknownLook } = require('../renderer/look-search.js');
 const { fitNote, musicWish, noFit } = require('../renderer/music-fit.js');
 const { roomPlaces } = require('../renderer/room-tone.js');
@@ -38,7 +40,7 @@ function finite(value, name, low, high) {
 
 async function newFile(file, extensions) {
   if (typeof file !== 'string' || !path.isAbsolute(file)) throw new Error('file must be a full path.');
-  if (!extensions.includes(path.extname(file).toLowerCase())) throw new Error(`file must end in ${extensions.join(' or ')}.`);
+  if (!extensions.includes(path.extname(file).toLowerCase())) throw new Error(extensions[0] ? `file must end in ${extensions.join(' or ')}.` : 'This kind makes a new folder: give its path without an ending.');
   if (!await exists(path.dirname(file))) throw new Error(`There is no folder ${path.dirname(file)}.`);
   if (await exists(file)) throw new Error('A file with this name exists. Choose a new name: Cutroom does not replace files for you.');
   return file;
@@ -407,8 +409,11 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (!await exists(file)) await fs.writeFile(file, await renderGraphic({ svg, width: Math.round(width), height: Math.round(height) }));
       return actions.import_media({ files: [file] });
     },
-    async export_video({ file, size, fps, quality, hevc, from, to, captions, loudness, hide_tracks: hide = [], show_tracks: show = [] }) {
-      await newFile(file, ['.mp4', '.wav', '.mp3', '.gif']);
+    async export_video({ file, size, fps, quality, hevc, kind: wish, flavor, max_mb: limit, from, to, captions, loudness, hide_tracks: hide = [], show_tracks: show = [] }) {
+      if (wish !== undefined && !Object.hasOwn(exportKinds, wish)) throw new Error(`kind must be one of ${Object.keys(exportKinds).join(', ')}.`);
+      const { ending, folder } = endingOf(wish ?? 'mp4', flavor);
+      await newFile(file, !wish ? ['.mp4', '.wav', '.mp3', '.gif'] : [folder ? '' : `.${ending}`]);
+      if (limit !== undefined && (!cleanLimit(limit) || hevc || wish && wish !== 'mp4' || !/\.mp4$/i.test(file))) throw new Error('max_mb is a number of MB from 0.1, and only for a normal MP4.');
       const { project: current } = await project({ whole: true });
       const kind = path.extname(file).toLowerCase().slice(1);
       const { duration } = evaluate(current);
@@ -419,7 +424,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       const [hidden, shown] = [hide, show].map((list) => new Set(list.map((name) => names.get(name))));
       const tracks = current.tracks.map((track) => hidden.has(track.id) ? { ...track, hidden: true, muted: true } : shown.has(track.id) ? { ...track, hidden: false, muted: false } : track);
       return begin('export', async (advance, controller) => {
-        await exportMovie({ ...current, tracks }, file, { size, fps, quality, captions, loudness, range, format: kind === 'mp4' && hevc ? 'hevc' : kind }, advance, controller);
+        await exportMovie({ ...current, tracks }, file, { size, fps, quality, captions, loudness, range, format: wish ?? (kind === 'mp4' && hevc ? 'hevc' : kind), flavor, limit }, advance, controller);
         return { file };
       });
     },
