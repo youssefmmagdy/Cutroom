@@ -86,7 +86,7 @@ async function use() {
 
   await js(`[...document.querySelectorAll('button')].find((one) => one.textContent.trim() === 'Export video' && one.offsetParent).click()`); await wait(900); await picture('export');
   const from = Date.now();
-  await js(`[...document.querySelectorAll('dialog[open] button, .export-panel button')].find((one) => /^Save /.test(one.textContent.trim()) && one.offsetParent && !one.disabled).click()`);
+  await until(`document.getElementById('export-dialog').open && !document.getElementById('export-submit').disabled`); await js(`document.getElementById('export-submit').click()`);
   await until(`[...document.querySelectorAll('button')].some((one) => one.offsetParent && one.textContent.trim() === 'Export finished')`, 90000);
   await wait(500); await picture('after');
   check(fs.existsSync(made), `the video is where it was saved, after ${Math.round((Date.now() - from) / 1000)} s${fs.existsSync(made) ? '' : `. ${told.trim()}`}`);
