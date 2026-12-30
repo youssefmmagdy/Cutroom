@@ -8,6 +8,10 @@ function listen(channel, callback) {
 
 contextBridge.exposeInMainWorld('cutroom', {
   sample: () => ipcRenderer.invoke('sample:load'),
+  recorder: {
+    ...Object.fromEntries(['open', 'close', 'sources', 'choose', 'prepare', 'begin', 'write', 'state', 'finish', 'discard', 'unfinished', 'rescue', 'remove'].map((name) => [name, (...values) => ipcRenderer.invoke(`recorder:${name}`, ...values)])),
+    onCommand: (callback) => listen('recorder:command', callback)
+  },
   import: (audioOnly = false) => ipcRenderer.invoke('media:choose', audioOnly),
   importDropped: (files) => ipcRenderer.invoke('media:drop', files.map((file) => webUtils.getPathForFile(file)).filter(Boolean)),
   copiedFile: () => ipcRenderer.invoke('media:copied'),
