@@ -131,6 +131,15 @@ test('the blessing on the Prophet stays whole, and sentences go one by one', asy
   assert.deepEqual(texts, ['The Prophet ﷺ said', 'Thanks ﷺ', 'About Muhammad ﷺ', '[ليه؟] Thanks']);
 });
 
+test('Arabic is not a car, and a car is not Arabic', async (t) => {
+  const { extras } = await shop(t);
+  await extras.download('translate-ar');
+  const read = async (...texts) => (await createOfflineTranslator({ extras: () => extras, marian: 'const createMarian = () => (text) => text;' }).translate({ from: 'ar', to: 'en', signal: signal(), lines: lines(...texts) })).texts;
+  assert.deepEqual(await read('بحب القهوة العربية الصبح', 'اتفرجت على قناة عربية', 'اللغة العربية والدول العربية'), ['بحب القهوة العربي الصبح', 'اتفرجت على قناة عربي', 'اللغة العربي والدول العربي']);
+  const cars = ['افتح باب العربية', 'اشتريت عربية جديدة', 'العربية دي سريعة', 'محتاجة عربية', 'نسيت الشنطة في العربية', 'جمهورية مصر العربية'];
+  assert.deepEqual(await read(...cars), cars);
+});
+
 test('the counting of the model is right to the last number, and words fall into the best pieces', () => {
   const memory = new WebAssembly.Memory({ initial: 4 });
   const [rows, columns] = [37, 48];
@@ -150,6 +159,14 @@ test('the counting of the model is right to the last number, and words fall into
 });
 
 const real = process.env.CUTROOM_TRANSLATOR;
+test('the real model knows everyday Egyptian words', { skip: !real && 'needs the real files' }, async () => {
+  const offline = createOfflineTranslator({ extras: () => createExtras({ folder: real, fetch: () => { throw new Error('Nothing is downloaded in tests.'); } }) });
+  const wanted = [['البرنامج ده بيدعم اللغة العربية', /Arabic/], ['القهوة العربية أحلى قهوة', /Arab/], ['اتفرجت على قناة عربية', /Arab/], ['الدول العربية كلها بتستخدمه', /Arab/], ['افتح باب العربية', /car/], ['اشتريت عربية جديدة', /car/],
+    ['الموبايل بتاعه وقع', /His phone/], ['الكاميرا بتاعتي أحسن من بتاعتك', /My camera.*yours/], ['القناة بتاعتنا كبرت', /Our channel/], ['عندي بيزنس صغير في بيروت', /business.*Beirut/], ['البرنامج لسه نسخة بيتا', /beta/], ['بيتنا قريب من هنا', /Our (house|home)/],
+    ['بناتي بيحبوا القهوة', /daughters/], ['هو مش هنا', /not here/], ['تابعوني عشان يوصلكم كل جديد', /Follow me to/], ['السعر كام', /How much/], ['الموبايل ده بكام', /How much/]];
+  const { texts } = await offline.translate({ lines: lines(...wanted.map(([text]) => text)), from: 'ar', to: 'en', signal: signal() });
+  assert.deepEqual(wanted.flatMap(([text, answer], index) => answer.test(texts[index]) ? [] : [`${text}: ${texts[index]}`]), []);
+});
 test('the real engine translates between Arabic and English', { skip: !real && 'needs the real files' }, async () => {
   const extras = createExtras({ folder: real, fetch: () => { throw new Error('Nothing is downloaded in tests.'); } });
   const offline = createOfflineTranslator({ extras: () => extras });

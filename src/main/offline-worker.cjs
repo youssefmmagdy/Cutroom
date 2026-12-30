@@ -54,9 +54,12 @@ function mozilla(engine, service, model) {
 // The model for Arabic reads one sentence at a time, without the small signs above and below the letters. The blessing on the Prophet
 // comes out wrong as words, so it is put in as the sign that people write in English too.
 const blessing = /\s*(?:صلى الله عليه و ?سلم|عليه الصلاة والسلام|ﷺ)/gu;
+// "العربية" is Arabic after a word it describes, and the car everywhere else. As "عربي", which people also say, the model takes it for Arabic.
+const described = 'قناة|قنوات|قهوة|لغة|كلمة|كلمات|أغنية|أغاني|اغاني|دولة|دول|موسيقى|نسخة|ترجمة|جملة|جمل|حروف|خطوط|أكلة|أكلات|شركة|شركات|مدينة|مدن|منطقة|رواية|قصة|قصص|أفلام|برامج';
+const notCar = new RegExp(`(?<!\\p{L})([وبلف]?ال(?:\\p{L}+(?:ة|ات)|${described})|(?:${described})) (ال)?عربية(?!\\p{L})`, 'gu');
 function arabic({ files }) {
   const translate = createMarian({ model: fs.readFileSync(files.model), words: JSON.parse(fs.readFileSync(files.words, 'utf8')), pieces: fs.readFileSync(files.pieces) });
-  return (text) => text.replace(/[\u0610-\u061a\u0640\u064b-\u065f\u0670]/gu, '').split(/(?<=[.!?؟])\s+/u).map((sentence) => {
+  return (text) => text.replace(/[\u0610-\u061a\u0640\u064b-\u065f\u0670]/gu, '').replace(notCar, '$1 $2عربي').split(/(?<=[.!?؟])\s+/u).map((sentence) => {
     const plain = sentence.replace(blessing, '').trim();
     const answer = plain ? translate(plain) : '';
     if (plain === sentence.trim()) return answer;
