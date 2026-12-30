@@ -8,6 +8,9 @@ const { validatedProject } = require('../src/main/project-check.cjs');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
 const { clipAt } = require('../src/renderer/keyframes.js');
 const { cornersFor, isFlat, ontoQuad, pulledQuad, standing, through, turnedBack } = require('../src/renderer/corners.js');
+const { soundPart } = require('../src/renderer/cameras.js');
+const { swapMedia } = require('../src/renderer/cut-tools.js');
+const { intoBox } = require('../src/renderer/layouts.js');
 const { screenPath } = require('../src/renderer/screen-follow.js');
 const { cleanPoints, maskKinds, maskShapes, shapePoints } = require('../src/renderer/mask-shapes.js');
 const { addMask, addPoint, freed, moveMask, removeMask, removePoint, swapMask } = require('../src/renderer/mask-tools.js');
@@ -65,6 +68,29 @@ test('several masks keep their keyframes while they change places', () => {
   for (let index = 3; index < 8; index++) clip = addMask(clip, mask('box'));
   assert.throws(() => addMask(clip, mask('box')), /8 masks/);
   assert.equal(masksAt({ mask: mask('box', { off: true }) }, 0), undefined);
+});
+
+test('other footage, a layout and a separated sound take along only what fits them', () => {
+  const follow = { base: { x: 0.5, y: 0.5, size: 0.2 }, resize: true, path: [[2, 0.5, 0.5, 0.2], [8, 0.6, 0.5, 0.2]] };
+  const w = 'b'.repeat(32);
+  const both = new Map([...files, [w, { ...files.get(v), id: w }]]);
+  const looks = { mask: mask('circle', { follow }), masks: [mask('heart', { follow })], corners: { x1: 0.1 }, card: { round: 0.3 }, device: { kind: 'phone', color: 'dark' } };
+  const made = validatedProject(project(looks), both);
+  assert.ok(upper(made).mask.follow && upper(made).masks[0].follow);
+  const swapped = upper(validatedProject(swapMedia(made, both, 'c1', both.get(w)), both));
+  assert.equal(swapped.assetId, w);
+  assert.deepEqual([swapped.mask.shape, swapped.mask.follow, swapped.masks[0].shape, swapped.masks[0].follow], ['circle', undefined, 'heart', undefined]);
+  assert.deepEqual([swapped.corners, swapped.card, swapped.device], [upper(made).corners, upper(made).card, upper(made).device]);
+  const sound = soundPart(upper(made));
+  assert.deepEqual(['mask', 'masks', 'corners', 'space', 'pin', 'card', 'device'].filter((name) => name in sound), []);
+  const clip = { ...upper(made), keys: { 'corners.x1': [{ time: 2, value: 0 }, { time: 3, value: 0.2 }], 'mask2.x': [{ time: 2, value: 0 }, { time: 3, value: 0.2 }] } };
+  const boxed = intoBox(clip, both.get(v), { x: 540, y: 480, w: 1080, h: 960, tilt: 0 }, 1080, 1920);
+  assert.deepEqual(['mask', 'masks', 'corners', 'keys'].filter((name) => boxed[name] !== undefined), []);
+  assert.deepEqual([boxed.card, boxed.device], [clip.card, clip.device]);
+  // What hides something stays on its place in the picture, with every mask.
+  const hiding = intoBox({ ...clip, mask: { ...clip.mask, effect: 'blur', strength: 0.5 } }, both.get(v), { x: 540, y: 480, w: 1080, h: 960, tilt: 0 }, 1080, 1920);
+  assert.ok(Math.abs(hiding.masks[0].height - 2 * clip.masks[0].height) < 0.01 && Math.abs(hiding.masks[0].width - clip.masks[0].width) < 0.01);
+  assert.ok(Math.abs(hiding.mask.height - hiding.masks[0].height) < 1e-9 && hiding.keys['mask2.x']);
 });
 
 test('corners land where they should, there and back', () => {

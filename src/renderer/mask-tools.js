@@ -17,6 +17,12 @@ export function putMask(clip, index, mask) {
   return index ? { ...clip, masks: clip.masks.map((old, at) => at === index - 1 ? mask : old) } : { ...clip, mask };
 }
 
+// The way of a followed thing belongs to one file. The masks of an item that gets another file stay where they are.
+export function notFollowing({ mask, masks, ...clip }) {
+  const still = ({ follow, ...one }) => one;
+  return { ...clip, ...(mask && { mask: still(mask) }), ...(masks && { masks: masks.map(still) }) };
+}
+
 const plain = ({ effect, strength, ...mask }) => mask;
 // Puts another list of masks into an item. `from` says for each of them which one it was before, so its keyframes go along.
 export function withMasks(clip, list, from) {

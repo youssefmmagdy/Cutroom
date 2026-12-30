@@ -273,7 +273,7 @@ export function checkProject(project, assets, { rate = 30, runs = new Map(), sid
     const bars = shown.filter(({ clip, track }) => {
       const asset = assets.get(clip.assetId);
       const place = { ...defaultTransform, ...clip.transform };
-      if (track.id !== mainTrackId || !asset.width || place.fit === 'fill' || place.scale !== 1 || place.x || place.y || place.angle || clip.keys?.scale || clip.mask) return false;
+      if (track.id !== mainTrackId || !asset.width || place.fit === 'fill' || place.scale !== 1 || place.x || place.y || place.angle || clip.keys?.scale || clip.mask || clip.corners || clip.space || clip.pin || clip.device) return false;
       const { w, h } = pictureGeometry(clip.transform, asset.width, asset.height, width, height);
       return w < width * 0.97 || h < height * 0.97;
     });
