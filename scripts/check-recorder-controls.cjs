@@ -1,5 +1,6 @@
-// The other controls of the recorder, with Chromium's drawn camera and microphone: only the camera, discard, a window that closes in the
-// middle, and stop while it still counts down. node scripts/look.cjs scripts/check-recorder-controls.cjs
+// The other controls of the recorder, with a camera that plays a file and Chromium's made-up microphone: only the camera, discard, a
+// window that closes in the middle, and stop while it still counts down.
+// node scripts/look.cjs scripts/check-recorder-controls.cjs camera=<file.mjpeg>
 const assert = require('node:assert/strict');
 const { BrowserWindow, desktopCapturer } = require('electron');
 const fs = require('node:fs');

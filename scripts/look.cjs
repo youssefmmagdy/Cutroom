@@ -41,6 +41,8 @@ if (!process.versions.electron) {
   app.commandLine.appendSwitch('mute-audio');
   // Cameras and microphones are Chromium's drawn ones, never those of the person at this computer.
   app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+  // camera=<file.y4m or .mjpeg> shows this video instead of the drawn camera, whose helper program in Chromium can crash when it is closed.
+  if (options.camera) app.commandLine.appendSwitch('use-file-for-fake-video-capture', path.resolve(options.camera));
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');

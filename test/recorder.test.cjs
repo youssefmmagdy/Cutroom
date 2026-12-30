@@ -158,7 +158,16 @@ const look = (name, ...options) => new Promise((resolve) => {
   child.on('exit', (code) => resolve({ code, words }));
 });
 test('screen, camera and sounds are in step before and after a pause, and the zooms fit the pointer', async () => { const { code, words } = await checked('size=1280x720'); assert.equal(code, 0, words); });
-test('only the camera, discard, stop while counting and a window that closes', async () => { const { code, words } = await look('check-recorder-controls'); assert.equal(code, 0, words); });
+// The camera plays a file: the one that Chromium draws can crash its helper program for cameras when it is opened again.
+test('only the camera, discard, stop while counting and a window that closes', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-camera-'));
+  try {
+    const camera = path.join(folder, 'camera.mjpeg');
+    await media.run(media.ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=2', '-c:v', 'mjpeg', '-q:v', '4', camera]);
+    const { code, words } = await look('check-recorder-controls', `camera=${camera}`);
+    assert.equal(code, 0, words);
+  } finally { fs.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
+});
 test('a full disk stops the recording and keeps it', async () => { const { code, words } = await checked('part=full'); assert.equal(code, 0, words); });
 test('a recording whose program was stopped is offered at the next start', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'cutroom-rescue-'));

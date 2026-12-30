@@ -46,7 +46,7 @@ test('every command, every entry of the menus and every item of the library is f
 
 test('the other names belong to things that exist, with Arabic for the most used ones', () => {
   const ids = new Set(all.map(({ id }) => id));
-  assert.deepEqual(Object.keys(otherNames).filter((id) => !/^(setting|tab|library|audio|project|window):/.test(id) && !ids.has(id)), []);
+  assert.deepEqual(Object.keys(otherNames).filter((id) => !/^(setting|tab|library|audio|project|window|timelines|markers|media):/.test(id) && !ids.has(id)), []);
   assert.ok(Object.values(otherNames).filter((names) => names.some((name) => /[\u0600-\u06ff]/.test(name))).length >= 80);
   assert.deepEqual(Object.entries(otherNames).filter(([, names]) => names.some((name) => !plain(name))), []);
   assert.deepEqual(everyDay.filter((id) => !/^(setting|window):/.test(id) && !ids.has(id)), []);

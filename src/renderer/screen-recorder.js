@@ -9,7 +9,8 @@ export const troubleWith = (error, what) => error.name === 'NotAllowedError' ? n
   : error.name === 'NotFoundError' || error.name === 'OverconstrainedError' ? new Error(`The ${what} is not connected any more.`)
   : error.name === 'NotReadableError' ? new Error(`Another program uses the ${what}, or it does not answer.`) : error;
 export const openMicrophone = (id) => navigator.mediaDevices.getUserMedia({ audio: { ...micWishes, deviceId: { exact: id } } }).catch((error) => { throw troubleWith(error, 'microphone'); });
-export const openCamera = (id, fps = 30) => navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: fps } } }).catch((error) => { throw troubleWith(error, 'camera'); });
+export const cameraWish = (fps) => ({ width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: fps } });
+export const openCamera = (id, fps = 30) => navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: id }, ...cameraWish(fps) } }).catch((error) => { throw troubleWith(error, 'camera'); });
 
 // `onDone` gets { parts, errors, points, reason, report }. `onLost` tells that a device went away while the rest goes on.
 export function createScreenRecorder({ bridge, onDone, onError, onState = () => {}, beforeSave = async () => {} }) {
@@ -24,10 +25,14 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
   };
 
   const unwatch = (old) => { for (const video of old.watching.splice(0)) video.srcObject = null; };
+  // The devices first, and a moment later the worker that may still hold their pictures. The other way round Chromium's helper program
+  // for cameras can crash, and then no camera is found for a while.
   function letGo(old) {
     unwatch(old);
-    old.worker?.terminate();
     for (const stream of old.streams) for (const track of stream.getTracks()) track.stop();
+    const { worker } = old;
+    if (worker) { worker.onmessage = worker.onerror = null; setTimeout(() => worker.terminate(), 1000); }
+    old.worker = undefined;
     clearTimeout(old.timer);
     if (job === old) job = undefined;
   }
@@ -45,6 +50,7 @@ export function createScreenRecorder({ bridge, onDone, onError, onState = () => 
     return { size, seed, video };
   }
 
+  // Camera and microphone are always opened anew: a stream that was on before runs up to an eighth of a second behind.
   async function start({ source, camera, microphone, sound, fps, countdown }) {
     if (job) return;
     const own = job = { streams: [], watching: [], phase: 'opening', worker: undefined };

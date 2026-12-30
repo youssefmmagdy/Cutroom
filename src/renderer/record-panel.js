@@ -1,6 +1,6 @@
 // The window where a person chooses what to record. Camera and microphone are used only while it is open or a recording runs.
 import { icon } from './icons.js';
-import { openCamera, openMicrophone } from './screen-recorder.js';
+import { cameraWish, openCamera, openMicrophone } from './screen-recorder.js';
 
 const place = 'record-choice';
 const usual = { mode: 'screen', microphone: '', microphoneOn: true, camera: '', cameraOn: false, sound: true, fps: 60, countdown: true };
@@ -45,6 +45,7 @@ export function createRecordPanel({ bridge, recorder, onError }) {
   let microphone;
   let meter;
   let turn = 0;
+  let [tries, later] = [0, undefined];
   // Only the newest wish for a device counts. An older one that still comes is closed again.
   const asked = { camera: 0, microphone: 0 };
   // A device that was in use a moment ago, by the last recording or another program, needs a moment.
@@ -117,7 +118,20 @@ export function createRecordPanel({ bridge, recorder, onError }) {
     const [sounds, pictures] = [real('audioinput'), real('videoinput')];
     // Windows can give an empty list for a moment. What is seen and heard right now stays chosen.
     if (sounds.length || !microphone?.stream.active) fill($('record-mic'), sounds, choice.microphone, 'No microphone is connected');
-    if (pictures.length || !camera?.active) fill($('record-cameras'), pictures, choice.camera, 'No camera is connected');
+    if (pictures.length || !camera?.active) fill($('record-cameras'), pictures, choice.camera, tries && withCamera() ? 'Looking for the camera…' : 'No camera is connected');
+    if (!pictures.length && withCamera() && !camera?.active) lookAgain();
+  }
+  // A camera that was just in use can be missing for a few seconds, or end by itself.
+  function lookAgain() {
+    if (!tries) return;
+    tries--;
+    clearTimeout(later);
+    const own = turn;
+    later = setTimeout(async () => {
+      if (own !== turn || !dialog.open || !withCamera() || camera?.active) return;
+      await listDevices().catch(() => {});
+      if (own === turn && $('record-cameras').value) see();
+    }, 900);
   }
 
   function dropMicrophone() { cancelAnimationFrame(meter); microphone?.sound.close(); stopStream(microphone?.stream); microphone = undefined; $('record-meter').firstElementChild.style.transform = 'scaleX(0)'; }
@@ -155,15 +169,17 @@ export function createRecordPanel({ bridge, recorder, onError }) {
       const stream = await patient(() => openCamera(id, choice.fps));
       if (own !== turn || wish !== asked.camera || !withCamera() || id !== $('record-cameras').value) { stopStream(stream); return; }
       camera = stream;
+      stream.getVideoTracks()[0].addEventListener('ended', () => { if (camera === stream) { dropCamera(); paint(); lookAgain(); } });
       $('record-live').srcObject = stream;
       $('record-live').play().catch(() => {});
-    } catch (error) { trouble('record-camera-trouble', error.message); }
+    } catch (error) { if (own !== turn || wish !== asked.camera) return; if (tries && /not connected/.test(error.message)) lookAgain(); else trouble('record-camera-trouble', error.message); }
     paint();
   }
 
   async function open() {
     if (dialog.open || recorder.active) return;
     turn++;
+    tries = 8;
     await bridge.open();
     dialog.showModal();
     paint();
@@ -188,7 +204,7 @@ export function createRecordPanel({ bridge, recorder, onError }) {
     const button = target.closest('button');
     if (!button) return;
     if (button.dataset.mode) { change({ mode: button.dataset.mode }); if (withCamera() !== Boolean(camera)) see(); }
-    else if (button.dataset.fps) change({ fps: Number(button.dataset.fps) });
+    else if (button.dataset.fps) { change({ fps: Number(button.dataset.fps) }); camera?.getVideoTracks()[0].applyConstraints(cameraWish(choice.fps)).catch(() => {}); }
     else if (button.dataset.id) { chosen = button.dataset.id; paint(); }
     else if (button.dataset.record === 'close') dialog.close();
     else if (button.dataset.record === 'again') look().catch(onError);

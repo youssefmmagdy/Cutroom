@@ -38,7 +38,8 @@ module.exports = async ({ js, open, key, wait, until, window, data, shots }) => 
     await wait(600);
     const { x, y, width, height } = JSON.parse(await js(`const { left, top, width, height } = document.getElementById('video').getBoundingClientRect(); return JSON.stringify({ x: Math.round(left), y: Math.round(top), width: Math.round(width), height: Math.round(height) })`));
     const seen = await window.webContents.capturePage({ x, y, width, height });
-    const size = { width: 320, height: Math.round(320 * height / width), quality: 'best' };
+    // Small enough that half a pixel does not count: the preview can lie between two of them.
+    const size = { width: 240, height: Math.round(240 * height / width), quality: 'best' };
     const [a, b] = [seen, nativeImage.createFromPath(target)].map((image) => image.resize(size).toBitmap());
     let [sum, clear] = [0, 0];
     for (let index = 0; index < a.length; index += 4) { const gap = Math.max(...[0, 1, 2].map((part) => Math.abs(a[index + part] - b[index + part]))); sum += gap; if (gap > 40) clear++; }
