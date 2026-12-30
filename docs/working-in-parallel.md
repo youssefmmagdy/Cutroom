@@ -25,7 +25,7 @@ Start Electron only through `scripts/look.cjs` and the tests, never directly: an
 ## What a new feature needs
 
 - **Look and words:** plain English in the window, like the text around it. Comments are short and say why. Functions are small.
-- **A new file for the window:** add it to `appFiles` in `src/main/index.cjs`, or it will not load. New calls to the main process go through `handle()` there and through `preload.cjs`.
+- **A new file for the window** in `src/renderer` loads by itself, it needs no list. New calls to the main process go through `handle()` in `src/main/index.cjs` and through `preload.cjs`.
 - **A new stored value:** it is optional and left out while it has its usual value, so older projects stay the same byte for byte. `validatedProject()` in `src/main/project-check.cjs` lets only known values through. Put the cleaning function next to the others in `project-model.js`.
 - **Preview and export agree.** The picture has one painter for both (`picture-painter.js`). Sound is played with Web Audio and exported with FFmpeg, so compare the two in a test.
 - **Every edit is one step of undo** and goes through `commit()` in `editor.js`.
