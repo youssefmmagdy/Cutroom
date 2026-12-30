@@ -128,6 +128,7 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   if (options.fps) await click(`[data-fps="${options.fps}"]`);
   await js(`document.querySelector('.record-source[data-id="${id}"]').click()`);
   await click('[data-record=start]');
+  await js(`new MutationObserver(() => { const { textContent } = document.getElementById('toast'); if (textContent) console.warn('TOAST ' + textContent); }).observe(document.getElementById('toast'), { childList: true, subtree: true, characterData: true })`);
   let bar;
   for (let turn = 0; !bar && turn < 80; turn++) { await wait(100); bar = BrowserWindow.getAllWindows().find((one) => one.webContents.getURL().endsWith('record-bar.html')); }
   assert.ok(bar, 'the bar is there');
