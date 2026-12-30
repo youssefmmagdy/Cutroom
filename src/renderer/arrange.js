@@ -2,11 +2,11 @@
 import { shiftKeys } from './keyframes.js';
 import { addTrack, adjustRipple, clipFades, clipLength, clipStep, elapsedAt, fileShift, freezeClip, isFrozen, mainTrackId, roomFor, roundTime, sourceAfter, sourceLimit, splitClip, trackEntries, withClips } from './project-model.js';
 
-const near = (a, b, room = 0.002) => Math.abs(a - b) <= room;
+export const near = (a, b, room = 0.002) => Math.abs(a - b) <= room;
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
-const entriesOf = (project) => project.tracks.flatMap(trackEntries);
+export const entriesOf = (project) => project.tracks.flatMap(trackEntries);
 const isMain = ({ track }) => track.id === mainTrackId;
-const mapClips = (project, change) => ({ ...project, tracks: project.tracks.map((track) => ({ ...track, clips: track.clips.map(change) })) });
+export const mapClips = (project, change) => ({ ...project, tracks: project.tracks.map((track) => ({ ...track, clips: track.clips.map(change) })) });
 
 // The chosen items, and everything that is grouped with one of them.
 export function withGroups(project, ids) {
@@ -142,7 +142,7 @@ export function moveTogether(project, ids, cues, leaderId, position) {
 }
 
 const timing = ['in', 'out', 'speed', 'curve'];
-const withFades = (clip) => clip.fadeIn || clip.fadeOut ? { ...clip, ...clipFades(clip) } : clip;
+export const withFades = (clip) => clip.fadeIn || clip.fadeOut ? { ...clip, ...clipFades(clip) } : clip;
 // Changes one item. When its length changes, the chosen items go along: linked sound keeps step with its picture, and
 // other items that start or end at the same moment get the same new start or end.
 export function changeTogether(project, assets, id, updated, ids) {
@@ -271,26 +271,35 @@ export function neighbours(project, id, edge) {
   const other = entry && trackEntries(entry.track).find((item) => item.clip.id !== id && near(edge === 'in' ? item.end : item.start, edge === 'in' ? entry.start : entry.end));
   return other && (edge === 'in' ? [other, entry] : [entry, other]);
 }
-// Moves the cut between two neighbours. Everything else stays where it is.
-export function rollCut(project, assets, id, edge, time) {
-  const pair = neighbours(project, id, edge);
-  if (!pair || pair[0].track.locked) return null;
-  const [left, right] = pair;
-  const all = entriesOf(project);
-  const lefts = [left, ...all.filter((other) => !other.track.locked && !isMain(other) && inStep(left, other) && near(other.end, left.end))];
-  const rights = [right, ...all.filter((other) => !other.track.locked && !isMain(other) && inStep(right, other) && near(other.start, right.start))];
+// Everything that ends, or starts, together with a clip: the clip and the sound that is linked to it.
+export const endingWith = (all, left) => [left, ...all.filter((other) => !other.track.locked && !isMain(other) && inStep(left, other) && near(other.end, left.end))];
+export const startingWith = (all, right) => [right, ...all.filter((other) => !other.track.locked && !isMain(other) && inStep(right, other) && near(other.start, right.start))];
+// How far, in seconds of the timeline, the ends of `lefts` and the starts of `rights` can move before a clip or its file runs out.
+export function edgeRoom(assets, lefts, rights) {
   const still = (clip) => { const kind = assets.get(clip.assetId)?.kind; return kind === undefined || kind === 'image' || isFrozen(clip); };
   const step = ({ clip }) => Math.min(clipStep(assets.get(clip.assetId)), clipLength(clip));
   const low = Math.max(...lefts.map((entry) => entry.start - entry.end + step(entry)), ...rights.map(({ clip }) => still(clip) ? -Infinity : elapsedAt(clip, 0)));
   const high = Math.min(...rights.map((entry) => entry.end - entry.start - step(entry)), ...lefts.map(({ clip, start, end }) => still(clip) ? Infinity : elapsedAt(clip, sourceLimit(clip, assets.get(clip.assetId))) - (end - start)));
-  const by = clamp(time - left.end, Math.min(0, low), Math.max(0, high));
+  return [Math.min(0, low), Math.max(0, high)];
+}
+// The clips with their ends, or starts, moved by so many seconds, by id.
+export function movedEdges(lefts, rights, by) {
   const changed = new Map();
-  for (const { clip, start, end } of lefts) changed.set(clip.id, { ...clip, out: roundTime(sourceAfter(clip, end - start + by)) });
+  for (const { clip, start, end } of lefts) changed.set(clip.id, withFades({ ...clip, out: roundTime(sourceAfter(clip, end - start + by)) }));
   for (const { clip } of rights) {
     const next = { ...clip, in: roundTime(sourceAfter(clip, by)), ...(clip.start !== undefined && { start: roundTime(clip.start + by) }) };
-    changed.set(clip.id, next.in < 0 ? { ...shiftKeys(next, -next.in), in: 0, out: roundTime(next.out - next.in) } : next);
+    changed.set(clip.id, withFades(next.in < 0 ? { ...shiftKeys(next, -next.in), in: 0, out: roundTime(next.out - next.in) } : next));
   }
-  return mapClips(project, (clip) => changed.has(clip.id) ? withFades(changed.get(clip.id)) : clip);
+  return changed;
+}
+// Moves the cut between two neighbours. Everything else stays where it is.
+export function rollCut(project, assets, id, edge, time) {
+  const pair = neighbours(project, id, edge);
+  if (!pair || pair[0].track.locked) return null;
+  const all = entriesOf(project);
+  const [lefts, rights] = [endingWith(all, pair[0]), startingWith(all, pair[1])];
+  const changed = movedEdges(lefts, rights, clamp(time - pair[0].end, ...edgeRoom(assets, lefts, rights)));
+  return mapClips(project, (clip) => changed.get(clip.id) ?? clip);
 }
 
 // The empty space around a moment on a row, with something after it.
