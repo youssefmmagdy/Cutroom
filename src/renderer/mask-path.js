@@ -1,5 +1,8 @@
+import { shapePoints, tracePoints } from './mask-shapes.js';
+
 // The outline of a mask around 0, 0 for a picture of w by h.
-export function maskPath(context, { shape, width, height, round }, w, h) {
+export function maskPath(context, mask, w, h) {
+  const { shape, width, height, round } = mask;
   const [rx, ry] = [width * w / 2, height * h / 2];
   const far = (w + h) * 4;
   context.beginPath();
@@ -13,7 +16,8 @@ export function maskPath(context, { shape, width, height, round }, w, h) {
       context.lineTo(Math.sin(angle) * rx * reach, -Math.cos(angle) * ry * reach);
     }
     context.closePath();
-  } else {
+  } else if (shape !== 'heart' && shapePoints(mask)) tracePoints(context, shapePoints(mask), rx, ry);
+  else {
     context.moveTo(0, ry);
     context.bezierCurveTo(-rx * 0.35, ry * 0.62, -rx, ry * 0.2, -rx, -ry * 0.38);
     context.bezierCurveTo(-rx, -ry * 1.15, -rx * 0.18, -ry * 1.2, 0, -ry * 0.55);
