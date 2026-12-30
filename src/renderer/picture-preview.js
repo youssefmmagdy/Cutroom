@@ -166,6 +166,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
   let background;
   let around;
   let drawn;
+  let afterDraw;
   let copying = false;
   let pace = 1;
   let quality = 1;
@@ -375,6 +376,7 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
       if (!cover.isConnected) covers.append(cover);
     }
     drawn = { ...scene, visible };
+    afterDraw?.();
     for (const { cover } of upper.slice(higher.length)) cover.remove();
   }
 
@@ -467,6 +469,8 @@ export function createPicturePreview(canvas, covers, makeProxy, notice, working 
     redraw: () => { if (!moving) draw(); },
     // Draws each group of pictures through `next(paint, canvas, scene, level)`, for a comparison with the picture before its color.
     setAround(next) { around = next; },
+    // Called right after every new picture.
+    onDraw(next) { afterDraw = next; },
     // What the last picture was drawn from, for reading a color out of it.
     get drawn() { return drawn; },
     setGuests(find) { guests = find; },

@@ -77,6 +77,9 @@ const strokes = {
   'video': '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 6-4v12l-6-4"/>',
   'wave': '<path d="M3 10v4m4-7v10m5-14v18m5-14v10m4-7v4"/>',
   'keyboard': '<rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M6 10h.01m4 0h.01m4 0h.01m4 0h.01M7 14h10"/>',
+  'search': '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
+  'second-screen': '<rect x="2.5" y="4" width="13" height="9.500" rx="1.500"/><path d="M6 17h6M19 8.500h1a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500h-4a1.500 1.500 0 0 1-1.500-1.500v-1"/>',
+  'clock': '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
   'info': '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
   'check': '<path d="m5 12 4 4L19 6"/>',
   'x': '<path d="m6 6 12 12m0-12L6 18"/>'

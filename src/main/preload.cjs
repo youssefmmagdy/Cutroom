@@ -65,6 +65,7 @@ contextBridge.exposeInMainWorld('cutroom', {
   askedProject: () => ipcRenderer.invoke('project:asked'),
   onAsked: (callback) => listen('project:asked', callback),
   versions: () => ipcRenderer.invoke('project:versions'),
+  keepState: (token, name) => ipcRenderer.invoke('project:keep', token, name),
   openVersion: (key, id) => ipcRenderer.invoke('project:version', key, id),
   pack: (project, time) => ipcRenderer.invoke('project:pack', project, time),
   onPack: (callback) => listen('media:pack', callback),

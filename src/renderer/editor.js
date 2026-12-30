@@ -25,6 +25,10 @@ import { createCompare } from './compare.js';
 import { createCameraPanel } from './camera-panel.js';
 import { shiftCamera, soundFrom, soundPart, switchCamera } from './cameras.js';
 import { createShortcuts } from './shortcuts.js';
+import { createCommandSearch } from './command-search.js';
+import { createEditList } from './edit-list.js';
+import { createSecondScreen } from './second-screen.js';
+import { editName } from './edit-names.js';
 import { sounds, startingVolume } from './sound-library.js';
 import { createPictureControls, createPicturePreview, createQualityChoice, pictureToGrab, spotInPicture } from './picture-preview.js';
 import { cleanMoving, movingLimits } from './moving-pictures.js';
@@ -219,6 +223,7 @@ function fitText() {
   $('text-stage').style.setProperty('--text-scale', $('monitor-frame').clientWidth / width);
 }
 new ResizeObserver(fitText).observe($('monitor-frame'));
+const secondScreen = createSecondScreen({ button: $('second-screen'), flash: (...words) => flash(...words), onDraw: (copy) => picturePreview.onDraw(copy), size: () => canvasSize(project, assets) });
 const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 
 let visuals = [];
@@ -1544,6 +1549,7 @@ function refresh() {
   paintSaveStatus();
   $('undo').disabled = !undo.length;
   $('redo').disabled = !redo.length;
+  editList.changed();
   paintSelection();
   $('export').disabled = !allEntries.length;
   for (const id of ['play', 'previous-cut', 'previous-frame', 'next-cut', 'next-frame', 'preview-audio', 'fullscreen', 'save-cover']) $(id).disabled = !allEntries.length;
@@ -1608,6 +1614,13 @@ function snapshot() {
   return { project, selected, selectedClips, selectedCaptions, time: aiReplay.home ?? time };
 }
 
+// A step for undo keeps the moment of the edit too, for the list of past edits.
+const undoLimit = 200;
+function remember() {
+  undo.push({ ...snapshot(), at: Date.now() });
+  if (undo.length > undoLimit) undo.shift();
+}
+
 function commit(nextProject, selection = selected, nextTime = time,
   group = selection === selected ? selectedClips : withGroups(nextProject, new Set(selection ? [selection] : [])),
   captionGroup = selection === selected ? selectedCaptions : new Set(), inputGroup) {
@@ -1619,10 +1632,7 @@ function commit(nextProject, selection = selected, nextTime = time,
   }
   if (!inputGroup && JSON.stringify(project) === JSON.stringify(nextProject)) return;
   pause();
-  if (!inputGroup || inputGroup !== captionInputGroup) {
-    undo.push(snapshot());
-    if (undo.length > 100) undo.shift();
-  }
+  if (!inputGroup || inputGroup !== captionInputGroup) remember();
   captionInputGroup = inputGroup;
   redo = [];
   project = nextProject;
@@ -1638,6 +1648,7 @@ function commit(nextProject, selection = selected, nextTime = time,
     captionPanel.render(true);
     timeline.renderCaptions(state());
     paintPictureControls();
+    editList.changed();
   } else refresh();
   scheduleSave();
 }
@@ -1654,8 +1665,7 @@ function commitPlaying(nextProject) {
   nextProject = keepTogether(project, nextProject);
   nextProject = { ...nextProject, transitions: storedTransitions(nextProject, assets) };
   if (!onTheRun) {
-    undo.push(snapshot());
-    if (undo.length > 100) undo.shift();
+    remember();
     onTheRun = true;
   }
   captionInputGroup = undefined;
@@ -1721,17 +1731,32 @@ function toggleCameras(id) {
   cameraPanel.show(Boolean(id) || !cameraPanel.open);
 }
 
-function history(source, destination) {
+// Several steps at once are shown only at their end.
+function history(source, destination, steps = 1) {
   if (navigating || !source.length) return;
   pause();
-  destination.push(snapshot());
-  const previous = source.pop();
+  let previous = snapshot();
+  for (let left = Math.min(steps, source.length); left > 0; left--) {
+    const { project, selected, selectedClips, selectedCaptions, time } = previous;
+    previous = source.pop();
+    destination.push({ project, selected, selectedClips, selectedCaptions, time, at: previous.at, claude: previous.claude });
+  }
   captionInputGroup = undefined;
   ({ project, selected, selectedClips, selectedCaptions, time } = previous);
   revision++;
   refresh();
   scheduleSave();
 }
+
+// Every step has its name from the project before and after it.
+function pastEdits() {
+  const step = (before, after, { at, claude }) => ({ ...editName(before, after, { assets, summary: claude }), at });
+  return { past: undo.map((state, index) => step(state.project, undo[index + 1]?.project ?? project, state)),
+    next: redo.map((state, index) => step(redo[index + 1]?.project ?? project, state.project, state)).reverse(),
+    start: undo.length + redo.length >= undoLimit ? 'Earlier edits are not kept' : levels.length ? `Opened “${levels.at(-1).name}”` : 'Opened the project' };
+}
+const editList = createEditList({ steps: pastEdits, flash, message, go: (by) => by < 0 ? history(undo, redo, -by) : history(redo, undo, by),
+  async keep(name) { return await save(false, true) && bridge.keepState(projectToken, name); } });
 
 function newClip(asset) {
   // A video ends on a whole frame of the project, so the next clip starts on one too.
@@ -3600,8 +3625,10 @@ function showSetting(tab, part, place) {
   if (part) chosenParts[`${entry.track.kind} ${tab}`] = part;
   renderInspector();
   paintPictureControls();
-  const target = $('inspector-content').querySelector(place);
-  if (!target) return;
+  const target = typeof place === 'string' ? $('inspector-content').querySelector(place) : place;
+  if (target) pointAt(target);
+}
+function pointAt(target) {
   for (let fold = target.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
   const shown = target.closest('label') ?? target;
   shown.scrollIntoView({ block: 'center' });
@@ -4269,13 +4296,16 @@ async function showVersions() {
   const { key, versions } = await bridge.versions();
   const days = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
   const hours = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
-  $('versions-list').replaceChildren(...versions.map((version) => {
+  // What somebody kept under a name comes first.
+  $('versions-list').replaceChildren(...versions.toSorted((a, b) => Boolean(b.title) - Boolean(a.title)).map((version) => {
     const item = document.createElement('li');
     const text = document.createElement('div');
     const name = document.createElement('strong');
-    name.textContent = `${days.format(version.time)}, ${hours.format(version.time)}`;
+    const moment = `${days.format(version.time)}, ${hours.format(version.time)}`;
+    name.textContent = version.title ?? moment;
+    item.classList.toggle('kept-state', Boolean(version.title));
     const detail = document.createElement('small');
-    detail.textContent = `${bareTime(version.duration)} long · ${version.clips} item${version.clips === 1 ? '' : 's'}${version.captions ? ` · ${version.captions} captions` : ''}`;
+    detail.textContent = `${version.title ? `Kept on ${moment} · ` : ''}${bareTime(version.duration)} long · ${version.clips} item${version.clips === 1 ? '' : 's'}${version.captions ? ` · ${version.captions} captions` : ''}`;
     text.append(name, detail);
     const open = document.createElement('button');
     open.type = 'button';
@@ -4691,7 +4721,7 @@ const actions = {
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
   'scrub-sound': () => listening.toggleScrub(),
-  undo: () => history(undo, redo), redo: () => history(redo, undo), import: () => performImport(() => bridge.import(audioLibrary)),
+  search: () => commandSearch.open(), undo: () => history(undo, redo), redo: () => history(redo, undo), edits: () => editList.toggle(), 'second-screen': () => secondScreen.toggle(), 'keep-state': () => editList.keep(), import: () => performImport(() => bridge.import(audioLibrary)),
   save: () => projectAction('save'), 'save-as': () => projectAction('save-as'), new: () => projectAction('new'), open: () => projectAction('open'), shortcuts: () => shortcutKeys.open()
 };
 
@@ -5349,6 +5379,78 @@ $('rename-form').addEventListener('submit', (event) => {
 for (const button of document.querySelectorAll('[data-close]')) {
   button.addEventListener('click', () => $(button.dataset.close).close());
 }
+
+// ---- The search for everything. What it finds and how it looks is in command-search.js.
+
+// The item whose settings are meant: the selected one, or one of this kind at the playhead.
+function holderOf(kind) {
+  const entry = currentEntry();
+  return entry?.track.kind === kind ? entry : allEntries.find(({ track, start, end }) => track.kind === kind && time >= start && time < end);
+}
+function howThingsStand() {
+  const count = selectedClips.size + selectedCaptions.size;
+  const entry = selectedClips.size ? currentEntry() : count ? undefined : clipAtPlayhead();
+  const cue = count && !entry ? [...selectedCaptions][0] : undefined;
+  const files = chosenSources();
+  const held = pictureClip();
+  const heldFile = held && assets.get(held.clip.assetId);
+  return { home: atHome, total, count, own: count > 0, kind: currentEntry()?.track.kind, facts: total && (entry || cue) ? menuFacts(entry?.clip.id, cue) : undefined,
+    splits: !$('split').disabled, holds: Boolean(held && !held.track.locked && heldFile?.kind === 'video' && !heldFile.missing && !isFrozen(held.clip)), gap: project.tracks.some(({ id }) => gapAt(project, id, time)),
+    undo: undo.length > 0, redo: redo.length > 0, paste: Boolean(clipboard || copiedOutside), range: Boolean(project.range), source: sourceViewer.active, cameras: allEntries.some(({ clip }) => clip.cams),
+    cuts: project.tracks.some((track) => track.kind === 'video' && cutPairs(track).length), pictures: total ? picturesFor(project, assets, selectedClips, time).pictures.length : 0,
+    files: { count: files.length, missing: files.length > 0 && files.every((id) => assets.get(id).missing), file: Boolean(assets.get(files[0])?.own), inside: levels.length > 0, free: files.length > 0 && withoutFiles(project, files).gone.size > 0 },
+    captions: project.captions, titles: allEntries.filter((item) => item.track.kind === 'title' && item.clip.text && !stickerEntry(item)), markers: project.markers ?? [],
+    holders: Object.fromEntries(Object.keys(inspectorTabs).map((kind) => [kind, Boolean(holderOf(kind))])),
+    offers({ kind, tab, part }) { const item = holderOf(kind); return Boolean(item) && tabsFor(item).includes(tab) && (!part || partsOf(item, tab).includes(part)); } };
+}
+const commandSearch = createCommandSearch({
+  tabs: inspectorTabs, typing: typingField, clock: trimTime, now: howThingsStand,
+  isSearch: (event) => shortcutKeys.commandFor(event) === 'search', keyOf: (command) => shortcutKeys.key(command),
+  blocked: () => !ready || navigating || recorder.active || Boolean(document.querySelector('dialog[open]')),
+  command(id) { if (!sourceViewer.command(id)) actions[id](); },
+  menu(choice) {
+    // Without a choice the picture at the playhead is meant.
+    if (!selectedClips.size && !selectedCaptions.size && clipAtPlayhead() && !choice.startsWith('media-') && choice !== 'speed-lines') select(clipAtPlayhead().clip.id);
+    runMenu(choice);
+  },
+  library(tab, part) { editingLibrary.select(tab); if (part) editingLibrary.showAudio(part); },
+  project: projectAction, recent: () => bridge.recentProjects(), sounds: async () => atHome ? [] : bridge.mySounds(),
+  goTo(at, clip) { if (clip) select(clip); seek(at); },
+  add(type, id) {
+    if (type === 'backgrounds') return commit({ ...project, canvas: { ...project.canvas, background: id } });
+    if (type !== 'looks') return applyLibraryItem(type, id);
+    editingLibrary.select('captions');
+    const card = $('caption-looks').querySelector(`[value="${CSS.escape(id)}"]`);
+    card.scrollIntoView({ block: 'center' });
+    card.click();
+  },
+  animation(part, choices) {
+    const kind = ['title', 'video'].find((one) => choices[one] && currentEntry()?.track.kind === one) ?? ['title', 'video'].find((one) => choices[one] && holderOf(one));
+    const cards = $(kind === 'title' ? 'title-motion-cards' : 'clip-motion-cards');
+    if (currentEntry() !== holderOf(kind)) select(holderOf(kind).clip.id);
+    showSetting('Animation', undefined, cards);
+    cards.querySelectorAll('.motion-parts button')[['in', 'out', 'loop'].indexOf(part)].click();
+    const card = cards.querySelector(`[data-kind="${CSS.escape(choices[kind])}"]`);
+    card.click();
+    card.scrollIntoView({ block: 'nearest' });
+  },
+  async setting({ kind, tab, part, mode, opener, section }, find, press) {
+    if (kind) {
+      const entry = holderOf(kind);
+      if (currentEntry() !== entry) select(entry.clip.id);
+      showSetting(tab, part, find?.());
+    } else if (mode) {
+      captionPanel.open(captionPanel.selection);
+      $(mode).click();
+    } else if (opener && (section.hidden || section.matches('dialog:not([open])'))) {
+      $(opener).click();
+      for (let tries = 0; tries < 60 && section.matches('dialog:not([open])'); tries++) await new Promise(requestAnimationFrame);
+    }
+    const target = find?.();
+    if (target && !kind) pointAt(target);
+    if (target && press) target.click();
+  }
+});
 
 async function initialize() {
   const overlay = navigator.windowControlsOverlay;

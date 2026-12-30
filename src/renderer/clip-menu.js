@@ -131,6 +131,18 @@ export function menuFor(facts, { restore = [], layouts = [] } = {}) {
   return menus[facts.kind].map((section) => section.flatMap(ready)).filter((section) => section.length);
 }
 
+// Every entry of all menus once, for the search: which kinds of items have it, the entries around it, and what a clip has to be for it.
+export function menuEntries() {
+  const all = new Map();
+  const add = (kind, entry, around) => {
+    if (Array.isArray(entry.items)) { for (const inner of entry.items.flat()) add(kind, inner, [...around, entry]); return; }
+    if (!all.has(entry.id)) all.set(entry.id, { id: entry.id, name: entry.name, command: entry.command, list: entry.items, around, kinds: [], needs: wanted[entry.id] });
+    all.get(entry.id).kinds.push(kind);
+  };
+  for (const [kind, sections] of Object.entries(menus)) for (const entry of sections.flat()) add(kind, entry, []);
+  return [...all.values()];
+}
+
 // The menu of the files that are selected in the library.
 const libraryMenu = [
   [item('media-watch', 'Open in the source viewer'), item('media-add', 'Add at the playhead')],

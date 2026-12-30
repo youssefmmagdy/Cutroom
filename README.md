@@ -171,6 +171,37 @@ A GIF, a moving WebP or a moving PNG is a clip that plays. Import it with the bu
 - Pictures up to 60 MB, 4 million pixels and 6,000 single pictures can be used. For something larger, make a video of it first.
 - Projects from earlier versions look as before: their moving pictures stand still until you choose something else for **Play** in **Speed**.
 
+## The preview on a second screen
+
+The button with the two screens above the preview, or **Ctrl+Shift+P**, opens a window with nothing but the picture: no handles, guides or lines, and no sound of its own. It follows playing, scrubbing and every change.
+
+- With a second display the picture fills it. With only one display it is a free window that stays on top.
+- **F11** changes between full screen and a free window, which you can drag to another display. Cutroom remembers your choice for the next time.
+- **Escape** in that window or the button closes it. It also closes when its display is unplugged. All other keys work there as in the editor, for example **Space**.
+
+## Past edits
+
+The clock beside Undo, or **Ctrl+Shift+H**, opens the list of what you did since the project was opened, newest first, with the time. Edits of the AI are marked with “AI:”.
+
+- Click an entry to go back to that point in one step, or forward again. The picture and the timeline show it at once. If you go on working from there, what came after goes away, as with Undo.
+- **Keep this state** saves the project as it is now under a name, such as “Before the client's changes”. It is in **Project menu › Earlier versions**, opens as a new project and is never cleaned up on its own.
+
+The list goes back 200 edits. It starts anew when you open a project.
+
+## Search for everything
+
+Press **Ctrl+K** or click **Search** at the top. One field finds what the whole app can do:
+
+- **Tools** with their keys, also those of the right-click menus.
+- **Settings** of clips, texts, sounds, filters, effects, captions and the project. Cutroom opens the right place and lights the setting up.
+- **The library:** effects, transitions, filters, animations, templates, stickers, layouts and sounds. **Enter** adds the chosen one, as a click on its card does. A sound goes to the playhead.
+- **What was said:** the words of captions and texts. **Enter** moves the playhead there. **Said** without a word lists everything in order.
+- **Places:** tabs, windows, chapters and your last projects.
+
+Type in English or Arabic. Many names from other editors work too, and one wrong letter does not matter. Choose with the arrows and **Enter** or with the mouse, and close with **Escape**. What cannot be used now is gray and says why. Before you type, the things you used last are at the top.
+
+If nothing is selected, a tool or a setting means the item at the playhead. Deleting and copying always need a selection.
+
 ## Selecting and navigating
 
 - **Ctrl-click** media cards to select sources. Drag a selected card to add the selection at a timeline position, or use **Add to timeline** to add the group from the library.
