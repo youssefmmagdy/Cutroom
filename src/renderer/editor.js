@@ -64,7 +64,7 @@ import { separateWork, withSeparated } from './separate.js';
 import { ToolProblem } from './cut-tools.js';
 import { createClipMenu, libraryMenuFor, lookParts } from './clip-menu.js';
 import { onlyChosen, pickOut, rangeWith, spanOf, switchOff } from './clip-extras.js';
-import { closedTimelines, everyTimeline, alone, openedTimeline, openTimelineId, viewOf } from './timelines.js';
+import { closedTimelines, everyTimeline, alone, openedTimeline, openTimelineId, timelineFormats, timelinesOf, viewOf } from './timelines.js';
 import { createTimelineTabs } from './timeline-tabs.js';
 import { createMediaView } from './media-view.js';
 import { allMarks, chapterMarks, changeMark, clipUnder, markOnClip, removeMark, toggleOnClip } from './markers.js';
@@ -4552,6 +4552,25 @@ function sameRevision(expected) {
 
 // A change to one item that first needs some work, such as following something. The item may have changed by the time it is done.
 // It answers with changes to the item, or with `next`, which makes the new project.
+// Opens another timeline, or a copy of this one in another format. Neither changes what is on the one that was open.
+async function timelineForClaude({ do: what, timeline: wanted, format, name, ...rest }, summary) {
+  if (Object.keys(rest).length) throw new Error(`${what} does not know ${Object.keys(rest).join(', ')}. Nothing was changed.`);
+  if (!timelinesReady()) throw new Error('This cannot be done at the moment. Try again when nothing else is running.');
+  if (what === 'open_timeline') {
+    const found = timelinesOf(project).find((entry) => entry.id === wanted || entry.name === wanted);
+    if (!found) throw new Error(`There is no timeline "${wanted}". There are: ${timelinesOf(project).map((entry) => entry.name).join(', ')}.`);
+    if (!found.open && !showTimeline(found.id)) throw new Error('This cannot be done at the moment. Try again when nothing else is running.');
+  } else {
+    if (!Object.hasOwn(timelineFormats, format ?? '')) throw new Error(`format must be one of ${Object.keys(timelineFormats).join(', ')}.`);
+    const id = await timelineTabs.duplicate(format, typeof name === 'string' ? name : undefined);
+    if (!id) throw new Error('No copy was made: the timeline was changed at the same moment, or there are too many. Try again.');
+    Object.assign(undo.at(-1), { claude: summary, after: project });
+  }
+  seenByClaude = { token: projectToken, project };
+  claudePanel.log(summary);
+  flash(`AI: ${summary.replace(/[.\s]+$/, '')}.`);
+  return { revision, open: timelinesOf(project).find(({ open }) => open), duration: cleanTime(total), next: 'Read get_project before the next edit.' };
+}
 async function changeForClaude(expected, id, summary, work) {
   await handsFree();
   claudeCanWork(true);
@@ -4687,6 +4706,7 @@ const claudeRequests = {
     claudeCanWork(true);
     sameRevision(expected);
     addAssets(extra);
+    if (edits.length === 1 && ['open_timeline', 'copy_timeline'].includes(edits[0]?.do)) return timelineForClaude(edits[0], summary);
     const before = project;
     const { project: next, created } = applyEdits(project, assets, edits, { transcripts: new Map(heard), words });
     const checked = await bridge.claude('check', next);

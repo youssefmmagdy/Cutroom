@@ -29,7 +29,7 @@ export function createTimelineTabs({ project, assets, view, ready, change, show,
   }
 
   // The same video in another format. Heads are looked for first, so that they stay in the picture.
-  async function duplicate(mode) {
+  async function duplicate(mode, wish) {
     if (!ready()) return undefined;
     const before = project();
     const wanted = facesToFind(before, assets());
@@ -37,7 +37,7 @@ export function createTimelineTabs({ project, assets, view, ready, change, show,
     if (!faces) return undefined;
     if (project() !== before) { flash('The timeline was changed in the meantime. Please try again.', true); return undefined; }
     const from = timelinesOf(before).find(({ open }) => open)?.name;
-    const made = copyTimeline(before, view(), { name: from && !/^Timeline \d+$/.test(from) ? `${from.replace(/ (?:9:16|16:9|1:1|4:5)$/, '')} ${timelineFormats[mode]}` : timelineFormats[mode], change: (one) => inFormat(one, assets(), mode, faces) });
+    const made = copyTimeline(before, view(), { name: wish?.trim() ? wish : from && !/^Timeline \d+$/.test(from) ? `${from.replace(/ (?:9:16|16:9|1:1|4:5)$/, '')} ${timelineFormats[mode]}` : timelineFormats[mode], change: (one) => inFormat(one, assets(), mode, faces) });
     done(made);
     if (!made.problem) flash(`This is a copy in ${timelineFormats[mode]}. The first one stays as it was. Look through it once: every picture can be moved.`);
     return made.id;

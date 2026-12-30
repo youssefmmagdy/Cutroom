@@ -4,6 +4,8 @@ const { validatedProject } = require('../src/main/project-check.cjs');
 const { evaluate, workClip, freezeClip } = require('../src/renderer/project-model.js');
 const marks = require('../src/renderer/markers.js');
 const { changeRows, duplicateRow } = require('../src/renderer/rows.js');
+const { applyEdits, changesBetween, describeProject, editNames } = require('../src/renderer/claude-edits.js');
+const { addTimeline } = require('../src/renderer/timelines.js');
 
 const phone = { id: 'a'.repeat(32), name: 'phone.mp4', kind: 'video', duration: 60, fps: 30, width: 1080, height: 1920, hasAudio: true };
 const assets = new Map([[phone.id, phone]]);
@@ -71,4 +73,30 @@ test('Markers keep color, note and length, and those on a clip go where it goes'
   assert.equal(marks.chapterMarks(on).length, 3);
   assert.deepEqual(marks.chapterMarks(saved({ ...on, chapterColor: 'blue' })).map(({ name }) => name), ['Jump']);
   assert.ok(!('chapterColor' in saved({ ...on, chapterColor: 'black' })));
+});
+
+test('The AI reads and sets markers with all they have, sorts files, and takes nothing away', () => {
+  const start = make({ markers: [{ time: 2, name: 'Start', color: 'red', note: 'Mine', length: 1 }, { time: 3 }] });
+  const second = evaluate(start).entries.find(({ clip: { id } }) => id === 'c2').start;
+  const edit = (project, ...edits) => saved(applyEdits(project, assets, edits).project);
+  // A plain list of times keeps what the marks there had, as it kept the names before.
+  assert.deepEqual(edit(start, { do: 'set_markers', times: [2, 5] }).markers, [start.markers[0], { time: 5 }]);
+  const marked = edit(start, { do: 'set_markers', times: [2, { time: second + 1, on: 'c2', name: 'Jump', color: 'pink', length: 0.5 }] });
+  assert.deepEqual(marked.tracks[1].clips[1].marks, [{ time: 12, name: 'Jump', color: 'pink', length: 0.5 }]);
+  assert.deepEqual(describeProject(marked, assets).markers, [start.markers[0], { time: second + 1, name: 'Jump', color: 'pink', length: 0.5, on: 'c2' }]);
+  assert.deepEqual(edit(marked, { do: 'set_markers', times: [] }).tracks[1].clips[1].marks, marked.tracks[1].clips[1].marks, 'marks on clips stay');
+  assert.throws(() => edit(start, { do: 'set_markers', times: [{ time: 1, color: 'black' }] }), /color must be one of/);
+  assert.throws(() => edit(start, { do: 'set_markers', times: [{ time: 1, on: 'c2' }] }), /not inside/);
+  const sorted = edit(start, { do: 'mark_files', assets: [phone.id], folder: 'Day 1/Good', stars: 4, note: 'Calm light' }, { do: 'mark_files', assets: [phone.id], folder: 'Day 1/Good', color: 'green' });
+  assert.deepEqual(sorted.folders.map(({ name, parent }) => [name, Boolean(parent)]), [['Day 1', false], ['Good', true]]);
+  const [file] = describeProject(sorted, assets).media;
+  assert.deepEqual([file.folder, file.stars, file.color, file.note], ['Day 1/Good', 4, 'green', 'Calm light']);
+  assert.equal(describeProject(edit(sorted, { do: 'mark_files', assets: [phone.id], folder: '' }), assets).media[0].folder, undefined);
+  assert.throws(() => edit(start, { do: 'mark_files', assets: ['b'.repeat(32)], stars: 2 }), /no file/);
+  const two = addTimeline(start, 'Short', { time: 0, zoom: 34 }).next;
+  assert.deepEqual(describeProject(two, assets).timelines.map(({ name, open }) => [name, open]), [['Timeline 1', undefined], ['Short', true]]);
+  assert.match(changesBetween(start, two).join(), /opened the timeline "Short"/);
+  assert.ok(!('timelines' in describeProject(start, assets)));
+  assert.throws(() => edit(two, { do: 'open_timeline', timeline: 'Timeline 1' }), /only edit of its call/);
+  assert.ok(!editNames.some((name) => /remove_(timeline|file)|delete/.test(name)));
 });
