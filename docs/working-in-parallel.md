@@ -25,15 +25,28 @@ Start Electron only through `scripts/look.cjs` and the tests, never directly: an
 ## What a new feature needs
 
 - **Look and words:** plain English in the window, like the text around it. Comments are short and say why. Functions are small.
-- **A new file for the window:** add it to `appFiles` in `src/main/index.cjs`, or it will not load. New calls to the main process go through `handle()` there and through `preload.cjs`.
+- **A new file for the window** in `src/renderer` loads by itself, it needs no list. New calls to the main process go through `handle()` in `src/main/index.cjs` and through `preload.cjs`.
 - **A new stored value:** it is optional and left out while it has its usual value, so older projects stay the same byte for byte. `validatedProject()` in `src/main/project-check.cjs` lets only known values through. Put the cleaning function next to the others in `project-model.js`.
 - **Preview and export agree.** The picture has one painter for both (`picture-painter.js`). Sound is played with Web Audio and exported with FFmpeg, so compare the two in a test.
 - **Every edit is one step of undo** and goes through `commit()` in `editor.js`.
 - **The AI can use it too:** the edit in `claude-edits.js`, its description in `claude-guide.cjs`, a new tool in `claude-protocol.cjs`. The AI never cuts footage by itself.
-- **The app stays small.** It will be published, and the installer has to stay small (196 MB in 1.32.0, 144 MB in 1.33.0, at most 150 MB: `scripts/check-size.cjs`). Draw with code. No new pictures, videos, sounds, fonts or programs inside the app. Anything big becomes an optional download in the app (`packs` in `src/main/extras.cjs`), and only after the user's yes.
+- **The app stays small.** It will be published, and the installer has to stay small (196 MB in 1.32.0, 144 MB in 1.33.0, 147 MB in 1.34.0, at most 150 MB: `scripts/check-size.cjs`). Draw with code. No new pictures, videos, sounds, fonts or programs inside the app. Anything big becomes an optional download in the app (`packs` in `src/main/extras.cjs`), and only after the user's yes.
 - **Looks for the graphics chip** (warps, page turns, liquid, paint) use `shade()` in `src/renderer/picture-shader.js`: one piece of GLSL each, the same in the preview, the cards and the export.
 - **It stays fast.** Nothing heavy runs on every frame or on every edit.
 - **A test** that measures a result, not only that something was called.
 - **The manual:** the section about your feature in `README.md`.
 
 No downloads, no new packages and no online services without the user's yes.
+
+## Pieces to build on
+
+- **Timeline:** only what is near the view has an element. Ask the project (`trackEntries`, `selectedClips`), never `querySelectorAll('[data-clip]')`. A clip on the timeline is `.timeline-clip[data-clip="…"]`. If something new changes how a clip looks there, add it to `signOf` in `timeline.js`.
+- **Preview quality:** `paint({ …, part })` gets 1, 0.5 or 0.25. Sizes that follow the canvas need nothing, smallest sizes in points do. New looks go into the list of `scripts/check-quality.cjs`.
+- **Library cards:** `playWhile(card, play, rest)` in `card-play.js` for everything that moves, `createCardQueue()` for drawing only what is seen. If the usual moment of a new look shows little, name a better one in `card-moments.js`. `extra` and `shown` of `editing-library.js` let a file add its own part to a tab.
+- **Stickers:** a new kind in the tab adds its button to `.sticker-kinds` and listens there for "filtered" (`emoji-cards.js`).
+- **Captions:** draw what `drawnCaption(cue, look, show)` gives, never `cue.text`: a caption can carry two languages and lines of different sizes.
+- **Fonts:** `fontPicker.dress(select, none)` puts the font list in front of a `<select>`. `fontsIn(project)` finds every `font` in a project, so an export waits for fonts that still have to be loaded.
+- **Moving pictures:** the media have `moving`, and a clip plays them only with `moving: {}`. Whoever makes a clip from media has to set it.
+- **Optional parts:** every entry of `packs` needs `source` and `license`, and its maker a line in `notices` of `online-sources.js`. Single files come through `online-files.cjs`.
+- **Layouts and templates** are lists of data: `layout-library.js` and `template-library.js`. Their words are explained at the top.
+- **Without internet:** `scripts/stand-in.cjs` and `CUTROOM_ONLINE_URL` for the hidden app. With Mozilla's files in a folder, `CUTROOM_TRANSLATOR=<folder>` tests the real translator.

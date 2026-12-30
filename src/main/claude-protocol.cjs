@@ -19,7 +19,7 @@ const tools = [
     description: 'How to edit well in Cutroom: working order, caption, zoom, sound and color rules for short videos, and every style, effect, sound and edit you can use. Read it once before your first edit.',
     inputSchema: object({}) },
   { name: 'find_looks', title: 'Find effects, filters and other looks', annotations: reads,
-    description: 'Searches everything that can be put on a video: transitions, effects, filters, backgrounds, animations, text styles, templates and moves. Answers with ids for edit_project and what each one does. With only a kind it lists the groups of that kind.',
+    description: 'Searches everything that can be put on a video: transitions, effects, filters, backgrounds, animations, text styles, templates, layouts, moves, moving stickers, drawn marks, sound effects and voice effects. Answers with ids for edit_project and what each one does. With only a kind it lists the groups of that kind.',
     inputSchema: object({ kind: { type: 'string', enum: [...lookKinds], description: 'Search only here.' }, words: text('English words for what you want: a mood, a thing, a color, such as "warm sunny film" or "rain".'),
       group: text('Only this group, by its name.'), limit: amount('How many at most, 24 when left out, up to 60.') }) },
   { name: 'get_project', title: 'Read the open project', annotations: reads,

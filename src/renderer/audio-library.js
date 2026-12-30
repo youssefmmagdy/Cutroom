@@ -46,7 +46,8 @@ export function createAudioLibrary({ apply, drag, own, mix }) {
   const tools = get('library-tools');
   const nav = get('audio-nav');
   const favorites = readFavorites();
-  const builtIn = librarySounds.map(([id, { name, detail, group, length }]) => ({ id, name, detail, group, length }));
+  const inOrder = Object.keys(soundGroups);
+  const builtIn = librarySounds.map(([id, { name, detail, group, length }]) => ({ id, name, detail, group, length })).sort((a, b) => inOrder.indexOf(a.group) - inOrder.indexOf(b.group));
   let mine = [];
   let view = 'all';
   let shown = false;
@@ -178,9 +179,9 @@ export function createAudioLibrary({ apply, drag, own, mix }) {
     if (!shown || panel.dataset.view !== 'list' || view === 'mix') return;
     const wanted = search.value.trim().toLowerCase();
     const { rows, note, button, empty } = inPart[view] ?? { rows: () => builtIn.filter(({ group }) => group === view) };
-    const found = wanted ? [...mine, ...builtIn].filter(({ name, detail = '' }) => `${name} ${detail}`.toLowerCase().includes(wanted)) : rows();
+    const found = wanted ? [...mine, ...builtIn].filter(({ name, detail = '', group }) => `${name} ${detail} ${soundGroups[group] ?? ''}`.toLowerCase().includes(wanted)) : rows();
     const text = wanted ? found.length ? '' : 'No sound has this name.' : found.length ? '' : note ?? empty ?? '';
-    list.replaceChildren(element('h2', '', wanted ? 'Search results' : names[view]), ...text ? [element('p', '', text)] : [], ...!wanted && button ? [button()] : [], ...found.map(rowOf));
+    list.replaceChildren(element('h2', '', wanted ? 'Search results' : names[view]), ...text ? [element('p', '', text)] : [], ...!wanted && button ? [button()] : [], ...found.flatMap((sound, index) => [...view === 'all' && !wanted && sound.group !== found[index - 1]?.group ? [element('h3', '', soundGroups[sound.group])] : [], rowOf(sound)]));
     paintRows();
   }
 

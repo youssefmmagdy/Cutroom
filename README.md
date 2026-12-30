@@ -4,8 +4,8 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 ## Open the app
 
-- Install **Cutroom-Setup-1.33.0-x64.exe**, then open Cutroom from the Start menu.
-- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB), the part that takes voice and music apart (68 MB) and the offline translator (26 to 122 MB for a language) are downloaded inside the app, the first time you use them or from **Downloads** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
+- Install **Cutroom-Setup-1.34.1-x64.exe**, then open Cutroom from the Start menu.
+- The installer has only the app. Speech recognition for captions (1.1 GB), the tools for people and faces (26 MB), the part that takes voice and music apart (68 MB) and the offline translator (26 to 122 MB for a language) are downloaded inside the app, the first time you use them or from **Optional parts** on the Projects page. A stopped download goes on where it stopped. After that they work without internet, and you can remove them again.
 - To run from source on Windows x64, install Node.js and run `npm ci`, then `npm start`. The first launch downloads the media, caption and person engines and their models if needed.
 - To rebuild the Windows installer, run `npm run package`. It stops when the installer grows over 150 MB. Then try the finished program, unseen and unheard: `node scripts/check-packed.mjs "dist/win-unpacked/Cutroom.exe"`.
 - Run `npm test` for media export and timeline tests after setting up the media engine.
@@ -35,12 +35,25 @@ Cutroom is a local Windows video editor. Each video card includes its source aud
 
 HDR videos from phones are converted to ordinary colors, in the preview and in the export, so they do not look gray and pale.
 
-Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP stills, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
+Cutroom imports MP4, MOV, M4V, MKV, WebM, AVI, MPEG, and MTS/M2TS video, PNG, JPEG, and WebP pictures, moving GIF, WebP and PNG pictures, and MP3, WAV, M4A, AAC, FLAC, Ogg, Opus, AIFF, and WMA audio. Cutroom prepares a compatible preview for sources the player cannot decode directly. Edits leave the original files intact.
 
 ## Start from a template
 
-- **Templates** in the library turns your videos and photos into a finished video: cuts in a steady rhythm, slow zooms, transitions, a look and text. Mark some media first to use only those, or it takes everything in the library. Choose another template right after to swap it. Everything it adds is a normal clip.
+- **Templates** in the library turns your videos and photos into a finished video. There are 52, in groups with a search: fast, calm, selling, social, travel, food, sport, family, Ramadan and Eid, business, before and after, top list, steps and quotes. Each has its own cuts, movements, transitions, look and texts, and many show several pictures at once. They fit wide, upright and square videos and never bring music. Mark some media first to use only those, or it takes everything in the library. The new clips start after what is on the timeline, and what is there stays as it is. Their sound is off. Choose another template right after to swap it. Everything it adds is a normal clip, so change the example words to your own.
 - **Text** has 148 text templates in groups with a search: titles, openings, chapters, names, places, quotes, lists, charts and numbers, sales, reviews, polls, chats, news, food, travel, sport, family, Ramadan and Eid, and endings. Each one is made of several texts and shapes on rows of their own, and you can change, move or delete every one of them. Rest the mouse on a card to see it move. Click one to add it at the playhead, or drag it to the timeline, then change the words.
+
+## Show several pictures at once
+
+**Layouts** in the library has 62 ready ones for two to nine videos or photos: halves and thirds, one large with small ones, grids, magazine pages, a speaker with a screen, slanted parts, circles, hearts, cards and loose photos. The small drawing on a card shows where each picture goes.
+
+- Select the clips with **Ctrl** and a click, then click a layout. Or right-click them and choose **Layout**. With nothing selected it takes the pictures at the playhead. If the number is wrong, Cutroom says how many it needs.
+- Clips that follow each other move to rows above the first one and start together with it. Nothing is cut and every clip keeps its sound, so mute the ones you don't want to hear. One **Undo** takes it all back.
+- The clips stay as long as they are. When one ends sooner, its place is empty from there on, and Cutroom tells you when.
+- **Gap** and **Roundness** work on every layout, also right after you chose one. Slanted parts, circles and hearts keep their own edges.
+- **Give every picture the next place** lets the pictures change places, until you like it.
+- Faces stay in the picture. To choose another part of a picture, use **Crop and flip** on the right.
+
+In our test nine videos at once played at about 50 pictures a second, but large ones skip some of their own pictures in the preview. The exported video has them all.
 
 ## Cut a talk like a text
 
@@ -110,6 +123,15 @@ Every slider has a number box: click the number to type, or use its arrows. The 
 - **Motion blur** (in Animation) softens a clip while its animations and keyframes move it.
 
 The **Adjustment** filter is a layer without a look of its own. It has the same color tools as a clip and changes everything below it.
+
+### Moving pictures
+
+A GIF, a moving WebP or a moving PNG is a clip that plays. Import it with the button, drop it on the window, or paste a copied file with **Ctrl+V**. What is see-through stays see-through, also in an export without a background.
+
+- It repeats for as long as the clip lasts, so drag its edge to any length. In **Speed**, set how fast it plays, from 0.1 to 10 times, and whether it plays **again and again**, **once** and then stays on its last picture, or stands still.
+- Everything that works for a picture works here: place, size, masks, colors, blend modes, keyframes, animations. Finding faces and cutting out a person work only on pictures that stand still.
+- Pictures up to 60 MB, 4 million pixels and 6,000 single pictures can be used. For something larger, make a video of it first.
+- Projects from earlier versions look as before: their moving pictures stand still until you choose something else for **Play** in **Speed**.
 
 ## Selecting and navigating
 
@@ -200,7 +222,7 @@ The Codex app, its command line and its editor plugin share one list, so one **C
 
 - Each edit arrives as one undo step. If you changed something since the AI last looked, its edit is refused and it is told what you changed, so it cannot write over your work.
 - **Watch AI edits**, at the bottom right and at the top of the AI chat, chooses whether you see the work. While it is on, each edit is played back on the timeline: a pointer goes through one row at a time, says what it does there, and the preview shows that moment. The edit itself is already done, so the AI does not wait for the replay. Press **Skip** to see the result at once. Click, scroll or press a key in the editor to take over. While you are working yourself, the view stays where you are.
-- The AI searches the effects, filters, transitions, backgrounds, templates and animations by words, so you can ask in your own: “something like an old film”, “snow”, “a calm moving background”.
+- The AI searches the effects, filters, transitions, backgrounds, layouts, templates and animations by words, so you can ask in your own: “something like an old film”, “snow”, “a calm moving background”.
 - While it is off, edits land without a replay. In the AI chat, **Watch** next to an edit still plays that one.
 - The AI never replaces a file on disk. Exports and covers always go to new files.
 - The connection stays between Cutroom and the Claude and Codex apps of your Windows account, with no network port. What they read from the project, including the frames they look at, goes to Anthropic or OpenAI like anything else you share in a chat.
@@ -257,7 +279,7 @@ The AI can do all of this too, for example "make only the red shirt a little dar
 ## Text, transitions, and adjustments
 
 - Open **Text** at the top left and click **Add text** to put text at the playhead. With a text selected, its styles, font, size, and colors are at the top right, with animations in the next tab. There are 148 styles in groups with a search, among them neon, fire, metal, gold, 3D, comic, paper and typewriter, and every font on your computer. **Outline color**, **Letter spacing**, **Rotation** and **Opacity** are under the styles. Drag the text into position in the preview, or enter **Position X** and **Position Y**. **Counting number** makes a number in a text count up or down: write “10,000 people” or “0:30” and tick the box. A 0 at the end makes a countdown.
-- **Stickers** has over 700 stickers in groups with a search: moving ones, drawn arrows, circles and speech bubbles in six colors, emoji, words in English and Arabic, and symbols. Click one to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
+- **Stickers** has 900 stickers. The buttons on top show one kind: **Shapes**, **Moving**, **Words**, **Drawn** and **Emoji**. The small pictures below jump to a group, the search looks through all of them, and the star keeps one in **Favorites**. **Moving** has 175 that pulse, swing or bounce, and they move in the list while the mouse is on them. **Words** has 51 moving words in English and Arabic, countdowns and still words. **Drawn** has 77 hand-drawn marks, such as arrows, circles, labels and speech bubbles: choose one of the six colors above them, and Cutroom remembers it. Click a sticker to add it at the playhead, or drag it to the timeline. Emoji look the way your version of Windows draws them.
 - **Transitions** has 150 kinds with moving pictures, in groups: basic, camera, 3D, shapes, patterns, blur, liquid, light, glitch, color panels, and phone and photo. Click one to put it on the cut nearest to the playhead, or drag it onto a cut. Click the sign on the cut to change its kind and length, or to put it on every cut. A clip without spare footage holds its first or last frame.
 - The star on a transition, effect or filter keeps it under **Favorites**. Drag the fade handles on a clip with audio, or enter fade durations in the Inspector.
 - Drag the line between two sections to make the library, the settings, the chat or the timeline bigger or smaller. The preview takes the rest. Double-click the line for the usual size. Cutroom remembers the sizes.
@@ -268,17 +290,19 @@ The AI can do all of this too, for example "make only the red shirt a little dar
 - Press **R** or the microphone button to record your voice while the video plays. Press it again to stop. The recording lands on an audio row.
 - The **Zoom** effect moves in on a point you drag in the preview. At its end it zooms back out the same way. Set how strong it is and how long each way takes. **Zoom back** at 0 keeps the zoom until the end.
 - **Camera shake**, **White flash**, **Dip to black** and **Glitch** are short effects for one moment. **Old film** and **Camcorder** change the look of a whole part, and **Progress bar** fills up along the edge, so people see how much is left.
-- **Voice changer** changes a voice: deep, high, robot, telephone, echo, and more. Search for one, star the ones you use, or tick **Apply to all** to give every clip the same voice. **Even volume** and **Clearer speech** help quiet recordings.
+- **Voice changer** has 53 effects in four groups: **Studio** (warm, bright, radio host, less boom, wide), **Characters** (robots, monster, ghost, helium, two voices), **Places** (church, cave, stadium, bathroom, behind a door) and **Devices** (telephone, walkie-talkie, television, gramophone, helmet). Search for one, star the ones you use, or tick **Apply to all** to give every clip the same voice. The length stays the same, so lips stay in step, and an echo ends with the clip. **Even volume** and **Clearer speech** help quiet recordings.
 - **Ctrl+Shift+C** copies the look of a clip: color, position, volume, fades and voice cleanup. **Ctrl+Shift+V** puts it on the selected clips.
 - **Place in** puts a picture in the top or bottom half of the frame, for a split screen. **Background**, under **Canvas** below the preview, fills the free space around pictures: with a color, a blurred copy of the picture in three strengths, one of 26 gradients (studio walls, skies, mixed lights), one of 28 patterns (dots, stripes, checks, paper, tiles) or one of 13 moving ones (drifting lights, waves, bubbles, rays). Hold the mouse on a moving one to see it move.
-- **Audio** has its parts on the left: your files, your sounds, halal music, and 67 built-in sound effects in groups. Click a sound to listen, and use the player at the bottom to pause or move through it. Press + or drag it to the timeline. The star keeps it in **Favorites**, and the search looks through all sounds.
+- **Audio** has its parts on the left: your files, your sounds, halal music, and 193 built-in sound effects in 14 groups, from whooshes and clicks to doors, machines, games and places. None of them is music. Click a sound to listen, and use the player at the bottom to pause or move through it. Press + or drag it to the timeline. The star keeps it in **Favorites**, and the search looks through all sounds.
 - **Halal music** is the place for your own nasheeds and vocal backgrounds. **Add halal tracks** chooses files and keeps them ready for every project. Cutroom comes with no music of its own, so check that you may use a track in your videos. As music, the AI chat uses only your halal tracks.
 - **Your sounds**, in the same place, keeps sound files for every project. **Add sounds** chooses files, and **Keep selected for all projects**, under **Import**, takes audio files you already imported. Cutroom copies them, so you can move or delete the originals.
 - **Make a sound with AI** is optional and paid. Add your own ElevenLabs API key, describe a sound and choose its length. Cutroom shows the cost before you press the button, sends only the description, the length and whether it should repeat, and keeps the result in **Your sounds**. The AI chat cannot use it, so only you can spend money there.
 - The picture button under the preview saves the current frame as a cover image.
 - **Filters** and **Effects** add a layer at the playhead on their own timeline track. A layer changes every video track below it for as long as it runs: drag its edges to set the time range, set its type, strength and opacity at the top right, and press Delete to remove it. Overlapping filters on separate tracks stack, and higher tracks apply on top.
+- The cards of filters, effects, transitions, moves and templates show the sea. A filter card is the photo after the filter, and with the mouse on it the picture changes once from before to after. Effects and transitions rest at their best moment, and with the mouse on them they play over moving waves until you leave. Keyboard focus does the same. **My video**, beside the search, shows every look on a frame of your own video instead, and **Sea** brings the waves back. Cutroom remembers it.
+- In a narrow library the groups are one row above the cards: scroll it sideways with the mouse wheel. Pull the library wider and they stand on the left, with more cards beside them.
 - The 156 filters are sorted into Bright, Portrait, Food, Nature, Sea, City, Night, Film, Cinema, Retro, Black and white, Pastel, Seasons, Travel, Product, Mood and more. Many color the shadows and the light differently, as film does. A strength of about 60% often looks more natural than the full one.
-- The 252 effects are sorted into groups too. **Motion**, **Blur**, **Lens** and **Distortion** move and bend the picture. **Light**, **Weather**, **Nature**, **Particles** and **Party** lay something over it. **Retro**, **Glitch**, **Drawing** and **One color** change what it is made of. **Split** shows it several times, **Frames** puts something around it, **Intro and outro** opens or closes a shot, and **Progress** shows how much is left. Point at a card to see it move, or type a word such as “rain” into the search.
+- The 252 effects are sorted into groups too. **Motion**, **Blur**, **Lens** and **Distortion** move and bend the picture. **Light**, **Weather**, **Nature**, **Particles** and **Party** lay something over it. **Retro**, **Glitch**, **Drawing** and **One color** change what it is made of. **Split** shows it several times, **Frames** puts something around it, **Intro and outro** opens or closes a shot, and **Progress** shows how much is left. Type a word such as “rain” into the search to find one.
 
 ### The look of texts
 
@@ -289,6 +313,22 @@ A title has these settings under its styles, and captions have them in **Appeara
 - **Curved text** bends the text up or down, from a light arch to nearly a full circle. With a width of its own a curved text keeps several lines. Long text gets smaller, so it stays inside the picture.
 - A text has 86 ways to come in, 80 to go out and 33 movements that repeat, in groups. Many move letter by letter, word by word or line by line by themselves.
 - In the animation tab, **Moves** decides whether the text comes, goes or repeats as a whole, by letter, by word or by line. Set how long it takes, how much the parts overlap, and where it starts: at the start, the end, the middle, or mixed. Arabic starts from the right. A text of more than 160 letters moves by word.
+
+### Animated emoji
+
+**Stickers** has a group **Animated emoji** with 881 moving emoji by Google, in groups, with skin tones, favorites and the last ones you used. The search field at the top finds them too, also without internet.
+
+- An arrow marks an emoji that is not on this computer yet. Rest the pointer on it, or go to it with the keyboard, and it is loaded and moves. Most have less than 500 KB. After that it works without internet.
+- Click one to add it at the playhead, or drag it to the timeline. It is an ordinary clip: size, place, keyframes, masks and speed work as for a picture. **Pack project** takes it along.
+- The license (CC BY 4.0) asks you to name Google where you publish the video. **Copy credit line** copies the words for the description.
+
+### Fonts
+
+The list where you choose a font for a text, the captions or the brand kit has 96 fonts from Google Fonts next to the ones of Windows, 38 of them Arabic. Every name is drawn in its own letters, and there are groups and a search.
+
+- A font with an arrow is not on this computer yet. Choose it, and it is loaded, checked and used at once. After that it works without internet.
+- When a project needs a font that is not here, Cutroom says so and offers to load it. Until then a similar one is shown. An export starts only when all fonts are there, so the video has the letters you chose.
+- All of them are free for every video (Open Font License or Apache License 2.0). The AI can choose them too.
 
 ### Shapes for product demos
 
@@ -342,6 +382,14 @@ A caption can carry its translation as a second line. **Translate** in the capti
 ## Built-in sounds
 
 `scripts/generate-sounds.cjs` makes most of the sound effects in `assets/sounds` from code. All built-in sounds are generated, so there is nothing to license or credit. Run it again after a change: `node scripts/generate-sounds.cjs [name ...]`
+
+The newer ones have their recipes in `scripts/more-sounds.cjs` and are stored as Opus, which keeps 126 sounds under 3 MB. `node scripts/measure-sounds.cjs [folder] [name ...]` prints length, peak, loudness and the closest other sound of each. `node scripts/measure-voices.cjs <speech.wav> [name ...]` does the same for the voice effects in `src/renderer/voice-effects.js` and `more-voices.js`: change of length, delay, peak, loudness and the closest other voice.
+
+## Optional parts
+
+**Optional parts**, on the Projects page and in the project menu, lists everything that is not in the installer: what it is for, its size, where it comes from, its license, and whether it is on this computer. Big parts are downloaded and removed there. Animated emoji and fonts are loaded one by one when you use them, and **Remove unused** deletes those that no project on this computer uses. It looks through all projects Cutroom knows, their earlier versions, your templates and the brand kit. The same page lists what Cutroom is made with.
+
+For developers: `src/renderer/online-sources.js` holds the sources that give single files, and `onlineStores` in `src/main/index.cjs` their stores. One more source needs an entry in both. `node scripts/make-emoji-list.cjs` and `node scripts/make-font-list.cjs` make the two lists again. Emoji come from `fonts.gstatic.com`, fonts from one fixed state of `github.com/google/fonts` with a checksum for each file. Only the address of the file is sent.
 
 ## Media engine
 

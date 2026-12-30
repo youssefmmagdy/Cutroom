@@ -1,6 +1,6 @@
 // Uses a finished Cutroom the way a person does, unseen and unheard: opens the sample, puts a new transition and a new
 // effect in, exports, and looks at the video. Run it for every release, in about a minute:
-//   node scripts/check-packed.mjs "dist/1.33.0/win-unpacked/Cutroom.exe"
+//   node scripts/check-packed.mjs "dist/<version>/win-unpacked/Cutroom.exe" [folder with the files of the translator for Arabic]
 // The program runs on a desktop of its own (hidden-desktop.ps1) with its own data, so an open Cutroom is left alone.
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,6 +14,8 @@ if (!fs.existsSync(exe) || !exe.endsWith('.exe')) { console.log('Give the path o
 
 const data = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'cutroom-packed-')), temp = path.join(data, 'temp'), made = path.join(data, 'made.mp4');
 fs.mkdirSync(temp); fs.mkdirSync(pictures, { recursive: true });
+const translator = process.argv[3];
+if (translator) fs.cpSync(path.join(translator, 'translate'), path.join(data, 'downloads', 'translate'), { recursive: true });
 const port = 9400 + Math.floor(Math.random() * 400);
 const words = [`--remote-debugging-port=${port}`, '--mute-audio', `--user-data-dir=${data}`, '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding'];
 const starter = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, 'hidden-desktop.ps1'), '-Exe', exe, '-Words', words.join(' '), '-Seconds', '150', '-SaveAs', made],
@@ -63,12 +65,24 @@ async function use() {
     const missing = `[...document.querySelectorAll('.look-card canvas, .look-card img')].filter((one) => {
       const box = one.getBoundingClientRect(); if (!box.width || !one.parentElement.closest('.look-card').contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))) return false;
       if (one.tagName === 'IMG') return !one.naturalWidth;
+      if (!one.width) return true;
       const small = Object.assign(document.createElement('canvas'), { width: 8, height: 8 }).getContext('2d'); small.drawImage(one, 0, 0, 8, 8);
       return !small.getImageData(0, 0, 8, 8).data.some((value, at) => at % 4 < 3 && value > 12); }).length`;
     await until(`!(${missing}) && document.querySelector('.look-card')`, 20000).then(() => check(true, `the cards of ${list} have pictures`), () => check(false, `the cards of ${list} have pictures`));
     await js(`const cards = [...document.querySelectorAll('.look-card')].filter((one) => one.offsetParent), card = cards[${list === 'effects' ? 70 : 60}]; (card.querySelector('button') ?? card).click()`); await wait(700);
   }
   check(await js(`return document.querySelectorAll('.timeline-clip').length === 4`), 'the new effect is on the timeline');
+
+  // What depends on how the program is packed: FFmpeg makes the moving sea, newer sounds are stored as Opus, the translator runs beside the window.
+  check(await js(`const image = new Image(); image.src = '/sea/headland-loop.jpg'; await image.decode(); return image.naturalWidth > 2000`), 'the sea under the cards moves');
+  const near = await js(`return (await window.cutroom.sound('thunder-near')).duration`);
+  check(near > 3, `a newer sound is there, ${near} s long`);
+  if (translator) {
+    const text = await js(`return (await window.cutroom.translate('run', { way: 'offline', from: 'en', to: 'ar', lines: [{ text: 'The weather is nice today', start: 0, end: 2 }] })).texts[0]`);
+    check(/الطقس|الجو/.test(text), `the translator works without internet: ${text}`);
+    const egyptian = await js(`return (await window.cutroom.translate('run', { way: 'offline', from: 'ar', to: 'en', lines: [{ text: 'بلاش تضيع وقتك على كلام فاضي', start: 0, end: 2 }] })).texts[0]`);
+    check(/waste your time/i.test(egyptian), `and understands Egyptian Arabic: ${egyptian}`);
+  }
 
   await js(`[...document.querySelectorAll('button')].find((one) => one.textContent.trim() === 'Export video' && one.offsetParent).click()`); await wait(900); await picture('export');
   const from = Date.now();

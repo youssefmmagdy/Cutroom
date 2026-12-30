@@ -7,6 +7,7 @@ const { cleanShape } = require('../renderer/shape-items.js');
 const { cleanKeys, fromKeyframes, keyLimits } = require('../renderer/keyframes.js');
 const { cleanCams, cleanCurve, cleanFollow, cleanMarkers, cleanRange, cleanWork, clipFades, colorProperties, frameRates, isFrozen, isLayerKind, layerPresets, legacyTracks, roomFor, speedLimits, defaultCanvas, defaultZoom,
   mainTrackId, neutralColor, pacedEffects, paceLimits, pictureLooks, sourceLimit, storedTransitions, transitionKinds, validBackground, volumeLimit, zoomProperties } = require('../renderer/project-model.js');
+const { cleanMoving } = require('../renderer/moving-pictures.js');
 const { cleanGrade } = require('../renderer/color-grade.js');
 const { shapes } = require('../renderer/shape-library.js');
 const { sounds } = require('../renderer/sound-library.js');
@@ -137,6 +138,7 @@ function validatedProject(project, registry) {
       if (result.transform.left + result.transform.right >= 1 || result.transform.top + result.transform.bottom >= 1)
         throw new Error('Crop must leave part of the picture visible.');
     }
+    if (kind === 'video' && asset.kind === 'image' && cleanMoving(clip.moving)) result.moving = cleanMoving(clip.moving);
     if (kind === 'video') Object.assign(result, pictureLooks(clip));
     if (kind === 'video') Object.assign(result, coloring(clip));
     let { keys } = clip;

@@ -15,4 +15,7 @@ const passes = async (...check) => { const { code, words } = await checked(...ch
 
 test('the timeline works for clips that are out of view, and few of 480 are in the page', () => passes('check-timeline'));
 test('every tool on the timeline works far from the start and is one step of undo', () => passes('check-timeline-tools'));
+test('layouts and templates only add or move, are one step of undo, and look the same when saved', () => passes('check-layouts'));
 test('the preview quality is full again after stopping, keeps the strength of looks and never changes an export', () => passes('check-quality'));
+test('the voices of a clip have headings, search and stars, and a chosen one is one step of undo', () => passes('check-voices', 'size=1280x720'));
+test('stickers and drawn marks go from their lists into a project, by click and by hand, and one undo takes them back', () => passes('check-library', 'size=1280x720'));

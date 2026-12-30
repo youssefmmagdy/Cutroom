@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets cutroom://references; media-src cutroom://media cutroom://sounds; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' cutroom://media cutroom://projects cutroom://presets cutroom://references cutroom://emoji; media-src cutroom://media cutroom://sounds; font-src 'self'; connect-src cutroom://media; base-uri 'none'; form-action 'none'">
   <title>Cutroom</title>
   <link rel="stylesheet" href="text.css">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="online-parts.css">
   <script type="module" src="editor.js"></script>
 </head>
 <body class="at-home">
@@ -37,7 +38,7 @@
         <button role="menuitem" data-project="find-missing"><i data-icon="library"></i>Find missing files…</button>
         <button role="menuitem" data-project="brand"><i data-icon="palette"></i>Brand kit…</button>
         <button role="menuitem" data-project="sample"><i data-icon="play-square"></i>Open sample project</button>
-        <button role="menuitem" data-project="downloads"><i data-icon="save"></i>Downloads…</button>
+        <button role="menuitem" data-project="downloads"><i data-icon="save"></i>Optional parts…</button>
         <button role="menuitem" data-project="log"><i data-icon="info"></i>Show the error log</button>
       </div>
     </div>
@@ -70,7 +71,7 @@
         <div class="home-actions">
           <input id="project-search" type="search" placeholder="Search" aria-label="Search projects" autocomplete="off" spellcheck="false" hidden>
           <button class="button secondary claude-button" type="button" data-claude-app><i data-icon="sparkles"></i>Claude or Codex</button>
-          <button class="button secondary" data-home="downloads"><i data-icon="save"></i>Downloads</button>
+          <button class="button secondary" data-home="downloads"><i data-icon="save"></i>Optional parts</button>
           <button class="button secondary" data-home="open"><i data-icon="folder"></i>Open project</button>
         </div>
       </div>
@@ -95,6 +96,7 @@
         <button id="library-check" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="check"><i data-icon="checklist"></i>Check</button>
         <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
         <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
+        <button id="library-layouts" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="layouts"><i data-icon="layout"></i>Layouts</button>
         <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
       </div>
       <div class="panel-heading library-heading">
@@ -528,8 +530,12 @@
           <div class="plain-rows">
             <label class="slider-row" id="speed-row">Speed <input id="speed" type="range" min="-100" max="100" step="1" list="speed-marks"><output></output></label>
             <datalist id="speed-marks"><option value="-100"><option value="-30"><option value="0"><option value="30"><option value="100"></datalist>
-            <div class="setting-row"><span>Duration</span><span class="number is-wide" data-unit="s"><input id="speed-duration" type="number" min=".001" step="any" max="100000" data-step=".1" aria-label="Duration"></span></div>
+            <div class="setting-row" id="speed-duration-row"><span>Duration</span><span class="number is-wide" data-unit="s"><input id="speed-duration" type="number" min=".001" step="any" max="100000" data-step=".1" aria-label="Duration"></span></div>
             <div class="setting-row" id="pitch-control" title="On, fast speech sounds higher and slow speech deeper"><span>Change audio pitch</span><button type="button" class="switch" role="switch" id="change-pitch" aria-checked="false" aria-label="Change audio pitch"><span></span></button></div>
+          </div>
+          <div class="plain-rows" id="moving-settings" hidden>
+            <label class="slider-row" id="moving-pace-row">Speed <input id="moving-pace" type="range" min="-100" max="100" step="1" list="speed-marks"><output></output></label>
+            <label class="setting-row" title="What this moving picture does for as long as the clip lasts">Play <select id="moving-play"><option value="again">Again and again</option><option value="once">Once, then hold the end</option><option value="still">Stand still</option></select></label>
           </div>
           <div id="smooth-row">
             <label class="check-setting"><input id="smooth-slow" type="checkbox"> Smooth slow motion</label>
@@ -1136,11 +1142,16 @@
   </dialog>
 
   <dialog id="downloads-dialog">
-    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="save"></i></span><h2>Downloads</h2>
+    <div class="dialog-heading"><span class="dialog-icon"><i data-icon="save"></i></span><h2>Optional parts</h2>
       <button class="icon-button dialog-close" type="button" data-close="downloads-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
-    <p class="dialog-note">Big parts of Cutroom that you download only if you want them. They stay on this computer and then work without internet. You can close this window and go on editing while a download runs.</p>
-    <ul id="downloads-list"></ul>
+    <p class="dialog-note">Parts of Cutroom that you load only if you want them. They stay on this computer and then work without internet. You can close this window and go on editing while a download runs.</p>
     <p id="downloads-note" role="status"></p>
+    <div class="parts-body">
+      <ul id="downloads-list"></ul>
+      <h3>Loaded one by one, when you use them</h3>
+      <ul id="sources-list"></ul>
+      <details id="notices"><summary>What Cutroom is made with, and the licenses</summary><ul></ul></details>
+    </div>
   </dialog>
 
   <dialog id="rename-dialog">

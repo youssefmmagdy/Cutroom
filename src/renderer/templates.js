@@ -5,6 +5,8 @@ import { normalizeCaptionAppearance } from './caption-styles.js';
 import { cleanCount, usualCount } from './counting.js';
 import { cleanShape } from './shape-items.js';
 import { moreTemplates } from './text-templates.js';
+import { moreVideoTemplates } from './template-library.js';
+import { makeVideo, textsOf } from './template-maker.js';
 import { addTrack, canvasSize, clipLength, mainTrackId, placePicture, roomFor, roundTime, sequence, transitionLimit, withClips } from './project-model.js';
 
 export const text = (words, y, size, look = {}, times = {}) => {
@@ -118,7 +120,8 @@ export const videoTemplates = Object.freeze({
   album: { name: 'Album', group: 'Calm', detail: 'Pages that turn from photo to photo', pace: 'calm', beats: [4], moves: ['still', 'in'], cuts: ['heart', 'circle'], cut: 0.7, least: 4, filter: ['pastel', 0.6], open: 'bigTitle' },
   oldTape: { name: 'Old tape', group: 'Calm', detail: 'Like a video from the eighties', pace: 'reflective', beats: [4], moves: ['still'], cuts: ['white', 'glitchOver'], cut: 0.4, least: 4, filter: ['eighties', 0.8], effect: ['camcorder', 1] },
   product: { name: 'Product', group: 'Selling', detail: 'Your product, its price and a follow', pace: 'upbeat', beats: [4], moves: ['in', 'out'], cuts: ['pullOut', 'blurOver'], cut: 0.4, least: 4, filter: ['clean', 0.8], open: 'sale', close: 'follow' },
-  tips: { name: 'Tips', group: 'Selling', detail: 'Three points over your clips', pace: 'calm', beats: [5], moves: ['in'], cuts: ['blurOver'], cut: 0.4, least: 3, filter: ['bright', 0.6], open: 'three', close: 'next' }
+  tips: { name: 'Tips', group: 'Selling', detail: 'Three points over your clips', pace: 'calm', beats: [5], moves: ['in'], cuts: ['blurOver'], cut: 0.4, least: 3, filter: ['bright', 0.6], open: 'three', close: 'next' },
+  ...moreVideoTemplates
 });
 
 // Seconds between two beats.
@@ -134,6 +137,8 @@ export function put(next, kind, clip, below) {
   return { next: withClips(next, track.id, [...track.clips, clip]), track: track.id };
 }
 
+// The drawings of every text in a video template.
+export const shapesInVideo = (id) => [...new Set(textsOf(videoTemplates[id] ?? {}).flatMap(shapesIn))];
 export const shapesIn = (id) => [...new Set((textTemplates[id]?.parts ?? []).flatMap(({ shape }) => shape ?? []))];
 
 // Adds a text template at `start`: one of the list above, or a list of parts of its own. `shapeAsset(key)` gives the picture of a
@@ -183,6 +188,7 @@ export function addVideoTemplate(project, id, { media, assets, shapeAsset }) {
   const main = project.tracks.find((track) => track.id === mainTrackId);
   const before = sequence(main.clips).at(-1)?.end ?? 0;
   const canvas = canvasSize(before ? project : withClips(project, mainTrackId, [{ id: 'first', assetId: media[0].id, in: 0, out: 1 }]), new Map([...assets, ...media.map((asset) => [asset.id, asset])]));
+  if (template.loop) return makeVideo(project, template, { media, assets, shapeAsset, beat, canvas, before, help: { put, text, addTextTemplate, textTemplates } });
   const uses = (index) => Math.ceil((count - index) / media.length);
   const clips = Array.from({ length: count }, (_, index) => {
     const asset = media[index % media.length];
@@ -198,7 +204,7 @@ export function addVideoTemplate(project, id, { media, assets, shapeAsset }) {
     // A cropped picture is a hair larger than the canvas, so rounding never leaves a line at its edge.
     if (['left', 'right', 'top', 'bottom'].some((edge) => transform[edge])) transform.scale = roundTime(transform.scale * 1.006);
     const move = template.moves[index % template.moves.length];
-    const clip = { id: newId(), assetId: asset.id, in: from, out: roundTime(from + length), volume: 1, muted: Boolean(asset.hasAudio), ...(speed !== 1 && { speed }), transform };
+    const clip = { id: newId(), assetId: asset.id, ...(asset.moving && { moving: {} }), in: from, out: roundTime(from + length), volume: 1, muted: Boolean(asset.hasAudio), ...(speed !== 1 && { speed }), transform };
     if (move === 'still') return clip;
     const [first, last] = (move === 'in' ? [1, 1.12] : [1.12, 1]).map((zoom) => roundTime(transform.scale * zoom));
     return { ...clip, keys: { scale: [{ time: clip.in, value: first }, { time: clip.out, value: last }] } };

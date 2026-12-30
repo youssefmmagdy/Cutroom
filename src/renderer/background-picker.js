@@ -1,6 +1,7 @@
 // The choice of what lies behind the pictures, in the canvas settings: a color, a blurred picture, or a card for each drawn one.
 import { backgrounds } from './background-library.js';
 import { movingBackgrounds, paintBackground } from './background-painter.js';
+import { playWhile } from './card-play.js';
 
 const names = { Gradients: 'Gradient', Patterns: 'Pattern', Moving: 'Moving' };
 const inGroup = (group) => Object.keys(backgrounds).filter((id) => backgrounds[id].group === group);
@@ -42,8 +43,7 @@ export function createBackgroundPicker({ select, colorRow, color, cards, choose 
       card.append(art);
       card.addEventListener('click', () => choose(id));
       if (movingBackgrounds.includes(id)) {
-        for (const type of ['pointerenter', 'focus']) card.addEventListener(type, () => play(art, id));
-        for (const type of ['pointerleave', 'blur']) card.addEventListener(type, rest);
+        playWhile(card, () => play(art, id), rest);
       }
       return card;
     }));

@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { analyzeFile } = require('./analyze.cjs');
-const { base, ffmpeg, imageFormat, inputs, run, toSdr } = require('./media.cjs');
+const { base, ffmpeg, imageFormat, inputs, run, stillFile, toSdr } = require('./media.cjs');
 const { renderGraphic, renderStill } = require('./render.cjs');
 const { findLooks, unknownLook } = require('../renderer/look-search.js');
 const { fitNote, musicWish, noFit } = require('../renderer/music-fit.js');
@@ -13,7 +13,7 @@ const { checkProject, speaks } = require('../renderer/check-up.js');
 const { cleanWork, elapsedAt, evaluate, faceRange, isFrozen, projectRate, workClip, workRange } = require('../renderer/project-model.js');
 const { separateChoices, separateWork } = require('../renderer/separate.js');
 const { sounds } = require('../renderer/sound-library.js');
-const { shapesIn, videoTemplates } = require('../renderer/templates.js');
+const { shapesIn, shapesInVideo, videoTemplates } = require('../renderer/templates.js');
 const { shapesOf, soundsIn } = require('../renderer/moves.js');
 const { captionLooks } = require('../renderer/caption-looks.js');
 const { soundShift } = require('../renderer/cut-tools.js');
@@ -45,7 +45,7 @@ async function newFile(file, extensions) {
 }
 
 // `ask` runs an action in the editor window. `project` gives its checked project, `media` the files behind it.
-function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, workMedia, findPeople, findBeats, speechOf, sidesOf, roomSound, fitMusic, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, keepProject, brand, graphicFolder, announce }) {
+function createActions({ speak, voices, ask, project, media, importPaths, soundAsset, ownSounds, shapeAsset, loadFonts, workMedia, findPeople, findBeats, speechOf, sidesOf, roomSound, fitMusic, wavesOf, wordsOf, publicAsset, exportMovie, transcribe, recentProjects, keepProject, brand, graphicFolder, announce }) {
   const measured = new Map();
   let frames = Promise.resolve();
   let job = null;
@@ -71,7 +71,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (asset) {
         const at = asset.kind === 'image' ? [] : ['-ss', Math.min(time, Math.max(0, asset.duration - 1.5 / (asset.fps || 30))).toFixed(3)];
         const fit = `scale='if(gt(iw,ih),min(${size},iw),-2)':'if(gt(iw,ih),-2,min(${size},ih))'`;
-        await run(ffmpeg, [...base, ...inputs, ...at, ...imageFormat(asset.file), '-i', asset.file, '-an', '-vf', [fit, ...toSdr(asset)].join(','), '-frames:v', '1', '-q:v', '4', file]);
+        await run(ffmpeg, [...base, ...inputs, ...at, ...imageFormat(stillFile(asset)), '-i', stillFile(asset), '-an', '-vf', [fit, ...toSdr(asset)].join(','), '-frames:v', '1', '-q:v', '4', file]);
       } else await renderStill({ ...current.project, assets: current.assets, time, size, quality: 0.82, destination: file });
       return { label: `${round(time)} s`, data: (await fs.readFile(file)).toString('base64') };
     } finally { await fs.rm(file, { force: true }).catch(() => {}); }
@@ -147,9 +147,10 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       if (edit?.do === 'add_sound' && Object.hasOwn(sounds, edit.sound ?? '')) keys.add(edit.sound);
       if (edit?.do === 'add_clip' && String(edit.asset).startsWith('shape-')) drawn.add(edit.asset.slice(6));
       if (edit?.do === 'add_text_template') for (const key of shapesIn(edit.template)) drawn.add(key);
-      if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const name of [videoTemplates[edit.template].open, videoTemplates[edit.template].close]) for (const key of shapesIn(name)) drawn.add(key);
+      if (edit?.do === 'add_video_template' && Object.hasOwn(videoTemplates, edit.template ?? '')) for (const key of shapesInVideo(edit.template)) drawn.add(key);
       if (edit?.do === 'add_move') { for (const key of soundsIn(edit.move)) keys.add(key); for (const key of shapesOf(edit.move)) drawn.add(key); }
     }
+    await loadFonts?.(edits);
     for (const asset of await Promise.all([...[...keys].map(soundAsset), ...[...drawn].map(shapeAsset)])) extra.set(asset.id, asset);
     const ready = [];
     for (const edit of list) {

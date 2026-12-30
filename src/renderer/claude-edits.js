@@ -6,16 +6,18 @@ import { readyShapes } from './shape-ready.js';
 import { captionAnimations, captionExits, captionFonts, captionLoops, captionPositions, captionsCollide, captionStyles, installedFonts, letterCases, normalizeCaptionAppearance, textBubbles,
   projectCaptionAppearance, titlePresets, wordMarks } from './caption-styles.js';
 import { addTrack, adjustRipple, blendModes, canvasSize, cleanLoop, cleanMarkers, cleanRange, clipLength, clipLoops, clipMotions, clipSpeed, clipStep, elapsedAt, presetCurve, sourceAfter, sourceAt, speedAt, speedCurves, speedLimits,
-  colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isLayerKind,
+  colorAdjustments, colorProperties, defaultCanvas, defaultTransform, evaluate, frameRates, freezeClip, projectRate, isFrozen, isMoving, isLayerKind,
   layerPresets, layerZoom, loopLimits, mainTrackId, maskEffects, maskProperties, maskShapes, motionLimits, neutralColor, newMask,
   picturePlaces, placePicture, workClip, cleanWork, originalClip, roomFor, roundTime, sequence, sourceLimit, trackEntries, transitionKinds,
   cleanFace, cleanOutline, outlineKinds, transitionLimit, validBackground, volumeLimit, withClips, zoomProperties } from './project-model.js';
+import { onlineFonts } from './font-library.js';
+import { cleanMoving, movingLimits } from './moving-pictures.js';
 import { cleanEase, eases, keyLimit, keyLimits, keyTimes, putKeys, shiftKeys, stillKeys } from './keyframes.js';
 import { logs } from './camera-logs.js';
 import { cleanGrade, curveChannels, singleColors, wheelTones } from './color-grade.js';
 import { hueCurves, pickChanges, pickFrom, pickLimit, skinPick } from './color-tools.js';
-import { shapeInks, shapeNames } from './shape-library.js';
-import { librarySounds, sounds, startingVolume } from './sound-library.js';
+import { shapeInks } from './shape-library.js';
+import { sounds, startingVolume } from './sound-library.js';
 import { groupItems, splitTogether, ungroupItems } from './arrange.js';
 import { voiceEffects } from './voice-effects.js';
 import { bandLimit, cleanTone, lowerUnder, toneBands, toneTools } from './sound-mix.js';
@@ -37,7 +39,10 @@ import { cleanBalance, sideKinds } from './sound-sides.js';
 import { cleanLoudness, goalOf, loudnessGoals, peakLimits } from './loudness-goals.js';
 import { roomPlaces, withRoom } from './room-tone.js';
 import { musicWish, noFit, withMusic } from './music-fit.js';
-import { shortList, unknownLook } from './look-search.js';
+import { layouts } from './layout-library.js';
+import { arrangePictures, defaultSpacing, nextPlaces } from './layouts.js';
+import { idList, shortList, unknownLook } from './look-search.js';
+import { stickers } from './sticker-library.js';
 
 const round = (value) => Number(value.toFixed(3));
 const anchors = Object.fromEntries(captionPositions.map(({ label, alignment }) => [label.toLowerCase(), alignment]));
@@ -51,9 +56,9 @@ export const catalog = () => ({
   caption_rhythms: Object.fromEntries(Object.entries(rhythms).map(([id, { name, detail }]) => [id, `${name}: ${detail}`])),
   word_highlights: wordMarks,
   text_styles: shortList('text_styles'),
-  text_animations: Object.keys(captionAnimations), text_exits: Object.keys(captionExits), text_repeats: Object.keys(captionLoops), text_bubbles: Object.keys(textBubbles), voice_effects: Object.fromEntries(Object.entries(voiceEffects).map(([id, [name]]) => [id, name])),
+  text_animations: Object.keys(captionAnimations), text_exits: Object.keys(captionExits), text_repeats: Object.keys(captionLoops), text_bubbles: Object.keys(textBubbles), voice_effects: idList('voice_effects'),
   drawn_shapes: shapeCatalog(),
-  drawn_stickers: { asset: 'shape-<name>-<color>', names: shapeNames, colors: Object.keys(shapeInks) },
+  drawn_stickers: { asset: 'shape-<name>-<color>', names: idList('drawn_stickers'), colors: Object.keys(shapeInks) },
   mask_shapes: Object.keys(maskShapes), blend_modes: ['normal', ...Object.keys(blendModes).slice(1)], clip_animations: Object.keys(clipMotions), clip_repeats: Object.keys(clipLoops), speed_curves: Object.keys(speedCurves).filter((key) => key !== 'custom'), fonts: captionFonts, anchors: Object.keys(anchors), title_presets: Object.keys(titlePresets),
   filters: shortList('filters'),
   effects: shortList('effects'), backgrounds: shortList('backgrounds'),
@@ -61,9 +66,10 @@ export const catalog = () => ({
   places: Object.keys(picturePlaces),
   text_templates: shortList('text_templates'),
   moves: shortList('moves'),
-  video_templates: shortList('video_templates'),
+  video_templates: shortList('video_templates'), layouts: shortList('layouts'),
   mask_effects: Object.keys(maskEffects),
-  sounds: Object.fromEntries(librarySounds.map(([id, { name, detail, level }]) => [id, `${name}: ${detail} (starts at volume ${level})`]))
+  stickers: shortList('stickers'),
+  sounds: idList('sounds')
 });
 
 function fail(message) { throw new Error(message); }
@@ -85,7 +91,7 @@ function readLook(look, base) {
   if (look.animation !== undefined && !Object.hasOwn(captionAnimations, look.animation)) fail(`Unknown animation "${look.animation}". Use ${Object.keys(captionAnimations).join(', ')}.`);
   if (look.exit !== undefined && !Object.hasOwn(captionExits, look.exit)) fail(`Unknown exit "${look.exit}". Use ${Object.keys(captionExits).join(', ')}.`);
   if (look.anchor !== undefined && !Object.hasOwn(anchors, look.anchor)) fail(`Unknown anchor "${look.anchor}". Use ${Object.keys(anchors).join(', ')}.`);
-  if (look.font !== undefined && !installedFonts.has(look.font)) fail(`The font "${look.font}" is not on this computer. Use ${captionFonts.join(', ')}, or the exact name of another installed font.`);
+  if (look.font !== undefined && !installedFonts.has(look.font)) fail(onlineFonts.has(look.font) ? `The font "${look.font}" is not loaded yet.` : `The font "${look.font}" is not on this computer. Use ${captionFonts.join(', ')}, the exact name of another installed font, or one of these, which are loaded when you use them: ${[...onlineFonts.keys()].join(', ')}.`);
   if (look.repeat) {
     known(['kind', 'duration'], look.repeat, 'look.repeat');
     if (!Object.hasOwn(captionLoops, look.repeat.kind ?? '')) fail(`look.repeat.kind must be one of ${Object.keys(captionLoops).join(', ')}.`);
@@ -179,6 +185,7 @@ function describeClip({ clip, track, start, end }, assets, compounds) {
   const compound = compounds?.find(({ assetId }) => assetId === clip.assetId);
   return shorten({ ...item, asset: clip.assetId, name: compound?.name ?? asset?.name, compound_clip: compound && true,
     ...(clip.cams && track.kind === 'video' && { camera: cameraOf(clip) + 1, cameras: clip.cams.map(({ assetId }) => assetId) }), ...(isFrozen(clip) ? { frozen_frame_of_source_at: round(clip.freeze) } : { source_in: round(clip.in), source_out: round(clip.out) }),
+    moving: isMoving(clip, asset) ? { pace: 1, ...clip.moving } : undefined,
     speed: clip.curve || clipSpeed(clip) === 1 ? undefined : clipSpeed(clip),
     speed_curve: clip.curve?.map(({ time, speed }) => ({ at: round((time - clip.in) / (clip.out - clip.in)), speed })), volume: asset?.hasAudio && !isFrozen(clip) ? clip.volume : undefined, clean_voice: clip.voice, tone: clip.tone, balance: clip.balance, sides: clip.sides, crossfade: clip.soundBlend?.duration, voice_effect: clip.voiceEffect, reversed: clip.work?.reverse, stabilize: clip.work?.steady, reduce_noise: clip.work?.noise, reduce_flicker: clip.work?.flicker, smooth_slow_motion: clip.work?.smooth ? true : undefined, muted: clip.muted || undefined,
     fade_in: clip.fadeIn || undefined, fade_out: clip.fadeOut || undefined,
@@ -210,8 +217,8 @@ export function describeProject(project, assets, { from = 0, to = Infinity } = {
     transitions: project.transitions.map(({ from: left, to: right, kind, duration: length, sound }) => ({ after: left, before: right, kind, duration: length, blends_sound: Boolean(sound) })),
     ...(project.markers && { markers: project.markers.filter(({ time, beat }) => !beat && time >= from && time <= to).map(({ time, name }) => name ? { time, name } : time),
       beats: project.markers.filter(({ time, beat }) => beat && time >= from && time <= to).map(({ time }) => time) }),
-    media: project.items.map((id) => assets.get(id)).filter(Boolean).map(({ id, name, kind, duration: length, width: w, height: h, fps, hasAudio, missing, file }) =>
-      shorten({ asset: id, name, kind, file, duration: kind === 'image' ? undefined : round(length), size: kind === 'audio' ? undefined : `${w}x${h}`,
+    media: project.items.map((id) => assets.get(id)).filter(Boolean).map(({ id, name, kind, duration: length, width: w, height: h, fps, hasAudio, missing, file, moving }) =>
+      shorten({ asset: id, name, kind, moves_for: moving && round(moving.length), file, duration: kind === 'image' ? undefined : round(length), size: kind === 'audio' ? undefined : `${w}x${h}`,
         fps: kind === 'video' ? round(fps) : undefined, sound: kind === 'video' ? hasAudio : undefined, missing: missing || undefined }))
   };
 }
@@ -237,13 +244,14 @@ export function changesBetween(before, after) {
   return changes.length > 40 ? [...changes.slice(0, 40), `and ${changes.length - 40} more`] : changes;
 }
 
-const clipFields = ['volume', 'tone', 'balance', 'sides', 'muted', 'speed', 'speed_curve', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur'];
+const clipFields = ['volume', 'tone', 'balance', 'sides', 'muted', 'speed', 'speed_curve', 'moving', 'preserve_pitch', 'clean_voice', 'voice_effect', 'fade_in', 'fade_out', 'place', 'focus', 'transform', 'animate', 'color', 'grade', 'mask', 'blend', 'cutout', 'outline', 'enter', 'leave', 'repeat', 'motion_blur'];
 const editFields = {
   caption_speech: ['from', 'to', 'rhythm'],
   add_captions: ['captions'],
-  add_text: ['text', 'shape', 'start', 'end', 'line2_at', 'count', 'preset', 'look', 'animate', 'track'],
+  add_text: ['text', 'sticker', 'shape', 'start', 'end', 'line2_at', 'count', 'preset', 'look', 'animate', 'track'],
   add_text_template: ['template', 'start', 'end', 'texts'],
   add_video_template: ['template', 'assets'],
+  arrange_layout: ['layout', 'ids', 'gap', 'round', 'next'],
   add_move: ['move', 'start', 'texts'],
   add_filter: ['preset', 'start', 'end', 'intensity', 'color', 'grade', 'mask', 'animate', 'track'],
   add_effect: ['preset', 'start', 'end', 'intensity', 'zoom', 'mask', 'animate', 'track'],
@@ -457,9 +465,14 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       next.voice = edit.clean_voice ? true : undefined;
     }
     if (edit.voice_effect !== undefined) {
-      if (edit.voice_effect !== null && !Object.hasOwn(voiceEffects, edit.voice_effect)) fail(`Unknown voice_effect "${edit.voice_effect}". Use ${Object.keys(voiceEffects).join(', ')}, or null.`);
+      if (edit.voice_effect !== null && !Object.hasOwn(voiceEffects, edit.voice_effect)) fail(`Unknown voice_effect "${edit.voice_effect}". ${unknownLook('voice_effects', edit.voice_effect)} null removes it.`);
       if (edit.voice_effect && !asset?.hasAudio) fail('voice_effect needs a clip with sound.');
       next.voiceEffect = edit.voice_effect ?? undefined;
+    }
+    if (edit.moving !== undefined) {
+      if (!asset?.moving) fail('moving is only for GIF files and other moving pictures.');
+      if (edit.moving !== false) known(['pace', 'once'], edit.moving ?? {}, 'moving');
+      next.moving = edit.moving === false ? undefined : cleanMoving({ ...next.moving, ...(edit.moving?.pace !== undefined && { pace: number(edit.moving.pace, 'moving.pace', ...movingLimits) }), ...(edit.moving?.once !== undefined && { once: Boolean(edit.moving.once) }) });
     }
     if (edit.preserve_pitch !== undefined) next.preservePitch = Boolean(edit.preserve_pitch);
     if (edit.fade_in !== undefined) next.fadeIn = number(edit.fade_in, 'fade_in');
@@ -596,12 +609,14 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       return added.map((cue) => cue.id);
     },
     add_text(edit) {
-      const { start, length } = span(edit, 3);
+      const sticker = edit.sticker === undefined ? null : Object.hasOwn(stickers, edit.sticker) && stickers[edit.sticker].look ? stickers[edit.sticker] : fail(`Unknown sticker "${edit.sticker}". ${unknownLook('stickers', edit.sticker)}`);
+      if (sticker) edit = { ...edit, text: edit.text ?? sticker.text };
+      const { start, length } = span(edit, sticker?.length ?? 3);
       if (edit.preset !== undefined && !Object.hasOwn(titlePresets, edit.preset)) fail(`Unknown preset "${edit.preset}". Use ${Object.keys(titlePresets).join(', ')}.`);
       if (edit.shape !== undefined) return addShape(edit, start, length);
-      const base = normalizeCaptionAppearance(titlePresets[edit.preset ?? 'reel'].appearance);
+      const base = normalizeCaptionAppearance(sticker ? { animation: 'none', ...sticker.look, layout: { scale: sticker.scale, x: 50, y: 46, alignment: 5 } } : titlePresets[edit.preset ?? 'reel'].appearance);
       const clip = { id: id(), start, in: 0, out: length, text: text(edit.text), preset: edit.preset ?? 'reel', by: 'claude',
-        ...line2(edit.line2_at, start, start + length, edit.text), ...readCount(edit.count, text(edit.text), length), appearance: readLook(edit.look, base) };
+        ...line2(edit.line2_at, start, start + length, edit.text), ...(sticker?.count && edit.count === undefined ? { count: sticker.count } : readCount(edit.count, text(edit.text), length)), appearance: readLook(edit.look, base) };
       placeOnTrack('title', animate(clip, edit.animate, start), edit.track);
       return [clip.id];
     },
@@ -633,6 +648,25 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       }) })) };
       return fresh;
     },
+    // The pictures stay whole: only their places, rows and starts change.
+    arrange_layout({ layout, ids, gap = defaultSpacing.gap, round = defaultSpacing.round, next }) {
+      if (!Array.isArray(ids) || new Set(ids).size < 2) fail('ids must name the two to nine clips for the layout.');
+      for (const wanted of ids) {
+        const { clip, track } = find(wanted);
+        open(track);
+        if (!(assets.get(clip.assetId)?.width > 0) || clip.assetId.startsWith('shape-')) fail(`"${wanted}" is not a video or a picture.`);
+      }
+      const chosen = { assets, ids: new Set(ids) };
+      if (next) {
+        if (layout !== undefined) fail('Give layout, or next: true to change the places of a layout that is there.');
+        project = nextPlaces(project, chosen).project;
+        return [];
+      }
+      if (!Object.hasOwn(layouts, layout ?? '')) fail(`Unknown layout "${layout}". ${unknownLook('layouts', layout)}`);
+      if (layouts[layout].count !== new Set(ids).size) fail(`${layouts[layout].name} is for ${layouts[layout].count} pictures, and ids has ${new Set(ids).size}. find_looks with kind "layouts" says how many each one takes.`);
+      project = arrangePictures(project, layout, { ...chosen, gap: number(gap, 'gap', 0, 1), round: number(round, 'round', 0, 1) }).project;
+      return [];
+    },
     add_move({ move, start, texts }) {
       if (!Object.hasOwn(moves, move ?? '')) fail(`Unknown move "${move}". Use ${Object.keys(moves).join(', ')}.`);
       number(start, 'start');
@@ -647,7 +681,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
     add_effect(edit) { return addLayer('effect', edit); },
     add_sound(edit) {
       if (Object.hasOwn(sounds, edit.sound ?? '') && sounds[edit.sound].old) fail(`"${edit.sound}" is music with instruments, which Cutroom does not offer any more. Use another effect, or one of your_sounds marked halal.`);
-      const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". Use a library sound (${librarySounds.map(([id]) => id).join(', ')}) or an asset id with sound.`);
+      const asset = assets.get(`sound-${edit.sound}`) ?? assets.get(edit.sound) ?? fail(`Unknown sound "${edit.sound}". ${unknownLook('sounds', edit.sound)} An asset id with sound works too.`);
       if (!asset.hasAudio) fail(`${asset.name} has no sound.`);
       const from = number(edit.source_in ?? 0, 'source_in', 0, asset.duration);
       const { start, length } = span(edit, asset.duration - from);
@@ -669,7 +703,7 @@ export function applyEdits(original, assets, edits, { transcripts, words } = {})
       const { start, length } = main ? { start: 0, length: whole } : span(edit, whole);
       const out = roundTime(from + length * speed);
       if (out > sourceLimit({}, asset) + 0.002 && asset.kind !== 'image') fail(`${asset.name} has only ${round(whole)} seconds from there.`);
-      let clip = dress({ id: id(), assetId: asset.id, in: from, out: asset.kind === 'image' ? out : Math.min(out, asset.duration), volume: 1, muted: false, by: 'claude' }, edit, asset, 'video');
+      let clip = dress({ id: id(), assetId: asset.id, ...(asset.moving && { moving: {} }), in: from, out: asset.kind === 'image' ? out : Math.min(out, asset.duration), volume: 1, muted: false, by: 'claude' }, edit, asset, 'video');
       if (edit.speed_curve && edit.end !== undefined) fail('Leave end out with speed_curve. The curve decides how long the clip lasts.');
       clip = bend(clip, edit.speed_curve, asset);
       if (!project.items.includes(asset.id)) project = { ...project, items: [...project.items, asset.id] };

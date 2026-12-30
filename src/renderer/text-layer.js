@@ -1,4 +1,5 @@
 import { createShapeLayer, readsRight, stepNumber, wordLook } from './shape-layer.js';
+import { loadFaces, onlineFonts } from './font-library.js';
 import { hasWords } from './shape-items.js';
 import { captionFonts, captionHighlight, captionPlacement, captionStyles, inkOn, installedFonts, isSticker, letterCases, textBubbles, textKey, textMotion, textRuns, textState, validFont } from './caption-styles.js';
 import { textAt } from './keyframes.js';
@@ -32,9 +33,12 @@ async function findFace(name) {
 }
 // Makes a font ready to be drawn with. False when the page cannot find it at all.
 export function reachFont(name) {
-  if (!reached.has(name)) reached.set(name, validFont(name) && (draws(name) || findFace(name)));
+  // A font of the online library comes from its file. Without the file, one with this name in Windows does.
+  if (!reached.has(name)) reached.set(name, onlineFonts.has(name) ? loadFaces(name).then((there) => there || draws(name) || findFace(name)) : validFont(name) && (draws(name) || findFace(name)));
   return reached.get(name);
 }
+// Looks for a font again after its files came or went.
+export const forgetFont = (name) => reached.delete(name);
 // The fonts that can be drawn with. Each one is a file to open, so a few at a time are looked at while the page has nothing to do.
 export async function reachableFonts(names) {
   const found = [];
@@ -62,6 +66,7 @@ export function chooseFont(select, name) {
   if (!name) return;
   if (![...select.options].some(({ value }) => value === name)) select.add(new Option(`${name} (not on this computer)`, name));
   select.value = name;
+  select.dispatchEvent(new Event('fontshown'));
 }
 
 export function paintStyle(element, appearance) {

@@ -1,6 +1,7 @@
 // Animations as moving cards: In, Out and Loop, each with its own grid. The lists behind the cards keep the choice,
 // so a click does the same as choosing from a list.
 import { captionStyles, normalizeCaptionAppearance, textMotion, textState } from './caption-styles.js';
+import { playWhile } from './card-play.js';
 import { createCardQueue } from './card-queue.js';
 import { moveLook } from './clip-looks.js';
 import { loopGroups, moreLoops, moreMotions, motionGroups } from './clip-movement.js';
@@ -51,23 +52,24 @@ export function stillTime(pose, part, kind) {
   return best.time;
 }
 
-// A small picture for the cards of clips, drawn once.
+// The picture on the cards of clips: the cliffs from the library. Nothing until it is read.
 const side = 124;
 let picture;
 function samplePicture() {
-  if (picture) return picture;
-  picture = Object.assign(document.createElement('canvas'), { width: 160, height: 120 });
-  const context = picture.getContext('2d');
-  const sky = context.createLinearGradient(0, 0, 0, 90);
-  for (const [at, color] of [[0, '#3f7df0'], [0.6, '#9ad4ff'], [1, '#ffe9b8']]) sky.addColorStop(at, color);
-  context.fillStyle = sky;
-  context.fillRect(0, 0, 160, 120);
-  for (const [color, points] of [['#fff6cf', null], ['#5b62b8', [0, 92, 38, 48, 72, 84, 104, 40, 160, 92]], ['#3fae6b', [0, 96, 60, 78, 110, 92, 160, 74]], ['#bfed73', [0, 112, 80, 98, 160, 110]]]) {
-    context.fillStyle = color;
-    context.beginPath();
-    if (points) { context.moveTo(0, 120); for (let index = 0; index < points.length; index += 2) context.lineTo(points[index], points[index + 1]); context.lineTo(160, 120); } else context.arc(122, 30, 13, 0, 7);
-    context.fill();
-  }
+  if (picture !== undefined) return picture;
+  picture = null;
+  const sheet = Object.assign(document.createElement('canvas'), { width: 240, height: 180 });
+  const context = sheet.getContext('2d');
+  context.fillStyle = '#5f9d6a';
+  context.fillRect(0, 0, 240, 180);
+  const photo = new Image();
+  photo.src = '/sea/headland.jpg';
+  photo.decode().then(() => {
+    const wide = photo.naturalHeight * 4 / 3;
+    context.filter = 'brightness(1.2) saturate(1.2)';
+    context.imageSmoothingQuality = 'high';
+    context.drawImage(photo, (photo.naturalWidth - wide) / 2, 0, wide, photo.naturalHeight, 0, 0, 240, 180);
+  }).catch(() => {}).then(() => { picture = sheet; });
   return picture;
 }
 // The picture as the clip's movement has it at this moment. `sheet` is a canvas of the same size for what bends it.
@@ -80,7 +82,7 @@ function paintPose(context, { x, y, scale, wide, tall, angle, blur, opacity, loo
   bent.rotate(angle);
   bent.scale(scale * wide, scale * tall);
   if (blur > 0.004) bent.filter = `blur(${blur * side * 0.1}px)`;
-  bent.drawImage(samplePicture(), -w / 2, -h / 2, w, h);
+  if (samplePicture()) bent.drawImage(samplePicture(), -w / 2, -h / 2, w, h);
   bent.filter = 'none';
   if (looks) moveLook(bent, looks, { x: side / 2 + x / 2.4 * side, y: side / 2 + y / 2.4 * side, w: Math.abs(w * scale * wide), h: Math.abs(h * scale * tall), angle });
   context.clearRect(0, 0, side, side);
@@ -167,10 +169,9 @@ export function createMotionCards(holder, parts, pose, chosen) {
     if (none) return face;
     const still = wordy ? undefined : stillTime(pose, part.id, value);
     // The cards of the other parts are gone by then.
-    if (clips) whenSeen(card, () => { if (part === open) place(card, value, still); });
+    if (clips) whenSeen(card, () => { if (!samplePicture()) return false; if (part === open) place(card, value, still); });
     else if (!wordy) queueMicrotask(() => place(card, value, still));
-    for (const start of ['pointerenter', 'focus']) card.addEventListener(start, () => play(card, value));
-    for (const stop of ['pointerleave', 'blur']) card.addEventListener(stop, () => { turn++; place(card, value, still); });
+    playWhile(card, () => play(card, value), () => { turn++; place(card, value, still); });
     return face;
   }
   const letters = () => pose === titlePose && !skipped;

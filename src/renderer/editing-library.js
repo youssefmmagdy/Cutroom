@@ -2,13 +2,8 @@ import { createAudioLibrary } from './audio-library.js';
 import { icon } from './icons.js';
 import { createTabStrip, rollSideways } from './tab-strip.js';
 import { createLookCards } from './look-cards.js';
-import { shapeInks, shapes } from './shape-library.js';
-import { stickerGroups } from './sticker-library.js';
-import { shapeThumb } from './shape-layer.js';
-import { normalizeCaptionAppearance } from './caption-styles.js';
-import { paintStyle } from './text-layer.js';
+import { createStickerCards } from './sticker-cards.js';
 
-const readable = (name) => name[0].toUpperCase() + name.slice(1);
 const card = (id, name, detail, glyph) => ({ id, name, detail, glyph });
 const library = {
   media: { title: 'Media library' },
@@ -22,7 +17,8 @@ const library = {
   text: { title: 'Text', looks: 'texts', hint: 'Click to add text at the playhead, or drag it to the timeline. Choose its style at the top right.',
     cards: [card('text', 'Add text', 'At the playhead', 'text'), card('brand', 'Brand kit', 'Your colors, font and logo', 'palette')] },
   templates: { title: 'Templates', looks: 'templates', hint: 'Choose one and your videos and photos become a finished video, with text and transitions. Every part stays yours to change, and you can add your own music. Mark some media first to use only those.' },
-  stickers: { title: 'Stickers', groups: stickerGroups },
+  layouts: { title: 'Layouts', looks: true, hint: 'Select two to nine clips or pictures on the timeline and click a layout. With nothing selected it takes the pictures at the playhead. Nothing is cut, and every picture stays a clip of its own.' },
+  stickers: { title: 'Stickers', groups: true },
   transitions: { title: 'Transitions', looks: true, hint: 'Click one for the cut nearest to the playhead, or drag it onto a cut.' },
   moves: { title: 'Moves', looks: true, hint: 'What film and social editors are known for, in one click at the playhead. It plays once, and every part stays yours to change.' },
   captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
@@ -48,9 +44,10 @@ const library = {
     ] }
 };
 
-// `extra` can add a part of its own at the top of a tab.
-export function createEditingLibrary({ change, apply, drag, sample, own, extra = {} }) {
-  const lookCards = createLookCards({ apply, drag, sample });
+// `extra` can add a part of its own at the top of a tab, and `shown` can work on a tab once it is built.
+export function createEditingLibrary({ change, apply, drag, sample, busy, own, frame, spacing, extra = {}, shown = {} }) {
+  const lookCards = createLookCards({ apply, drag, sample, frame, spacing, busy });
+  const stickerCards = createStickerCards({ apply, drag });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];
@@ -104,100 +101,9 @@ export function createEditingLibrary({ change, apply, drag, sample, own, extra =
     return description;
   }
 
-  // Many small buttons in groups, with a search over all of them.
-  function showStickers(groups) {
-    const search = document.createElement('input');
-    search.type = 'search';
-    search.className = 'sticker-search';
-    search.placeholder = 'Search stickers';
-    search.setAttribute('aria-label', 'Search stickers');
-    const jumps = document.createElement('div');
-    jumps.className = 'sticker-jumps';
-    const nothing = document.createElement('p');
-    nothing.textContent = 'No sticker has this name.';
-    nothing.hidden = true;
-    const parts = groups.map(({ name, icon, items, wide }) => {
-      const part = document.createElement('section');
-      const heading = document.createElement('h2');
-      heading.textContent = name;
-      const grid = document.createElement('div');
-      grid.className = `sticker-grid${wide ? ' wide' : ''}`;
-      grid.append(...items.map((item) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = 'sticker caption-look';
-        button.title = item.name;
-        button.dataset.search = item.name.toLowerCase();
-        button.draggable = true;
-        if (item.shape) {
-          button.className = 'sticker shape-sticker';
-          button.dataset.ink = item.ink;
-          button.innerHTML = shapes[item.shape].svg;
-        } else if (item.figure) {
-          button.className = 'sticker figure-sticker';
-          button.append(shapeThumb(item));
-        } else {
-          const ink = document.createElement('span');
-          ink.className = 'caption-ink';
-          ink.textContent = item.text;
-          button.append(ink);
-          paintStyle(button, normalizeCaptionAppearance(item.look));
-          if (item.look.loop) button.dataset.loop = item.look.loop.kind;
-        }
-        button.addEventListener('click', () => apply('stickers', item.id));
-        button.addEventListener('dragstart', (event) => drag('stickers', item.id, event.dataTransfer));
-        return button;
-      }));
-      part.append(heading, ...(items[0].shape ? [inkChoice(grid)] : []), grid);
-      const jump = document.createElement('button');
-      jump.type = 'button';
-      jump.textContent = icon ?? items[0].text;
-      jump.title = name;
-      jump.setAttribute('aria-label', name);
-      jump.addEventListener('click', () => part.scrollIntoView({ block: 'start' }));
-      jumps.append(jump);
-      return part;
-    });
-    search.addEventListener('input', () => {
-      const wanted = search.value.trim().toLowerCase();
-      for (const part of parts) {
-        let found = 0;
-        for (const button of part.querySelectorAll('.sticker')) {
-          button.hidden = !button.dataset.search.includes(wanted);
-          if (!button.hidden) found++;
-        }
-        part.hidden = !found;
-      }
-      jumps.hidden = Boolean(wanted);
-      nothing.hidden = parts.some((part) => !part.hidden);
-    });
-    return [search, jumps, nothing, ...parts];
-  }
-
-  // Drawn stickers come in a few colors. One row of dots chooses which of them is shown.
-  function inkChoice(grid) {
-    const row = document.createElement('div');
-    row.className = 'ink-choice';
-    const choose = (ink) => {
-      grid.dataset.ink = ink;
-      for (const dot of row.children) dot.setAttribute('aria-pressed', String(dot.dataset.ink === ink));
-    };
-    row.append(...Object.entries(shapeInks).map(([ink, color]) => {
-      const dot = document.createElement('button');
-      dot.type = 'button';
-      dot.dataset.ink = ink;
-      dot.title = readable(ink);
-      dot.setAttribute('aria-label', dot.title);
-      dot.style.background = color;
-      dot.addEventListener('click', () => choose(ink));
-      return dot;
-    }));
-    choose('red');
-    return row;
-  }
-
-  function select(tab) {
-    if (tab === active) return;
+  // `again` draws the open tab anew.
+  function select(tab, again) {
+    if (tab === active && !again) return;
     active.setAttribute('aria-selected', 'false');
     active.tabIndex = -1;
     active = tab;
@@ -207,13 +113,15 @@ export function createEditingLibrary({ change, apply, drag, sample, own, extra =
     const { title, groups, looks, ...section } = library[type];
     audio.close();
     lookCards.stop();
+    stickerCards.stop();
     content.setAttribute('aria-labelledby', tab.id);
     content.scrollTop = 0;
     get('media-title').textContent = title;
     get('library-sources').hidden = get('media-count').hidden = type !== 'media' && type !== 'audio';
     get('library-import-label').textContent = type === 'audio' ? 'Import audio' : 'Import media';
     tools.hidden = !section.cards && !groups && !looks;
-    tools.replaceChildren(...extra[type]?.() ?? [], ...groups ? showStickers(groups) : looks ? [...section.cards ? showSection(type, section) : [note(section.hint)], ...lookCards.show(looks === true ? type : looks)] : section.cards ? showSection(type, section) : []);
+    tools.replaceChildren(...extra[type]?.() ?? [], ...groups ? stickerCards.show() : looks ? [...section.cards ? showSection(type, section) : [note(section.hint)], ...lookCards.show(looks === true ? type : looks)] : section.cards ? showSection(type, section) : []);
+    shown[type]?.(tools);
     change(type);
     if (type === 'audio') audio.open();
     tab.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -225,5 +133,7 @@ export function createEditingLibrary({ change, apply, drag, sample, own, extra =
   // The tabs and the groups stay in one row that scrolls sideways.
   createTabStrip(tablist);
   rollSideways(tablist.closest('.media-panel'), '.library-tabs, .look-groups');
-  return { stop: audio.stop, showOwnSounds: audio.setOwn, showAudio: audio.show, select: (type) => select(get('library-' + type)) };
+  return { drag, stop: audio.stop, showOwnSounds: audio.setOwn, showAudio: audio.show, select: (type) => select(get('library-' + type)),
+    // Draws the cards of an open tab anew, or with `order` the whole tab.
+    redraw(type, order) { if (active.dataset.library === type) { if (order) select(active, true); else lookCards.repaint(); } } };
 }

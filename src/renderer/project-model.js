@@ -86,6 +86,8 @@ export const sourceLimit = (clip, asset) => isFrozen(clip) ? stillLength : asset
 // The moment of the source file on screen. A frozen clip shows one frame for as long as it lasts.
 export const mediaTime = (entry, time) => entry.clip.freeze ?? sourceAt(entry, time);
 export const volumeLimit = 3;
+// Whether a clip shows a moving picture that plays.
+export const isMoving = (clip, asset) => Boolean(clip?.moving && asset?.moving);
 // `tall` is the height as a part of what the scale gives it, so 1 keeps the picture as it is.
 export const defaultTransform = Object.freeze({ x: 0, y: 0, scale: 1, tall: 1, angle: 0, opacity: 1, fit: 'fit',
   left: 0, top: 0, right: 0, bottom: 0, flipX: false, flipY: false });
@@ -867,13 +869,21 @@ export function placePicture(place, asset, width, height, focus, angle = 0) {
   const gap = 0.002 * Math.max(width, height);
   if (h === 0.5) { h -= gap / height; if (y) y += gap / height; }
   if (w === 0.5) { w -= gap / width; if (x) x += gap / width; }
-  // Heads are a little above the middle of what is seen, wherever the turned picture has that side.
-  const quarter = (Math.round(angle / 90) % 4 + 4) % 4;
-  focus ??= [{ x: 0.5, y: 0.35 }, { x: 0.35, y: 0.5 }, { x: 0.5, y: 0.65 }, { x: 0.65, y: 0.5 }][quarter];
+  const quarter = quarterOf(angle);
   const turn = (place === 'full' ? angle : quarter * 90) * Math.PI / 180;
   const [along, across] = [Math.abs(Math.cos(turn)), Math.abs(Math.sin(turn))];
   const wide = w * width * along + h * height * across;
-  const target = wide / (w * width * across + h * height * along);
+  return { ...defaultTransform, fit: 'fit', x: roundTime(x + w / 2 - 0.5), y: roundTime(y + h / 2 - 0.5),
+    ...cropInto(asset, wide, w * width * across + h * height * along, width, height, focus ?? headSpot(quarter)) };
+}
+
+export const quarterOf = (angle) => (Math.round(angle / 90) % 4 + 4) % 4;
+// Heads are a little above the middle of what is seen, wherever the turned picture has that side.
+export const headSpot = (quarter) => [{ x: 0.5, y: 0.35 }, { x: 0.35, y: 0.5 }, { x: 0.5, y: 0.65 }, { x: 0.65, y: 0.5 }][quarter];
+
+// The crop and the size with which a picture fills `wide` by `high` points, measured along its own sides.
+export function cropInto(asset, wide, high, width, height, focus) {
+  const target = wide / high;
   const ratio = asset.width / asset.height;
   const keepX = Math.min(1, target / ratio);
   const keepY = Math.min(1, ratio / target);
@@ -883,9 +893,7 @@ export function placePicture(place, asset, width, height, focus, angle = 0) {
   // `fit` sizes the cropped picture to the canvas, so scale it down to the part it should cover.
   const cropped = { w: asset.width * keepX, h: asset.height * keepY };
   const fit = Math.min(width / cropped.w, height / cropped.h);
-  return { ...defaultTransform, fit: 'fit', x: roundTime(x + w / 2 - 0.5), y: roundTime(y + h / 2 - 0.5),
-    scale: roundTime(wide / cropped.w / fit), left, top,
-    right: roundTime(1 - keepX - left), bottom: roundTime(1 - keepY - top) };
+  return { scale: roundTime(wide / cropped.w / fit), left, top, right: roundTime(1 - keepX - left), bottom: roundTime(1 - keepY - top) };
 }
 
 // Moves a clip so that a spot of its source stays in the middle, as far as the picture reaches. `path` holds [source time, x, y].
