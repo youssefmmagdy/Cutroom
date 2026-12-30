@@ -1044,6 +1044,18 @@ export function createTimeline(callbacks) {
       callbacks.showFrame(clip.id, now.in);
       callbacks.tip(`Starts ${Math.abs(now.in - clip.in).toFixed(2)} s ${now.in < clip.in ? 'earlier' : 'later'}`, event);
     }
+    // The other ways to drag, from the button beside the timeline.
+    if (dragging.kind === 'tool' && (dragging.moved || Math.abs(delta) > 2)) {
+      const { clip, edge, start, end, tool } = dragging;
+      if (!dragging.moved) callbacks.pause();
+      dragging.moved = true;
+      dragging.value = frameTime((tool === 'slide' || edge === 'in' ? start : end) + delta / pixels, partners(clip.id));
+      const result = callbacks.simulate(() => callbacks.tools.apply(tool, clip.id, edge, dragging.value));
+      render(result ?? callbacks.state(), undefined, true);
+      const now = all.find((entry) => entry.clip.id === clip.id);
+      callbacks.showFrame(clip.id, edge === 'out' ? Math.max(now.clip.in, now.clip.out - clipStep(state.assets.get(clip.assetId))) : now.clip.in);
+      callbacks.tip(callbacks.tools.tell(tool, dragging, result && now), event);
+    }
     // The cut between two neighbours moves, and both ends stay where they are.
     if (dragging.kind === 'roll' && (dragging.moved || Math.abs(delta) > 2)) {
       const { clip, edge, start, end, pair } = dragging;
@@ -1148,6 +1160,7 @@ export function createTimeline(callbacks) {
     if (event.type !== 'pointercancel' && gesture.moved) {
       if (gesture.kind === 'trim') callbacks.trim(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'slip' && gesture.value) callbacks.slip(gesture.clip.id, gesture.value);
+      if (gesture.kind === 'tool' && gesture.value !== undefined) callbacks.tools.apply(gesture.tool, gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'roll' && gesture.value !== undefined) callbacks.roll(gesture.clip.id, gesture.edge, gesture.value);
       if (gesture.kind === 'caption-move' && gesture.position) callbacks.moveClip(gesture.cue.id, gesture.position);
       else if (gesture.kind === 'caption-move') callbacks.moveCaption(gesture.cue.id, gesture.value);
@@ -1160,7 +1173,7 @@ export function createTimeline(callbacks) {
     if (gesture.kind !== 'scrub') {
       // Its line or its points were moved by hand, so it is made anew.
       if (blocks.has(gesture.clip?.id)) blocks.get(gesture.clip.id).sign = undefined;
-      if (['trim', 'slip', 'roll'].includes(gesture.kind)) callbacks.restorePreview();
+      if (['trim', 'slip', 'roll', 'tool'].includes(gesture.kind)) callbacks.restorePreview();
       // A click on one of several selected items chooses that one.
       if (gesture.kept && !gesture.moved && event.type === 'pointerup') callbacks.select(gesture.clip.id);
       else render(callbacks.state());
@@ -1262,12 +1275,14 @@ export function createTimeline(callbacks) {
       if (!kept) callbacks.select(entry.clip.id, false, event.altKey);
       if (entry.track.locked) { dragging = null; return; }
       dragging.kept = kept;
+      const tool = callbacks.tools.forDrag(edge, event.shiftKey);
       if (fade) Object.assign(dragging, { kind: 'fade', ...entry, edge: fade });
-      else if (edge && event.shiftKey) {
+      else if (tool === 'roll') {
         const pair = callbacks.pairAt(entry.clip.id, edge);
         if (pair) Object.assign(dragging, { kind: 'roll', ...entry, edge, pair });
         else dragging = null;
-      } else if (event.shiftKey) {
+      } else if (tool && tool !== 'slip') Object.assign(dragging, { kind: 'tool', tool, ...entry, edge });
+      else if (tool) {
         const asset = state.assets.get(entry.clip.assetId);
         if (asset && asset.kind !== 'image' && !isFrozen(entry.clip)) Object.assign(dragging, { kind: 'slip', ...entry, asset });
         else dragging = null;

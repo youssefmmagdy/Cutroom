@@ -12,6 +12,7 @@ export const commands = {
   freeze: ['Cutting', 'Freeze the frame at the playhead', 'F'], 'close-gap': ['Cutting', 'Close the gap at the playhead', 'Shift+Delete'], off: ['Cutting', 'Deactivate what is selected, or activate it again', 'V'],
   'source-insert': ['Source viewer', 'Insert the marked part at the playhead', ','], 'source-overwrite': ['Source viewer', 'Put the marked part in place of what is there', '.'],
   'source-top': ['Source viewer', 'Put the marked part on top of the picture', 'P'], 'source-fit': ['Source viewer', 'Fit the marked part into the gap or the range'], 'show-source': ['Source viewer', 'Show the file of the clip at the playhead', 'Shift+F'],
+  'cut-here': ['Cutting', 'Move the nearest cut or edge to the playhead', 'E'], 'cut-view': ['Cutting', 'Show the two pictures at the nearest cut', 'T'], join: ['Cutting', 'Join clips that are one running shot', 'U'],
   extract: ['Cutting', 'Extract the audio of a video', 'Ctrl+Shift+S'], delete: ['Cutting', 'Remove what is selected', 'Delete', 'Backspace'],
   'select-all': ['Selecting', 'Select everything', 'Ctrl+A'], 'select-after': ['Selecting', 'Select everything after the playhead', 'A'],
   group: ['Selecting', 'Group what is selected', 'Ctrl+G'], ungroup: ['Selecting', 'Ungroup, or unlink sound from its picture', 'Ctrl+Shift+G'],

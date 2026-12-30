@@ -283,6 +283,8 @@ export function createSourceViewer({ artOf, proxy, formatTime, marksOf, mark, in
     'previous-cut': () => { stop(); show(marks().in); }, 'next-cut': () => { stop(); show(marks().out - scene.step); }, 'mark-in': () => setMark('in'), 'mark-out': () => setMark('out') };
   return {
     open, close, stop,
+    // Makes room for the preview where only one of the two is seen.
+    aside() { stop(); if (scene && !around.classList.contains('source-beside')) bring(false); else use(false); },
     get asset() { return scene && !box.hidden ? scene.asset : undefined; },
     get parts() { return used(); },
     get active() { return active && !box.hidden; },

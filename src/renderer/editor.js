@@ -12,9 +12,9 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   evaluate, frameEdge, frameRates, onFrame, projectRate, isFrozen, isLayerKind, isMoving, isTimedKind, layerPresets, pacedEffects, paceLimits, layerZoom, legacyTracks, mainTrackId, makeTrack,
   drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits,
   neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
-  transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
+  trackEntries, transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
   withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
-import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
+import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, near, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
 import { createPanelSizes } from './panel-sizes.js';
 import { createPicturePanel } from './picture-panel.js';
@@ -68,6 +68,9 @@ import { carried, compoundOf, joinInto, nextName, nextStale, openedInside, redra
 import { createOwnPresets } from './own-presets.js';
 import { createTrimDialog } from './trim-dialog.js';
 import { createSourceViewer } from './source-viewer.js';
+import { createCutView } from './cut-view.js';
+import { createDragTools } from './drag-tools.js';
+import { edgeTo, goesOn, joinClips, nearestEdge, rippleTrim, slideClip, stretchClip } from './trim-tools.js';
 import { insertPart, isMarked, markedPart, partClip, rowKind, withItemInfo } from './source-edits.js';
 import { logs } from './camera-logs.js';
 import { chaptersOf } from './chapters.js';
@@ -240,7 +243,21 @@ function simulate(action) {
 let dragItem = null;
 document.addEventListener('dragend', () => { dragItem = null; });
 
-const timeline = createTimeline({
+const dragTools = createDragTools({ openMenu: (menu) => clipMenu.open(menu), apply(tool, id, edge, at) {
+  const entry = findEntry(id);
+  if (!entry || entry.track.locked) return;
+  if (tool === 'slide') {
+    const next = slideClip(project, assets, id, at - entry.start);
+    if (next || trial) return next && applyEdit(next, selected);
+    return flash('A clip slides between two others that touch it. Here it has none on both sides.', true);
+  }
+  if (tool === 'stretch') return applyEdit(stretchClip(project, assets, id, edge, at, rate()), selected);
+  // The start of the clip stays, so the end is what has to land on a picture.
+  const value = frameEdge(edge === 'in' ? { ...entry, track: mainTrack() } : entry, edge, at, rate());
+  applyEdit(rippleTrim(project, assets, id, edge, value), selected);
+} });
+
+const timeline = createTimeline({ tools: dragTools,
   state, seek: (position) => listening.scrub(position), select, selectRegion, pause, add, importFiles, trim, trimPreview, trimCaption, moveCaption, moveClip, trackAction, changeFade, editTransition, chooseKey, moveKey, changeVolume, toggleVolumePoint, tip: showTip,
   openCaption: openTimelineCaption, editMenu, moveTrack, aimTrack, rowMenu, dragged: () => dragItem, simulate,
   restorePreview: () => { seek(time); renderInspector(); },
@@ -1373,6 +1390,7 @@ function refresh() {
   renderMedia();
   renderInspector();
   sourceViewer.render(inProject);
+  cutView.render();
   captionPanel.render();
   timeline.render(state());
   listening.render();
@@ -1562,6 +1580,58 @@ function insertSource(way) {
   const placed = next.tracks.flatMap(({ clips }) => clips).find((item) => item.id === id);
   commit(next, id, cleanTime(at + clipLength(placed)));
   if (note) flash(note);
+}
+
+// The two pictures at a cut in place of the preview.
+let loopRange;
+const cutView = createCutView({ now: () => ({ allEntries, assets, rate: rate() }), proxy: (id) => bridge.proxy(id), formatTime: trimTime, seek,
+  trim(side, [left, right], frames) {
+    const by = frames / rate();
+    const next = side === 'both' ? rollCut(project, assets, left.clip.id, 'out', left.end + by)
+      : side === 'left' ? rippleTrim(project, assets, left.clip.id, 'out', sourceAfter(left.clip, left.end - left.start + by)) : rippleTrim(project, assets, right.clip.id, 'in', sourceAfter(right.clip, by));
+    if (!next) return blockedEdit(left.track);
+    const now = trackEntries(next.tracks.find(({ id }) => id === left.track.id)).find(({ clip }) => clip.id === right.clip.id);
+    commit(next, selected, cleanTime(now.start));
+  },
+  loop(range) {
+    loopRange = undefined;
+    if (playing) pause();
+    if (!range) return seek(cutView.cut ?? time);
+    seek(range.from);
+    play(1);
+    loopRange = range;
+  } });
+// The row that a person works on: that of the selected clip, the chosen one, or the main video.
+const workRow = () => currentEntry()?.track.id ?? (project.tracks.some(({ id, clips }) => id === targetTrack && clips.length) ? targetTrack : mainTrackId);
+function toggleCutView() {
+  if (cutView.opened) return cutView.close();
+  const pairs = (id) => {
+    const list = allEntries.filter(({ track }) => track.id === id && track.kind === 'video').sort((a, b) => a.start - b.start);
+    return list.slice(1).flatMap((right, index) => near(list[index].end, right.start) ? [[list[index], right]] : []);
+  };
+  const all = [workRow(), mainTrackId, ...project.tracks.map(({ id }) => id)].map(pairs).find((list) => list.length);
+  if (!all) return flash('There is no cut yet. It is where two clips on the same row meet.', true);
+  sourceViewer.aside();
+  cutView.open(all.toSorted((a, b) => Math.abs(a[1].start - time) - Math.abs(b[1].start - time))[0]);
+}
+function cutToPlayhead() {
+  const entry = currentEntry();
+  const found = nearestEdge(project, workRow(), time, entry?.clip.id);
+  if (!found) return flash('There is no cut or edge on this row to move.', true);
+  if (found.entry.track.locked) return blockedEdit(found.entry.track);
+  const { next, reached } = edgeTo(project, assets, found, time, rate()) ?? {};
+  if (!next) return blockedEdit(found.entry.track);
+  commit(next, selected, time, selectedClips, selectedCaptions);
+  if (!reached) flash('The cut went as far as the footage goes. It does not reach the playhead.');
+}
+// Joins what a split took apart: the selected clips with each other or with their neighbour, or a whole row.
+function join(row) {
+  const entry = currentEntry();
+  const { next, count, lost, id } = joinClips(project, entry?.track.id ?? workRow(), row ? undefined : new Set(chosenEntries().filter(({ track }) => track === entry?.track).map(({ clip }) => clip.id)));
+  if (!count) return flash(row ? 'No two neighbours on this row are one running shot.' : 'Select a clip whose neighbour goes on with the same shot. Speed and file have to be the same.', true);
+  commit(next, id, time);
+  const gone = lost.map((what) => ({ look: 'the look of the first clip was kept for all of it', fades: 'fades and animations at the cut are gone', transition: 'the transition at the cut is gone' })[what]);
+  flash(`${count === 1 ? 'Joined into one clip' : `${count} cuts joined`}${gone.length ? `: ${gone.join(', ')}. Undo brings it back` : ''}.`);
 }
 
 // The clip that a person means at the playhead: the selected one, or the picture on top.
@@ -3304,6 +3374,7 @@ function menuFacts(clipId, captionId) {
     media: Boolean(asset), missing: Boolean(asset?.missing), frozen, video: asset?.kind === 'video' && !frozen, runs: asset ? asset.kind !== 'image' && !frozen : false,
     sound: Boolean(asset?.hasAudio), muted: Boolean(clip.muted), separated: Boolean(clip.work?.only), talks: !asset?.id.startsWith('sound-'), file: Boolean(asset?.own),
     onMain: track.id === mainTrackId, compound: Boolean(compoundOf(project, clip.assetId)), cameras: Boolean(clip.cams), locked: Boolean(track.locked), inside: availableSplit(entry), shots: cutMenu.offers('shots', clipId),
+    joins: allEntries.some((other) => other.track === track && other !== entry && (goesOn(entry, other) || goesOn(other, entry))),
     look: copiedLook && { fits: lookFits(track, clip), parts: Object.keys(partKeys).filter((part) => partKeys[part].some((key) => copiedLook.values[key] !== undefined)) },
     recordings: files(there.filter((item) => assets.get(item.clip.assetId).hasAudio)), pictures: files(there.filter((item) => item.track.kind === 'video' && assets.get(item.clip.assetId).kind === 'video')),
     others: allEntries.some((other) => other.track.kind === 'video' && other.clip.id !== clipId && !assets.get(other.clip.assetId)?.missing && !other.clip.assetId.startsWith('shape-')),
@@ -3401,7 +3472,7 @@ function runMenu(choice) {
     'export-chosen': exportChosen, swap: () => cutMenu.openSwap(entry.clip.id), relink: () => relink(entry.clip.assetId), reveal: () => showFile(entry.clip.assetId),
     restore: () => changePictures(({ clip }) => ({ ...clip, grade: cleanGrade({ ...clip.grade, log: part === 'none' ? undefined : part }) })),
     'speed-lines': toggleSpeedLines, 'close-gap': () => clickedGap && closeGapAt(clickedGap.at, clickedGap.track),
-    'find-card': () => findCard(), 'media-watch': () => sourceViewer.open(assets.get(chosenSources()[0])), 'media-add': () => add(selectedMediaIds()), 'media-relink': () => relink(chosenSources()[0]), 'media-reveal': () => showFile(chosenSources()[0]), 'media-remove': removeSources
+    drag: () => dragTools.choose(part), 'join-row': () => join(true), 'find-card': () => findCard(), 'media-watch': () => sourceViewer.open(assets.get(chosenSources()[0])), 'media-add': () => add(selectedMediaIds()), 'media-relink': () => relink(chosenSources()[0]), 'media-reveal': () => showFile(chosenSources()[0]), 'media-remove': removeSources
   };
   (only[name] ?? actions[name])();
 }
@@ -3639,6 +3710,7 @@ function syncMotion(now) {
   if (!playing) return;
   time = clamp(clock.position + (now - clock.at) / 1000 * pace, 0, total);
   if (rehearsal && time >= rehearsal.until) { seek(rehearsal.rest); return; }
+  if (loopRange && time >= loopRange.to) { const range = loopRange; seek(range.from); play(1); loopRange = range; return; }
   const done = pace > 0 ? time >= total : time <= 0;
   if (done) pause();
   // Backwards there are only single pictures. The next one is asked for when the last one is on screen.
@@ -3656,7 +3728,7 @@ function setPlaying(value) {
 }
 
 function pause() {
-  rehearsal = undefined;
+  rehearsal = loopRange = undefined;
   if (playing) {
     setPlaying(false);
     if (time < total) time = Math.min(total, Math.floor(time * rate() + 0.0001) / rate());
@@ -4357,7 +4429,7 @@ function shortcuts(event) {
   if (spaceTakesPlayback(event)) {
     // Stop the focused button, checkbox or slider from also reacting to Space.
     event.preventDefault();
-    if (!event.repeat && !sourceViewer.command('play')) togglePlayback();
+    if (!event.repeat && !sourceViewer.command('play') && !cutView.command('play')) togglePlayback();
     return;
   }
   if (event.repeat && event.key === ' ') return;
@@ -4370,7 +4442,11 @@ function shortcuts(event) {
     return;
   }
   if (document.querySelector('dialog[open]') || !ready) return;
-  if (key === 'escape' && sourceViewer.active && !event.target.matches(typingField)) { sourceViewer.close(); return; }
+  if (key === 'escape' && !event.target.matches(typingField)) {
+    if (dragTools.current !== 'normal') return dragTools.choose('normal');
+    if (cutView.opened) return cutView.close();
+    if (sourceViewer.active) return sourceViewer.close();
+  }
   const command = event.ctrlKey || event.metaKey;
   // Text selected in the chat is copied as text.
   if (wanted === 'copy' && String(getSelection())) return;
@@ -4387,6 +4463,7 @@ function shortcuts(event) {
     if (!event.repeat) switchTo(Number(event.code.at(-1)) - 1, { whole: event.shiftKey });
     return;
   }
+  if (!sourceViewer.active && cutView.command(wanted, event)) { event.preventDefault(); return; }
   // Holding a key down repeats steps, but nothing that changes a lot at once.
   if (!wanted || event.repeat && !['previous-frame', 'next-frame', 'previous-cut', 'next-cut', 'slip-back', 'slip-on', 'previous-key', 'next-key', 'zoom-in', 'zoom-out', 'undo', 'redo'].includes(wanted)) return;
   event.preventDefault();
@@ -4397,6 +4474,7 @@ const actions = {
   'previous-cut': () => cut(-1), 'next-cut': () => cut(1), start: () => seek(0), end: () => seek(total),
   split, 'remove-left': () => removeSide('in'), 'remove-right': () => removeSide('out'), 'mark-in': () => mark('in'), 'mark-out': () => mark('out'),
   'source-insert': () => insertSource('insert'), 'source-overwrite': () => insertSource('overwrite'), 'source-top': () => insertSource('top'), 'source-fit': () => insertSource('fit'), 'show-source': () => showSource(),
+  'cut-here': cutToPlayhead, 'cut-view': toggleCutView, join: () => join(false),
   'slip-back': () => slipSelected(-1), 'slip-on': () => slipSelected(1), freeze: freezeFrame, 'close-gap': () => closeGapAt(time), delete: removeClip,
   'select-all': () => selectAll(), 'select-after': () => selectAll(time), group: groupSelected, ungroup: ungroupSelected,
   cut: cutClips, copy: copyClips, paste: pasteHere, duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),

@@ -18,6 +18,7 @@ const together = [item('compound', 'Create compound clip', { command: 'compound'
   item('cameras', 'Create multi-camera clip'), item('switch-cameras', 'Switch cameras…'), item('save-preset', 'Save preset…'),
   item('group', 'Group', { command: 'group' }), item('ungroup', 'Ungroup or unlink', { command: 'ungroup' })];
 const files = [item('show-source', 'Show in the source viewer', { command: 'show-source' }), item('find-card', 'Find in the library'), item('relink', 'Link to media…'), item('reveal', 'Open file location')];
+const joining = [item('cut-here', 'Move the nearest edge to the playhead', { command: 'cut-here' }), item('join', 'Join with the clip beside it', { command: 'join' }), item('join-row', 'Join all running shots of this row')];
 const range = item('range', 'Range', { items: [[item('range-around', 'Around the selection', { command: 'range-around' }), item('range-start', 'Starts at the playhead', { command: 'range-start' }), item('range-end', 'Ends at the playhead', { command: 'range-end' })],
   [item('range-clear', 'Remove the range', { command: 'range-clear' })]] });
 const speedLines = item('speed-lines', 'Show variable speed animation');
@@ -28,7 +29,7 @@ const apart = item('separate', 'Separate audio', { items: [[item('separate:voice
 const menus = {
   video: [
     [...copying, ...lookChoice, remove],
-    [item('edit', 'Edit', { items: [[...cutting, item('freeze', 'Freeze frame', { command: 'freeze' })], [item('reverse', 'Play backwards'), item('mirror', 'Mirror'), item('turn', 'Rotate by 90°'), item('crop', 'Crop…'), item('fill', 'Fill the frame')]] }),
+    [item('edit', 'Edit', { items: [[...cutting, item('freeze', 'Freeze frame', { command: 'freeze' })], [item('reverse', 'Play backwards'), item('mirror', 'Mirror'), item('turn', 'Rotate by 90°'), item('crop', 'Crop…'), item('fill', 'Fill the frame')], joining] }),
       item('ai-edit', 'AI edit…'),
       item('ai-tools', 'More AI tools', { items: [[item('tool:cutout', 'Remove the background…'), item('tool:retouch', 'Touch up faces…'), item('tool:hide', 'Hide faces…'), item('tool:follow', 'Follow something…'), item('tool:keep', 'Keep a person in the frame…')],
         [item('tool:improve', 'Improve the picture…'), item('tool:match', 'Match the color of another clip…'), item('tool:smooth', 'Smooth slow motion…')]] }),
@@ -40,14 +41,14 @@ const menus = {
   ],
   item: [
     [...copying, ...looks, remove],
-    [item('edit', 'Edit', { items: [cutting] }), item('read-aloud', 'Read it aloud'), item('align', 'Sync video and audio')],
+    [item('edit', 'Edit', { items: [cutting, joining] }), item('read-aloud', 'Read it aloud'), item('align', 'Sync video and audio')],
     together,
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' })],
     [speedLines, range]
   ],
   audio: [
     [...copying, ...looks, remove],
-    [item('edit', 'Edit', { items: [cutting, [item('reverse', 'Play backwards')]] }), item('crossfade', 'Crossfade'), ...listening, apart, item('align', 'Sync video and audio'), item('on-beat', 'Cuts on the beat')],
+    [item('edit', 'Edit', { items: [cutting, [item('reverse', 'Play backwards')], joining] }), item('crossfade', 'Crossfade'), ...listening, apart, item('align', 'Sync video and audio'), item('on-beat', 'Cuts on the beat')],
     together,
     [item('export-chosen', 'Export selected clips…'), item('off', 'Deactivate clip', { command: 'off' }), item('trim', 'Trim clip…'), item('swap', 'Replace clip…'), ...files],
     [range, speedLines]
@@ -77,6 +78,7 @@ export function hindrance(id, facts) {
     'copy-look': () => '',
     split: () => free || (facts.inside ? '' : 'Put the playhead inside it first.'),
     'remove-left': () => rules.split(), 'remove-right': () => rules.split(),
+    'cut-here': () => free, join: () => free || (facts.joins ? '' : 'The clip beside it is not the next part of the same shot.'), 'join-row': () => free,
     freeze: () => free || (!facts.video ? 'Only a running video has a frame to hold.' : facts.inside ? '' : 'Put the playhead inside it first.'),
     reverse: () => free || (media && facts.runs ? '' : 'Only a running clip can play backwards.'),
     mirror: () => free, turn: () => free, crop: () => free, fill: () => free,
