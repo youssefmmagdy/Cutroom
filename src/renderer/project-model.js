@@ -693,6 +693,10 @@ export function cleanRange(range, duration = 1e6) {
   return end - start >= 0.05 ? { start, end } : undefined;
 }
 
+// Where a zoom would help in a recording of the screen: [time, length, x, y] in the file. See zoom-ideas.js.
+export const cleanSpots = (value, duration) => !Array.isArray(value) ? [] : value.slice(0, 2000).filter((spot) => Array.isArray(spot) && spot.length === 4 && spot.every(Number.isFinite)
+  && spot[0] >= 0 && spot[1] > 0 && spot[0] + spot[1] <= duration + 0.05 && spot[2] >= 0 && spot[2] <= 1 && spot[3] >= 0 && spot[3] <= 1).map((spot) => spot.map(roundTime));
+
 // What a person noted about the files of the library, by the id of the file. `in` and `out` mark the good part, in seconds of the file.
 export function cleanItemInfo(value, assetOf) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
@@ -701,7 +705,8 @@ export function cleanItemInfo(value, assetOf) {
     if (!asset || !info) return [];
     const mark = (time) => Number.isFinite(time) && time >= 0 && time <= asset.duration + 0.05 ? roundTime(Math.min(time, asset.duration)) : undefined;
     const [from, until] = [mark(info.in), mark(info.out)];
-    const entry = { ...(from !== undefined && { in: from }), ...(until !== undefined && until > (from ?? 0) + 0.001 && { out: until }) };
+    const spots = cleanSpots(info.spots, asset.duration);
+    const entry = { ...(from !== undefined && { in: from }), ...(until !== undefined && until > (from ?? 0) + 0.001 && { out: until }), ...(spots.length && { spots }) };
     return Object.keys(entry).length ? [[id, entry]] : [];
   });
   return all.length ? Object.fromEntries(all) : undefined;
@@ -724,7 +729,8 @@ export function fileShift(clip, other) {
   if (clip.work?.reverse || other.work?.reverse) return undefined;
   const [file, otherFile] = [clip, other].map(({ source, assetId }) => source?.assetId ?? assetId);
   const copies = (other.source?.in ?? 0) - (clip.source?.in ?? 0);
-  if (file === otherFile) return roundTime(copies);
+  // The files of one recording of the screen all begin at the same moment.
+  if (file === otherFile || clip.take && clip.take === other.take) return roundTime(copies);
   const [cam, otherCam] = [camOf(clip), camOf(other)];
   if (!cam || !otherCam || !clip.cams.some(({ assetId }) => other.cams.some((one) => one.assetId === assetId))) return undefined;
   return roundTime(copies + cam.shift - otherCam.shift);

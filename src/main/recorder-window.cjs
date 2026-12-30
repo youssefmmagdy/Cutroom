@@ -22,7 +22,7 @@ function createRecorder({ window, handle, tell, folder, run, ffmpeg, importPaths
 
   async function sources() {
     if (!open) throw new Error('Open the recorder first.');
-    const hidden = new Set(BrowserWindow.getAllWindows().map((one) => one.getMediaSourceId().split(':')[1]));
+    const hidden = new Set([window(), bar].filter(Boolean).map((one) => one.getMediaSourceId().split(':')[1]));
     const all = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 384, height: 216 }, fetchWindowIcons: false });
     known = new Map(all.filter(({ id }) => !id.startsWith('window:') || !hidden.has(id.split(':')[1])).map((source) => [source.id, source]));
     const displays = screen.getAllDisplays();

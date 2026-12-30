@@ -91,7 +91,7 @@ export function swapMedia(project, assets, id, asset, from = 0) {
   const hindrance = swapHindrance(entry, asset);
   if (hindrance) throw new ToolProblem(hindrance);
   // What was worked out for the old picture does not fit the new one: faces, a followed point and finished copies.
-  const { face, freeze, keys, curve, speed, cams, moving, ...clip } = notFollowing(originalClip(entry.clip));
+  const { face, freeze, keys, curve, speed, cams, moving, take, ...clip } = notFollowing(originalClip(entry.clip));
   const old = originalClip(entry.clip);
   const still = asset.kind === 'image';
   const held = isFrozen(old);

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+  <title>Cutroom recorder</title>
+  <link rel="stylesheet" href="record-bar.css">
+  <script type="module" src="record-bar.js"></script>
+</head>
+<body data-phase="opening">
+  <div class="bar" id="bar">
+    <span class="dot"></span>
+    <strong id="time" role="timer">0:00</strong>
+    <span class="level" id="level" title="Your microphone"><i></i></span>
+    <span class="note" id="note"></span>
+    <button type="button" id="pause">Pause</button>
+    <button type="button" id="stop" class="stop">Stop</button>
+    <button type="button" id="discard" aria-label="Discard">Discard</button>
+  </div>
+</body>
+</html>

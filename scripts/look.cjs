@@ -39,6 +39,8 @@ if (!process.versions.electron) {
   app.setPath('userData', data);
   process.env.CUTROOM_PIPE = `\\\\.\\pipe\\cutroom-look-${process.pid}`;
   app.commandLine.appendSwitch('mute-audio');
+  // Cameras and microphones are Chromium's drawn ones, never those of the person at this computer.
+  app.commandLine.appendSwitch('use-fake-device-for-media-stream');
   app.commandLine.appendSwitch('disable-renderer-backgrounding');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');

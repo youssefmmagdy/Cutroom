@@ -98,6 +98,11 @@ import { applyEdits, changesBetween, describeProject } from './claude-edits.js';
 import { createAiReplay, editSteps } from './ai-replay.js';
 import { createClaudeChat } from './claude-chat.js';
 import { createClaudePanel } from './claude-panel.js';
+import { createScreenRecorder } from './screen-recorder.js';
+import { askAboutRest, createRecordPanel } from './record-panel.js';
+import { landRecording } from './record-landing.js';
+import { createZoomPanel } from './zoom-panel.js';
+import { addZooms, hasIdeas, ideasIn, spotsOf, zoomIdeas } from './zoom-ideas.js';
 
 const $ = (id) => document.getElementById(id);
 const bridge = window.cutroom;
@@ -2798,6 +2803,61 @@ function record() {
   recorder.start();
 }
 
+// The recorder of the screen and the camera. What it brings lands on the timeline as ordinary clips, in one step.
+const zoomPanel = createZoomPanel({ addressOf: (id) => assets.get(id).url, onShow: (moment) => listening.scrub(moment),
+  onAdd(entry, ideas, strength) {
+    const now = allEntries.find(({ clip }) => clip.id === entry.clip.id);
+    if (!now || !ideas.length) return;
+    const { next, ids } = addZooms(project, now, ideas, strength, sceneNow(), rate());
+    commit(next, ids[0], ideas[0].start, new Set(ids));
+    flash(`Added ${ids.length} ${ids.length === 1 ? 'zoom' : 'zooms'}. Undo takes ${ids.length === 1 ? 'it' : 'all of them'} back.`);
+  } });
+function openZoomIdeas(entry) {
+  const ideas = entry ? ideasIn(project, entry) : [];
+  if (ideas.length) zoomPanel.open(entry, ideas);
+  else flash('No part with a suggested zoom is left in this clip.');
+}
+// The files belong to the project that is open, so a new one is made first.
+async function placeForRecording(fresh = atHome) {
+  if (fresh) await projectAction('new');
+  if (atHome) throw new Error('A new project could not be made. Cutroom offers the recording again at its next start.');
+}
+async function takeRecording({ parts, errors, points, reason }) {
+  const files = Object.values(parts);
+  addAssets(files);
+  for (const asset of files) loadArt(assets.get(asset.id));
+  let { next, id, at } = landRecording(project, assets, parts, newClip);
+  const ideas = parts.screen ? zoomIdeas(points, parts.screen.duration) : [];
+  if (ideas.length) next = withItemInfo(next, parts.screen.id, { spots: spotsOf(ideas) });
+  commit(next, id, at);
+  const words = [reason, ...errors].filter(Boolean).join(' ');
+  flash(words ? `${words} What was recorded until then is on the timeline.` : 'The recording is on the timeline.', Boolean(words));
+  if (ideas.length) openZoomIdeas(allEntries.find(({ clip }) => clip.id === id));
+}
+const recorderFailed = (error) => flash(message(error), true);
+const screenRecorder = createScreenRecorder({ bridge: bridge.recorder, onDone: takeRecording, onError: recorderFailed, beforeSave: () => placeForRecording() });
+const recordPanel = createRecordPanel({ bridge: bridge.recorder, recorder: screenRecorder, onError: recorderFailed });
+function recordScreen() {
+  if (!ready || importBusy || projectBusy || recorder.active || document.querySelector('dialog[open]')) return;
+  pause();
+  recordPanel.open().catch(recorderFailed);
+}
+// Recordings that a crash interrupted are whole until the last second or so.
+async function offerRest() {
+  for (const rest of await bridge.recorder.unfinished()) {
+    const wish = await askAboutRest(rest);
+    if (wish === 'remove') await bridge.recorder.remove(rest.id);
+    if (wish !== 'rescue') continue;
+    status('Saving the recording…', true);
+    try {
+      await placeForRecording(true);
+      await takeRecording(await bridge.recorder.rescue(rest.id));
+    } catch (error) { recorderFailed(error); }
+    finally { status('Ready'); }
+    return;
+  }
+}
+
 function setMarkers(markers) {
   const { markers: old, ...rest } = project;
   const next = cleanMarkers(markers);
@@ -3563,7 +3623,7 @@ function menuFacts(clipId, captionId) {
   return { ...facts, kind: track.kind === 'audio' ? 'audio' : track.kind === 'video' && !asset?.id.startsWith('shape-') ? 'video' : 'item',
     media: Boolean(asset), missing: Boolean(asset?.missing), frozen, video: asset?.kind === 'video' && !frozen, runs: asset ? asset.kind !== 'image' && !frozen : false,
     sound: Boolean(asset?.hasAudio), muted: Boolean(clip.muted), separated: Boolean(clip.work?.only), talks: !asset?.id.startsWith('sound-'), file: Boolean(asset?.own),
-    onMain: track.id === mainTrackId, compound: Boolean(compoundOf(project, clip.assetId)), cameras: Boolean(clip.cams), locked: Boolean(track.locked), inside: availableSplit(entry), shots: cutMenu.offers('shots', clipId),
+    zooms: hasIdeas(project, entry), onMain: track.id === mainTrackId, compound: Boolean(compoundOf(project, clip.assetId)), cameras: Boolean(clip.cams), locked: Boolean(track.locked), inside: availableSplit(entry), shots: cutMenu.offers('shots', clipId),
     joins: allEntries.some((other) => other.track === track && other !== entry && (goesOn(entry, other) || goesOn(other, entry))),
     look: copiedLook && { fits: lookFits(track, clip), parts: Object.keys(partKeys).filter((part) => partKeys[part].some((key) => copiedLook.values[key] !== undefined)) },
     recordings: files(there.filter((item) => assets.get(item.clip.assetId).hasAudio)), pictures: files(there.filter((item) => item.track.kind === 'video' && assets.get(item.clip.assetId).kind === 'video')),
@@ -3659,7 +3719,7 @@ function runMenu(choice) {
     'read-aloud': () => selectedCaptions.size && !selectedClips.size ? readCaptions(project.captions.filter(({ id }) => selectedCaptions.has(id)))
       : readAloud(chosenEntries().filter((item) => item.track.kind === 'title' && !stickerEntry(item)).map(({ clip, start }) => ({ text: clip.text.replaceAll('\n', ' '), start }))),
     'open-compound': () => openCompound(), cameras: createCameras, 'switch-cameras': () => toggleCameras(entry.clip.id), 'save-preset': ownPresets.save, trim: () => trimDialog.open(entry, assets.get(entry.clip.assetId)),
-    'export-chosen': exportChosen, swap: () => cutMenu.openSwap(entry.clip.id), relink: () => relink(entry.clip.assetId), reveal: () => showFile(entry.clip.assetId),
+    'export-chosen': exportChosen, swap: () => cutMenu.openSwap(entry.clip.id), relink: () => relink(entry.clip.assetId), 'zoom-ideas': () => openZoomIdeas(entry), reveal: () => showFile(entry.clip.assetId),
     restore: () => changePictures(({ clip }) => ({ ...clip, grade: cleanGrade({ ...clip.grade, log: part === 'none' ? undefined : part }) })),
     'speed-lines': toggleSpeedLines, 'close-gap': () => clickedGap && closeGapAt(clickedGap.at, clickedGap.track),
     drag: () => dragTools.choose(part), 'join-row': () => join(true), 'find-card': () => findCard(), 'media-watch': () => sourceViewer.open(assets.get(chosenSources()[0])), 'media-add': () => add(selectedMediaIds()), 'media-relink': () => relink(chosenSources()[0]), 'media-reveal': () => showFile(chosenSources()[0]), 'media-remove': removeSources
@@ -4684,7 +4744,7 @@ const actions = {
   'select-all': () => selectAll(), 'select-after': () => selectAll(time), group: groupSelected, ungroup: ungroupSelected,
   cut: cutClips, copy: copyClips, paste: pasteHere, duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
   compound: createCompound, 'undo-compound': undoCompound, off: switchSelected, extract: detachAudio, 'range-start': () => markRange('start'), 'range-end': () => markRange('end'), 'range-around': rangeAround, 'range-clear': clearRange,
-  'previous-key': () => keyframePanel.step(-1), 'next-key': () => keyframePanel.step(1), marker: toggleMarker, record,
+  'previous-key': () => keyframePanel.step(-1), 'next-key': () => keyframePanel.step(1), marker: toggleMarker, record, 'record-screen': recordScreen,
   guides: () => guides.toggle(), scopes: () => scopes.toggle(), compare: () => compare.toggle(), cameras: () => toggleCameras(),
   'zoom-in': () => $('zoom-in').click(), 'zoom-out': () => $('zoom-out').click(), 'zoom-fit': () => $('zoom-fit').click(), fullscreen: () => $('fullscreen').click(),
   snap: () => { $('snap').click(); flash(`Snapping is ${$('snap').classList.contains('is-on') ? 'on' : 'off'}.`); },
@@ -4723,8 +4783,10 @@ document.addEventListener('keydown', shortcuts);
 document.addEventListener('keyup', (event) => { if (spaceTakesPlayback(event)) event.preventDefault(); });
 $('project-home').addEventListener('click', (event) => {
   const button = event.target.closest('[data-home]');
-  if (button) projectAction(button.dataset.home, button.dataset.id);
+  if (button?.dataset.home === 'record') recordScreen();
+  else if (button) projectAction(button.dataset.home, button.dataset.id);
 });
+$('record-screen').addEventListener('click', recordScreen);
 $('retry-save').addEventListener('click', () => projectAction('save'));
 $('recover-save').addEventListener('click', () => projectAction('save-as'));
 $('import').addEventListener('click', () => performImport(() => bridge.import(audioLibrary)));
@@ -5390,6 +5452,7 @@ async function initialize() {
   finally { ready = true; }
   exportPanel.show(await bridge.exports('list'));
   await projectAction('asked');
+  await offerRest().catch(recorderFailed);
 }
 
 initialize();
