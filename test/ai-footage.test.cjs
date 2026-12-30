@@ -19,6 +19,10 @@ test('the AI puts exactly a part of a file on the timeline, whatever the user ma
   assert.deepEqual(row(inserted, 'main'), [['a', 2, 6, 0, 4], [id, 5, 7.5, 4, 6.5], ['b', 8, 12, 6.5, 10.5], ['c', 14, 18, 10.5, 14.5]]);
   assert.deepEqual(row(inserted, 'up'), [['t1', 0, 2, 1, 3], ['t2', 8, 10, 3, 5]], 'an item that runs over the place stays whole');
   assert.ok(inserted.project.items.includes('other'));
+  const last = edit({ ...part, at: 13 }, { do: 'insert_part', asset: 'other', source_in: 0, source_out: 1, at: 1, way: 'top' });
+  assert.deepEqual(row(last, 'main').at(-1).slice(1), [5, 7.5, 12, 14.5]);
+  const late = project(); late.tracks[0].clips[1].start = 12.5;
+  assert.deepEqual(row(applyEdits(late, assets, [{ ...part, at: 13 }]), 'up').at(-1), ['t2', 8, 10, 12.5, 14.5], 'behind the last main clip nothing else moves');
   const over = edit({ ...part, at: 5, way: 'overwrite' });
   assert.deepEqual(row(over, 'main').map((item) => item.slice(1)), [[2, 6, 0, 4], [8, 9, 4, 5], [5, 7.5, 5, 7.5], [11.5, 12, 7.5, 8], [14, 18, 8, 12]]);
   const top = edit({ ...part, at: 2, way: 'top', only: 'picture' });

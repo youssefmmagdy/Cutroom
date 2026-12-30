@@ -103,6 +103,8 @@ function pushIn(project, assets, clip, row, at, rate) {
   const before = list.filter(({ start, end }) => (start + end) / 2 <= at);
   const boundary = before.at(-1)?.end ?? 0;
   next = withClips(next, mainTrackId, [...before.map((entry) => entry.clip), clip, ...list.slice(before.length).map((entry) => entry.clip)]);
+  // Behind the last clip nothing has to make room.
+  if (before.length === list.length) return { next, id: clip.id, at: boundary };
   // Text, captions and other rows stay with the pictures that they belong to, whatever the switch for other edits says.
   const moved = adjustRipple({ ...next, rippleOthers: true }, boundary, length);
   if (!moved) return { problem: 'There is no room for this edit on the other tracks. Move the clips there first.' };
