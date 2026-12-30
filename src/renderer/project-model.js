@@ -264,7 +264,7 @@ function movedMask({ mask, transform }, source) {
 
 // A new mask covers the middle of the picture; round shapes start out round.
 export function newMask(shape, asset, previous) {
-  if (['free', 'words'].includes(shape)) { const { points, text, font, ...rest } = previous ?? {}; return { ...newMask('box', asset, rest), shape, ...(shape === 'words' ? { width: 0.9, height: 0.6, text: text ?? 'WORDS', font: font ?? 'Arial Black' } : { points: points ?? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x, y, 0, 0, 0, 0]) }) }; }
+  if (['free', 'words'].includes(shape)) { const { points, text, font, ...rest } = previous ?? {}; return { ...newMask('box', asset, rest), shape, ...(shape === 'words' ? { width: 0.9, height: 0.6, text: text ?? 'WORDS', font: font ?? 'Noto Sans Arabic' } : { points: points ?? [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => [x, y, 0, 0, 0, 0]) }) }; }
   if (previous) { const { points, text, font, ...rest } = previous; previous = rest; }
   const { width = 1, height = 1 } = asset ?? {};
   const side = 0.7 * Math.min(width, height);

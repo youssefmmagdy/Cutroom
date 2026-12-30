@@ -8,7 +8,9 @@ import { say } from './setting-rows.js';
 const $ = (id) => document.getElementById(id);
 const [width, height, edge] = [260, 140, 12];
 const names = { x: 'Position X', y: 'Position Y', scale: 'Scale', tall: 'Height', angle: 'Rotation', opacity: 'Opacity', left: 'Crop left', right: 'Crop right', top: 'Crop top', bottom: 'Crop bottom', volume: 'Volume', intensity: 'Strength', 'zoom.x': 'Zoom point X', 'zoom.y': 'Zoom point Y' };
-const nameOf = (name) => names[name] ?? `${name.startsWith('mask.') ? 'Mask' : 'Color'}: ${name.split('.')[1]}`;
+const groups = { corners: 'Corner', space: 'In space', card: 'Frame' };
+const own = { turn: 'left and right', tilt: 'up and down', points: 'shape', tlx: 'top left X', tly: 'top left Y', trx: 'top right X', try: 'top right Y', brx: 'bottom right X', bry: 'bottom right Y', blx: 'bottom left X', bly: 'bottom left Y' };
+const nameOf = (name) => { const [group, key] = name.split('.'); return names[name] ?? `${group.startsWith('mask') ? group.replace('mask', 'Mask ').trim() : groups[group] ?? 'Color'}: ${own[key] ?? key}`; };
 
 // The settings on the page that belong to a property of the selected item.
 function propertyOf({ id, dataset }) {
@@ -16,13 +18,14 @@ function propertyOf({ id, dataset }) {
   if (dataset.tall !== undefined) return 'tall';
   if (dataset.color) return `color.${dataset.color}`;
   if (dataset.mask) return `mask.${dataset.mask}`;
+  if (dataset.form) return dataset.form;
   if (dataset.zoom) return `zoom.${dataset.zoom}`;
   return { volume: 'volume', 'layer-intensity': 'intensity', 'layer-opacity': 'opacity', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity', 'title-x': 'x', 'title-y': 'y' }[id];
 }
 
 export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek, show, flash }) {
   const possible = { ...keyLimits({ assetId: '', mask: {} }), ...keyLimits({ preset: 'zoom' }) };
-  const fields = [...document.querySelectorAll('[data-transform], [data-tall], [data-color], [data-mask], [data-zoom], #volume, #layer-intensity, #layer-opacity, #title-size, #title-angle, #title-opacity, #title-x, #title-y')]
+  const fields = [...document.querySelectorAll('[data-transform], [data-tall], [data-color], [data-mask], [data-form], [data-zoom], #volume, #layer-intensity, #layer-opacity, #title-size, #title-angle, #title-opacity, #title-x, #title-y')]
     .map((input) => ({ input, name: propertyOf(input) })).filter(({ name }) => possible[name]).map((field) => {
       if (field.input.closest('[data-own-keys]')) return field;
       // A slider has its diamond at the end of its row, with the ways to the keyframes before and after.

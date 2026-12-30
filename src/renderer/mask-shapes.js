@@ -112,7 +112,7 @@ const makers = {
     const away = (angle) => [Math.cos(angle) * 0.75, Math.sin(angle) * 0.75];
     return [Math.cos(at) * 0.5, Math.sin(at) * 0.5, ...away(at - 0.35), ...away(at + 0.35)];
   })),
-  cloud: () => fitted(drawn('M22 86C4 86 -2 62 16 54C10 32 34 20 46 32C54 8 86 14 82 42C104 44 102 86 80 86')),
+  cloud: () => fitted(drawn('M24 84C6 84 4 58 22 56C18 34 42 26 50 42C58 22 86 30 80 54C100 54 100 84 78 84')),
   moon: () => fitted(drawn('M64 0C20 6 4 44 20 72C36 100 74 106 96 78C66 84 44 66 42 44C40 24 50 10 64 0')),
   shield: () => drawn('M50 0C66 10 84 14 100 14C102 54 88 86 50 100C12 86 -2 54 0 14C16 14 34 10 50 0'),
   bubble: () => drawn('M14 0L86 0C94 0 100 6 100 14L100 62C100 70 94 76 86 76L46 76L22 100L26 76L14 76C6 76 0 70 0 62L0 14C0 6 6 0 14 0'),
