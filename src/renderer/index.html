@@ -26,7 +26,7 @@
     </div>
     <div class="header-divider"></div>
     <div class="project-control">
-      <button id="project-button" class="project-button" aria-haspopup="menu" aria-expanded="false" title="Project menu">
+      <button id="project-button" class="project-button" aria-haspopup="menu" aria-controls="project-menu" aria-expanded="false" title="Project menu">
         <i data-icon="film"></i><span id="project-name">Untitled project</span><i class="tiny" data-icon="chevron-down"></i>
       </button>
       <div class="popup" id="project-menu" role="menu" hidden>
@@ -276,14 +276,16 @@
           <button class="icon-button" id="second-screen" data-command="second-screen" aria-pressed="false" aria-label="Preview on a second screen" title="Preview on a second screen"><i data-icon="second-screen"></i></button>
           <select class="preview-quality" id="preview-quality" aria-label="Preview quality" title="How finely the preview is drawn while it plays. Choose less when it does not play smoothly. Exports and the still picture are always in full"><option value="full">Full</option><option value="half">Half</option><option value="quarter">Quarter</option></select>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
-            <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (Ctrl+wheel down or pinch)" disabled><i data-icon="minus"></i></button>
+            <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (Ctrl+wheel down or two-finger pinch)" disabled><i data-icon="minus"></i></button>
             <button class="preview-zoom-level" id="preview-zoom-level" title="Fit preview" disabled>100%</button>
-            <button class="icon-button" id="preview-zoom-in" aria-label="Zoom in preview" title="Zoom in preview (Ctrl+wheel up or pinch)" disabled><i data-icon="plus"></i></button>
+            <button class="icon-button" id="preview-zoom-in" aria-label="Zoom in preview" title="Zoom in preview (Ctrl+wheel up or two-finger pinch)" disabled><i data-icon="plus"></i></button>
           </div>
         </div>
       </div>
       <div id="monitor" class="monitor">
         <div class="monitor-frame" id="monitor-frame" hidden>
+          <div class="outside-grip" id="picture-outside" aria-hidden="true" hidden></div>
+          <div class="outside-grip" id="title-outside" aria-hidden="true" hidden></div>
           <canvas id="video" aria-label="Timeline preview"></canvas>
           <div class="follow-pick color-pick" id="color-pick" role="button" aria-label="Click on a color in the picture" hidden></div>
           <div class="follow-pick" id="follow-pick" role="button" aria-label="Click on what it should follow" hidden></div>
@@ -722,11 +724,8 @@
           <div id="clip-motion-cards"></div>
           <div class="clip-fields">
             <label hidden>In <select data-motion="motionIn"></select></label>
-            <label>In takes (s) <input type="number" data-motion-time="motionIn" min="0.1" max="5" step=".05"></label>
             <label hidden>Out <select data-motion="motionOut"></select></label>
-            <label>Out takes (s) <input type="number" data-motion-time="motionOut" min="0.1" max="5" step=".05"></label>
             <label hidden>Loop <select id="motion-loop"></select></label>
-            <label title="How long one round takes. The slow camera goes once over the whole clip: the shorter this time, the farther it goes.">One round (s) <input type="number" id="motion-loop-time" min="0.2" max="10" step=".1"></label>
           </div>
           <label class="slider-row" title="Softens the clip while it moves: its animations, keyframes and repeats">Motion blur <input type="range" id="motion-blur" min="0" max="100" step="1"><output></output></label>
         </fieldset>
@@ -1217,10 +1216,10 @@
       <div><dt>Move the picture inside a clip (slip)</dt><dd><kbd>Shift</kbd> + drag the clip</dd></div>
       <div><dt>Move a cut between two clips (roll)</dt><dd><kbd>Shift</kbd> + drag the edge</dd></div>
       <div><dt>Move in the preview without snapping</dt><dd><kbd>Ctrl</kbd> + drag</dd></div>
-      <div><dt>Zoom timeline around playhead</dt><dd><kbd>Ctrl</kbd> + wheel</dd></div>
+      <div><dt>Zoom timeline around playhead</dt><dd><kbd>Ctrl</kbd> + wheel, or two fingers</dd></div>
       <div><dt>Scroll timeline left / right</dt><dd><kbd>Alt</kbd> + wheel</dd></div>
-      <div><dt>Zoom preview</dt><dd>Wheel over the preview</dd></div>
-      <div><dt>Pan zoomed preview</dt><dd>Drag the picture</dd></div>
+      <div><dt>Zoom preview</dt><dd><kbd>Ctrl</kbd> + wheel, or two fingers</dd></div>
+      <div><dt>Move zoomed preview</dt><dd>Wheel, <kbd>Alt</kbd> + wheel, or drag</dd></div>
       <div><dt>Select multiple sources</dt><dd><kbd>Ctrl</kbd> + click</dd></div>
     </dl>
     <div class="shortcuts-foot"><p class="setting-note" id="shortcuts-note" role="status"></p><button class="button secondary" id="shortcuts-reset" type="button">Reset all</button></div>
@@ -1280,7 +1279,7 @@
         <button class="icon-button dialog-close" type="button" data-close="trim-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
       <p class="dialog-note" id="trim-name" dir="auto"></p>
       <div class="trim-view"><video id="trim-video" playsinline preload="auto"></video><p id="trim-wait" hidden>Preparing this file…</p></div>
-      <div class="trim-strip" id="trim-strip" title="Drag the two ends. The bar on top moves both. The wheel zooms">
+      <div class="trim-strip" id="trim-strip" title="Drag the two ends. The bar on top moves both. Ctrl and the wheel zoom, the wheel alone moves along">
         <canvas id="trim-frames"></canvas><div class="trim-off" id="trim-before"></div><div class="trim-off after" id="trim-after"></div>
         <div class="trim-part" id="trim-part"><b data-edge="both"></b><span data-edge="in"></span><span data-edge="out"></span></div>
         <div class="trim-now" id="trim-now"></div>

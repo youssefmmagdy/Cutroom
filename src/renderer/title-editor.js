@@ -121,12 +121,13 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     }
   };
   const paintLooks = createLookSections($('title-looks'), looks);
-  const parts = Object.fromEntries(['in', 'out', 'loop'].map((kind) => [kind, createPartRows(kind, looks)]));
+  const parts = Object.fromEntries(['in', 'out', 'loop'].map((kind) => [kind, createPartRows(kind, { ...looks, play: rehearse })]));
   $('title-parts').append(...Object.values(parts).map(({ element }) => element));
-  const cards = createMotionCards($('title-motion-cards'), [{ id: 'in', name: 'In', select: animation, more: parts.in.element }, { id: 'out', name: 'Out', select: exit, more: parts.out.element },
+  const cards = createMotionCards($('title-motion-cards'), [{ id: 'in', name: 'In', select: animation, time: parts.in.length, more: parts.in.element }, { id: 'out', name: 'Out', select: exit, time: parts.out.length, more: parts.out.element },
     { id: 'loop', name: 'Loop', select: loop, time: loopTime.closest('label'), more: parts.loop.element }], titlePose, rehearse);
   const controls = $('title-controls');
   const frame = $('title-frame');
+  const outside = $('title-outside');
   const shapes = {
     now: () => editable()?.clip.shape,
     draft(shape) {
@@ -281,7 +282,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   // The box around the selected text, with corners for its size. It stays around the place of the text while an animation moves it.
   function placeFrame() {
     const block = framed && blocks.get(framed.clip.id);
-    controls.hidden = !block?.element.isConnected;
+    controls.hidden = outside.hidden = !block?.element.isConnected;
     if (controls.hidden) return;
     const { element, motion, bounds } = block;
     const [rotate, transform] = [element.style.rotate, motion.style.transform];
@@ -294,7 +295,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const [wide, high] = [element.offsetWidth, point ? 1 : element.offsetHeight];
     element.style.rotate = rotate;
     motion.style.transform = transform;
-    if (!all.width || !wide || !high) { controls.hidden = true; return; }
+    if (!all.width || !wide || !high) { controls.hidden = outside.hidden = true; return; }
     const angle = drag?.next?.angle ?? now(framed).layout.angle ?? 0;
     // The text turns around its own fixed point, which is not always its middle.
     const pivot = point ? { x: point.left, y: point.top } : { x: whole.left + origin[0] * whole.width / wide, y: whole.top + origin[1] * whole.height / high };
@@ -303,6 +304,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     framed.middle = { x: (pivot.x + from.x * cos - from.y * sin - all.left) / all.width, y: (pivot.y + from.x * sin + from.y * cos - all.top) / all.height };
     Object.assign(frame.style, { left: `${framed.middle.x * 100}%`, top: `${framed.middle.y * 100}%`, width: `${text.width / all.width * 100}%`,
       height: `${text.height / all.height * 100}%`, transform: `translate(-50%, -50%) rotate(${angle}deg)` });
+    outside.style.cssText = frame.style.cssText;
     if (!drag) keepButtons(frame);
     const { shape } = sliding?.shape ? sliding : framed.clip;
     paintPoints(drag ? undefined : shape, { x: (pivot.x - all.left) / all.width, y: (pivot.y - all.top) / all.height, angle: angle * Math.PI / 180, unit: now(framed).layout.scale / 1e4 * Math.min(all.width, all.height) });
@@ -430,6 +432,15 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     begin(event, entry, 'move', guides.boxOf(block, overlay));
     if (drag) overlay.setPointerCapture(event.pointerId);
   });
+  // The part beyond the edge of the video is not drawn, but the frame around it is, and it moves the text as well.
+  outside.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || drag || !framed?.middle) return;
+    event.preventDefault();
+    pause();
+    begin(event, framed, 'move', guides.boxOf(blocks.get(framed.clip.id).element, overlay));
+    if (drag) overlay.setPointerCapture(event.pointerId);
+  });
+  outside.addEventListener('dblclick', (event) => event.stopPropagation());
   function begin(event, entry, kind, box) {
     const { left, top, width, height } = overlay.getBoundingClientRect();
     if (!width || !height) return;

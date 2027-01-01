@@ -163,7 +163,10 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
     await wait(2500);
     require('node:fs/promises').statfs = async () => ({ bavail: 10, bsize: 4096 });
     await until(`document.querySelectorAll('.timeline-clip').length >= 3`, 20000);
-    assert.match(await js(`return document.getElementById('toast').textContent`), /almost full/);
+    await until(`document.getElementById('record-next')?.open`);
+    const words = await js(`return document.querySelector('#record-next p').textContent`);
+    await click('#record-next [value=edit]');
+    assert.match(words, /almost full/);
     await shot('full');
     return;
   }
@@ -184,6 +187,8 @@ module.exports = async ({ app, window, js, until, shot, wait, data, options, tak
   assert.ok(taken.has('Control+F9'), 'the key is taken while recording');
   taken.get('Control+F9')();
   await until(`document.querySelectorAll('.timeline-clip').length >= 4`, 30000);
+  await until(`document.getElementById('record-next')?.open`);
+  await click('#record-next [value=edit]');
   assert.ok(!taken.has('Control+F9'), 'the key is free again');
   assert.equal(BrowserWindow.getAllWindows().length, 2, 'the bar is gone');
   assert.notEqual(await js(`return show({ video: true }).then(() => 'allowed', (error) => error.name)`).catch(() => 'refused'), 'allowed', 'the screen is refused again');

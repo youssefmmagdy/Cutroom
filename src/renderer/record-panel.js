@@ -222,15 +222,31 @@ export function createRecordPanel({ bridge, recorder, onError }) {
   return { open, get opened() { return dialog.open; } };
 }
 
+const lasting = (length) => `${length >= 60 ? `${Math.floor(length / 60)} min ` : ''}${Math.floor(length % 60)} s`;
+
+// Resolves with the value of the button. Closing the question counts as `otherwise`.
+function question(id, title, note, answers, otherwise) {
+  const dialog = make(`<dialog id="${id}"><form method="dialog"><div class="dialog-heading"><span class="dialog-icon"><i class="dynamic-icon">${icon('monitor')}</i></span><h2>${title}</h2></div>
+    <p class="dialog-note"></p><div class="dialog-actions">${answers.map(([value, name, main]) => `<button class="button ${main ? 'primary' : 'secondary'}" value="${value}"${main ? ' autofocus' : ''}>${name}</button>`).join('')}</div></form></dialog>`);
+  dialog.querySelector('p').textContent = note;
+  document.body.append(dialog);
+  dialog.returnValue = otherwise;
+  dialog.showModal();
+  return new Promise((resolve) => { dialog.addEventListener('close', () => { dialog.remove(); resolve(dialog.returnValue); }, { once: true }); });
+}
+
 // What an interrupted recording left. Resolves with 'rescue', 'remove' or 'later'.
 export function askAboutRest({ started, length }) {
   const when = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(started));
-  const [minutes, seconds] = [Math.floor(length / 60), Math.floor(length % 60)];
-  const dialog = make(`<dialog id="record-rest"><form method="dialog"><div class="dialog-heading"><span class="dialog-icon"><i class="dynamic-icon">${icon('monitor')}</i></span><h2>A recording was not finished</h2></div>
-    <p class="dialog-note"></p><div class="dialog-actions"><button class="button secondary" value="remove">Delete it</button><button class="button secondary" value="later">Later</button><button class="button primary" value="rescue" autofocus>Put it in a new project</button></div></form></dialog>`);
-  dialog.querySelector('p').textContent = `Cutroom stopped while you recorded on ${when}. ${minutes ? `${minutes} min ` : ''}${seconds} s were saved.`;
-  document.body.append(dialog);
-  dialog.returnValue = 'later';
-  dialog.showModal();
-  return new Promise((resolve) => { dialog.addEventListener('close', () => { dialog.remove(); resolve(['rescue', 'remove'].includes(dialog.returnValue) ? dialog.returnValue : 'later'); }, { once: true }); });
+  return question('record-rest', 'A recording was not finished', `Cutroom stopped while you recorded on ${when}. ${lasting(length)} were saved.`,
+    [['remove', 'Delete it'], ['later', 'Later'], ['rescue', 'Put it in a new project', true]], 'later');
+}
+
+// A finished recording. Resolves with 'edit' or 'save'.
+export function askWhatNext({ parts, words }) {
+  const names = { screen: 'screen', camera: 'camera', microphone: 'microphone', computer: 'computer sound' };
+  const what = new Intl.ListFormat('en').format(Object.keys(parts).map((part) => names[part]));
+  const length = Math.max(...Object.values(parts).map(({ duration }) => duration));
+  return question('record-next', 'Your recording is ready', `${words ? `${words} ` : ''}${lasting(length)} with ${what}. It stays in this project, whatever you choose.`,
+    [['save', 'Save as a video'], ['edit', 'Edit it', true]], 'edit');
 }

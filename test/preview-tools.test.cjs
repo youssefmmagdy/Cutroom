@@ -77,13 +77,14 @@ test('a press on the preview takes the picture that is seen there', () => {
   assert.equal(spotInPicture(g, 65, 50), undefined);
 });
 
-test('the preview zooms on Ctrl-wheel or pinch and pans sideways on Alt-wheel', () => {
-  assert.equal(previewWheel({ deltaY: 100 }, 500), undefined, 'plain scrolling is left alone');
+test('the preview zooms on Ctrl-wheel or pinch and pans on plain or Alt-wheel', () => {
+  assert.deepEqual(previewWheel({ deltaY: 100 }, 500), { panX: 0, panY: 100 }, 'plain scrolling pans vertically');
+  assert.deepEqual(previewWheel({ deltaX: 20 }, 500), { panX: 20, panY: 0 }, 'horizontal scrolling pans sideways');
   assert.ok(previewWheel({ deltaY: 100, ctrlKey: true }, 500).factor < 1, 'Ctrl-wheel down zooms out');
   assert.ok(previewWheel({ deltaY: -100, ctrlKey: true }, 500).factor > 1, 'Ctrl-wheel up or a pinch zooms in');
-  assert.equal(previewWheel({ deltaY: 60, altKey: true }, 500).pan, 60);
-  assert.equal(previewWheel({ deltaX: 20, deltaY: 60, altKey: true }, 500).pan, 20);
-  assert.equal(previewWheel({ deltaY: 2, deltaMode: 1, altKey: true }, 500).pan, 32);
+  assert.deepEqual(previewWheel({ deltaY: 60, altKey: true }, 500), { panX: 60, panY: 0 });
+  assert.deepEqual(previewWheel({ deltaX: 20, deltaY: 60, altKey: true }, 500), { panX: 20, panY: 0 });
+  assert.deepEqual(previewWheel({ deltaY: 2, deltaMode: 1, altKey: true }, 500), { panX: 32, panY: 0 });
 });
 
 test('kept section sizes are read safely', () => {

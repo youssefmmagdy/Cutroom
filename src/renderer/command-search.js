@@ -273,7 +273,8 @@ export function createCommandSearch(app) {
     }
     // The focus goes back to where it was, and from there the chosen thing may take it.
     dialog.close();
-    run(entry);
+    // Then it shows where that can be found without the search.
+    Promise.resolve(run(entry)).then(() => app.point(entry));
   }
 
   field.addEventListener('input', () => paint());

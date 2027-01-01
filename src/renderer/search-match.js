@@ -77,9 +77,9 @@ export function ranked(entries, text, { weight = () => 0, limit = 60, blocked = 
     if (points) list.push({ entry, points: points + weight(entry) });
   }
   list.sort((a, b) => b.points - a.points);
-  // Of two things that fit alike, the one that can be used now comes first.
+  // Of two things that fit alike, the one that can be used now comes first. A tool for every day whose whole name was typed stays first and says what it needs.
   const best = list.slice(0, limit);
-  for (const item of best) if (blocked(item.entry)) item.points -= 130;
+  for (const item of best) if (item.points < 1050 && blocked(item.entry)) item.points -= 130;
   best.sort((a, b) => b.points - a.points);
   return { found: list.length, list: best.map(({ entry }) => entry) };
 }

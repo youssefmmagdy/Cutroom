@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; padding: 5px; overflow: hidden; background: transparent; user-select: none; }
-.bar { display: flex; align-items: center; gap: 9px; height: 52px; padding: 0 9px 0 16px; border: 1px solid #4b5345; border-radius: 26px; background: #181a16; -webkit-app-region: drag; }
+.bar { display: flex; align-items: center; gap: 9px; height: 52px; padding: 0 7px 0 16px; border: 1px solid #4b5345; border-radius: 26px; background: #181a16; -webkit-app-region: drag; }
 .dot { flex: none; width: 11px; height: 11px; border-radius: 50%; background: #777f70; }
 [data-phase=running] .dot { background: #ff4b3e; animation: glow 1.4s ease-in-out infinite; }
 @keyframes glow { 50% { opacity: .35; } }
@@ -18,3 +18,12 @@ button:disabled { opacity: .4; }
 .stop { background: #ff4b3e; color: #1c0503; font-weight: 650; }
 .stop:hover { background: #ff6a5f; }
 .sure { background: #ffd23e; color: #221a00; }
+#hide { display: grid; place-items: center; width: 26px; padding: 0; background: none; }
+#hide i { width: 8px; height: 8px; margin-right: 3px; border: solid #a0a69a; border-width: 2px 2px 0 0; transform: rotate(45deg); }
+#hide:hover i { border-color: #eff1e8; }
+/* The small button lies at the right end, where the window shrinks to. */
+#open { display: none; place-items: center; width: 30px; height: 30px; margin-left: auto; padding: 0; border: 1px solid #4b5345; border-radius: 50%; background: #181a16; opacity: .8; }
+#open:hover, #open:focus-visible { opacity: 1; }
+.small { display: grid; align-content: center; height: 100vh; }
+.small .bar { display: none; }
+.small #open { display: grid; }

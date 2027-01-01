@@ -68,6 +68,7 @@ export function createEditingLibrary({ change, apply, preview, drag, sample, bus
     }
     if (type === 'text' && id === 'text') {
       button.draggable = true;
+      button.dataset.card = `${type}:${id}`;
       button.addEventListener('dragstart', (event) => { drag(type, id, event.dataTransfer); });
     }
     button.addEventListener('click', () => apply(type, id));
