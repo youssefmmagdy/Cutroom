@@ -115,6 +115,18 @@ export function wayOf({ from, to, bend = 0 }) {
   });
 }
 
+export const lineLength = ({ from, to }) => Math.hypot(to.x - from.x, to.y - from.y);
+
+export function resizeLine(shape, length) {
+  const { from, to } = wholeShape(shape);
+  const [dx, dy] = [to.x - from.x, to.y - from.y];
+  const current = Math.hypot(dx, dy);
+  const [ux, uy] = current ? [dx / current, dy / current] : [1, 0];
+  const half = length / 2;
+  const [x, y] = [(from.x + to.x) / 2, (from.y + to.y) / 2];
+  return { ...shape, from: { x: x - ux * half, y: y - uy * half }, to: { x: x + ux * half, y: y + uy * half } };
+}
+
 // A dashed line starts and ends with a whole dash, and keeps its dashes in place while it is drawn.
 function dashes({ dash, width }, length, closed) {
   if (!dash) return {};

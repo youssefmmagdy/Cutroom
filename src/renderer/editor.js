@@ -1482,7 +1482,9 @@ function splitPieces(cue) {
 
 function paintSplit() {
   const cue = captionToSplit();
-  $('freeze').disabled = $('reverse').disabled = !allEntries.length;
+  const entry = currentEntry();
+  $('crop').disabled = !entry || entry.track.kind !== 'video' || entry.track.locked;
+  $('reverse').disabled = !allEntries.length;
   $('split').disabled = cue ? !splitPieces(cue) : !availableSplit(entryToSplit());
 }
 
@@ -1548,6 +1550,7 @@ function paintPictureControls() {
   cornerPen.render(visible && part === 'Screen' ? cornersNow(bent) : null, ...canvasSize(project, assets));
   const free = masked?.clip.mask?.shape === 'free' ? maskNow(masked) : undefined;
   if (free) { const { g, form, width, height } = bent ?? standingNow(entry); maskPen.edit(free.points, maskView(free, g, form), width, height); } else maskPen.close();
+  if (pictureControls.cropping && (!visible || masked || formed)) setCropMode(false);
   if (entry && isLayerKind(entry.track.kind) && entry.clip.mask && openPart(entry) === 'Mask' && isShown(entry) && !entry.track.locked && !playing && !captionPanel.opened && time >= entry.start && time < entry.end) {
     const mask = maskNow(onMask(entry));
     if (mask) { pictureControls.render(entry, canvasAsset(), ...canvasSize(project, assets), defaultTransform, mask); return; }
@@ -3932,6 +3935,14 @@ function showSetting(tab, part, place) {
   const target = typeof place === 'string' ? $('inspector-content').querySelector(place) : place;
   if (target) pointAt(target);
 }
+function setCropMode(enabled) {
+  pictureControls.setCrop(enabled);
+  $('crop').setAttribute('aria-pressed', String(enabled));
+}
+function openCrop() {
+  showSetting('Video', 'Basic', '[data-fold=frame]');
+  setCropMode(true);
+}
 function pointAt(target) {
   for (let fold = target.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
   const shown = target.closest('label') ?? target;
@@ -3986,7 +3997,7 @@ function runMenu(choice) {
   const only = {
     layout: () => part === 'all' ? editingLibrary.select('layouts') : part === 'next' ? layoutPanel.next() : layoutPanel.apply(part),
     'paste-look': () => pasteLook(part), reverse: reverseSelected, mirror: () => changePictures(mirrored), turn: () => changePictures(quarterTurn), fill: () => changePictures(filling),
-    crop: () => showSetting('Video', 'Basic', '[data-fold=frame]'), tool: () => showSetting(...toolPlaces[part]),
+    crop: openCrop, tool: () => showSetting(...toolPlaces[part]),
     'ai-edit': () => claudeChat.prepare(`Edit only ${chosenInWords()}: `), shots: cutMenu.split,
     transcript: () => { editingLibrary.select('talk'); talkPanel.openAt(entry.clip.id); },
     'sound-effects': () => claudeChat.request(`Add fitting sound effects to ${chosenInWords()}. Look at what happens in the picture first, then place a few sounds exactly at the moments where something happens. Do not cut or move anything.`),
@@ -5172,7 +5183,10 @@ document.addEventListener('drop', (event) => event.preventDefault());
 $('undo').addEventListener('click', () => history(undo, redo));
 $('redo').addEventListener('click', () => history(redo, undo));
 $('split').addEventListener('click', split);
-$('freeze').addEventListener('click', freezeFrame);
+$('crop').addEventListener('click', () => {
+  if (pictureControls.cropping) setCropMode(false);
+  else openCrop();
+});
 $('reverse').addEventListener('click', reverseSelected);
 $('work-cancel').addEventListener('click', () => { stopSpeech = clipWork?.id === 'speech'; bridge.cancelWork(); });
 for (const [id, key, label] of [['steady', 'steady', 'Stabilizing'], ['noise', 'noise', 'Less noise'], ['flicker', 'flicker', 'Less flicker']])

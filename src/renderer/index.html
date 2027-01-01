@@ -293,6 +293,10 @@
               <span class="picture-corner top-right" data-picture="scale"></span>
               <span class="picture-corner bottom-left" data-picture="scale"></span>
               <span class="picture-corner bottom-right" data-picture="scale"></span>
+              <span class="picture-crop-handle left" data-picture="crop-left" title="Drag to crop the left edge"></span>
+              <span class="picture-crop-handle right" data-picture="crop-right" title="Drag to crop the right edge"></span>
+              <span class="picture-crop-handle top" data-picture="crop-top" title="Drag to crop the top edge"></span>
+              <span class="picture-crop-handle bottom" data-picture="crop-bottom" title="Drag to crop the bottom edge"></span>
               <span class="picture-turn" data-picture="angle" title="Drag to turn it. It stops at every eighth of a turn, Ctrl turns freely"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8a8 8 0 0 0-14.500 2M5 16a8 8 0 0 0 14.500-2M19.500 3.500V8H15M4.500 20.500V16H9"/></svg></span>
               <button type="button" class="picture-remove" tabindex="-1" title="Remove it (Delete)" aria-label="Remove it">×</button>
             </div>
@@ -1041,7 +1045,7 @@
       <div class="timeline-tools">
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
         <button class="button toolbar-button" id="split" data-command="split" title="Split at playhead (Ctrl+B or S)"><i data-icon="scissors"></i>Split</button>
-        <button class="button toolbar-button" id="freeze" data-command="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
+        <button class="button toolbar-button" id="crop" aria-pressed="false" title="Crop the selected picture; click again to finish"><i data-icon="crop"></i>Crop</button>
         <button class="icon-button" id="reverse" title="Play the clip backwards. Press again to turn it back" aria-label="Play the clip backwards"><i data-icon="reverse"></i></button>
         <button class="icon-button" id="marker" data-command="marker" title="Add or remove a marker at the playhead (M)" aria-label="Add or remove a marker"><i data-icon="flag"></i></button>
         <button class="icon-button" id="markers-open" aria-expanded="false" aria-controls="marker-list" title="All markers" aria-label="All markers" hidden><i data-icon="checklist"></i></button>
@@ -1092,7 +1096,7 @@
   </section>
 
   <footer class="status-bar">
-    <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text">Opening editor…</span><button type="button" class="text-button" id="work-cancel" hidden>Cancel</button></span>
+    <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text" aria-live="polite" aria-atomic="true">Opening editor…</span><button type="button" class="text-button" id="work-cancel" hidden>Cancel</button></span>
     <div class="ai-replay" id="ai-replay" hidden><i class="dynamic-icon"></i><span id="ai-replay-text"></span>
       <button type="button" class="text-button" id="ai-replay-skip" title="Show the finished edit now">Skip</button>
       <button type="button" class="text-button" id="ai-replay-off" title="AI edits land without a replay from now on">Don't show AI edits</button></div>

@@ -269,7 +269,8 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
       }
       block.element.style.zIndex = cue.layer;
       if (!block.element.isConnected) overlay.append(block.element);
-      block.paint(cue, cue.appearance, position - cue.start, cue.follow && shiftOf(cue, position));
+      const completeLine = cue.id === framed?.clip.id && ['line', 'arrow'].includes(cue.shape?.kind);
+      block.paint(cue, cue.appearance, position - cue.start, cue.follow && shiftOf(cue, position), completeLine);
     }
     for (const [id, block] of blocks) {
       if (!active.has(id)) { block.element.remove(); blocks.delete(id); }

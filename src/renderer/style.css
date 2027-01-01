@@ -505,6 +505,14 @@ kbd { font: 10px var(--mono); color: #a6ae9d; border: 1px solid #393f34; padding
 .picture-corner.top-right { right: -5px; top: -5px; cursor: nesw-resize; }
 .picture-corner.bottom-left { left: -5px; bottom: -5px; cursor: nesw-resize; }
 .picture-corner.bottom-right { right: -5px; bottom: -5px; cursor: nwse-resize; }
+.picture-crop-handle { display: none; position: absolute; z-index: 1; border: 1px solid #26351b; border-radius: 4px; background: var(--lime); box-shadow: 0 0 0 1px #1a2319a0; pointer-events: auto; touch-action: none; }
+.picture-box.is-cropping .picture-crop-handle { display: block; }
+.picture-crop-handle.left, .picture-crop-handle.right { top: calc(50% - 12px); width: 6px; height: 24px; scale: calc(1 / var(--preview-zoom, 1)); cursor: ew-resize; }
+.picture-crop-handle.left { left: -3px; }
+.picture-crop-handle.right { right: -3px; }
+.picture-crop-handle.top, .picture-crop-handle.bottom { left: calc(50% - 12px); width: 24px; height: 6px; scale: calc(1 / var(--preview-zoom, 1)); cursor: ns-resize; }
+.picture-crop-handle.top { top: -3px; }
+.picture-crop-handle.bottom { bottom: -3px; }
 /* Below and above the box, so they are free even on a small sticker. */
 .picture-turn, .picture-remove { position: absolute; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 1px solid #26351b; border-radius: 50%; background: var(--lime); color: #1a2319; pointer-events: auto; touch-action: none; }
 .picture-turn { left: calc(50% - 11px); top: calc(100% + 11px); transform-origin: 50% -11px; cursor: grab; }

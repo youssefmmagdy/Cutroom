@@ -23,6 +23,7 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
   const box = document.getElementById('picture-box');
   let active;
   let dragging;
+  let cropping = false;
 
   function paint(transform, mask = active.mask) {
     const { asset, width, height } = active;
@@ -38,6 +39,7 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     box.classList.toggle('is-mask', Boolean(mask));
     box.classList.toggle('is-main', active.entry.track.id === mainTrackId);
     box.classList.toggle('is-line', mask?.shape === 'split');
+    box.classList.toggle('is-cropping', cropping && !mask);
     box.style.left = `${g.x * 100 / width}%`;
     box.style.top = `${g.y * 100 / height}%`;
     box.style.width = `${g.w * 100 / width}%`;
@@ -84,6 +86,30 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
       draftMask(entry, dragging.next);
       return;
     }
+    if (kind.startsWith('crop-')) {
+      const side = kind.slice(5);
+      const horizontal = side === 'left' || side === 'right';
+      const leading = side === 'left' || side === 'top';
+      const opposite = { left: 'right', right: 'left', top: 'bottom', bottom: 'top' }[side];
+      const [cos, sin] = [Math.cos(picture.angle), Math.sin(picture.angle)];
+      const [right, down] = [(event.clientX - x) * unit.x, (event.clientY - y) * unit.y];
+      const moved = horizontal ? right * cos + down * sin : -right * sin + down * cos;
+      const dimension = horizontal ? active.asset.width : active.asset.height;
+      const factor = horizontal ? picture.w / picture.cw : picture.h / picture.ch;
+      const sign = leading ? 1 : -1;
+      const value = bound(transform[side] + moved * sign / (factor * dimension), 0, Math.min(0.95, 0.999 - transform[opposite]));
+      const shift = (value - transform[side]) * factor * dimension * sign / 2;
+      const localX = horizontal ? shift : 0;
+      const localY = horizontal ? 0 : shift;
+      const worldX = localX * cos - localY * sin;
+      const worldY = localX * sin + localY * cos;
+      dragging.next = { ...transform, [side]: value,
+        x: bound(transform.x + worldX / active.width, -2, 2),
+        y: bound(transform.y + worldY / active.height, -2, 2) };
+      paint(dragging.next);
+      draft(entry, dragging.next);
+      return;
+    }
     dragging.next = kind === 'move' ? { ...transform,
       x: bound(transform.x + (event.clientX - x) / rect.width, -2, 2),
       y: bound(transform.y + (event.clientY - y) / rect.height, -2, 2) }
@@ -114,6 +140,11 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) overlay.addEventListener(type, end);
 
   return {
+    get cropping() { return cropping; },
+    setCrop(enabled) {
+      cropping = enabled;
+      if (active && !dragging) paint(active.transform);
+    },
     // Drags the shown picture from any place on it. A mask is dragged by its own outline.
     grab(event) { if (active && !active.mask) start(event, 'move', 3); },
     render(entry, asset, width, height, transform = { ...defaultTransform, ...entry?.clip.transform }, mask = undefined, formed = false) {

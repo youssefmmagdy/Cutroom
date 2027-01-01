@@ -50,6 +50,10 @@ module.exports = async ({ js, open, key, mouse, wait, until, window, data }) => 
   let place = await box(block);
   await click(place.left + 40, place.top + 8);
   await until(`document.querySelector('${block}.selected')`);
+  assert.equal(await js(`return document.getElementById('crop').disabled`), false);
+  await js(`document.getElementById('crop').click()`);
+  await until(`document.querySelector('[data-fold=frame]')?.open`);
+  await js(`document.activeElement?.blur()`);
   await saved(() => key('d', ['control']));
   await saved(() => key('z', ['control']));
   start = text();
@@ -57,8 +61,14 @@ module.exports = async ({ js, open, key, mouse, wait, until, window, data }) => 
   await wait(300);
   place = await box(block);
   await click(place.left + 40, place.top + 8);
+  const cropRuler = await box('#ruler');
+  await click(place.left + 40, cropRuler.top + 12);
+  await js(`if (document.getElementById('crop').getAttribute('aria-pressed') !== 'true') document.getElementById('crop').click()`);
+  await until(`document.querySelector('${block}.selected') && document.querySelector('.picture-box.is-cropping .picture-crop-handle.left')`);
   const near = (value, wanted, name) => assert.ok(Math.abs(value - wanted) < 0.12, `${name} is ${value} and should be ${wanted}`);
 
+  const crop = await box('#picture-box .picture-crop-handle.left');
+  await tool('crop with the mouse', () => drag((crop.left + crop.right) / 2, (crop.top + crop.bottom) / 2, 24), (now) => assert.ok(clip(now).transform.left > 0));
   await tool('trim the start', () => drag(place.left + 3, place.top + 50, 0.5 * perSecond), (now) => near(clip(now).in, 2.5, 'its start'));
   await tool('trim the end', () => drag(place.right - 3, place.top + 50, -0.5 * perSecond), (now) => near(clip(now).out, 3.5, 'its end'));
   const shift = { modifiers: ['shift'] };

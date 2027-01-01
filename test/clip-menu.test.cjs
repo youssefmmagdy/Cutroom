@@ -26,6 +26,9 @@ test('The right-click menus hold what their kind of item needs', () => {
   }
   assert.ok(names({ kind: 'gap' }).includes('close-gap'));
   assert.ok(names({ kind: 'caption', count: 1 }).includes('off'));
+  const edit = entry(video, 'edit');
+  assert.ok(edit.items.flat().some(({ id }) => id === 'freeze'), 'Freeze stays in the video Edit menu');
+  assert.ok(edit.items.flat().some(({ id }) => id === 'crop'), 'Crop is available in the video Edit menu');
 });
 
 test('An entry of the menu says why it cannot be used', () => {

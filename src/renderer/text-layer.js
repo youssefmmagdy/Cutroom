@@ -267,14 +267,14 @@ export function createTextBlock() {
   }
 
   // `shift` is how far the text is from its place, in parts of the canvas, because of what it follows.
-  function paint(item, appearance, elapsed, shift) {
+  function paint(item, appearance, elapsed, shift, completeLine = false) {
     const { appearance: plain, move } = textAt({ ...item, appearance }, elapsed);
     const state = textState(item, appearance, elapsed);
     paintState(item, plain, state, move);
     if (item.shape) {
       const { angle: leaning, scale: grown } = textMotion(state);
       drawing ??= createShapeLayer({ element, motion, ink });
-      drawing.paint(item, plain, elapsed, { angle: (move?.angle ?? plain.layout.angle ?? 0) * Math.PI / 180 + leaning, grow: (move?.grow ?? 1) * grown });
+      drawing.paint(item, plain, elapsed, { angle: (move?.angle ?? plain.layout.angle ?? 0) * Math.PI / 180 + leaning, grow: (move?.grow ?? 1) * grown }, completeLine);
       pose(plain, state, move, drawing.box());
     } else if (drawing) { drawing.clear(); drawing = undefined; }
     const [x, y] = [(move?.x ?? 0) + (shift?.x ?? 0), (move?.y ?? 0) + (shift?.y ?? 0)].map((part) => part * 100);
