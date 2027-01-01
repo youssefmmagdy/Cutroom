@@ -23,6 +23,7 @@ export function pictureToGrab(under, selected) {
 export function createPictureControls({ pause, refresh, draft, finish, draftMask, finishMask, cancel, remove, guides }) {
   const overlay = document.getElementById('picture-controls');
   const box = document.getElementById('picture-box');
+  const outside = document.getElementById('picture-outside');
   let active;
   let dragging;
 
@@ -45,6 +46,10 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     box.style.width = `${g.w * 100 / width}%`;
     box.style.height = `${g.h * 100 / height}%`;
     box.style.transform = `translate(-50%, -50%) rotate(${g.angle}rad)`;
+    outside.style.cssText = box.style.cssText;
+    // The outline of a mask can be taken everywhere by itself.
+    outside.hidden = Boolean(mask);
+    outside.classList.toggle('is-main', active.entry.track.id === mainTrackId);
     if (!dragging) keepButtons(box);
   }
 
@@ -63,6 +68,8 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     overlay.setPointerCapture(event.pointerId);
   }
   box.querySelector('.picture-remove').addEventListener('click', () => { if (active) remove(); });
+  outside.addEventListener('pointerdown', (event) => start(event, 'move', 3));
+  outside.addEventListener('dblclick', (event) => event.stopPropagation());
   overlay.addEventListener('pointerdown', (event) => {
     const element = event.target.closest('[data-picture]');
     if (element && !event.target.closest('.picture-remove')) start(event, element.dataset.picture, element === box ? 3 : 0);
@@ -121,7 +128,7 @@ export function createPictureControls({ pause, refresh, draft, finish, draftMask
     render(entry, asset, width, height, transform = { ...defaultTransform, ...entry?.clip.transform }, mask = undefined, formed = false) {
       if (dragging) return;
       overlay.hidden = !entry;
-      if (!entry) { active = undefined; return; }
+      if (!entry) { active = undefined; outside.hidden = true; return; }
       box.classList.toggle('is-formed', formed);
       active = { entry, asset, width, height, transform, mask };
       paint(transform);

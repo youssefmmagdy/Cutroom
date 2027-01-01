@@ -13,7 +13,7 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits,
   neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
   cutPairs, trackEntries, transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
-  withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
+  withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds, loopLimits } from './project-model.js';
 import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, near, neighbours, rollCut, slipClip, splitTogether, tidyRow, tidyRows, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
 import { createPanelSizes } from './panel-sizes.js';
@@ -112,6 +112,7 @@ import { createAiReplay, editSteps } from './ai-replay.js';
 import { createClaudeChat } from './claude-chat.js';
 import { createClaudePanel } from './claude-panel.js';
 import { createScreenRecorder } from './screen-recorder.js';
+import { slider } from './text-look-panel.js';
 import { askAboutRest, askWhatNext, createRecordPanel } from './record-panel.js';
 import { landRecording } from './record-landing.js';
 import { createZoomPanel } from './zoom-panel.js';
@@ -828,9 +829,26 @@ for (const field of document.querySelectorAll('[data-motion]')) {
 $('motion-loop').add(new Option('None', ''));
 for (const [id, [name]] of Object.entries(clipLoops)) $('motion-loop').add(new Option(name, id));
 const motionField = (name) => $('motion-settings').querySelector(`[data-motion=${name}]`);
-const motionTime = (name) => $('motion-settings').querySelector(`[data-motion-time=${name}]`).closest('label');
-const clipCards = createMotionCards($('clip-motion-cards'), [{ id: 'in', name: 'In', select: motionField('motionIn'), time: motionTime('motionIn') },
-  { id: 'out', name: 'Out', select: motionField('motionOut'), time: motionTime('motionOut') }, { id: 'loop', name: 'Loop', select: $('motion-loop'), time: $('motion-loop-time').closest('label') }], clipPose, rehearse);
+// How long an animation takes. After a change it plays once.
+function lengthSlider(part, field, name, [low, high], step, hint) {
+  const made = slider({ name, low, high, step, factor: 1, unit: 's', hint }, (value, done) => {
+    const entry = done && pictureEntry();
+    if (!entry?.clip[field]) return;
+    const next = { ...entry.clip[field], duration: clamp(value, low, high) };
+    replaceClip(entry.clip, { [field]: field === 'motionLoop' ? cleanLoop(next) : next });
+    renderInspector();
+    rehearse(part);
+  });
+  addSteps(made.element);
+  return made;
+}
+const motionLengths = {
+  motionIn: lengthSlider('in', 'motionIn', 'Length', motionLimits, 0.05, 'How long the clip takes to come in. Shorter is faster.'),
+  motionOut: lengthSlider('out', 'motionOut', 'Length', motionLimits, 0.05, 'How long the clip takes to go out. Shorter is faster.'),
+  motionLoop: lengthSlider('loop', 'motionLoop', 'One round', loopLimits, 0.1, 'How long one round takes. The slow camera goes once over the whole clip: the shorter this time, the farther it goes.')
+};
+const clipCards = createMotionCards($('clip-motion-cards'), [{ id: 'in', name: 'In', select: motionField('motionIn'), time: motionLengths.motionIn.element },
+  { id: 'out', name: 'Out', select: motionField('motionOut'), time: motionLengths.motionOut.element }, { id: 'loop', name: 'Loop', select: $('motion-loop'), time: motionLengths.motionLoop.element }], clipPose, rehearse);
 // Which mask of the selected item the settings are for.
 let maskPick = {};
 const pickedMask = (clip) => maskPick.id === clip.id && maskPick.index < masksOf(clip).length ? maskPick.index : 0;
@@ -1088,14 +1106,9 @@ function renderLooks({ clip, track }, asset) {
   $('face-strength-row').hidden = !clip.face?.cover;
   slide($('face-strength'), (clip.face?.strength ?? 0.5) * 100);
   for (const field of $('motion-settings').querySelectorAll('[data-motion]')) field.value = clip[field.dataset.motion]?.kind ?? '';
-  for (const field of $('motion-settings').querySelectorAll('[data-motion-time]')) {
-    field.disabled = !clip[field.dataset.motionTime];
-    field.value = clip[field.dataset.motionTime]?.duration ?? 0.5;
-  }
+  for (const [name, { show }] of Object.entries(motionLengths)) show(clip[name]?.duration ?? (name === 'motionLoop' ? 1 : 0.5));
   paintBlur((clip.motionBlur ?? 0) * 100);
   $('motion-loop').value = clip.motionLoop?.kind ?? '';
-  $('motion-loop-time').disabled = !clip.motionLoop;
-  $('motion-loop-time').value = clip.motionLoop?.duration ?? 1;
   clipCards.render();
 }
 
@@ -1168,16 +1181,14 @@ $('motion-blur').addEventListener('change', (event) => {
 });
 $('motion-settings').addEventListener('change', ({ target }) => {
   const entry = pictureEntry();
-  if (entry && target.id.startsWith('motion-loop')) {
-    replaceClip(entry.clip, { motionLoop: cleanLoop(target.id === 'motion-loop' ? { kind: target.value } : { ...entry.clip.motionLoop, duration: target.valueAsNumber }) });
+  if (entry && target.id === 'motion-loop') {
+    replaceClip(entry.clip, { motionLoop: cleanLoop({ kind: target.value }) });
     renderInspector();
     return;
   }
-  const name = target.dataset.motion ?? target.dataset.motionTime;
+  const name = target.dataset.motion;
   if (!entry || !name) return;
-  const old = entry.clip[name];
-  if (target.dataset.motion) replaceClip(entry.clip, { [name]: target.value ? { kind: target.value, duration: old?.duration ?? 0.5 } : undefined });
-  else if (old && Number.isFinite(target.valueAsNumber)) replaceClip(entry.clip, { [name]: { ...old, duration: clamp(target.valueAsNumber, ...motionLimits) } });
+  replaceClip(entry.clip, { [name]: target.value ? { kind: target.value, duration: entry.clip[name]?.duration ?? 0.5 } : undefined });
   renderInspector();
 });
 
@@ -3831,14 +3842,57 @@ function showSetting(tab, part, place) {
   const target = typeof place === 'string' ? $('inspector-content').querySelector(place) : place;
   if (target) pointAt(target);
 }
+// Grows once and gets a lime border for a moment. Small things grow more, so that they are seen as well.
+function pulse(shown) {
+  shown.classList.remove('pointed');
+  void shown.offsetWidth;
+  shown.style.setProperty('--grow', Math.min(1.4, 1 + 14 / Math.max(1, shown.offsetWidth)));
+  shown.classList.add('pointed');
+  setTimeout(() => shown.classList.remove('pointed'), 1800);
+}
+// Where something that was chosen in the search lives: its button, its card in the library or its tab.
+function homeOf({ id, kind, action, item }) {
+  const named = (name, value) => document.querySelector(`[data-${name}="${CSS.escape(value)}"]`);
+  if (item) {
+    const [type, key] = item;
+    if (type === 'backgrounds') return $('canvas-button');
+    const tab = !atHome && named('library', { sounds: 'audio', emoji: 'stickers', looks: 'captions', texts: 'text' }[type] ?? type);
+    if (!tab) return undefined;
+    editingLibrary.select(tab.dataset.library);
+    const card = () => type === 'looks' ? $('caption-looks').querySelector(`[value="${CSS.escape(key)}"]`)
+      : type === 'stickers' ? named('sticker', id.slice('stickers:'.length)) : named('card', `${type}:${key}`);
+    if (type === 'sounds') for (const part of key.startsWith('mine-') ? ['mine', 'halal'] : ['all']) if (!card()) editingLibrary.showAudio(part);
+    return card() ?? tab;
+  }
+  const [place, name, part] = id.split(':');
+  if (place === 'tab') return [...$('inspector-content').querySelectorAll('.segments:not(.motion-parts) [aria-selected=true]')].find((one) => part && one.checkVisibility()) ?? $('inspector-tabs').querySelector('[aria-selected=true]');
+  if (place === 'library') return named('library', name);
+  if (place === 'audio') return $('audio-nav').querySelector(`[data-part="${CSS.escape(name)}"]`);
+  if (place === 'window') return $(name);
+  if (place === 'project') return named('project', name);
+  return ['command', 'menu'].includes(kind) ? $(action) ?? named('command', action) : undefined;
+}
+function pointOut(entry) {
+  if (document.querySelector('dialog[open]')) return;
+  let home = homeOf(entry);
+  // What is in a closed menu is behind the button of that menu.
+  const menu = home?.closest('.popup');
+  if (menu && !home.checkVisibility()) home = document.querySelector(`[aria-controls="${menu.id}"]`);
+  // Tools without a button are in the right-click menu of the clip.
+  if (!home?.checkVisibility() && entry.inMenu) {
+    home = $('timeline').querySelector('.timeline-clip.selected');
+    if (home && $('toast').hidden) flash(`You also find this with a right-click on the clip${entry.kind === 'menu' && entry.around.length ? `, under ${entry.where}` : ''}.`);
+  }
+  if (!home?.checkVisibility()) return;
+  const card = home.closest('.look-card, .sound-card, .sticker-card');
+  (card ?? home).scrollIntoView({ block: card ? 'center' : 'nearest', inline: 'nearest' });
+  pulse(card ?? home);
+}
 function pointAt(target) {
   for (let fold = target.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
   const shown = target.closest('label') ?? target;
   shown.scrollIntoView({ block: 'center' });
-  shown.classList.remove('pointed');
-  void shown.offsetWidth;
-  shown.classList.add('pointed');
-  shown.addEventListener('animationend', () => shown.classList.remove('pointed'), { once: true });
+  pulse(shown);
   (target.matches('input,select,button') ? target : target.querySelector('input:not(:disabled),select:not(:disabled),button:not(:disabled)'))?.focus({ preventScroll: true });
 }
 const toolPlaces = { cutout: ['Video', 'Remove BG', '#person-cut'], retouch: ['Video', 'Retouch', '#face-touches'], hide: ['Video', 'Retouch', '#face-cover'], follow: ['Tracking', undefined, '#tracking-cards'],
@@ -4126,7 +4180,8 @@ function rehearse(part) {
   const entry = currentEntry();
   if (!entry) return;
   const { clip, start, end } = entry;
-  const takes = { in: clip.motionIn?.duration ?? 0.8, out: clip.motionOut?.duration ?? 0.8, loop: 1.4 }[part] + 0.3;
+  const { inParts, outParts } = clip.appearance ?? {};
+  const takes = { in: clip.motionIn?.duration ?? inParts?.time ?? 0.8, out: clip.motionOut?.duration ?? outParts?.time ?? 0.8, loop: clamp(clip.motionLoop?.duration ?? 1.4, 1.4, 4) }[part] + 0.3;
   const length = Math.min(takes, end - start);
   const from = part === 'out' ? end - length : start;
   playPiece(from, from + length, part === 'out' ? from : Math.max(from, Math.min(from + length, end - 0.05)));
@@ -5685,8 +5740,10 @@ const commandSearch = createCommandSearch({
     cards.querySelectorAll('.motion-parts button')[['in', 'out', 'loop'].indexOf(part)].click();
     const card = cards.querySelector(`[data-kind="${CSS.escape(choices[kind])}"]`);
     card.click();
-    card.scrollIntoView({ block: 'nearest' });
+    card.scrollIntoView({ block: 'center' });
+    pulse(card);
   },
+  point: pointOut,
   async setting({ kind, tab, part, mode, opener, section }, find, press) {
     if (kind) {
       const entry = holderOf(kind);

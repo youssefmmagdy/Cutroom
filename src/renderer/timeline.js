@@ -2,6 +2,7 @@ import { titleName } from './shape-items.js';
 import { cameraOf } from './cameras.js';
 import { createArt, framesHeight } from './timeline-art.js';
 import { icon } from './icons.js';
+import { isPinch } from './pinch.js';
 import { easeAt, highestValue, keyTimes, sameMoment } from './keyframes.js';
 import { heightOf, volumeAt } from './sound-mix.js';
 import { markColors } from './mark-colors.js';
@@ -137,6 +138,8 @@ export function createTimeline(callbacks) {
   let browsing = false;
   let wheelFrame;
   let wheelZoom = 0;
+  // How far the zoom goes until everything is 2.7 times as wide.
+  let zoomFold = 20;
   let selectionFrame = 0;
   let lastPress;
   // What is in view. Asking the page for it would make it lay out everything again, in every picture while playing.
@@ -607,6 +610,7 @@ export function createTimeline(callbacks) {
       const fit = Math.min(ceiling, Math.max(1, viewportWidth() - origin * 2) / Math.max(12, duration * 1.13));
       pixels = zoom <= fitZoom ? fit * 2 ** ((zoom - fitZoom) / 15)
         : fit * (ceiling / fit) ** ((zoom - fitZoom) / (100 - fitZoom));
+      zoomFold = zoom < fitZoom ? 15 / Math.LN2 : (100 - fitZoom) / Math.max(0.5, Math.log(ceiling / fit));
     }
     sheetWidth = Math.max(viewportWidth(), Math.ceil(xAt(duration) + Math.max(origin * 2, viewportWidth() * 0.18)));
     content.style.width = `${sheetWidth}px`;
@@ -1450,13 +1454,18 @@ export function createTimeline(callbacks) {
     if (event.ctrlKey) {
       event.preventDefault();
       if (!state || dragging) return;
-      wheelZoom -= clamp((deltaY || deltaX) * units / 15, -12, 12);
+      const by = (deltaY || deltaX) * units;
+      // Two fingers stretch the timeline as far as they move apart.
+      wheelZoom -= isPinch(event) ? by / 100 * zoomFold : clamp(by / 15, -12, 12);
       if (!wheelFrame) {
         wheelFrame = requestAnimationFrame(() => {
           const nextZoom = zoom + wheelZoom;
           wheelFrame = null;
           wheelZoom = 0;
-          if (!dragging) setZoom(nextZoom);
+          if (dragging) return;
+          setZoom(nextZoom);
+          // Small steps of the fingers add up.
+          wheelZoom = clamp(nextZoom, 0, 100) - zoom;
         });
       }
     } else if (event.altKey || (deltaX && !scroller.contains(event.target))) {
@@ -1503,6 +1512,49 @@ export function createTimeline(callbacks) {
     stopPreview();
   });
   document.addEventListener('dragend', stopPreview);
+
+  // What is dragged from the library looks like the clip that it will be: a trial drop on a new row makes it, and the same code draws it.
+  // The browser cannot change its own picture on the way, so that one is empty and the card follows the pointer here.
+  const noPicture = document.body.appendChild(node('i', 'drag-nothing'));
+  let card;
+  function cardOf(item) {
+    const next = item.kind !== 'transition' && callbacks.simulate(() => item.drop({ time: 0, index: 0, row: 0 }));
+    const before = new Set(state.tracks.flatMap(({ clips }) => clips.map(({ id }) => id)));
+    const track = next && next.tracks.find(({ clips }) => clips.some(({ id }) => !before.has(id)));
+    const entry = track && trackEntries(track).find(({ clip }) => !before.has(clip.id));
+    if (!entry) return;
+    const [now, width] = [state, clamp(widthOf(entry), 96, 240)];
+    const holder = node('div', 'drag-card');
+    holder.style.width = `${width}px`;
+    holder.style.height = `${{ video: 82, audio: 46 }[track.kind] ?? 42}px`;
+    state = next;
+    try {
+      const { element, parts } = makeClip({ ...entry, track }, width);
+      holder.append(element);
+      for (const part of parts) art.paint(part, 0, width);
+    } finally { state = now; }
+    return holder;
+  }
+  function letCardGo() { card?.remove(); card = undefined; }
+  function follow(event) {
+    if (!card) return;
+    // Over the rows the clip itself shows where it will land.
+    card.hidden = Boolean(held) && timeline.contains(event.target);
+    card.style.transform = `translate(${event.clientX - 12}px, ${event.clientY - 14}px)`;
+  }
+  document.addEventListener('dragstart', (event) => {
+    letCardGo();
+    const item = event.dataTransfer?.types.includes(mediaDragType) && !event.defaultPrevented && callbacks.dragged();
+    card = item && state ? cardOf(item) : undefined;
+    if (!card) return;
+    event.dataTransfer.setDragImage(noPicture, 0, 0);
+    document.body.append(card);
+    follow(event);
+  });
+  document.addEventListener('dragover', follow, true);
+  document.addEventListener('dragleave', (event) => { if (card && !event.relatedTarget) card.hidden = true; });
+  // The pointer moves by itself again only after a drag, also when the end of the drag was not heard.
+  for (const name of ['dragend', 'drop', 'pointermove']) document.addEventListener(name, letCardGo, true);
   timeline.addEventListener('drop', (event) => {
     event.preventDefault();
     event.stopPropagation();

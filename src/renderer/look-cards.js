@@ -321,6 +321,7 @@ export function createLookCards({ apply, drag, sample, frame, spacing, busy = ()
       button.append(holdsText ? both : art, label);
       button.addEventListener('click', () => apply(type, id));
       button.draggable = !['templates', 'moves', 'layouts'].includes(type);
+      button.dataset.card = `${type}:${id}`;
       button.addEventListener('dragstart', (event) => drag(type, id, event.dataTransfer));
       if (type !== 'layouts') playWhile(button, () => play(art, type, id), () => rest(art, type, id));
       holder.append(button, star(type, id, holder, filter));
