@@ -71,6 +71,17 @@ test('a held picture moves everything after it, and the music goes on', () => {
   assert.throws(() => place(make([]), 'crashZoom', 2), /Put a video/);
 });
 
+test('picture moves can target the selected image instead of the main video', () => {
+  const project = make([clip(talk, 5, 11)], row('1', 'video', [clip(photo, 0, 5, { start: 6 })]));
+  const imageRow = project.tracks.find(({ clips }) => clips.some(({ assetId }) => assetId === photo));
+  const image = imageRow.clips[0];
+  const result = place(project, 'snapshot', 7, { selected: new Set([image.id]) });
+  assert.ok(result.now.entries.some(({ clip, track }) => track.kind === 'effect' && clip.preset === 'polaroid'), 'snapshot applies its picture effect');
+  assert.deepEqual(result.now.entries.filter(({ track }) => track.id === mainTrackId).map(({ clip }) => clip.id), project.tracks.find(({ id }) => id === mainTrackId).clips.map(({ id }) => id));
+  const pan = place(project, 'photoPan', 7, { selected: new Set([image.id]) });
+  assert.ok(pan.now.entries.some(({ clip, track }) => clip.assetId === photo && track.id !== imageRow.id), 'photo pan copies the selected image');
+});
+
 test('silence before the hit keeps what was set for the music before', () => {
   const project = usual();
   const music = project.tracks.at(-1).clips[0];

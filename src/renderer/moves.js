@@ -19,6 +19,13 @@ const overVideo = 'Put the playhead over a video clip first.';
 // All times of a move count from the playhead.
 const moment = (work, by) => roundTime(work.at + by);
 const mainEntries = (work) => evaluate(work.next).entries.filter(({ track }) => track.id === mainTrackId);
+const targetEntries = (work) => {
+  if (work.selected.size) {
+    const chosen = evaluate(work.next).entries.filter(({ clip, track }) => work.selected.has(clip.id) && track.kind === 'video');
+    if (chosen.length) return chosen;
+  }
+  return mainEntries(work);
+};
 const freeMain = (work) => { if (work.next.tracks.find(({ id }) => id === mainTrackId).locked) fail('Unlock the main video first.'); };
 
 // `below` is a row that the clip has to stay under.
@@ -37,7 +44,7 @@ function span(work, by, length) {
 
 function layer(work, kind, preset, by, length, more = {}, below) {
   const place = span(work, by, length);
-  return place && add(work, kind, { id: newId(), ...place, preset, intensity: 1, ...more }, below);
+  return place && add(work, kind, { id: newId(), ...place, preset, intensity: 1, ...more }, below ?? work.below);
 }
 const effect = (work, ...rest) => layer(work, 'effect', ...rest);
 const filter = (work, ...rest) => layer(work, 'filter', ...rest);
@@ -85,10 +92,19 @@ function silence(work, by, length, fade = 0.04) {
 
 // The picture stands still for `length` seconds. Everything after it moves along, so texts and captions stay right.
 function hold(work, length) {
-  freeMain(work);
-  const entry = mainEntries(work).find(({ start, end }) => work.at >= start - tiny && work.at < end - tiny) ?? mainEntries(work).at(-1);
+  const chosen = work.selected.size ? evaluate(work.next).entries.find(({ clip, track }) => work.selected.has(clip.id) && track.kind === 'video') : undefined;
+  const entry = chosen ?? (mainEntries(work).find(({ start, end }) => work.at >= start - tiny && work.at < end - tiny) ?? mainEntries(work).at(-1));
   const asset = work.assets.get(entry?.clip.assetId);
-  if (asset?.kind !== 'video' || asset.missing || isFrozen(entry.clip)) fail(overVideo);
+  if (!entry || asset?.missing) fail(overVideo);
+  if (asset.kind === 'image') {
+    if (!chosen) fail(overVideo);
+    if (entry.track.locked) fail('Unlock the selected image first.');
+    work.at = roundTime(Math.max(entry.start, Math.min(work.at, entry.end)));
+    work.below = entry.track.id;
+    return;
+  }
+  if (asset.kind !== 'video' || isFrozen(entry.clip)) fail(overVideo);
+  freeMain(work);
   const { rippleOthers } = work.next;
   const along = freezeTogether({ ...work.next, rippleOthers: true }, work.assets, entry, Math.min(work.at, entry.end), length, work.rate);
   const { next, still, cutTime } = along.next ? along : freezeTogether({ ...work.next, rippleOthers: false }, work.assets, entry, Math.min(work.at, entry.end), length, work.rate);
@@ -102,7 +118,7 @@ function hold(work, length) {
 // `change(transform, asset, tall)` gives what is different; `tall` is the picture's part of the height of the video. The answer is the row it lies on.
 function copy(work, by, length, change, shift = 0, goesOn = !shift) {
   const start = moment(work, by);
-  const entry = mainEntries(work).find((item) => start >= item.start - tiny && start < item.end - 0.05);
+  const entry = targetEntries(work).find((item) => start >= item.start - tiny && start < item.end - 0.05);
   const asset = work.assets.get(entry?.clip.assetId);
   if (!asset || asset.missing || !['video', 'image'].includes(asset.kind)) return undefined;
   const until = Math.min(work.end, roundTime(start + length));
@@ -128,7 +144,7 @@ function copy(work, by, length, change, shift = 0, goesOn = !shift) {
 }
 // The same, standing still.
 const still = (work, by, length, change) => copy(work, by, length, (transform, asset) => {
-  const { clip, start, end } = mainEntries(work).find((item) => moment(work, by) >= item.start - tiny && moment(work, by) < item.end - 0.05);
+  const { clip, start, end } = targetEntries(work).find((item) => moment(work, by) >= item.start - tiny && moment(work, by) < item.end - 0.05);
   const held = asset.kind === 'video' && !isFrozen(clip) && { freeze: roundTime(sourceAfter(clip, moment(work, by) - start)), in: 0, out: roundTime(Math.min(length, end - moment(work, by))), speed: undefined, curve: undefined, keys: undefined };
   return { ...held, ...change(transform, asset) };
 }, 0, false);
@@ -182,10 +198,10 @@ function joined(work, kind, length) {
   work.next = { ...work.next, transitions: [...(work.next.transitions ?? []).filter(({ from }) => from !== left.clip.id), { from: left.clip.id, to: right.clip.id, kind, duration, sound: true }] };
 }
 
-const camera = (name, detail, length, add, more) => ({ name, detail, length, add, group: 'Camera', sounds: [], best: 0.4, ...more });
-const story = (...rest) => ({ ...camera(...rest), group: 'Story' });
-const talk = (...rest) => ({ ...camera(...rest), group: 'Talking' });
-const ending = (...rest) => ({ ...camera(...rest), group: 'Ending' });
+const camera = (name, detail, length, add, more) => ({ name, detail, length, add, group: 'Video', sounds: [], best: 0.4, ...more });
+const story = (name, detail, length, add, more = {}) => ({ ...camera(name, detail, length, add, more), group: more.group ?? 'Story' });
+const talk = (name, detail, length, add, more = {}) => ({ ...camera(name, detail, length, add, more), group: more.group ?? 'Text' });
+const ending = (name, detail, length, add, more = {}) => ({ ...camera(name, detail, length, add, more), group: more.group ?? 'Ending' });
 
 // `length` is about how long it lasts, `best` the moment that shows it best, counted from where it was put. `texts` are placeholders
 // for people's own words. `card` says how the little sample in the library is made: two shots of two seconds, with the move `at` a moment.
@@ -230,7 +246,7 @@ export const moves = Object.freeze({
   whip: camera('Whip with a whoosh', 'Swings across the nearest cut and adds a fast whoosh', 0.4, (work) => {
     joined(work, 'whip', 0.4);
     sound(work, 'whoosh-fast', -0.12);
-  }, { sounds: ['whoosh-fast'], best: -0.02, card: { at: 2 } }),
+  }, { sounds: ['whoosh-fast'], best: -0.02, card: { at: 2 }, group: 'Transitions' }),
 
   character: story('Meet the character', 'The picture freezes in black and white and the name slams in', 2.4, (work) => {
     hold(work, 2.4);
@@ -266,7 +282,7 @@ export const moves = Object.freeze({
     zoom(work, 0, 0.7, { from: 1.3, to: 1, ramp: 0.45 });
     effect(work, 'shake', 0, 0.45);
     sound(work, 'boom', 0);
-  }, { sounds: ['boom'], best: -0.2, card: { at: 1.2, note: '🔇 Silence', from: -0.55, to: 0 } }),
+  }, { sounds: ['boom'], best: -0.2, group: 'Audio', card: { at: 1.2, note: '🔇 Silence', from: -0.55, to: 0 } }),
   buildUp: story('Build-up', 'A rising sound and a slow zoom that end in a flash at the playhead', 2, (work) => {
     if (work.at < 0.4) fail('Put the playhead on the moment of the reveal, after the start of the video.');
     const before = Math.min(1.6, work.at);
@@ -274,7 +290,7 @@ export const moves = Object.freeze({
     effect(work, 'flash', 0, 0.45);
     sound(work, 'riser', 0, { until: true });
     sound(work, 'boom', 0, { loud: 0.8 });
-  }, { sounds: ['riser', 'boom'], best: -0.2, card: { at: 1.6 } }),
+  }, { sounds: ['riser', 'boom'], best: -0.2, group: 'Audio', card: { at: 1.6 } }),
   cutToBlack: story('Smash to black', 'One second of black without any sound, right after the punchline', 1, (work) => {
     hold(work, 1);
     silence(work, 0, 1);

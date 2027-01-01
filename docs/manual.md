@@ -93,9 +93,11 @@ In our test nine videos at once played at about 50 pictures a second, but large 
 
 ## Moves
 
-**Moves** in the library has 62 finished moves that good editors use, with groups and a search. They are made of normal clips, keyframes, texts and sounds. Put the playhead at the right moment and click a card. Every part can be moved, changed or deleted, and **Ctrl+Z** takes the whole move back.
+**Moves** in the library has 82 finished moves that good editors use, separated into groups for video, images, transitions, story, text, audio and endings, with a search. They are made of normal clips, keyframes, texts and sounds. Put the playhead at the right moment and click a card. Every part can be moved, changed or deleted, and **Ctrl+Z** takes the whole move back.
 
-- **Camera:** Crash zoom, Punch-in, Slow push, Pull back, Hit, Focus pull, Snapshot, Photo burst, Stuck, Ghost trail, Picture on a stage, Three windows, and cuts with their sound, such as Whip, Glitch cut, Warp cut and Turn the page. **Second camera** brings every second shot of a talking video a little closer, so jump cuts look intended.
+- **Video:** Crash zoom, Punch-in, Slow push, Pull back, Hit, Focus pull, Rewind bounce, Mirror move and **Second camera**, which brings every second shot of a talking video a little closer.
+- **Images:** Snapshot, Photo burst, Picture on a stage, Three windows, Pan across picture, Picture rises and Picture frames. Image moves target the selected picture when one is selected.
+- **Transitions:** Whip, Glitch cut, Warp cut, Turn the page, Soft fade cut, Push cut and Whip back cut, each with its cut and sound.
 - **Story:** Meet the character, Record scratch, Flashback, Silence before the hit, Build-up, Smash to black, Where and when, Film moment, Long, long ago, Daydream, Nerves, Awkward silence, Color comes back, Lightning, Caught on camera and more.
 - **Talking:** 3-second hook, Count the points, Look here, One big word, Words on black, 3, 2, 1, Wrong!, Right!, Bleep a word, This or that, A message arrives, Ask the viewer, Price drop, Celebrate, and the two sound cuts **Hear it first** (J-cut) and **Let it finish** (L-cut), where the sound of one clip runs under the picture of the other.
 - **Ending:** Soft ending, Endless loop, To be continued, The end, Switched off, Follow for more and Next time.
