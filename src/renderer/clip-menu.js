@@ -117,14 +117,15 @@ export function hindrance(id, facts) {
 
 // Entries that are only there for some clips.
 const wanted = { 'open-compound': 'compound', 'undo-compound': 'compound', 'switch-cameras': 'cameras', 'read-aloud': 'spoken', 'separate:all': 'separated' };
-const instead = { compound: 'compound', cameras: 'cameras' };
+const instead = { cameras: 'cameras' };
 
 // The sections of a menu with what holds true now: { id, name, key, why, checked, items }.
 export function menuFor(facts, { restore = [], layouts = [] } = {}) {
   // Lists that depend on the clip that was clicked.
   const lists = { restore, layouts };
   const ready = (entry) => {
-    if (wanted[entry.id] && !facts[wanted[entry.id]] || instead[entry.id] && facts[instead[entry.id]]) return [];
+    if (wanted[entry.id] && !facts[wanted[entry.id]] || instead[entry.id] && facts[instead[entry.id]] ||
+        entry.id === 'compound' && facts.compound && (facts.count ?? 0) < 2) return [];
     const items = (typeof entry.items === 'string' ? lists[entry.items].map((section) => section.map(({ id, name, checked }) => ({ id: `${entry.id}:${id}`, name, checked }))) : entry.items)?.map((section) => section.flatMap(ready)).filter((section) => section.length);
     const why = hindrance(entry.id, facts);
     const name = entry.id === 'off' && facts.off ? 'Activate clip' : entry.name;

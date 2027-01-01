@@ -291,7 +291,7 @@ A right-click on a file in the library adds it, shows where it is, or removes it
 
 ### Compound clips
 
-**Create compound clip** (**Alt+G**) joins the selected items into one clip that you can move, cut and color like a video. Double-click it to open it and change what is inside, then go back to the whole video. **Take compound clip apart** (**Alt+Shift+G**) puts everything back on the timeline. A compound clip that plays backwards or was steadied opens again after you undo that.
+**Create compound clip** (**Alt+G**) joins the selected items into one clip that you can move, cut and color like a video. It first shows a smaller temporary preview while Cutroom renders the full-quality clip in the background; wait for that render to finish before exporting. Double-click it to open it and change what is inside, then go back to the whole video. **Take compound clip apart** (**Alt+Shift+G**) puts everything back on the timeline. A compound clip that plays backwards or was steadied opens again after you undo that.
 
 ### Multi-camera clips
 

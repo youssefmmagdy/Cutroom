@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
   for (const { still, inside, preview, times, clear, assets, ...job } of JSON.parse(fs.readFileSync(jobs, 'utf8'))) {
     const common = { assets: new Map(assets), advance() {} };
     // The inside of a compound clip chooses its own kind of file.
-    if (inside) fs.copyFileSync(await drawPart({ ...common, name: 'Part', project: inside, fps: job.fps, folder: path.dirname(job.destination) }), job.destination);
+    if (inside) fs.copyFileSync(await drawPart({ ...common, name: 'Part', project: inside, fps: job.fps, size: job.size, folder: path.dirname(job.destination) }), job.destination);
     else if (times) await drawMoving({ ...job, assets, times });
     else if (clear) await renderClear({ ...job, ...common, part: clear });
     else if (preview) await drawPreview(job);

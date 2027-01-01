@@ -2321,7 +2321,9 @@ function leaveCompound(depth = levels.length - 1) {
 }
 
 // One clip instead of everything that is selected.
+let makingCompoundPreview = false;
 async function createCompound() {
+  if (makingCompoundPreview) { flash('A compound preview is already being made. You can keep editing while it finishes.', true); return; }
   if (!selectedClips.size && !selectedCaptions.size) { flash('Select what belongs together first.', true); return; }
   if (chosenEntries().some(({ track }) => track.locked)) { blockedEdit(); return; }
   const [clips, captions] = [new Set(selectedClips), new Set(selectedCaptions)];
@@ -2330,15 +2332,25 @@ async function createCompound() {
   if (picked.apart) { flash('The clips of the main video must lie next to each other for this. Select the ones between them too.', true); return; }
   const same = () => { const now = [...allEntries.filter(({ clip }) => clips.has(clip.id)).map(({ clip, start, track }) => [clip, start, track.id]), ...project.captions.filter(({ id }) => captions.has(id)).map((cue) => [cue, cue.start])];
     const first = Math.min(...now.map(([, start]) => start)); return JSON.stringify(now.map(([item, start, row]) => [{ ...item, start: 0, end: 0 }, cleanTime(start - first), row])); };
-  const [before, name] = [same(), nextName(project)];
-  const asset = await longWork(compoundWork, `Making “${name}”`, () => bridge.drawCompound(name, picked.project));
-  if (!asset) return;
-  if (same() !== before) { flash('The items were changed in the meantime. Please try again.', true); return; }
+  const [before, name, currentGeneration, currentToken, levelCount, levelId] = [same(), nextName(project), generation, projectToken, levels.length, levels.at(-1)?.id];
+  let asset;
+  makingCompoundPreview = true;
+  flash('Making a temporary compound preview. You can keep editing while it renders.');
+  try { asset = await bridge.drawCompoundPreview(name, picked.project); }
+  catch (error) { if (currentGeneration === generation) flash(message(error), true); return; }
+  finally { makingCompoundPreview = false; }
+  if (currentGeneration !== generation || currentToken !== projectToken || levels.length !== levelCount || levels.at(-1)?.id !== levelId) return;
+  const selectionUnchanged = clips.size === selectedClips.size && [...clips].every((id) => selectedClips.has(id)) &&
+    captions.size === selectedCaptions.size && [...captions].every((id) => selectedCaptions.has(id));
+  if (!asset) { flash('Cutroom could not make a compound preview.', true); return; }
+  if (!selectionUnchanged || same() !== before) { flash('The selection changed while its preview was being made. Please try again.', true); return; }
   takeAsset(asset);
   const now = pick();
-  const { next, id } = joinInto(project, { clips, captions, picked: { ...picked, start: now.start, end: now.end }, asset, name });
+  const { next: joined, id } = joinInto(project, { clips, captions, picked: { ...picked, start: now.start, end: now.end }, asset, name });
+  const next = { ...joined, compounds: joined.compounds.map((entry) => entry.assetId === asset.id ? { ...entry, stale: true } : entry) };
   commit(next, id);
-  flash(`This is one clip now. Double-click it to open it.${picked.shorter ? ` ${picked.shorter === 1 ? 'One item' : `${picked.shorter} items`} reached past the main clips and ${picked.shorter === 1 ? 'is' : 'are'} shorter inside it.` : ''}`);
+  flash(`This is one clip now. Its full-quality version is drawing in the background. Double-click it to open it.${picked.shorter ? ` ${picked.shorter === 1 ? 'One item' : `${picked.shorter} items`} reached past the main clips and ${picked.shorter === 1 ? 'is' : 'are'} shorter inside it.` : ''}`);
+  setTimeout(redrawCompounds, 0);
 }
 
 function takeAsset(asset) {
@@ -2360,26 +2372,43 @@ function undoCompound() {
 // Draws the compound clips whose inside was changed or whose file is gone, one after the other. An inside that could not be drawn
 // waits until someone opens it again.
 let notDrawn;
-async function redrawCompounds() {
-  if (clipWork || atHome || !projectToken) return;
+const backgroundCompoundRenders = new Map();
+function redrawCompounds() {
+  if (atHome || !projectToken) return;
   const entry = nextStale(project, assets);
   if (!entry || entry.project === notDrawn) return;
-  const asset = await longWork(compoundWork, `Drawing “${entry.name}”`, () => bridge.drawCompound(entry.name, entry.project));
-  if (!asset) { notDrawn = entry.project; return; }
-  takeAsset(asset);
-  // The new file takes its place in every state of the project, so that Undo does not bring the old picture back.
-  const change = (state) => redrawn(state, entry.id, entry.project, asset);
-  const before = project;
-  const after = change(project);
-  for (const list of [undo, redo, ...levels.flatMap((level) => [level.undo, level.redo])]) for (const state of list) { state.project = change(state.project); if (state.after === before) state.after = after; }
-  for (const level of levels) level.project = change(level.project);
-  if (after !== before) {
-    project = { ...after, transitions: storedTransitions(after, assets) };
-    revision++;
-    refresh();
-    scheduleSave();
-  }
-  redrawCompounds();
+  const token = projectToken;
+  const key = `${token}:${entry.id}`;
+  if (backgroundCompoundRenders.has(key)) return backgroundCompoundRenders.get(key);
+  const render = (async () => {
+    try {
+      const asset = await bridge.drawCompoundBackground(entry.name, entry.project);
+      if (!asset) throw new Error('Cutroom could not draw the compound clip.');
+      if (projectToken !== token) return;
+      takeAsset(asset);
+      // The new file takes its place in every state of the project, so that Undo does not bring the old picture back.
+      const change = (state) => redrawn(state, entry.id, entry.project, asset);
+      const before = project;
+      const after = change(project);
+      for (const list of [undo, redo, ...levels.flatMap((level) => [level.undo, level.redo])]) for (const state of list) { state.project = change(state.project); if (state.after === before) state.after = after; }
+      for (const level of levels) level.project = change(level.project);
+      if (after !== before) {
+        project = { ...after, transitions: storedTransitions(after, assets) };
+        revision++;
+        refresh();
+        scheduleSave();
+        notDrawn = undefined;
+        flash(`The full-quality version of “${entry.name}” is ready.`);
+      }
+    } catch (error) {
+      if (projectToken === token) { notDrawn = entry.project; flash(message(error), true); }
+    } finally {
+      backgroundCompoundRenders.delete(key);
+      if (projectToken === token && !atHome) setTimeout(redrawCompounds, 0);
+    }
+  })();
+  backgroundCompoundRenders.set(key, render);
+  return render;
 }
 
 // Text to speech with the voices of Windows. The chosen voice is used everywhere a text is read aloud.

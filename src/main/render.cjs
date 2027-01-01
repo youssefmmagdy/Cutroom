@@ -292,6 +292,42 @@ async function soundOf({ project, assets, staging, duration, from, length, loudn
   return { mixed, ...await finishing(mixed, { loudnessTarget, peakLimit }, signal) };
 }
 
+// Simple, untouched source footage can keep its original video packets. The sound still follows the normal compound mix.
+async function renderCompoundCopy({ project, assets, fps, part, destination, signal, advance, sequence, codec }) {
+  const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-compound-'));
+  const list = path.join(staging, 'files.txt');
+  const video = path.join(staging, 'video.mkv');
+  const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.mp4`);
+  const frames = Math.max(1, Math.ceil(part * fps - 0.001));
+  const length = frames / fps;
+  const stop = new AbortController();
+  const cancel = () => stop.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  if (signal?.aborted) cancel();
+  try {
+    const quote = (file) => `'${file.replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
+    await fs.writeFile(list, `ffconcat version 1.0\n${sequence.map(({ file }) => `file ${quote(file)}`).join('\n')}\n`);
+    const fail = (error) => { stop.abort(); throw error; };
+    const sound = soundOf({ project, assets, staging, duration: length, from: 0, length, signal: stop.signal,
+      advance: (progress) => advance(progress * 0.2) }).catch(fail);
+    const picture = run(ffmpeg, [...base, '-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-an', '-c:v', 'copy',
+      '-bsf:v', `${codec}_metadata=colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0`,
+      '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-f', 'matroska', '-progress', 'pipe:1', video],
+    { signal: stop.signal, onOutput: progressReader((time) => advance(0.2 + Math.min(1, time / length) * 0.65)) }).catch(fail);
+    const [{ mixed, filters }] = await Promise.all([sound, picture]);
+    const audio = mixed ? ['-i', mixed] : [];
+    await run(ffmpeg, [...base, '-i', video, ...audio, '-map', '0:v:0', ...(mixed ? ['-map', '1:a:0', '-af', filters.join(',')] : []),
+      '-c:v', 'copy', ...(codec === 'hevc' ? ['-tag:v', 'hvc1'] : []), ...(mixed ? ['-c:a', 'aac', '-ar', '48000', '-b:a', '320k'] : []),
+      '-map_metadata', '-1', '-map_metadata:s', '-1', '-map_chapters', '-1', '-movflags', '+faststart', '-progress', 'pipe:1', output],
+    { signal, onOutput: progressReader((time) => advance(0.85 + Math.min(1, time / length) * 0.14)) });
+    await fs.rename(output, destination);
+    advance(1);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    await Promise.allSettled([fs.rm(staging, { recursive: true, force: true }), fs.rm(output, { force: true })]);
+  }
+}
+
 // How loud the timeline is, and how much louder or quieter the export makes it. The preview uses the same gain.
 async function measureSound({ assets, loudnessTarget, peakLimit, signal, ...project }) {
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
@@ -440,11 +476,11 @@ async function withTracks({ file, destination, sets, length, signal }) {
 }
 
 // A part of a timeline that has no main video, with everything around its pictures see-through. VP9 keeps that, and the preview can play it.
-async function renderClear({ assets, fps, part, destination, signal, advance, ...wanted }) {
+async function renderClear({ assets, fps, part, destination, signal, advance, size = 'source', ...wanted }) {
   const project = await readyFaces(wanted, assets, signal);
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'cutroom-export-'));
   const output = path.join(path.dirname(destination), `.cutroom-${randomUUID()}.webm`);
-  const scene = sceneOf(project, assets, 'source', fps, part);
+  const scene = sceneOf(project, assets, size, fps, part);
   const { width, height, frames } = scene;
   const length = frames / fps;
   const video = path.join(staging, 'video.webm');
@@ -485,4 +521,4 @@ async function renderStill({ assets, time, size = 'source', fps = 30, quality = 
 // Draws an SVG as a transparent PNG. As an image it can run no scripts and load no files.
 const renderGraphic = async (request) => (await drawText(request, 'drawGraphic')).png;
 
-module.exports = { closePages, measureSound, renderClear, renderGraphic, renderMovie, renderStill, serveRender };
+module.exports = { closePages, measureSound, renderClear, renderCompoundCopy, renderGraphic, renderMovie, renderStill, serveRender };

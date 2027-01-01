@@ -53,6 +53,8 @@ contextBridge.exposeInMainWorld('cutroom', {
   findPeople: (id, options) => ipcRenderer.invoke('people:find', id, options),
   readFaces: (key) => ipcRenderer.invoke('people:faces', key),
   drawCompound: (name, project) => ipcRenderer.invoke('compound:draw', name, project),
+  drawCompoundPreview: (name, project) => ipcRenderer.invoke('compound:preview', name, project),
+  drawCompoundBackground: (name, project) => ipcRenderer.invoke('compound:draw-background', name, project),
   cancelWork: () => ipcRenderer.invoke('media:work-cancel'),
   onWork: (callback) => listen('media:work', callback),
   beats: (id) => ipcRenderer.invoke('media:beats', id),
