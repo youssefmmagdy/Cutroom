@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
 const { validatedProject } = require('../src/main/project-check.cjs');
-const { cleanShape, drawnPart, shapeKinds, shapeParts, titleName, wayOf, wholeShape } = require('../src/renderer/shape-items.js');
+const { cleanShape, drawnPart, lineLength, resizeLine, shapeKinds, shapeParts, titleName, wayOf, wholeShape } = require('../src/renderer/shape-items.js');
 const { readyShapes } = require('../src/renderer/shape-ready.js');
 
 const id = (number) => `00000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
@@ -56,6 +56,24 @@ test('an arrow that draws itself is half as long after half of its time', () => 
   const frame = { kind: 'frame', draw: { in: 1, out: 0 } };
   const [half, all] = [0.5, 1].map((to) => { const list = points(shapeParts(frame, { from: 0, to }).parts[0].d); return lengthOf(to === 1 ? [...list, list[0]] : list); });
   assert.ok(Math.abs(half / all - 0.5) < 0.01);
+});
+
+test('editing line length keeps its center and direction, including a zero-length line', () => {
+  for (const shape of [
+    { kind: 'line', from: { x: -30, y: 10 }, to: { x: 30, y: -5 }, bend: 40 },
+    { kind: 'arrow', from: { x: 12, y: 8 }, to: { x: 12, y: 8 } }
+  ]) {
+    const before = wholeShape(shape);
+    const resized = wholeShape(resizeLine(shape, 100));
+    assert.ok(Math.abs(lineLength(resized) - 100) < 1e-8);
+    assert.deepEqual([(resized.from.x + resized.to.x) / 2, (resized.from.y + resized.to.y) / 2],
+      [(before.from.x + before.to.x) / 2, (before.from.y + before.to.y) / 2]);
+    if (lineLength(before)) {
+      const beforeAngle = Math.atan2(before.to.y - before.from.y, before.to.x - before.from.x);
+      const afterAngle = Math.atan2(resized.to.y - resized.from.y, resized.to.x - resized.from.x);
+      assert.ok(Math.abs(beforeAngle - afterAngle) < 1e-8);
+    }
+  }
 });
 
 const width = 1080;

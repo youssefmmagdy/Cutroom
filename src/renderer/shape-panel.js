@@ -1,7 +1,7 @@
 // The settings of a drawn shape in the text window, and its points on the preview: the ends and the bend of a line, the tip of a
 // bubble, the sides of a box. `now()` gives the shape, `draft` shows a change while something is held, and `save` keeps it.
 import { addSteps } from './setting-rows.js';
-import { drawLimit, headKinds, shapeForms, shapeKinds, shapeNumbers, shapeSides, wholeShape } from './shape-items.js';
+import { drawLimit, headKinds, lineLength, resizeLine, shapeForms, shapeKinds, shapeNumbers, shapeSides, wholeShape } from './shape-items.js';
 import { buttons, colorField, row, slider } from './text-look-panel.js';
 
 const size = (name, low, high, more) => ({ name, low, high, step: 1, factor: 1, unit: '%', hint: 'In percent of the short side of the picture', ...more });
@@ -12,6 +12,7 @@ const rows = {
   back: { name: 'Behind the words', color: true },
   line: { name: 'Line', color: true },
   width: size('Line width', shapeNumbers.width[0], 10, { step: 0.1 }),
+  length: size('Length', 1, 800, { step: 0.1, hint: 'In percent of the short side of the picture' }),
   wide: size('Width', 1, 150),
   high: size('Height', 1, 150),
   round: { name: 'Round corners', low: 0, high: 100, step: 1, factor: 1, unit: '%' },
@@ -33,6 +34,10 @@ export function createShapePanel(holder, { now, draft, save }) {
   const change = (values, done) => { const shape = now(); if (shape) (done ? save : draft)({ ...shape, ...values }); };
   const controls = Object.fromEntries(Object.entries(rows).map(([field, entry]) => {
     if (entry.choices) return [field, buttons(entry.name, entry.choices, (value) => change({ [field]: value }, true), entry.hint)];
+    if (field === 'length') return [field, slider(entry, (value, done) => {
+      const shape = now();
+      if (shape) (done ? save : draft)(resizeLine(shape, value));
+    })];
     if (!entry.color) return [field, slider(entry, (value, done) => change({ [field]: value }, done))];
     const element = row(entry.name);
     const color = colorField(entry.name, (value, done) => change({ [field]: value }, done));
@@ -66,9 +71,11 @@ export function createShapePanel(holder, { now, draft, save }) {
     const whole = wholeShape(shape);
     const { usual } = shapeKinds[shape.kind];
     for (const [field, control] of Object.entries(controls)) {
-      control.element.hidden = !(field in usual) || ['width', 'dash'].includes(field) && !whole.line || field === 'round' && whole.form === 'ellipse';
+      control.element.hidden = !(field in usual) && !(field === 'length' && usual.from && usual.to)
+        || ['width', 'dash'].includes(field) && !whole.line || field === 'round' && whole.form === 'ellipse';
       control.element.firstChild.textContent = lineNames[shape.kind]?.[field] ?? rows[field].name;
-      if (field in usual) control.show(whole[field], shape.kind);
+      if (field === 'length') control.show(lineLength(whole));
+      else if (field in usual) control.show(whole[field], shape.kind);
     }
     fold.hidden = !usual.draw;
     if (usual.draw) for (const way of ['in', 'out']) times[way].show(whole.draw[way]);

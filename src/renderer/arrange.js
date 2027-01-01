@@ -32,11 +32,17 @@ export function inStep(entry, other) {
   return by !== undefined && near(other.start - entry.start, elapsedAt(a, b.in + by), 0.02);
 }
 
-// An empty row goes away, except the main one and the last one for sound.
+// An empty row goes away, except the main one.
 export function tidyRow(next, id) {
   const track = next.tracks.find((lane) => lane.id === id);
-  if (!track || track.clips.length || id === mainTrackId || track.kind === 'audio' && next.tracks.filter(({ kind }) => kind === 'audio').length === 1) return next;
+  if (!track || track.clips.length || id === mainTrackId) return next;
   return { ...next, tracks: next.tracks.filter((lane) => lane !== track) };
+}
+
+// After any edit: a row that lost its last clip goes away with it. A row that was empty before stays, so a new one can wait for its first clip.
+export function tidyRows(before, after) {
+  if (before.tracks === after.tracks) return after;
+  return before.tracks.reduce((next, { id, clips }) => clips.length ? tidyRow(next, id) : next, after);
 }
 
 const without = (project, ids) => ({ ...project, tracks: project.tracks.map((track) => track.clips.some(({ id }) => ids.has(id)) ? { ...track, clips: track.clips.filter(({ id }) => !ids.has(id)) } : track) });
@@ -322,4 +328,27 @@ export function closeGap(project, trackId, time) {
   if (chosen.some((entry) => isMain(entry) || entry.track.locked)) return null;
   const by = Math.min(gap.to - gap.from, ...chosen.map(({ start }) => start));
   return place(without(project, ids), chosen.map(({ clip, track, start }) => ({ track, clip: { ...clip, start: roundTime(start - by) } })));
+}
+
+// Closes every gap on every editable non-main track. A gap is removed as a timeline edit,
+// so linked items move with their groups and locked tracks stay untouched.
+export function closeAllGaps(project) {
+  let next = project;
+  for (const track of project.tracks) {
+    if (track.id === mainTrackId || track.locked) continue;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const current = next.tracks.find(({ id }) => id === track.id);
+      if (!current) break;
+      const list = trackEntries(current).sort((a, b) => a.start - b.start);
+      for (let index = 1; index < list.length; index++) {
+        if (list[index].start - list[index - 1].end > 0.002) {
+          const closed = closeGap(next, track.id, (list[index - 1].end + list[index].start) / 2);
+          if (closed) { next = closed; changed = true; break; }
+        }
+      }
+    }
+  }
+  return next;
 }

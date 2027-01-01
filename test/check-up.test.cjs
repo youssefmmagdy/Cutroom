@@ -200,6 +200,6 @@ test('the AI gets the same list, with times and items', async () => {
   project.tracks[0].clips.push(title('gone before you see it', 4, 0.6));
   const call = createActions({ project: async () => ({ project, assets }), media: () => assets, announce() {}, speechOf: async (asset) => runs.get(asset.id), wavesOf: async (asset) => peaks.get(asset.id), wordsOf: async () => null });
   const { problems, ideas } = await call('check_video', {});
-  assert.deepEqual(problems.map(({ what, at, items, button }) => [what, at, items, button]), [['One text is gone before it can be read', [4], [project.tracks[0].clips[1].id], 'Let them stay longer']]);
+  assert.deepEqual(problems.map(({ what, at, items, suggested_fix }) => [what, at, items, suggested_fix]), [['One text is gone before it can be read', [4], [project.tracks[0].clips[1].id], 'Let them stay longer']]);
   assert.deepEqual(ideas, []);
 });

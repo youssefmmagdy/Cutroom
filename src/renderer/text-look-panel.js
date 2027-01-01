@@ -147,13 +147,13 @@ export function createLookSections(holder, { now, draft, save, name }) {
 
 // The rows below the animations: what moves, how long it takes, how much the parts overlap, and which one is first.
 const partFields = { in: ['inParts', 'animation'], out: ['outParts', 'exit'], loop: ['loopParts', 'loop'] };
-export function createPartRows(kind, { now, save }) {
+export function createPartRows(kind, { now, save, play }) {
   const [field, animated] = partFields[kind];
   const element = Object.assign(document.createElement('div'), { className: 'part-rows' });
   const change = (values, done = true) => { if (done) save({ [field]: { ...partsIn(now())[kind], ...now()[field], ...values } }); };
   const by = buttons('Moves', { whole: 'All', letter: 'Letters', word: 'Words', line: 'Lines' }, (value) => change({ by: value !== 'whole' ? value : (kind === 'loop' ? textLoops[now().loop?.kind] : textMoves[now()[animated]])?.parts ? 'all' : undefined, ...(now()[field]?.time === undefined && value !== 'whole' && { time: usualParts.time }) }),
     'Arabic words stay joined: by letter, they are uncovered from the right');
-  const time = kind === 'loop' ? undefined : slider({ name: 'Length', low: 0.1, high: 5, step: 0.1, factor: 1, unit: 's', hint: 'How long it takes until the whole text is there, or gone' }, (value, done) => change({ time: value }, done));
+  const time = kind === 'loop' ? undefined : slider({ name: 'Length', low: 0.1, high: 5, step: 0.05, factor: 1, unit: 's', hint: 'How long it takes until the whole text is there, or gone. Shorter is faster.' }, (value, done) => { change({ time: value }, done); if (done) play?.(kind); });
   const overlap = slider({ name: 'Overlap', low: 0, high: 95, step: 1, factor: 100, unit: '%', hint: 'At 0 each part waits for the one before it' }, (value, done) => change({ overlap: value }, done));
   const order = row('Order');
   const orders = document.createElement('select');
@@ -163,7 +163,7 @@ export function createPartRows(kind, { now, save }) {
   order.append(orders);
   element.append(by.element, ...(time ? [time.element] : []), overlap.element, order);
   addSteps(element);
-  return { element, render(look, words = true) {
+  return { element, length: time?.element, render(look, words = true) {
     const animation = look[animated];
     const some = animation && animation !== 'none';
     const parts = partsIn(look)[kind] ?? {};
@@ -171,7 +171,7 @@ export function createPartRows(kind, { now, save }) {
     const split = words && some && (kind === 'loop' || canSplit(animation));
     by.element.hidden = !split;
     overlap.element.hidden = order.hidden = !split || !parts.by;
-    if (time) { time.element.hidden = !some; time.show(parts.time ?? (textMoves[animation]?.time ?? (['words', 'type'].includes(animation) ? 1 : 0.4))); }
+    if (time) { if (element.contains(time.element)) time.element.hidden = !some; time.show(parts.time ?? (textMoves[animation]?.time ?? (['words', 'type'].includes(animation) ? 1 : 0.4))); }
     by.show(parts.by ?? 'whole');
     overlap.show(parts.overlap ?? usualParts.overlap);
     orders.value = parts.order ?? 'start';

@@ -9,10 +9,53 @@ export function moreMoves({ camera, story, talk, ending, effect, filter, zoom, s
   const cut = (name, detail, kind, duration, heard, early = 0, more = {}) => camera(name, `${detail}. Goes on the nearest cut`, duration, (work) => {
     joined(work, kind, duration);
     sound(work, heard, early);
-  }, { sounds: [heard], best: 0, card: { at: 2 }, ...more });
+  }, { sounds: [heard], best: 0, card: { at: 2 }, group: 'Transitions', ...more });
   const card = (at, more) => ({ card: { at, ...more } });
 
   return {
+    photoPan: camera('Pan across picture', 'A calm left-to-right camera move across a still image', 3.2, (work) => {
+      copy(work, 0, 3.2, (transform) => ({ transform: { ...transform, x: transform.x - 0.18, scale: transform.scale * 1.12 } }));
+    }, { best: 1.6, group: 'Images', card: { at: 0.4 } }),
+    photoRise: camera('Picture rises', 'The image rises into frame like a printed photograph', 2.4, (work) => {
+      copy(work, 0, 2.4, (transform) => ({ transform: { ...transform, y: transform.y + 0.12 }, motionIn: { kind: 'up', duration: 0.8 }, motionLoop: { kind: 'float', duration: 2.4 } }));
+      sound(work, 'whoosh', 0);
+    }, { sounds: ['whoosh'], best: 1.2, group: 'Images', card: { at: 0.4 } }),
+    pictureFrames: camera('Picture frames', 'One image appears in four softly moving frames', 3, (work) => {
+      for (let index = 0; index < 4; index++) {
+        copy(work, index * 0.12, 3 - index * 0.12, (transform, asset) => ({
+          transform: { ...transform, x: (index % 2 ? 0.24 : -0.24), y: (index < 2 ? -0.24 : 0.24), scale: transform.scale * 0.44 },
+          mask: { ...newMask('box', asset), width: 1, height: 1, round: 0.08 },
+          motionIn: { kind: index % 2 ? 'right' : 'left', duration: 0.4 }
+        }));
+      }
+    }, { best: 1.8, group: 'Images', card: { at: 0.6 } }),
+    instantZoom: camera('Instant zoom', 'Jumps closer in a single frame, with a short hard hit', 1.2, (work) => {
+      zoom(work, 0, 1.2, { from: 1.6, to: 1.6, ramp: 0 });
+      effect(work, 'flash', 0, 0.12);
+      sound(work, 'thud', 0);
+    }, { sounds: ['thud'], best: 0.3, group: 'Video', card: { at: 0.2 } }),
+    rewindBounce: camera('Rewind bounce', 'An overlapping echo swings the shot backwards and then forward', 1.8, (work) => {
+      for (const [index, late] of [0.12, 0.24, 0.36].entries()) copy(work, 0.1, 1.4, (transform) => ({
+        transform: { ...transform, opacity: 0.3 - index * 0.06, scale: transform.scale * (1.04 + index * 0.04), x: transform.x - (index + 1) * 0.08 }
+      }), -late);
+      effect(work, 'flash', 0.1, 0.18);
+      sound(work, 'whoosh-down', 0);
+    }, { sounds: ['whoosh-down'], best: 0.7, group: 'Video', card: { at: 0.3 } }),
+    mirrorMove: camera('Mirror move', 'The shot doubles in a moving split mirror', 2.2, (work) => {
+      copy(work, 0, 2.2, (transform, asset) => ({ transform: { ...transform, flipX: true, x: transform.x - 0.38, scale: transform.scale * 0.9 },
+        mask: { ...newMask('half', asset), width: 1, height: 1, feather: 0.02 } }));
+      effect(work, 'edgeBlur', 0, 2.2);
+      sound(work, 'swipe', 0);
+    }, { sounds: ['swipe'], best: 1.1, group: 'Video', card: { at: 0.4 } }),
+    softFadeCut: cut('Soft fade cut', 'The two shots melt gently from one to the next', 'dissolve', 0.8, 'whoosh-long'),
+    pushCut: cut('Push cut', 'The next shot pushes the one before it aside', 'slideOver', 0.6, 'swipe-soft'),
+    whipBackCut: cut('Whip back cut', 'A sharp returning whip crosses the cut', 'whip', 0.4, 'whoosh-fast'),
+    beatDrop: talk('Beat drop', 'A clean sound break and a hard title hit on the beat', 1.4, (work) => {
+      silence(work, -0.35, 0.35);
+      effect(work, 'shake', 0.15, 0.25);
+      words(work, 0.15, 1.25, [text(work.texts[0], 48, 260, { ...big, color: '#ffd83d', animation: 'zoom', exit: 'fade' })]);
+      sound(work, 'boom', 0.15);
+    }, { sounds: ['boom'], texts: ['DROP'], best: 0.5, group: 'Audio', card: { at: 0.4 } }),
     threeSteps: camera('Three steps closer', 'Three hard steps toward the face, each with a hit', 1.8, (work) => {
       for (const [index, scale] of [1.18, 1.45, 1.85].entries()) {
         zoom(work, index * 0.45, index === 2 ? 0.9 : 0.45, { from: scale, to: scale });
@@ -30,7 +73,7 @@ export function moreMoves({ camera, story, talk, ending, effect, filter, zoom, s
       effect(work, 'polaroid', 0, 1.6);
       effect(work, 'flash', 0, 0.35);
       sound(work, 'shutter', 0);
-    }, { sounds: ['shutter'], best: 1, ...card(0.8) }),
+    }, { sounds: ['shutter'], best: 1, group: 'Images', ...card(0.8) }),
     photoBurst: camera('Photo burst', 'Four quick shots while the video goes on, each held for a moment', 1.4, (work) => {
       for (let index = 0; index < 4; index++) {
         const by = index * 0.35;
@@ -38,7 +81,7 @@ export function moreMoves({ camera, story, talk, ending, effect, filter, zoom, s
         effect(work, 'flash', by, 0.14);
         sound(work, 'shutter', by);
       }
-    }, { sounds: ['shutter'], best: 0.86 }),
+    }, { sounds: ['shutter'], best: 0.86, group: 'Images' }),
     stuckRecord: camera('Stuck', 'The same split second four times, like a broken disc', 0.8, (work) => {
       for (let index = 0; index < 4; index++) copy(work, index * 0.16, 0.16, (transform) => ({ transform: { ...transform, scale: transform.scale * (1 + index * 0.07) } }), -index * 0.16);
       effect(work, 'colorSplit', 0, 0.64);
@@ -54,14 +97,14 @@ export function moreMoves({ camera, story, talk, ending, effect, filter, zoom, s
       effect(work, 'blur', 0, 3, {}, row);
       zoom(work, 0, 3, { from: 1.25, to: 1.25 }, row);
       sound(work, 'whoosh', 0);
-    }, { sounds: ['whoosh'], best: 1.2 }),
+    }, { sounds: ['whoosh'], best: 1.2, group: 'Images' }),
     threeWindows: camera('Three windows', 'Three strips with three moments of the clip slide in one after another', 2.2, (work) => {
       for (let index = 0; index < 3; index++) {
         copy(work, index * 0.25, 2.2 - index * 0.25, (transform, asset, tall) => ({ transform: { ...transform, y: transform.y + (index - 1) * tall / 3, scale: transform.scale * 1.02 }, mask: { ...newMask('strip', asset), width: 1, height: 0.31 },
           motionIn: { kind: index % 2 ? 'right' : 'left', duration: 0.35 }, motionOut: { kind: 'fade', duration: 0.2 } }), -index * 0.4);
         sound(work, 'swipe', index * 0.25);
       }
-    }, { sounds: ['swipe'], best: 1.2 }),
+    }, { sounds: ['swipe'], best: 1.2, group: 'Images' }),
     flashCut: camera('Flash cut', 'A camera flash hides the cut. Goes on the nearest cut', 0.4, (work) => {
       nearestCut(work);
       effect(work, 'flash', 0, 0.4);
@@ -73,6 +116,16 @@ export function moreMoves({ camera, story, talk, ending, effect, filter, zoom, s
     warpCut: cut('Warp cut', 'Off at the speed of light into the next clip', 'warpSpeed', 0.6, 'whoosh-deep', -0.45),
     pageCut: cut('Turn the page', 'The clip is a page that is turned over', 'pageTurn', 0.8, 'swipe', -0.15),
     blinkCut: cut('Blink of an eye', 'The eye closes and opens on the next clip', 'eye', 0.5, 'whoosh-down', -0.3),
+    softSwipeCut: cut('Soft swipe', 'One quiet, soft swipe uncovers the next clip', 'slideOver', 0.5, 'swipe-soft', -0.35),
+    sharpWhipCut: cut('Sharp whip', 'A thin, fast whip snaps across the cut', 'whip', 0.35, 'whoosh-sharp', -0.25),
+    risingWhipCut: cut('Rising whip', 'The next clip sweeps up with a rising whoosh', 'whipUp', 0.55, 'whoosh-rise', -0.4),
+    airCut: cut('Air cut', 'A calm shot changes in a soft breath of air', 'dolly', 0.7, 'whoosh-air', -0.5),
+    tunnelCut: cut('Tunnel cut', 'The camera falls through a tunnel into the next shot', 'tunnel', 0.8, 'whoosh-tunnel', -0.55),
+    bubbleCut: cut('Bubble cut', 'Soft bubbles bring in the next clip', 'bubbles', 0.6, 'bubble-one', -0.35),
+    crystalCut: cut('Crystal cut', 'The shot breaks through glass and changes', 'prism', 0.6, 'glass-clink', -0.35),
+    inkCut: cut('Ink cut', 'Blue ink spreads across the cut', 'ink', 0.8, 'suck-in', -0.45),
+    lightLeakCut: cut('Light leak cut', 'Warm film light burns over the cut', 'lightLeak', 0.8, 'whoosh-rumble', -0.55),
+    thunderCut: cut('Thunder cut', 'A flash hides the cut, then thunder rolls', 'lightning', 0.7, 'thunder', -0.15),
 
     whereWhen: story('Where and when', 'Place and time are typed in the corner, as in a spy film', 3.2, (work) => {
       filter(work, 'cinema', 0, 3.2, { intensity: 0.6 });
@@ -112,7 +165,7 @@ export function moreMoves({ camera, story, talk, ending, effect, filter, zoom, s
       silence(work, 0, 2.8);
       zoom(work, 0.4, 2.4, { to: 1.35 });
       sound(work, 'crickets', 0);
-    }, { sounds: ['crickets'], best: 2.4, ...card(0.8, { note: '🦗 Only crickets', from: 0, to: 2.8 }) }),
+    }, { sounds: ['crickets'], best: 2.4, group: 'Audio', ...card(0.8, { note: '🦗 Only crickets', from: 0, to: 2.8 }) }),
     colorReturns: story('Color comes back', 'Black and white first, then the color sweeps across', 2.4, (work) => {
       const row = copy(work, 0.7, 1.7, () => ({ motionIn: { kind: 'softEdge', duration: 1.3 } }));
       filter(work, 'mono', 0, 2.4, {}, row);

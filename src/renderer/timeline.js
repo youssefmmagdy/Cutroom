@@ -2,6 +2,7 @@ import { titleName } from './shape-items.js';
 import { cameraOf } from './cameras.js';
 import { createArt, framesHeight } from './timeline-art.js';
 import { icon } from './icons.js';
+import { isPinch } from './pinch.js';
 import { easeAt, highestValue, keyTimes, sameMoment } from './keyframes.js';
 import { heightOf, volumeAt } from './sound-mix.js';
 import { markColors } from './mark-colors.js';
@@ -14,6 +15,21 @@ const origin = 12;
 const fitZoom = 34;
 const tickSteps = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200];
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+export function snapToNearest(time, points, tolerance) {
+  let nearest = time;
+  let distance = tolerance;
+  for (const point of points) {
+    if (Math.abs(point - time) <= distance) {
+      nearest = point;
+      distance = Math.abs(point - time);
+    }
+  }
+  return nearest;
+}
+
+export const touchesEdge = (start, end, otherStart, otherEnd, tolerance = 0.002) =>
+  Math.abs(end - otherStart) <= tolerance || Math.abs(otherEnd - start) <= tolerance;
 
 export function retimeClip(clip, edge, value, asset) {
   const minimum = Math.min(clipStep(asset), clip.out - clip.in);
@@ -137,6 +153,9 @@ export function createTimeline(callbacks) {
   let browsing = false;
   let wheelFrame;
   let wheelZoom = 0;
+  let zoomTimer = 0;
+  // How far the zoom goes until everything is 2.7 times as wide.
+  let zoomFold = 20;
   let selectionFrame = 0;
   let lastPress;
   // What is in view. Asking the page for it would make it lay out everything again, in every picture while playing.
@@ -290,7 +309,7 @@ export function createTimeline(callbacks) {
     }));
   }
 
-  // The pieces that are marked in the Speech tab, over all rows.
+  // The pieces that are marked in Speech tools, over all rows.
   let shaded = [];
   function renderShades() {
     $('cut-shades').replaceChildren(...shaded.map(({ start, end }) => {
@@ -607,6 +626,7 @@ export function createTimeline(callbacks) {
       const fit = Math.min(ceiling, Math.max(1, viewportWidth() - origin * 2) / Math.max(12, duration * 1.13));
       pixels = zoom <= fitZoom ? fit * 2 ** ((zoom - fitZoom) / 15)
         : fit * (ceiling / fit) ** ((zoom - fitZoom) / (100 - fitZoom));
+      zoomFold = zoom < fitZoom ? 15 / Math.LN2 : (100 - fitZoom) / Math.max(0.5, Math.log(ceiling / fit));
     }
     sheetWidth = Math.max(viewportWidth(), Math.ceil(xAt(duration) + Math.max(origin * 2, viewportWidth() * 0.18)));
     content.style.width = `${sheetWidth}px`;
@@ -778,22 +798,29 @@ export function createTimeline(callbacks) {
     return snapped === time ? onFrame(time, state.rate) : snapped;
   }
 
-  function snapTime(time, excludeId) {
-    if (!$('snap').classList.contains('is-on')) return time;
+  function showAlignmentGuide(time) {
+    const guide = $('alignment-guide');
+    if (!guide) return;
+    if (time === undefined) guide.hidden = true;
+    else {
+      guide.hidden = false;
+      guide.style.left = `${xAt(time)}px`;
+    }
+  }
+
+  function snapTime(time, excludeId, guide = true) {
+    if (!$('snap').classList.contains('is-on')) {
+      if (guide) showAlignmentGuide();
+      return time;
+    }
     const skip = excludeId instanceof Set ? excludeId : new Set([excludeId]);
     const points = (held?.all ?? all).filter(({ clip }) => !skip.has(clip.id)).flatMap(({ start, end }) => [start, end]);
     if (dragging?.cue) points.push(...dragging.captions.filter(({ id }) => !skip.has(id)).flatMap(({ start, end }) => [start, end]));
     points.push(0);
     if (excludeId) points.push(state.time);
     points.push(...state.markers.map((mark) => mark.time));
-    let nearest = time;
-    let distance = 7 / pixels;
-    for (const point of points) {
-      if (Math.abs(point - time) <= distance) {
-        nearest = point;
-        distance = Math.abs(point - time);
-      }
-    }
+    const nearest = snapToNearest(time, points, 7 / pixels);
+    if (guide) showAlignmentGuide(nearest === time ? undefined : nearest);
     return nearest;
   }
 
@@ -866,19 +893,27 @@ export function createTimeline(callbacks) {
   function positionAt(clientX, clientY, { id, kind, length = 0 }, time = timeAt(clientX)) {
     if (kind === 'transition') return cutNear(clientY, time) ?? { time, row: rowAt(clientY) };
     const along = partners(id);
-    const start = snapTime(time, along);
-    const end = snapTime(time + length, along) - length;
+    const start = snapTime(time, along, false);
+    const end = snapTime(time + length, along, false) - length;
     const free = start === time && Math.abs(end - time) < 0.000001;
-    const at = Math.max(0, free ? onFrame(time, state.rate) : start === time || end !== time && Math.abs(end - time) < Math.abs(start - time) ? end : start);
+    const endWins = start === time || end !== time && Math.abs(end - time) < Math.abs(start - time);
+    const at = Math.max(0, free ? onFrame(time, state.rate) : endWins ? end : start);
+    showAlignmentGuide(free ? undefined : endWins ? end !== time ? end + length : undefined : start !== time ? start : undefined);
     const position = { time: at, index: dropIndex(timeAt(clientX)) };
     const y = clientY - content.getBoundingClientRect().top;
     const { tracks } = held ?? state;
+    const hovered = rowsNow().find(({ top, bottom }) => y >= top && y <= bottom);
+    const hoveredTrack = tracks.find(({ id: lane }) => lane === hovered?.id);
+    const hoveredEntries = (held?.all ?? all).filter(({ track, clip }) => track.id === hoveredTrack?.id && !along.has(clip.id));
+    const beside = Boolean(hoveredTrack && hoveredTrack.kind === kind && !hoveredTrack.locked &&
+      hoveredEntries.some(({ start, end }) => touchesEdge(at, at + length, start, end)));
     const place = rowsNow().findIndex(({ id: lane, top, bottom }) => {
       const height = bottom - top;
       const edge = Math.min(12, height * 0.16);
       // A new video dropped on the upper part of the main row goes on top of the main video.
-      const above = !id && kind === 'video' && lane === mainTrackId && tracks.some(({ id: row, clips }) => row === mainTrackId && clips.length);
-      return y >= top + (above ? height * 0.35 : edge) && y <= bottom - edge;
+      const above = !beside && !id && kind === 'video' && lane === mainTrackId && tracks.some(({ id: row, clips }) => row === mainTrackId && clips.length);
+      const inset = beside && lane === hovered?.id ? 0 : above ? height * 0.35 : edge;
+      return y >= top + inset && y <= bottom - (beside && lane === hovered?.id ? 0 : edge);
     });
     const track = tracks[place];
     if (track && track.kind === kind && !track.locked && (track.id === mainTrackId || roomFor(track.clips.filter((clip) => !along.has(clip.id)), { id, start: at, in: 0, out: length }))) {
@@ -1009,6 +1044,24 @@ export function createTimeline(callbacks) {
     if (!selectionFrame) selectionFrame = requestAnimationFrame(scrollSelection);
   }
 
+  function scrollDrag() {
+    selectionFrame = 0;
+    if (!dragging?.kind || !['move', 'trim', 'tool', 'roll', 'slip', 'caption-move', 'caption'].includes(dragging.kind)) return;
+    const rect = scroller.getBoundingClientRect();
+    const margin = 28;
+    let speed = 0;
+    if (dragging.x < rect.left + margin) speed = -Math.ceil(clamp((rect.left + margin - dragging.x) / 4, 0, 24));
+    else if (dragging.x > rect.right - margin) speed = Math.ceil(clamp((dragging.x - (rect.right - margin)) / 4, 0, 24));
+    if (!speed) return;
+    const before = scroller.scrollLeft;
+    scroller.scrollLeft += speed;
+    if (before !== scroller.scrollLeft) {
+      selectionFrame = 1;
+      movePointer({ pointerId: dragging.pointerId, clientX: dragging.x, clientY: dragging.y });
+    }
+    selectionFrame = requestAnimationFrame(scrollDrag);
+  }
+
   function finishRectangle(gesture, event) {
     if (selectionFrame) cancelAnimationFrame(selectionFrame);
     selectionFrame = 0;
@@ -1031,6 +1084,11 @@ export function createTimeline(callbacks) {
 
   function movePointer(event) {
     if (!dragging || event.pointerId !== dragging.pointerId) return;
+    if (['move', 'trim', 'tool', 'roll', 'slip', 'caption-move', 'caption'].includes(dragging.kind)) {
+      dragging.x = event.clientX;
+      dragging.y = event.clientY;
+      if (!selectionFrame) selectionFrame = requestAnimationFrame(scrollDrag);
+    }
     if (dragging.kind === 'rectangle') { moveRectangle(event); return; }
     const delta = event.clientX - dragging.clientX + scroller.scrollLeft - dragging.scrollLeft;
     if (dragging.kind === 'scrub') callbacks.seek(clamp(frameTime(timeAt(event.clientX)), 0, duration));
@@ -1052,12 +1110,12 @@ export function createTimeline(callbacks) {
     }
     if (dragging.kind === 'trim' && (dragging.moved || Math.abs(delta) > 2)) {
       dragging.moved = true;
-      const { clip, edge, start, end, asset, playhead } = dragging;
+      const { clip, edge, start, end, asset } = dragging;
       const boundary = (edge === 'in' ? start : end) + delta / pixels;
-      const aligned = $('snap').classList.contains('is-on') && Math.abs(boundary - playhead) * pixels <= 7 ? playhead : boundary;
+      const aligned = snapTime(boundary, partners(clip.id));
       const offset = aligned - (edge === 'in' ? start : end);
       const at = (edge === 'in' ? start : end) + offset;
-      const value = aligned === playhead ? sourceAfter(clip, at - start) : frameEdge(dragging, edge, at, state.rate);
+      const value = aligned !== boundary ? sourceAfter(clip, at - start) : frameEdge(dragging, edge, at, state.rate);
       const draft = retimeClip(clip, edge, trimRoom(dragging.track, clip, edge, value), asset);
       dragging.value = draft[edge];
       const together = partners(clip.id).size > 1 && callbacks.simulate(() => callbacks.trim(clip.id, edge, dragging.value));
@@ -1183,6 +1241,9 @@ export function createTimeline(callbacks) {
 
   function endPointer(event) {
     if (!dragging || event.pointerId !== dragging.pointerId) return;
+    if (selectionFrame) cancelAnimationFrame(selectionFrame);
+    selectionFrame = 0;
+    if ($('alignment-guide')) $('alignment-guide').hidden = true;
     const gesture = dragging;
     dragging = null;
     callbacks.tip('');
@@ -1320,7 +1381,7 @@ export function createTimeline(callbacks) {
         const asset = state.assets.get(entry.clip.assetId);
         if (asset && asset.kind !== 'image' && !isFrozen(entry.clip)) Object.assign(dragging, { kind: 'slip', ...entry, asset });
         else dragging = null;
-      } else if (edge) Object.assign(dragging, { kind: 'trim', ...entry, edge, asset: state.assets.get(entry.clip.assetId), playhead: callbacks.state().time });
+      } else if (edge) Object.assign(dragging, { kind: 'trim', ...entry, edge, asset: state.assets.get(entry.clip.assetId) });
       else Object.assign(dragging, { kind: 'move', ...entry });
     } else if (target.closest('#ruler') || event.pointerType === 'touch') {
       callbacks.seek(clamp(frameTime(timeAt(event.clientX)), 0, duration));
@@ -1412,7 +1473,12 @@ export function createTimeline(callbacks) {
     }
   });
 
-  function setZoom(value, fit = false) {
+  function setZoom(value, fit = false, queued = false) {
+    if (!queued) {
+      if (zoomTimer) cancelAnimationFrame(zoomTimer);
+      zoomTimer = requestAnimationFrame(() => { zoomTimer = 0; setZoom(value, fit, true); });
+      return;
+    }
     const next = Math.round(clamp(Number(value), 0, 100) * 10) / 10;
     if (!fit && next === zoom) return;
     zoom = next;
@@ -1450,13 +1516,18 @@ export function createTimeline(callbacks) {
     if (event.ctrlKey) {
       event.preventDefault();
       if (!state || dragging) return;
-      wheelZoom -= clamp((deltaY || deltaX) * units / 15, -12, 12);
+      const by = (deltaY || deltaX) * units;
+      // Two fingers stretch the timeline as far as they move apart.
+      wheelZoom -= isPinch(event) ? by / 100 * zoomFold : clamp(by / 15, -12, 12);
       if (!wheelFrame) {
         wheelFrame = requestAnimationFrame(() => {
           const nextZoom = zoom + wheelZoom;
           wheelFrame = null;
           wheelZoom = 0;
-          if (!dragging) setZoom(nextZoom);
+          if (dragging) return;
+          setZoom(nextZoom);
+          // Small steps of the fingers add up.
+          wheelZoom = clamp(nextZoom, 0, 100) - zoom;
         });
       }
     } else if (event.altKey || (deltaX && !scroller.contains(event.target))) {
@@ -1474,6 +1545,7 @@ export function createTimeline(callbacks) {
 
   function stopPreview() {
     clearDrop();
+    showAlignmentGuide();
     timeline.classList.remove('previewing');
     if (!held || dragging) return;
     letGo();
@@ -1503,6 +1575,49 @@ export function createTimeline(callbacks) {
     stopPreview();
   });
   document.addEventListener('dragend', stopPreview);
+
+  // What is dragged from the library looks like the clip that it will be: a trial drop on a new row makes it, and the same code draws it.
+  // The browser cannot change its own picture on the way, so that one is empty and the card follows the pointer here.
+  const noPicture = document.body.appendChild(node('i', 'drag-nothing'));
+  let card;
+  function cardOf(item) {
+    const next = item.kind !== 'transition' && callbacks.simulate(() => item.drop({ time: 0, index: 0, row: 0 }));
+    const before = new Set(state.tracks.flatMap(({ clips }) => clips.map(({ id }) => id)));
+    const track = next && next.tracks.find(({ clips }) => clips.some(({ id }) => !before.has(id)));
+    const entry = track && trackEntries(track).find(({ clip }) => !before.has(clip.id));
+    if (!entry) return;
+    const [now, width] = [state, clamp(widthOf(entry), 96, 240)];
+    const holder = node('div', 'drag-card');
+    holder.style.width = `${width}px`;
+    holder.style.height = `${{ video: 82, audio: 46 }[track.kind] ?? 42}px`;
+    state = next;
+    try {
+      const { element, parts } = makeClip({ ...entry, track }, width);
+      holder.append(element);
+      for (const part of parts) art.paint(part, 0, width);
+    } finally { state = now; }
+    return holder;
+  }
+  function letCardGo() { card?.remove(); card = undefined; }
+  function follow(event) {
+    if (!card) return;
+    // Over the rows the clip itself shows where it will land.
+    card.hidden = Boolean(held) && timeline.contains(event.target);
+    card.style.transform = `translate(${event.clientX - 12}px, ${event.clientY - 14}px)`;
+  }
+  document.addEventListener('dragstart', (event) => {
+    letCardGo();
+    const item = event.dataTransfer?.types.includes(mediaDragType) && !event.defaultPrevented && callbacks.dragged();
+    card = item && state ? cardOf(item) : undefined;
+    if (!card) return;
+    event.dataTransfer.setDragImage(noPicture, 0, 0);
+    document.body.append(card);
+    follow(event);
+  });
+  document.addEventListener('dragover', follow, true);
+  document.addEventListener('dragleave', (event) => { if (card && !event.relatedTarget) card.hidden = true; });
+  // The pointer moves by itself again only after a drag, also when the end of the drag was not heard.
+  for (const name of ['dragend', 'drop', 'pointermove']) document.addEventListener(name, letCardGo, true);
   timeline.addEventListener('drop', (event) => {
     event.preventDefault();
     event.stopPropagation();

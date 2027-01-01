@@ -50,11 +50,11 @@ export function createShapeLayer({ element, motion, ink }) {
   let look;
   let unwatch;
 
-  function paint(item, appearance, elapsed, { angle = 0, grow = 1 } = {}) {
+  function paint(item, appearance, elapsed, { angle = 0, grow = 1 } = {}, completeLine = false) {
     if (holder.parentElement !== motion) { motion.prepend(holder); motion.append(bounds); }
     look = appearance;
     const shape = wholeShape(item.shape);
-    const part = drawnPart(shape, elapsed, item.end - item.start);
+    const part = completeLine ? { from: 0, to: 1 } : drawnPart(shape, elapsed, item.end - item.start);
     const em = wordSize(appearance);
     const box = getComputedStyle(motion);
     const pixels = parseFloat(box.fontSize) || 1;

@@ -1,5 +1,6 @@
 // The window where a clip is trimmed against its whole file: the file plays, and two handles say which part is used.
 import { paintStrip } from './file-strip.js';
+import { isPinch } from './pinch.js';
 import { clipLength, clipStep, sourceLimit } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
@@ -110,9 +111,10 @@ export function createTrimDialog({ artOf, proxy, parseTime, formatTime, pause, a
   strip.addEventListener('wheel', (event) => {
     event.preventDefault();
     const [from, to] = scene.view;
+    const { deltaX, deltaY } = event;
+    if (!event.ctrlKey) { const by = (Math.abs(deltaX) > Math.abs(deltaY) ? deltaX : deltaY) / 1000 * (to - from); look(from + by, to + by); return; }
     const at = timeAt(event);
-    if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) { const by = (event.deltaX || event.deltaY) / 1000 * (to - from); look(from + by, to + by); return; }
-    const factor = 1.0018 ** event.deltaY;
+    const factor = isPinch(event) ? Math.exp(deltaY / 100) : 1.0018 ** deltaY;
     look(at - (at - from) * factor, at + (to - at) * factor);
   }, { passive: false });
 

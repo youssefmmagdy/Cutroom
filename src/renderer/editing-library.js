@@ -20,8 +20,8 @@ const library = {
   layouts: { title: 'Layouts', looks: true, hint: 'Select two to nine clips or pictures on the timeline and click a layout. With nothing selected it takes the pictures at the playhead. Nothing is cut, and every picture stays a clip of its own.' },
   stickers: { title: 'Stickers', groups: true },
   transitions: { title: 'Transitions', looks: true, hint: 'Click one for the cut nearest to the playhead, or drag it onto a cut.' },
-  moves: { title: 'Moves', looks: true, hint: 'What film and social editors are known for, in one click at the playhead. It plays once, and every part stays yours to change.' },
-  captions: { title: 'Captions', hint: 'Generate from speech, add a cue, or style the caption track.',
+  moves: { title: 'Moves', looks: true, hint: 'Ready-made combinations such as Build-up or Whip with a whoosh, made from editable effects, transitions, titles and sounds. Effects are single overlays.' },
+  captions: { title: 'Captions', hint: 'Create and style on-screen subtitles, or import and export subtitle files. Use Speech tools to work with spoken words and pauses.',
     cards: [
       card('auto', 'Auto captions', 'Choose a language and generate', 'wave'),
       card('manual', 'Add caption', 'Insert at the playhead', 'plus'),
@@ -29,27 +29,17 @@ const library = {
       card('load-srt', 'Load SRT or VTT', 'Replace the captions with a file', 'plus'),
       card('srt', 'Save SRT', 'Export timed subtitles', 'export')
     ] },
-  talk: { title: 'Speech' },
-  check: { title: 'Check my video' },
-  effects: { title: 'Effects', looks: true, hint: 'Click to add at the playhead, or drag to the timeline. An effect changes every video row below it.' },
+  talk: { title: 'Speech tools' },
+  effects: { title: 'Effects', looks: true, hint: 'Add a single visual overlay at the playhead, or drag it to the timeline. Use Moves for ready-made combinations of effects, transitions, titles and sounds.' },
   filters: { title: 'Filters', looks: true, hint: 'Click to add at the playhead, or drag to the timeline. Filters on separate rows stack.' },
-  canvas: { title: 'Canvas', hint: 'Choose the shape of your preview and export.',
-    cards: [
-      card('source', 'Match source', 'Use the first source ratio', 'fit'),
-      card('landscape', 'Landscape', '16:9', '=▭'),
-      card('portrait', 'Vertical', '9:16', '=▯'),
-      card('square', 'Square', '1:1', '=□'),
-      card('social', 'Social portrait', '4:5', '=▯'),
-      card('custom', 'Custom', 'Set width and height', 'sliders')
-    ] }
 };
 
 // The cards that are no looks, by tab. The search finds them too.
 export const libraryCards = library;
 
 // `extra` can add a part of its own at the top of a tab, and `shown` can work on a tab once it is built.
-export function createEditingLibrary({ change, apply, drag, sample, busy, own, frame, spacing, extra = {}, shown = {} }) {
-  const lookCards = createLookCards({ apply, drag, sample, frame, spacing, busy });
+export function createEditingLibrary({ change, apply, preview, drag, sample, busy, own, frame, spacing, extra = {}, shown = {} }) {
+  const lookCards = createLookCards({ apply, drag, preview, sample, frame, spacing, busy });
   const stickerCards = createStickerCards({ apply, drag });
   const get = (id) => document.getElementById(id);
   const tablist = document.querySelector('.library-tabs');
@@ -78,6 +68,7 @@ export function createEditingLibrary({ change, apply, drag, sample, busy, own, f
     }
     if (type === 'text' && id === 'text') {
       button.draggable = true;
+      button.dataset.card = `${type}:${id}`;
       button.addEventListener('dragstart', (event) => { drag(type, id, event.dataTransfer); });
     }
     button.addEventListener('click', () => apply(type, id));

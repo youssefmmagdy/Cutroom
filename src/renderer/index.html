@@ -26,7 +26,7 @@
     </div>
     <div class="header-divider"></div>
     <div class="project-control">
-      <button id="project-button" class="project-button" aria-haspopup="menu" aria-expanded="false" title="Project menu">
+      <button id="project-button" class="project-button" aria-haspopup="menu" aria-controls="project-menu" aria-expanded="false" title="Project menu">
         <i data-icon="film"></i><span id="project-name">Untitled project</span><i class="tiny" data-icon="chevron-down"></i>
       </button>
       <div class="popup" id="project-menu" role="menu" hidden>
@@ -99,12 +99,10 @@
         <button id="library-transitions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="transitions"><i data-icon="transition"></i>Transitions</button>
         <button id="library-moves" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="moves"><i data-icon="bolt"></i>Moves</button>
         <button id="library-captions" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="captions"><i data-icon="captions"></i>Captions</button>
-        <button id="library-talk" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="talk"><i data-icon="speech"></i>Speech</button>
-        <button id="library-check" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="check"><i data-icon="checklist"></i>Check</button>
+        <button id="library-talk" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="talk"><i data-icon="speech"></i>Speech tools</button>
         <button id="library-filters" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="filters"><i data-icon="sliders"></i>Filters</button>
         <button id="library-templates" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="templates"><i data-icon="play-square"></i>Templates</button>
         <button id="library-layouts" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="layouts"><i data-icon="layout"></i>Layouts</button>
-        <button id="library-canvas" type="button" role="tab" aria-selected="false" aria-controls="library-panel" tabindex="-1" data-library="canvas"><i data-icon="fit"></i>Canvas</button>
       </div>
       <div class="panel-heading library-heading">
         <h1 id="media-title">Media library</h1><span class="heading-badge" id="media-count">0</span>
@@ -118,8 +116,7 @@
           <span class="import-icon"><i data-icon="plus"></i></span>
           <span><strong id="library-import-label">Import media</strong><small>or drop files here</small></span>
           <kbd>Ctrl I</kbd>
-        </button>
-          <button id="record-screen" class="record-button" type="button" data-command="record-screen" title="Record the screen, a window or the camera (Ctrl Shift R)"><span class="record-dot"></span>Record</button></div>
+        </button></div>
         <details class="speech" id="speech" hidden>
           <summary>Text to speech</summary>
           <textarea id="speech-text" maxlength="5000" rows="3" dir="auto" aria-label="Text to speak" placeholder="Type what the voice should say"></textarea>
@@ -178,17 +175,9 @@
           <p>One click changes all captions: letters, colors, movement and how much is shown at once.</p>
           <div id="caption-looks"></div>
         </section>
-        <div class="check" id="check-tools" hidden>
-          <p class="layer-hint" id="check-empty">Put something on the timeline first. Then you see here what is broken and what could be better.</p>
-          <div id="check-work" hidden>
-            <p class="check-sum" id="check-sum" role="status"></p>
-            <p class="layer-hint" id="check-note"></p>
-            <ol class="check-list" id="check-list"></ol>
-            <button type="button" class="text-button" id="check-again" hidden></button>
-          </div>
-        </div>
         <div class="talk" id="talk-tools" hidden>
-          <p class="layer-hint" id="talk-empty">Put a video or a recording with speech on the timeline. Then you can cut it here like a text.</p>
+          <p class="layer-hint" id="talk-description">Transcribe and edit spoken words, find filler words, and trim pauses. Captions creates and styles on-screen subtitles.</p>
+          <p class="layer-hint" id="talk-empty">Put a video or a recording with speech on the timeline.</p>
           <div id="talk-work" hidden>
             <div class="caption-generate-row">
               <select id="talk-language" aria-label="Spoken language">
@@ -210,6 +199,7 @@
             <div class="talk-pauses">
               <label title="Shorter pauses are left alone">Pauses from <input type="number" id="talk-least" min="0.3" max="10" step="0.1"> s</label>
               <label title="So much of every pause stays, so nobody sounds rushed">leave <input type="number" id="talk-keep" min="0.1" max="2" step="0.05"> s</label>
+              <label title="Ignore background noise below this share of the speaking level">Noise below <input type="number" id="talk-relative" min="5" max="100" step="5" value="20"> %</label>
             </div>
             <div class="talk-search" id="talk-search" hidden>
               <input type="search" id="talk-find" placeholder="Find words" aria-label="Find words" dir="auto" maxlength="200">
@@ -286,14 +276,16 @@
           <button class="icon-button" id="second-screen" data-command="second-screen" aria-pressed="false" aria-label="Preview on a second screen" title="Preview on a second screen"><i data-icon="second-screen"></i></button>
           <select class="preview-quality" id="preview-quality" aria-label="Preview quality" title="How finely the preview is drawn while it plays. Choose less when it does not play smoothly. Exports and the still picture are always in full"><option value="full">Full</option><option value="half">Half</option><option value="quarter">Quarter</option></select>
           <div class="preview-zoom" role="group" aria-label="Preview zoom">
-            <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (wheel down)" disabled><i data-icon="minus"></i></button>
+            <button class="icon-button" id="preview-zoom-out" aria-label="Zoom out preview" title="Zoom out preview (Ctrl+wheel down or two-finger pinch)" disabled><i data-icon="minus"></i></button>
             <button class="preview-zoom-level" id="preview-zoom-level" title="Fit preview" disabled>100%</button>
-            <button class="icon-button" id="preview-zoom-in" aria-label="Zoom in preview" title="Zoom in preview (wheel up)" disabled><i data-icon="plus"></i></button>
+            <button class="icon-button" id="preview-zoom-in" aria-label="Zoom in preview" title="Zoom in preview (Ctrl+wheel up or two-finger pinch)" disabled><i data-icon="plus"></i></button>
           </div>
         </div>
       </div>
       <div id="monitor" class="monitor">
         <div class="monitor-frame" id="monitor-frame" hidden>
+          <div class="outside-grip" id="picture-outside" aria-hidden="true" hidden></div>
+          <div class="outside-grip" id="title-outside" aria-hidden="true" hidden></div>
           <canvas id="video" aria-label="Timeline preview"></canvas>
           <div class="follow-pick color-pick" id="color-pick" role="button" aria-label="Click on a color in the picture" hidden></div>
           <div class="follow-pick" id="follow-pick" role="button" aria-label="Click on what it should follow" hidden></div>
@@ -303,6 +295,10 @@
               <span class="picture-corner top-right" data-picture="scale"></span>
               <span class="picture-corner bottom-left" data-picture="scale"></span>
               <span class="picture-corner bottom-right" data-picture="scale"></span>
+              <span class="picture-crop-handle left" data-picture="crop-left" title="Drag to crop the left edge"></span>
+              <span class="picture-crop-handle right" data-picture="crop-right" title="Drag to crop the right edge"></span>
+              <span class="picture-crop-handle top" data-picture="crop-top" title="Drag to crop the top edge"></span>
+              <span class="picture-crop-handle bottom" data-picture="crop-bottom" title="Drag to crop the bottom edge"></span>
               <span class="picture-turn" data-picture="angle" title="Drag to turn it. It stops at every eighth of a turn, Ctrl turns freely"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M19 8a8 8 0 0 0-14.500 2M5 16a8 8 0 0 0 14.500-2M19.500 3.500V8H15M4.500 20.500V16H9"/></svg></span>
               <button type="button" class="picture-remove" tabindex="-1" title="Remove it (Delete)" aria-label="Remove it">×</button>
             </div>
@@ -420,6 +416,11 @@
             <div class="setting-row" data-words><span class="over">Letter spacing</span><input type="range" data-twin="title-spacing" min="-10" max="100" step="1" aria-label="Letter spacing"><span class="number" data-unit="%"><input id="title-spacing" type="number" min="-10" max="100" step="1" aria-label="Letter spacing" data-look="spacing" data-percent></span></div>
             <div class="setting-row"><span class="over">Opacity</span><input type="range" data-twin="title-opacity" min="0" max="100" step="1" aria-label="Opacity"><span class="number" data-unit="%"><input id="title-opacity" type="number" min="0" max="100" step="1" aria-label="Opacity"></span><span class="key-nav" data-keys="opacity" data-name="opacity"></span></div>
           </div>
+          <details class="fold" data-fold="title-place" data-own-keys open>
+            <summary><span class="fold-name">Position and rotation</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="title-place" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="x y angle" data-name="position and rotation"></span></span></summary>
+            <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input id="title-x" type="number" min="-100" max="200" step=".1" aria-label="Position X"></span><span class="number" data-unit="%"><b>Y</b><input id="title-y" type="number" min="-100" max="200" step=".1" aria-label="Position Y"></span><span class="key-nav" data-keys="x y" data-name="position"></span></div>
+            <div class="setting-row"><span>Rotate</span><span class="number" data-unit="°"><input id="title-angle" type="number" min="-720" max="720" step="1" aria-label="Rotation"></span><span class="key-nav" data-keys="angle" data-name="rotation"></span></div>
+          </details>
           <div id="title-shape" hidden></div>
           <details class="fold" data-fold="title-stroke">
             <summary><span class="fold-name">Outline</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="title-stroke" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button></span></summary>
@@ -427,11 +428,6 @@
             <div class="setting-row"><span class="over">Width</span><input type="range" data-twin="title-stroke" min="0" max="30" step="0.5" aria-label="Outline width"><span class="number" data-unit="%"><input id="title-stroke" type="number" min="0" max="30" step="0.5" aria-label="Outline width" data-look="stroke" data-percent></span></div>
           </details>
           <div id="title-looks"></div>
-          <details class="fold" data-fold="title-place" data-own-keys open>
-            <summary><span class="fold-name">Position and rotation</span><span class="fold-tools"><button type="button" class="fold-reset" data-clear="title-place" title="Reset" aria-label="Reset"><i data-icon="reset"></i></button><span class="key-nav" data-keys="x y angle" data-name="position and rotation"></span></span></summary>
-            <div class="setting-row"><span>Position</span><span class="number" data-unit="%"><b>X</b><input id="title-x" type="number" min="-100" max="200" step=".1" aria-label="Position X"></span><span class="number" data-unit="%"><b>Y</b><input id="title-y" type="number" min="-100" max="200" step=".1" aria-label="Position Y"></span><span class="key-nav" data-keys="x y" data-name="position"></span></div>
-            <div class="setting-row"><span>Rotate</span><span class="number" data-unit="°"><input id="title-angle" type="number" min="-720" max="720" step="1" aria-label="Rotation"></span><span class="key-nav" data-keys="angle" data-name="rotation"></span></div>
-          </details>
           <details class="fold" data-fold="title-count" data-words>
             <summary><span class="fold-name">Counting number</span></summary>
             <label class="check-setting"><input id="title-count" type="checkbox"> Count to the number in this text</label>
@@ -728,11 +724,8 @@
           <div id="clip-motion-cards"></div>
           <div class="clip-fields">
             <label hidden>In <select data-motion="motionIn"></select></label>
-            <label>In takes (s) <input type="number" data-motion-time="motionIn" min="0.1" max="5" step=".05"></label>
             <label hidden>Out <select data-motion="motionOut"></select></label>
-            <label>Out takes (s) <input type="number" data-motion-time="motionOut" min="0.1" max="5" step=".05"></label>
             <label hidden>Loop <select id="motion-loop"></select></label>
-            <label title="How long one round takes. The slow camera goes once over the whole clip: the shorter this time, the farther it goes.">One round (s) <input type="number" id="motion-loop-time" min="0.2" max="10" step=".1"></label>
           </div>
           <label class="slider-row" title="Softens the clip while it moves: its animations, keyframes and repeats">Motion blur <input type="range" id="motion-blur" min="0" max="100" step="1"><output></output></label>
         </fieldset>
@@ -1051,7 +1044,7 @@
       <div class="timeline-tools">
         <i data-icon="timeline"></i><h2 id="timeline-title">Timeline</h2><span class="action-divider"></span>
         <button class="button toolbar-button" id="split" data-command="split" title="Split at playhead (Ctrl+B or S)"><i data-icon="scissors"></i>Split</button>
-        <button class="button toolbar-button" id="freeze" data-command="freeze" title="Hold the frame at the playhead (F)"><i data-icon="snowflake"></i>Freeze</button>
+        <button class="button toolbar-button" id="crop" aria-pressed="false" title="Crop the selected picture; click again to finish"><i data-icon="crop"></i>Crop</button>
         <button class="icon-button" id="reverse" title="Play the clip backwards. Press again to turn it back" aria-label="Play the clip backwards"><i data-icon="reverse"></i></button>
         <button class="icon-button" id="marker" data-command="marker" title="Add or remove a marker at the playhead (M)" aria-label="Add or remove a marker"><i data-icon="flag"></i></button>
         <button class="icon-button" id="markers-open" aria-expanded="false" aria-controls="marker-list" title="All markers" aria-label="All markers" hidden><i data-icon="checklist"></i></button>
@@ -1090,6 +1083,7 @@
             </div>
             <div id="media-lanes"></div>
             <div class="clip-lane caption-lane" id="caption-lane" aria-label="Captions track" hidden></div>
+            <div class="alignment-guide" id="alignment-guide" aria-hidden="true" hidden></div>
             <div class="cut-shades" id="cut-shades" aria-hidden="true"></div>
             <div class="playhead" id="playhead" aria-hidden="true"><span></span></div>
             <div class="drop-marker" id="drop-marker" hidden></div>
@@ -1101,7 +1095,7 @@
   </section>
 
   <footer class="status-bar">
-    <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text">Opening editor…</span><button type="button" class="text-button" id="work-cancel" hidden>Cancel</button></span>
+    <span class="status-caption"><i class="status-dot" id="status-dot"></i><span id="status-text" aria-live="polite" aria-atomic="true">Opening editor…</span><button type="button" class="text-button" id="work-cancel" hidden>Cancel</button></span>
     <div class="ai-replay" id="ai-replay" hidden><i class="dynamic-icon"></i><span id="ai-replay-text"></span>
       <button type="button" class="text-button" id="ai-replay-skip" title="Show the finished edit now">Skip</button>
       <button type="button" class="text-button" id="ai-replay-off" title="AI edits land without a replay from now on">Don't show AI edits</button></div>
@@ -1172,7 +1166,7 @@
       <p class="export-summary" id="export-summary" role="status"></p>
       <p class="export-note" id="export-note" hidden></p>
       <p class="export-check" id="export-chapters" hidden><span></span><button type="button" class="text-button">Copy them</button></p>
-      <p class="export-check" id="export-check" hidden><span></span><button type="button" class="text-button">Show me</button></p>
+      <p class="export-check" id="export-check" hidden><span>Ask the AI assistant to review this video before export.</span><button type="button" class="text-button">Ask AI to review</button></p>
       <div class="dialog-actions export-actions">
         <button class="button secondary" type="button" id="export-cancel">Cancel</button>
         <button class="button primary" type="submit" id="export-submit"><i data-icon="export"></i><span id="export-submit-label">Save MP4</span></button>
@@ -1222,10 +1216,10 @@
       <div><dt>Move the picture inside a clip (slip)</dt><dd><kbd>Shift</kbd> + drag the clip</dd></div>
       <div><dt>Move a cut between two clips (roll)</dt><dd><kbd>Shift</kbd> + drag the edge</dd></div>
       <div><dt>Move in the preview without snapping</dt><dd><kbd>Ctrl</kbd> + drag</dd></div>
-      <div><dt>Zoom timeline around playhead</dt><dd><kbd>Ctrl</kbd> + wheel</dd></div>
+      <div><dt>Zoom timeline around playhead</dt><dd><kbd>Ctrl</kbd> + wheel, or two fingers</dd></div>
       <div><dt>Scroll timeline left / right</dt><dd><kbd>Alt</kbd> + wheel</dd></div>
-      <div><dt>Zoom preview</dt><dd>Wheel over the preview</dd></div>
-      <div><dt>Pan zoomed preview</dt><dd>Drag the picture</dd></div>
+      <div><dt>Zoom preview</dt><dd><kbd>Ctrl</kbd> + wheel, or two fingers</dd></div>
+      <div><dt>Move zoomed preview</dt><dd>Wheel, <kbd>Alt</kbd> + wheel, or drag</dd></div>
       <div><dt>Select multiple sources</dt><dd><kbd>Ctrl</kbd> + click</dd></div>
     </dl>
     <div class="shortcuts-foot"><p class="setting-note" id="shortcuts-note" role="status"></p><button class="button secondary" id="shortcuts-reset" type="button">Reset all</button></div>
@@ -1285,7 +1279,7 @@
         <button class="icon-button dialog-close" type="button" data-close="trim-dialog" aria-label="Close"><i data-icon="x"></i></button></div>
       <p class="dialog-note" id="trim-name" dir="auto"></p>
       <div class="trim-view"><video id="trim-video" playsinline preload="auto"></video><p id="trim-wait" hidden>Preparing this file…</p></div>
-      <div class="trim-strip" id="trim-strip" title="Drag the two ends. The bar on top moves both. The wheel zooms">
+      <div class="trim-strip" id="trim-strip" title="Drag the two ends. The bar on top moves both. Ctrl and the wheel zoom, the wheel alone moves along">
         <canvas id="trim-frames"></canvas><div class="trim-off" id="trim-before"></div><div class="trim-off after" id="trim-after"></div>
         <div class="trim-part" id="trim-part"><b data-edge="both"></b><span data-edge="in"></span><span data-edge="out"></span></div>
         <div class="trim-now" id="trim-now"></div>

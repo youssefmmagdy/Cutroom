@@ -13,8 +13,8 @@ import { addTrack, adjustRipple, adjustRipples, animatedProperties, audioStems, 
   drawnTransitions, isShown, cleanRange, shownCaptions, followParts, followShift, followedSpot, keepInFrame, maskAt, sourceSpot, maskProperties, maskShapes, mediaTime, pictureGeometry, motionLimits,
   neutralColor, newMask, placePicture, retimeCaption, cleanWork, workClip, workRange, roomFor, roundTime as cleanTime, sequence, sourceAt, splitCaption, timedEntry, transformAt, storedTransitions,
   cutPairs, trackEntries, transitionKinds, transitionLimit, trimRoom, followedMask, recordingOf, spotOnCanvas, transitionWindows,
-  withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds } from './project-model.js';
-import { changeTogether, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, near, neighbours, rollCut, slipClip, splitTogether, tidyRow, ungroupItems, withGroups } from './arrange.js';
+  withClips, zoomProperties, cleanFace, cleanOutline, faceCovers, faceRange, faceTouches, lipColors, outlineKinds, loopLimits } from './project-model.js';
+import { changeTogether, closeAllGaps, closeGap, freezeTogether, gapAt, groupItems, keepTogether, moveTogether, near, neighbours, rollCut, slipClip, splitTogether, tidyRow, tidyRows, ungroupItems, withGroups } from './arrange.js';
 import { createGuides } from './guides.js';
 import { createPanelSizes } from './panel-sizes.js';
 import { createPicturePanel } from './picture-panel.js';
@@ -62,7 +62,6 @@ import { createSoundMaker } from './sound-maker.js';
 import { clipLimit, cutTimes } from './cuts.js';
 import { talkers } from './transcript.js';
 import { createTalkPanel } from './talk-panel.js';
-import { createCheckPanel } from './check-panel.js';
 import { createCutMenu } from './cut-menu.js';
 import { separateWork, withSeparated } from './separate.js';
 import { ToolProblem } from './cut-tools.js';
@@ -89,7 +88,6 @@ import { logs } from './camera-logs.js';
 import { chaptersOf } from './chapters.js';
 import { partOf, shortOf } from './shorts.js';
 import { createBrandPanel } from './brand-panel.js';
-import { applyFix } from './check-up.js';
 import { createDownloads } from './downloads.js';
 import { createExportPanel } from './export-panel.js';
 import { onlineFonts } from './font-library.js';
@@ -112,7 +110,8 @@ import { createAiReplay, editSteps } from './ai-replay.js';
 import { createClaudeChat } from './claude-chat.js';
 import { createClaudePanel } from './claude-panel.js';
 import { createScreenRecorder } from './screen-recorder.js';
-import { askAboutRest, createRecordPanel } from './record-panel.js';
+import { slider } from './text-look-panel.js';
+import { askAboutRest, askWhatNext, createRecordPanel } from './record-panel.js';
 import { landRecording } from './record-landing.js';
 import { createZoomPanel } from './zoom-panel.js';
 import { addZooms, hasIdeas, ideasIn, spotsOf, zoomIdeas } from './zoom-ideas.js';
@@ -241,8 +240,17 @@ const secondScreen = createSecondScreen({ button: $('second-screen'), flash: (..
 const mainTrack = () => project.tracks.find(({ id }) => id === mainTrackId);
 
 let visuals = [];
+let previewProject = null;
+function clearPreviewProject() {
+  if (!previewProject) return;
+  previewProject = null;
+  const evaluated = evaluate(project);
+  const [width, height] = canvasSize(project, assets);
+  picturePreview.setTimeline(evaluated.visuals, assets, width, height, total, drawnTransitions(project, assets), project.canvas.background, evaluated.titles);
+  timeline.render(state());
+}
 function state() {
-  return { fileColor: (id) => fileColors ? markColors[outerProject().itemInfo?.[id]?.color] : undefined, tracks: project.tracks, captions: project.captions, transitions: project.transitions, markers: allMarks(project), range: cleanRange(project.range, total), speedLines,
+  return { fileColor: (id) => fileColors ? markColors[outerProject().itemInfo?.[id]?.color] : undefined, tracks: previewProject?.tracks ?? project.tracks, captions: previewProject?.captions ?? project.captions, transitions: previewProject?.transitions ?? project.transitions, markers: allMarks(project), range: cleanRange(project.range, total), speedLines,
     selectedCaption: captionPanel.opened ? captionPanel.selection : null, chosenKey: keyEntry() && chosenKey, assets, artwork, selectedClips, selectedCaptions, time, targetTrack, rate: rate(), solo: listening.alone,
     compounds: new Map(project.compounds?.map((entry) => [entry.assetId, entry])) };
 }
@@ -331,24 +339,6 @@ const brandPanel = createBrandPanel({ bridge, flash, message, now: () => ({ proj
     loadArt(assets.get(asset.id));
   } });
 
-// What is broken and what could be better.
-const checkPanel = createCheckPanel({ bridge, now: () => ({ project, allEntries, assets, total, rate: rate() }), peaksOf: (id) => artwork.get(id)?.peaks, area: () => guides.free,
-  go({ time: at, clip, caption }) {
-    pause();
-    if (clip && findEntry(clip)) select(clip, false, true);
-    if (caption) captionPanel.open(caption); else captionPanel.close();
-    // A moment inside the item, because at its first frame it can still be coming in.
-    const entry = clip && findEntry(clip);
-    seek(Math.min(total, at + (entry ? Math.min(0.3, Math.max(0, entry.end - at) / 2) : 0.02)));
-  },
-  repair({ fix, places }) {
-    if (fix.open) { editingLibrary.select(fix.open); openCaptionTool('auto'); return; }
-    if (fix.move) { if (fix.time !== undefined) seek(fix.time); applyMove(fix.move); return; }
-    const next = applyFix(project, fix);
-    commit(next, selected, clamp(places[0]?.time ?? time, 0, evaluate(next).duration));
-    flash(`${fix.name}: done. Ctrl+Z takes it back.`);
-  } });
-
 // Takes pieces of time out of the whole project in one step. `through` names the clips that talk. The answer is false when nothing
 // was cut, or the names of locked rows that stayed as they were.
 function cutOut(pieces, through) {
@@ -416,11 +406,11 @@ const editingLibrary = createEditingLibrary({
     audioLibrary = type === 'audio';
     $('speech').hidden = $('sound-maker').hidden = !audioLibrary;
     talkPanel.show(type === 'talk');
-    checkPanel.show(type === 'check');
     $('caption-looks-tools').hidden = type !== 'captions';
     renderMedia();
   },
   apply: applyLibraryItem,
+  preview: previewLibraryItem,
   // The sounds kept for all projects. Each answers with the new list, or nothing when it did not change.
   own: {
     list: () => bridge.mySounds(),
@@ -481,10 +471,30 @@ function title(element, label, tip = label) {
   element.title = tip;
 }
 
-function status(message, busy = false) {
+let statusMessage = 'Opening editor…';
+let statusBusy = true;
+let compoundActivity;
+function paintStatus() {
+  const message = clipWork ? `${clipWork.label} ${Math.round(clipWork.part * 100)}%`
+    : compoundActivity ? `${compoundActivity.label}${compoundActivity.part === null ? '…' : ` ${Math.round(compoundActivity.part * 100)}%`}`
+      : statusMessage;
   $('status-text').textContent = message;
-  $('status-dot').classList.toggle('busy', busy);
+  $('status-dot').classList.toggle('busy', Boolean(clipWork || compoundActivity || statusBusy));
 }
+function status(message, busy = false) {
+  statusMessage = message;
+  statusBusy = busy;
+  paintStatus();
+}
+function setCompoundActivity(activity) {
+  compoundActivity = activity;
+  paintStatus();
+}
+bridge.onCompoundProgress(({ jobId, part }) => {
+  if (compoundActivity?.jobId !== jobId) return;
+  compoundActivity.part = part;
+  paintStatus();
+});
 
 function message(error) {
   return String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
@@ -828,9 +838,26 @@ for (const field of document.querySelectorAll('[data-motion]')) {
 $('motion-loop').add(new Option('None', ''));
 for (const [id, [name]] of Object.entries(clipLoops)) $('motion-loop').add(new Option(name, id));
 const motionField = (name) => $('motion-settings').querySelector(`[data-motion=${name}]`);
-const motionTime = (name) => $('motion-settings').querySelector(`[data-motion-time=${name}]`).closest('label');
-const clipCards = createMotionCards($('clip-motion-cards'), [{ id: 'in', name: 'In', select: motionField('motionIn'), time: motionTime('motionIn') },
-  { id: 'out', name: 'Out', select: motionField('motionOut'), time: motionTime('motionOut') }, { id: 'loop', name: 'Loop', select: $('motion-loop'), time: $('motion-loop-time').closest('label') }], clipPose, rehearse);
+// How long an animation takes. After a change it plays once.
+function lengthSlider(part, field, name, [low, high], step, hint) {
+  const made = slider({ name, low, high, step, factor: 1, unit: 's', hint }, (value, done) => {
+    const entry = done && pictureEntry();
+    if (!entry?.clip[field]) return;
+    const next = { ...entry.clip[field], duration: clamp(value, low, high) };
+    replaceClip(entry.clip, { [field]: field === 'motionLoop' ? cleanLoop(next) : next });
+    renderInspector();
+    rehearse(part);
+  });
+  addSteps(made.element);
+  return made;
+}
+const motionLengths = {
+  motionIn: lengthSlider('in', 'motionIn', 'Length', motionLimits, 0.05, 'How long the clip takes to come in. Shorter is faster.'),
+  motionOut: lengthSlider('out', 'motionOut', 'Length', motionLimits, 0.05, 'How long the clip takes to go out. Shorter is faster.'),
+  motionLoop: lengthSlider('loop', 'motionLoop', 'One round', loopLimits, 0.1, 'How long one round takes. The slow camera goes once over the whole clip: the shorter this time, the farther it goes.')
+};
+const clipCards = createMotionCards($('clip-motion-cards'), [{ id: 'in', name: 'In', select: motionField('motionIn'), time: motionLengths.motionIn.element },
+  { id: 'out', name: 'Out', select: motionField('motionOut'), time: motionLengths.motionOut.element }, { id: 'loop', name: 'Loop', select: $('motion-loop'), time: motionLengths.motionLoop.element }], clipPose, rehearse);
 // Which mask of the selected item the settings are for.
 let maskPick = {};
 const pickedMask = (clip) => maskPick.id === clip.id && maskPick.index < masksOf(clip).length ? maskPick.index : 0;
@@ -1088,14 +1115,9 @@ function renderLooks({ clip, track }, asset) {
   $('face-strength-row').hidden = !clip.face?.cover;
   slide($('face-strength'), (clip.face?.strength ?? 0.5) * 100);
   for (const field of $('motion-settings').querySelectorAll('[data-motion]')) field.value = clip[field.dataset.motion]?.kind ?? '';
-  for (const field of $('motion-settings').querySelectorAll('[data-motion-time]')) {
-    field.disabled = !clip[field.dataset.motionTime];
-    field.value = clip[field.dataset.motionTime]?.duration ?? 0.5;
-  }
+  for (const [name, { show }] of Object.entries(motionLengths)) show(clip[name]?.duration ?? (name === 'motionLoop' ? 1 : 0.5));
   paintBlur((clip.motionBlur ?? 0) * 100);
   $('motion-loop').value = clip.motionLoop?.kind ?? '';
-  $('motion-loop-time').disabled = !clip.motionLoop;
-  $('motion-loop-time').value = clip.motionLoop?.duration ?? 1;
   clipCards.render();
 }
 
@@ -1168,16 +1190,14 @@ $('motion-blur').addEventListener('change', (event) => {
 });
 $('motion-settings').addEventListener('change', ({ target }) => {
   const entry = pictureEntry();
-  if (entry && target.id.startsWith('motion-loop')) {
-    replaceClip(entry.clip, { motionLoop: cleanLoop(target.id === 'motion-loop' ? { kind: target.value } : { ...entry.clip.motionLoop, duration: target.valueAsNumber }) });
+  if (entry && target.id === 'motion-loop') {
+    replaceClip(entry.clip, { motionLoop: cleanLoop({ kind: target.value }) });
     renderInspector();
     return;
   }
-  const name = target.dataset.motion ?? target.dataset.motionTime;
+  const name = target.dataset.motion;
   if (!entry || !name) return;
-  const old = entry.clip[name];
-  if (target.dataset.motion) replaceClip(entry.clip, { [name]: target.value ? { kind: target.value, duration: old?.duration ?? 0.5 } : undefined });
-  else if (old && Number.isFinite(target.valueAsNumber)) replaceClip(entry.clip, { [name]: { ...old, duration: clamp(target.valueAsNumber, ...motionLimits) } });
+  replaceClip(entry.clip, { [name]: target.value ? { kind: target.value, duration: entry.clip[name]?.duration ?? 0.5 } : undefined });
   renderInspector();
 });
 
@@ -1326,8 +1346,34 @@ const listening = createListening({ preview: audioPreview, getProject: () => pro
 const mixer = createMixer({ getProject: () => project, getAssets: () => assets, preview: audioPreview, measure: (value) => bridge?.measureSound(value), flash, solo: listening, setRowSound,
   setGoal: (change) => commit({ ...project, loudness: cleanLoudness({ ...goalOf(project), ...change }) }),
   setTrack: (id, change) => commit({ ...project, tracks: project.tracks.map((track) => track.id === id ? { ...track, ...change } : track) }) });
-const keyframePanel = createKeyframePanel({ getEntry: () => { const entry = captionPanel.opened ? undefined : currentEntry(); return entry?.clip.masks && openPart(entry) === 'Mask' ? onMask(entry) : entry; }, getTime: () => time, sourceOf: keyframeTime, seek,
-  flash, change(clip, next) { const now = currentEntry(); if (now?.clip.masks && openPart(now) === 'Mask' && now.clip.id === clip.id) putMasked(onMask(now), { keys: undefined, ...next }); else replaceClip(clip, { keys: undefined, ...next }); }, show: showValue });
+const keyframePanel = createKeyframePanel({
+  getEntry: () => { const entry = captionPanel.opened ? undefined : currentEntry(); return entry?.clip.masks && openPart(entry) === 'Mask' ? onMask(entry) : entry; },
+  getEntries: () => {
+    if (captionPanel.opened) return [];
+    const chosen = selectedClips.size > 1 ? allEntries.filter(({ clip }) => selectedClips.has(clip.id)) : [currentEntry()].filter(Boolean);
+    return chosen.map((entry) => entry.clip.masks && openPart(entry) === 'Mask' ? onMask(entry) : entry);
+  },
+  getTime: () => time, sourceOf: keyframeTime, seek, flash, show: showValue,
+  change(clip, next) { const now = currentEntry(); if (now?.clip.masks && openPart(now) === 'Mask' && now.clip.id === clip.id) putMasked(onMask(now), { keys: undefined, ...next }); else replaceClip(clip, { keys: undefined, ...next }); },
+  changeMany(changes) {
+    const updates = new Map();
+    for (const { entry, next } of changes) {
+      const current = findEntry(entry.clip.id);
+      if (!current || current.track.locked) continue;
+      if (entry.real) {
+        const { mask, masks, keys } = swapMask({ ...entry.clip, keys: undefined, ...next }, entry.index ?? 0);
+        updates.set(current.clip.id, { ...current.clip, keys: undefined, mask, masks, keys });
+      } else updates.set(current.clip.id, { ...current.clip, keys: undefined, ...next });
+    }
+    if (!updates.size) return 0;
+    const next = { ...project, tracks: project.tracks.map((track) => {
+      const clips = track.clips.map((clip) => updates.get(clip.id) ?? clip);
+      return clips.some((clip, index) => clip !== track.clips[index]) ? { ...track, clips } : track;
+    }) };
+    commit(next, selected, time, selectedClips, selectedCaptions);
+    return updates.size;
+  }
+});
 // Shows the value of a property in its field, without changing anything.
 function showValue(field, name, value) {
   if (field.dataset.form) { screenPanel.paintField(field, value); return; }
@@ -1447,7 +1493,9 @@ function splitPieces(cue) {
 
 function paintSplit() {
   const cue = captionToSplit();
-  $('freeze').disabled = $('reverse').disabled = !allEntries.length;
+  const entry = currentEntry();
+  $('crop').disabled = !entry || entry.track.kind !== 'video' || entry.track.locked;
+  $('reverse').disabled = !allEntries.length;
   $('split').disabled = cue ? !splitPieces(cue) : !availableSplit(entryToSplit());
 }
 
@@ -1513,6 +1561,7 @@ function paintPictureControls() {
   cornerPen.render(visible && part === 'Screen' ? cornersNow(bent) : null, ...canvasSize(project, assets));
   const free = masked?.clip.mask?.shape === 'free' ? maskNow(masked) : undefined;
   if (free) { const { g, form, width, height } = bent ?? standingNow(entry); maskPen.edit(free.points, maskView(free, g, form), width, height); } else maskPen.close();
+  if (pictureControls.cropping && (!visible || masked || formed)) setCropMode(false);
   if (entry && isLayerKind(entry.track.kind) && entry.clip.mask && openPart(entry) === 'Mask' && isShown(entry) && !entry.track.locked && !playing && !captionPanel.opened && time >= entry.start && time < entry.end) {
     const mask = maskNow(onMask(entry));
     if (mask) { pictureControls.render(entry, canvasAsset(), ...canvasSize(project, assets), defaultTransform, mask); return; }
@@ -1533,15 +1582,15 @@ function pictureUnder(event, look = true) {
     if (entry.track.kind !== 'video' || !isShown(entry) || entry.track.locked || !asset || asset.missing) return [];
     const g = pictureGeometry(shifted(transformAt(entry.clip, keyframeTime(entry)), shiftOfClip(entry)), asset.width, asset.height, width, height);
     const spot = spotInPicture(g, x, y);
-    return spot ? [{ id: entry.clip.id, entry, area: g.w * g.h, solid: !look || picturePreview.solidAt(entry.clip.id, g, asset, spot, 5 * width / rect.width) }] : [];
+    return spot ? [{ id: entry.clip.id, entry, solid: !look || picturePreview.solidAt(entry.clip.id, g, asset, spot, 5 * width / rect.width) }] : [];
   });
   const id = pictureToGrab(under, selected);
   const entry = under.find((item) => item.id === id)?.entry;
   // While the video plays or the preview is magnified, the main video is left alone: double-click and panning need it.
   return entry?.track.id === mainTrackId && (playing || $('monitor').classList.contains('pannable')) ? undefined : entry;
 }
-$('monitor-frame').addEventListener('pointerdown', (event) => {
-  if (event.target !== $('video') || event.button !== 0) return;
+$('monitor').addEventListener('pointerdown', (event) => {
+  if (event.defaultPrevented || event.button !== 0 || $('monitor-frame').contains(event.target) && event.target !== $('video')) return;
   const entry = pictureUnder(event);
   if (!entry) return;
   event.preventDefault();
@@ -1549,9 +1598,16 @@ $('monitor-frame').addEventListener('pointerdown', (event) => {
   if (entry.clip.id !== selected) select(entry.clip.id);
   paintPictureControls();
   pictureControls.grab(event);
+}, { capture: true });
+$('monitor').addEventListener('pointermove', (event) => {
+  if (event.buttons) return;
+  const entry = pictureUnder(event, false);
+  $('monitor-frame').classList.toggle('grabbable', event.target === $('video') && Boolean(entry));
+  $('monitor').classList.toggle('grabbable', Boolean(entry) && (event.target === $('video') || event.target === $('monitor')));
 });
-$('monitor-frame').addEventListener('pointermove', (event) => {
-  if (!event.buttons) $('monitor-frame').classList.toggle('grabbable', event.target === $('video') && Boolean(pictureUnder(event, false)));
+$('monitor').addEventListener('pointerleave', () => {
+  $('monitor-frame').classList.remove('grabbable');
+  $('monitor').classList.remove('grabbable');
 });
 
 let faceCheck;
@@ -1623,7 +1679,6 @@ function refresh() {
   markerList.render();
   listening.render();
   talkPanel.update();
-  checkPanel.update();
   paintTime(false);
 }
 
@@ -1656,6 +1711,8 @@ function commit(nextProject, selection = selected, nextTime = time,
   group = selection === selected ? selectedClips : withGroups(nextProject, new Set(selection ? [selection] : [])),
   captionGroup = selection === selected ? selectedCaptions : new Set(), inputGroup) {
   nextProject = keepTogether(project, nextProject);
+  // Another timeline has rows of its own.
+  if (openTimelineId(project) === openTimelineId(nextProject)) nextProject = tidyRows(project, nextProject);
   if (trial) { Object.assign(trial, { next: nextProject, selection, group }); return; }
   if (navigating) return;
   if (nextProject.tracks !== project.tracks || nextProject.transitions !== project.transitions) {
@@ -1676,10 +1733,13 @@ function commit(nextProject, selection = selected, nextTime = time,
     paintSaveStatus();
     $('undo').disabled = false;
     $('redo').disabled = true;
-    captionPanel.render(true);
-    timeline.renderCaptions(state());
-    paintPictureControls();
-    editList.changed();
+    if (inputGroup.kind === 'title-text') refresh();
+    else {
+      captionPanel.render(true);
+      timeline.renderCaptions(state());
+      paintPictureControls();
+      editList.changed();
+    }
   } else refresh();
   scheduleSave();
 }
@@ -1968,8 +2028,8 @@ function blockedEdit(track = chosenEntries().find((entry) => entry.track.locked)
 
 const changeTrack = (id, clips, next = project) => withClips(next, id, clips);
 
-function applyEdit(next, id, at) {
-  if (next) commit(next, id, at);
+function applyEdit(next, id, at, inputGroup) {
+  if (next) commit(next, id, at, undefined, undefined, inputGroup);
   else if (!trial) { blockedEdit(); seek(time); renderInspector(); }
 }
 
@@ -2007,6 +2067,24 @@ function addText(sticker, position) {
     $('title-text').focus();
     $('title-text').select();
   }
+}
+
+function previewLibraryItem(type, id) {
+  if (type !== 'filters' && type !== 'effects') return;
+  const kind = type === 'filters' ? 'filter' : 'effect';
+  const preset = layerPresets[kind][id];
+  if (!preset) return;
+  const { length = 3, whole } = preset;
+  const place = whole && total > 0 ? { start: 0, in: 0, out: total } : { start: cleanTime(time), in: 0, out: length };
+  const clip = { id: `preview-${kind}-${id}`, ...place, preset: id, intensity: whole ? 0.4 : 1 };
+  const { next, track } = rowFor(kind, [clip]);
+  previewProject = changeTrack(track.id, [...track.clips, clip], next);
+  timeline.render(state());
+  const previewed = evaluate(previewProject);
+  const [width, height] = canvasSize(previewProject, assets);
+  picturePreview.setTimeline(previewed.visuals, assets, width, height, previewed.duration, drawnTransitions(previewProject, assets), previewProject.canvas.background, previewed.titles);
+  updatePreview();
+  flash(`Previewing ${preset.name}. Click + to add it.`);
 }
 
 function applyLibraryItem(type, id, position) {
@@ -2267,7 +2345,6 @@ function showLevel(next) {
   refresh();
   captionPanel.reset();
   talkPanel.reset();
-  checkPanel.reset();
   paintLevels();
   timeline.fit();
 }
@@ -2321,7 +2398,9 @@ function leaveCompound(depth = levels.length - 1) {
 }
 
 // One clip instead of everything that is selected.
+let makingCompoundPreview = false;
 async function createCompound() {
+  if (makingCompoundPreview) { flash('A compound preview is already being made. You can keep editing while it finishes.', true); return; }
   if (!selectedClips.size && !selectedCaptions.size) { flash('Select what belongs together first.', true); return; }
   if (chosenEntries().some(({ track }) => track.locked)) { blockedEdit(); return; }
   const [clips, captions] = [new Set(selectedClips), new Set(selectedCaptions)];
@@ -2330,15 +2409,29 @@ async function createCompound() {
   if (picked.apart) { flash('The clips of the main video must lie next to each other for this. Select the ones between them too.', true); return; }
   const same = () => { const now = [...allEntries.filter(({ clip }) => clips.has(clip.id)).map(({ clip, start, track }) => [clip, start, track.id]), ...project.captions.filter(({ id }) => captions.has(id)).map((cue) => [cue, cue.start])];
     const first = Math.min(...now.map(([, start]) => start)); return JSON.stringify(now.map(([item, start, row]) => [{ ...item, start: 0, end: 0 }, cleanTime(start - first), row])); };
-  const [before, name] = [same(), nextName(project)];
-  const asset = await longWork(compoundWork, `Making “${name}”`, () => bridge.drawCompound(name, picked.project));
-  if (!asset) return;
-  if (same() !== before) { flash('The items were changed in the meantime. Please try again.', true); return; }
+  const [before, name, currentGeneration, currentToken, levelCount, levelId] = [same(), nextName(project), generation, projectToken, levels.length, levels.at(-1)?.id];
+  const jobId = crypto.randomUUID();
+  let asset;
+  makingCompoundPreview = true;
+  setCompoundActivity({ jobId, label: `Making compound preview “${name}”`, part: null });
+  try { asset = await bridge.drawCompoundPreview(name, picked.project, jobId); }
+  catch (error) { if (currentGeneration === generation) flash(message(error), true); return; }
+  finally {
+    makingCompoundPreview = false;
+    if (compoundActivity?.jobId === jobId) setCompoundActivity(undefined);
+  }
+  if (currentGeneration !== generation || currentToken !== projectToken || levels.length !== levelCount || levels.at(-1)?.id !== levelId) return;
+  const selectionUnchanged = clips.size === selectedClips.size && [...clips].every((id) => selectedClips.has(id)) &&
+    captions.size === selectedCaptions.size && [...captions].every((id) => selectedCaptions.has(id));
+  if (!asset) { flash('Cutroom could not make a compound preview.', true); return; }
+  if (!selectionUnchanged || same() !== before) { flash('The selection changed while its preview was being made. Please try again.', true); return; }
   takeAsset(asset);
   const now = pick();
-  const { next, id } = joinInto(project, { clips, captions, picked: { ...picked, start: now.start, end: now.end }, asset, name });
+  const { next: joined, id } = joinInto(project, { clips, captions, picked: { ...picked, start: now.start, end: now.end }, asset, name });
+  const next = { ...joined, compounds: joined.compounds.map((entry) => entry.assetId === asset.id ? { ...entry, stale: true } : entry) };
   commit(next, id);
-  flash(`This is one clip now. Double-click it to open it.${picked.shorter ? ` ${picked.shorter === 1 ? 'One item' : `${picked.shorter} items`} reached past the main clips and ${picked.shorter === 1 ? 'is' : 'are'} shorter inside it.` : ''}`);
+  flash(`This is one clip now. Its full-quality version is drawing in the background. Double-click it to open it.${picked.shorter ? ` ${picked.shorter === 1 ? 'One item' : `${picked.shorter} items`} reached past the main clips and ${picked.shorter === 1 ? 'is' : 'are'} shorter inside it.` : ''}`);
+  redrawCompounds();
 }
 
 function takeAsset(asset) {
@@ -2360,26 +2453,46 @@ function undoCompound() {
 // Draws the compound clips whose inside was changed or whose file is gone, one after the other. An inside that could not be drawn
 // waits until someone opens it again.
 let notDrawn;
-async function redrawCompounds() {
-  if (clipWork || atHome || !projectToken) return;
+const backgroundCompoundRenders = new Map();
+function redrawCompounds() {
+  if (atHome || !projectToken) return;
   const entry = nextStale(project, assets);
   if (!entry || entry.project === notDrawn) return;
-  const asset = await longWork(compoundWork, `Drawing “${entry.name}”`, () => bridge.drawCompound(entry.name, entry.project));
-  if (!asset) { notDrawn = entry.project; return; }
-  takeAsset(asset);
-  // The new file takes its place in every state of the project, so that Undo does not bring the old picture back.
-  const change = (state) => redrawn(state, entry.id, entry.project, asset);
-  const before = project;
-  const after = change(project);
-  for (const list of [undo, redo, ...levels.flatMap((level) => [level.undo, level.redo])]) for (const state of list) { state.project = change(state.project); if (state.after === before) state.after = after; }
-  for (const level of levels) level.project = change(level.project);
-  if (after !== before) {
-    project = { ...after, transitions: storedTransitions(after, assets) };
-    revision++;
-    refresh();
-    scheduleSave();
-  }
-  redrawCompounds();
+  const token = projectToken;
+  const key = `${token}:${entry.id}`;
+  if (backgroundCompoundRenders.has(key)) return backgroundCompoundRenders.get(key);
+  const jobId = crypto.randomUUID();
+  setCompoundActivity({ jobId, label: `Rendering full-quality compound “${entry.name}”`, part: 0 });
+  const render = (async () => {
+    try {
+      const asset = await bridge.drawCompoundBackground(entry.name, entry.project, jobId);
+      if (!asset) throw new Error('Cutroom could not draw the compound clip.');
+      if (projectToken !== token) return;
+      takeAsset(asset);
+      // The new file takes its place in every state of the project, so that Undo does not bring the old picture back.
+      const change = (state) => redrawn(state, entry.id, entry.project, asset);
+      const before = project;
+      const after = change(project);
+      for (const list of [undo, redo, ...levels.flatMap((level) => [level.undo, level.redo])]) for (const state of list) { state.project = change(state.project); if (state.after === before) state.after = after; }
+      for (const level of levels) level.project = change(level.project);
+      if (after !== before) {
+        project = { ...after, transitions: storedTransitions(after, assets) };
+        revision++;
+        refresh();
+        scheduleSave();
+        notDrawn = undefined;
+        flash(`The full-quality version of “${entry.name}” is ready.`);
+      }
+    } catch (error) {
+      if (projectToken === token) { notDrawn = entry.project; flash(message(error), true); }
+    } finally {
+      backgroundCompoundRenders.delete(key);
+      if (compoundActivity?.jobId === jobId) setCompoundActivity(undefined);
+      if (projectToken === token && !atHome) setTimeout(redrawCompounds, 0);
+    }
+  })();
+  backgroundCompoundRenders.set(key, render);
+  return render;
 }
 
 // Text to speech with the voices of Windows. The chosen voice is used everywhere a text is read aloud.
@@ -2931,12 +3044,17 @@ async function takeRecording({ parts, errors, points, reason }) {
   const ideas = parts.screen ? zoomIdeas(points, parts.screen.duration) : [];
   if (ideas.length) next = withItemInfo(next, parts.screen.id, { spots: spotsOf(ideas) });
   commit(next, id, at);
-  const words = [reason, ...errors].filter(Boolean).join(' ');
-  flash(words ? `${words} What was recorded until then is on the timeline.` : 'The recording is on the timeline.', Boolean(words));
-  if (ideas.length) openZoomIdeas(allEntries.find(({ clip }) => clip.id === id));
+  return { id, parts, clips: new Set(selectedClips), ideas: ideas.length, words: [reason, ...errors].filter(Boolean).join(' ') };
+}
+// The recording is on the timeline by now, so no answer loses it.
+async function afterRecording({ id, parts, clips, ideas, words }) {
+  if (await askWhatNext({ parts, words }) === 'save') {
+    const [{ name }] = Object.values(parts);
+    exportOnly(clips, new Set(), name.replace(/^.*?(?=\d{4}-\d\d-\d\d)/, 'Recording ').replace(/\.\w+$/, ''), 'Only the recording');
+  } else if (ideas) openZoomIdeas(allEntries.find(({ clip }) => clip.id === id));
 }
 const recorderFailed = (error) => flash(message(error), true);
-const screenRecorder = createScreenRecorder({ bridge: bridge.recorder, onDone: takeRecording, onError: recorderFailed, beforeSave: () => placeForRecording() });
+const screenRecorder = createScreenRecorder({ bridge: bridge.recorder, onDone: async (result) => { afterRecording(await takeRecording(result)).catch(recorderFailed); }, onError: recorderFailed, beforeSave: () => placeForRecording() });
 const recordPanel = createRecordPanel({ bridge: bridge.recorder, recorder: screenRecorder, onError: recorderFailed });
 function recordScreen() {
   if (!ready || importBusy || projectBusy || recorder.active || document.querySelector('dialog[open]')) return;
@@ -2952,7 +3070,9 @@ async function offerRest() {
     status('Saving the recording…', true);
     try {
       await placeForRecording(true);
-      await takeRecording(await bridge.recorder.rescue(rest.id));
+      const { id, ideas, words } = await takeRecording(await bridge.recorder.rescue(rest.id));
+      flash(words ? `${words} What was recorded until then is on the timeline.` : 'The recording is on the timeline.', Boolean(words));
+      if (ideas) openZoomIdeas(allEntries.find(({ clip }) => clip.id === id));
     } catch (error) { recorderFailed(error); }
     finally { status('Ready'); }
     return;
@@ -3176,11 +3296,23 @@ function slipSelected(frames) {
 
 // Closes the gap around a time, on one row or on the first one that has a gap there.
 function closeGapAt(at, trackId) {
+  if (trackId === 'all') {
+    const next = closeAllGaps(project);
+    if (JSON.stringify(next) === JSON.stringify(project)) return flash('There are no gaps to close.', true);
+    commit(next, selected);
+    seek(at);
+    flash('Closed all gaps.');
+    return;
+  }
   const rows = trackId ? [trackId] : [currentEntry()?.track.id, targetTrack, ...project.tracks.map(({ id }) => id)];
   const row = rows.find((id) => id && gapAt(project, id, at));
   if (!row) return flash('Put the playhead in an empty space before an item.', true);
+  const gap = gapAt(project, row, at);
   const next = closeGap(project, row, at);
-  if (next) commit(next, selected);
+  if (next) {
+    commit(next, selected);
+    seek(gap.from);
+  }
   else flash('What comes after this gap belongs to the main video, so it stays.', true);
 }
 
@@ -3216,6 +3348,7 @@ function placeZoomPoint({ x, y }) {
 }
 
 function addLayer(kind, preset, position) {
+  clearPreviewProject();
   if (project.tracks.reduce((count, track) => count + track.clips.length, 0) >= 1500) {
     flash('This project has reached its clip limit.', true);
     return;
@@ -3822,14 +3955,65 @@ function showSetting(tab, part, place) {
   const target = typeof place === 'string' ? $('inspector-content').querySelector(place) : place;
   if (target) pointAt(target);
 }
+function setCropMode(enabled) {
+  pictureControls.setCrop(enabled);
+  $('crop').setAttribute('aria-pressed', String(enabled));
+}
+function openCrop() {
+  showSetting('Video', 'Basic', '[data-fold=frame]');
+  setCropMode(true);
+}
+// Grows once and gets a lime border for a moment. Small things grow more, so that they are seen as well.
+function pulse(shown) {
+  shown.classList.remove('pointed');
+  void shown.offsetWidth;
+  shown.style.setProperty('--grow', Math.min(1.4, 1 + 14 / Math.max(1, shown.offsetWidth)));
+  shown.classList.add('pointed');
+  setTimeout(() => shown.classList.remove('pointed'), 1800);
+}
+// Where something that was chosen in the search lives: its button, its card in the library or its tab.
+function homeOf({ id, kind, action, item }) {
+  const named = (name, value) => document.querySelector(`[data-${name}="${CSS.escape(value)}"]`);
+  if (item) {
+    const [type, key] = item;
+    if (type === 'backgrounds') return $('canvas-button');
+    const tab = !atHome && named('library', { sounds: 'audio', emoji: 'stickers', looks: 'captions', texts: 'text' }[type] ?? type);
+    if (!tab) return undefined;
+    editingLibrary.select(tab.dataset.library);
+    const card = () => type === 'looks' ? $('caption-looks').querySelector(`[value="${CSS.escape(key)}"]`)
+      : type === 'stickers' ? named('sticker', id.slice('stickers:'.length)) : named('card', `${type}:${key}`);
+    if (type === 'sounds') for (const part of key.startsWith('mine-') ? ['mine', 'halal'] : ['all']) if (!card()) editingLibrary.showAudio(part);
+    return card() ?? tab;
+  }
+  const [place, name, part] = id.split(':');
+  if (place === 'tab') return [...$('inspector-content').querySelectorAll('.segments:not(.motion-parts) [aria-selected=true]')].find((one) => part && one.checkVisibility()) ?? $('inspector-tabs').querySelector('[aria-selected=true]');
+  if (place === 'library') return named('library', name);
+  if (place === 'audio') return $('audio-nav').querySelector(`[data-part="${CSS.escape(name)}"]`);
+  if (place === 'window') return $(name);
+  if (place === 'project') return named('project', name);
+  return ['command', 'menu'].includes(kind) ? $(action) ?? named('command', action) : undefined;
+}
+function pointOut(entry) {
+  if (document.querySelector('dialog[open]')) return;
+  let home = homeOf(entry);
+  // What is in a closed menu is behind the button of that menu.
+  const menu = home?.closest('.popup');
+  if (menu && !home.checkVisibility()) home = document.querySelector(`[aria-controls="${menu.id}"]`);
+  // Tools without a button are in the right-click menu of the clip.
+  if (!home?.checkVisibility() && entry.inMenu) {
+    home = $('timeline').querySelector('.timeline-clip.selected');
+    if (home && $('toast').hidden) flash(`You also find this with a right-click on the clip${entry.kind === 'menu' && entry.around.length ? `, under ${entry.where}` : ''}.`);
+  }
+  if (!home?.checkVisibility()) return;
+  const card = home.closest('.look-card, .sound-card, .sticker-card');
+  (card ?? home).scrollIntoView({ block: card ? 'center' : 'nearest', inline: 'nearest' });
+  pulse(card ?? home);
+}
 function pointAt(target) {
   for (let fold = target.closest('details'); fold; fold = fold.parentElement.closest('details')) fold.open = true;
   const shown = target.closest('label') ?? target;
   shown.scrollIntoView({ block: 'center' });
-  shown.classList.remove('pointed');
-  void shown.offsetWidth;
-  shown.classList.add('pointed');
-  shown.addEventListener('animationend', () => shown.classList.remove('pointed'), { once: true });
+  pulse(shown);
   (target.matches('input,select,button') ? target : target.querySelector('input:not(:disabled),select:not(:disabled),button:not(:disabled)'))?.focus({ preventScroll: true });
 }
 const toolPlaces = { cutout: ['Video', 'Remove BG', '#person-cut'], retouch: ['Video', 'Retouch', '#face-touches'], hide: ['Video', 'Retouch', '#face-cover'], follow: ['Tracking', undefined, '#tracking-cards'],
@@ -3847,10 +4031,14 @@ function chosenInWords() {
 
 function exportChosen() {
   const count = selectedClips.size + selectedCaptions.size;
+  exportOnly(selectedClips, selectedCaptions, `${project.name} selection`, count === 1 ? 'Only the selected clip' : `Only the ${count} selected items`);
+}
+
+function exportOnly(clips, captions, name, title) {
   exportPanel.open((scene) => {
-    const alone = { ...onlyChosen(project, assets, selectedClips, selectedCaptions, rate()), name: `${project.name} selection` };
+    const alone = { ...onlyChosen(project, assets, clips, captions, rate()), name };
     const { entries: left, duration } = evaluate(alone);
-    return { ...scene, project: alone, timelines: undefined, entries: left.filter(({ clip }) => !clip.off), total: duration, time: 0, markers: [], selectedClips: new Set(), title: count === 1 ? 'Only the selected clip' : `Only the ${count} selected items` };
+    return { ...scene, project: alone, timelines: undefined, entries: left.filter(({ clip }) => !clip.off), total: duration, time: 0, markers: [], selectedClips: new Set(), title };
   });
 }
 
@@ -3876,7 +4064,7 @@ function runMenu(choice) {
   const only = {
     layout: () => part === 'all' ? editingLibrary.select('layouts') : part === 'next' ? layoutPanel.next() : layoutPanel.apply(part),
     'paste-look': () => pasteLook(part), reverse: reverseSelected, mirror: () => changePictures(mirrored), turn: () => changePictures(quarterTurn), fill: () => changePictures(filling),
-    crop: () => showSetting('Video', 'Basic', '[data-fold=frame]'), tool: () => showSetting(...toolPlaces[part]),
+    crop: openCrop, tool: () => showSetting(...toolPlaces[part]),
     'ai-edit': () => claudeChat.prepare(`Edit only ${chosenInWords()}: `), shots: cutMenu.split,
     transcript: () => { editingLibrary.select('talk'); talkPanel.openAt(entry.clip.id); },
     'sound-effects': () => claudeChat.request(`Add fitting sound effects to ${chosenInWords()}. Look at what happens in the picture first, then place a few sounds exactly at the moments where something happens. Do not cut or move anything.`),
@@ -3911,13 +4099,13 @@ function chime() {
   setTimeout(() => context.close(), 1200);
 }
 
-function replaceClip(clip, changes, nextTime = time) {
+function replaceClip(clip, changes, nextTime = time, inputGroup) {
   const entry = findEntry(clip.id);
   if (!entry || entry.track.locked) return;
   const { track } = entry;
   const updated = { ...clip, ...changes };
   if (clip.fadeIn || clip.fadeOut || changes.fadeIn || changes.fadeOut) Object.assign(updated, clipFades(updated));
-  applyEdit(changeTogether(project, assets, clip.id, updated, selectedClips.has(clip.id) ? selectedClips : withGroups(project, new Set([clip.id]))), clip.id, nextTime);
+  applyEdit(changeTogether(project, assets, clip.id, updated, selectedClips.has(clip.id) ? selectedClips : withGroups(project, new Set([clip.id]))), clip.id, nextTime, inputGroup);
 }
 
 function changeFade(id, edge, value) {
@@ -4052,24 +4240,44 @@ function trimCaption(id, edge, value) {
 function split() {
   const cue = captionToSplit();
   if (cue) { splitSelectedCaption(cue); return; }
-  const entry = entryToSplit();
-  if (!availableSplit(entry)) return;
-  const { next, right, cutTime } = splitTogether(project, assets, entry, time, rate());
-  commit(next, right.id, cutTime);
+  const selected = allEntries.filter(({ clip }) => selectedClips.has(clip.id));
+  const entries = selected.length ? selected : [entryToSplit()];
+  const usable = entries.filter((entry) => entry && availableSplit(entry) && time > entry.start + 0.002 && time < entry.end - 0.002);
+  if (!usable.length) return;
+  let next = project;
+  let lastRight;
+  let lastCut = time;
+  for (const entry of usable) {
+    const found = evaluate(next).entries.find(({ clip }) => clip.id === entry.clip.id);
+    if (!found) continue;
+    const cut = splitTogether(next, assets, found, time, rate());
+    if (!cut.next) continue;
+    next = cut.next;
+    lastRight = cut.right;
+    lastCut = cut.cutTime;
+  }
+  if (next === project) return;
+  commit(next, lastRight?.id ?? null, lastCut);
 }
 
 // Removes the part of a clip or caption on one side of the playhead. On the main track the gap closes.
 function removeSide(edge) {
   const cue = captionToSplit();
   if (cue && time > cue.start + 0.002 && time < cue.end - 0.002) { trimCaption(cue.id, edge, time); return; }
-  const entry = cue ? undefined : entryToSplit();
-  if (!availableSplit(entry)) { flash('Put the playhead inside the clip you want to cut.', true); return; }
-  const { clip, track, start } = entry;
-  const asset = assets.get(clip.assetId);
-  const next = retimeClip(clip, edge, frameEdge(entry, edge, time, rate()), asset);
+  const candidates = cue ? [] : allEntries.filter(({ clip }) => selectedClips.has(clip.id));
+  const entries = candidates.length ? candidates : [cue ? undefined : entryToSplit()];
+  const usable = entries.filter((entry) => entry && availableSplit(entry) && time > entry.start + 0.002 && time < entry.end - 0.002);
+  if (!usable.length) { flash('Put the playhead inside the clip you want to cut.', true); return; }
+  let next = project;
+  for (const entry of usable) {
+    const { clip, track, start } = entry;
+    if (track.locked) continue;
+    const asset = assets.get(clip.assetId);
+    const changed = retimeClip(clip, edge, frameEdge(entry, edge, time, rate()), asset);
+    next = changeTogether(next, assets, clip.id, changed, new Set(usable.map(({ clip: item }) => item.id))) ?? next;
+  }
   pause();
-  // What was under the playhead stays under it.
-  replaceClip(clip, next, edge === 'in' && track.id === mainTrackId ? start : time);
+  commit(next, selected, edge === 'in' ? usable[0].start : time);
 }
 
 function entryAt(position) {
@@ -4079,6 +4287,7 @@ function entryAt(position) {
 
 function seek(position, keepPlaying = false) {
   if (!keepPlaying) pause();
+  clearPreviewProject();
   time = clamp(position, 0, total);
   updatePreview();
   paintTime(keepPlaying);
@@ -4113,7 +4322,8 @@ function rehearse(part) {
   const entry = currentEntry();
   if (!entry) return;
   const { clip, start, end } = entry;
-  const takes = { in: clip.motionIn?.duration ?? 0.8, out: clip.motionOut?.duration ?? 0.8, loop: 1.4 }[part] + 0.3;
+  const { inParts, outParts } = clip.appearance ?? {};
+  const takes = { in: clip.motionIn?.duration ?? inParts?.time ?? 0.8, out: clip.motionOut?.duration ?? outParts?.time ?? 0.8, loop: clamp(clip.motionLoop?.duration ?? 1.4, 1.4, 4) }[part] + 0.3;
   const length = Math.min(takes, end - start);
   const from = part === 'out' ? end - length : start;
   playPiece(from, from + length, part === 'out' ? from : Math.max(from, Math.min(from + length, end - 0.05)));
@@ -4321,7 +4531,6 @@ function setProject(result) {
   refresh();
   captionPanel.reset();
   talkPanel.reset();
-  checkPanel.reset();
   timeline.fit();
   for (const asset of assets.values()) loadArt(asset);
   redrawCompounds();
@@ -4890,7 +5099,9 @@ const exportPanel = createExportPanel({ bridge: { ...bridge, export: async (proj
   return !old;
 }, current() {
   pause();
-  return { project: alone(project), timelines: everyTimeline(project), assets, entries: allEntries, selectedClips, total, time, range: cleanRange(project.range, total), check: () => checkPanel.count(), showCheck: () => editingLibrary.select('check'), markers: (project.markers ?? []).filter(({ beat }) => !beat).map((mark) => mark.time).sort((a, b) => a - b) };
+  return { project: alone(project), timelines: everyTimeline(project), assets, entries: allEntries, selectedClips, total, time, range: cleanRange(project.range, total),
+    showCheck: () => claudeChat.request('Check my video for problems and ideas. Use check_video, separate measured problems from suggestions, and do not edit anything.'),
+    markers: (project.markers ?? []).filter(({ beat }) => !beat).map((mark) => mark.time).sort((a, b) => a - b) };
 } });
 
 // Fields where Space types a character or opens a list; anywhere else Space plays and pauses.
@@ -4949,7 +5160,7 @@ const actions = {
   split, 'remove-left': () => removeSide('in'), 'remove-right': () => removeSide('out'), 'mark-in': () => mark('in'), 'mark-out': () => mark('out'),
   'source-insert': () => insertSource('insert'), 'source-overwrite': () => insertSource('overwrite'), 'source-top': () => insertSource('top'), 'source-fit': () => insertSource('fit'), 'show-source': () => showSource(),
   'cut-here': cutToPlayhead, 'cut-view': toggleCutView, join: () => join(false),
-  'slip-back': () => slipSelected(-1), 'slip-on': () => slipSelected(1), freeze: freezeFrame, 'close-gap': () => closeGapAt(time), delete: removeClip,
+  'slip-back': () => slipSelected(-1), 'slip-on': () => slipSelected(1), freeze: freezeFrame, 'close-gap': () => closeGapAt(time), 'close-all-gaps': () => closeGapAt(time, 'all'), delete: removeClip,
   'select-all': () => selectAll(), 'select-after': () => selectAll(time), group: groupSelected, ungroup: ungroupSelected,
   cut: cutClips, copy: copyClips, paste: pasteHere, duplicate: duplicateClips, 'copy-look': copyLook, 'paste-look': () => pasteLook(),
   compound: createCompound, 'undo-compound': undoCompound, off: switchSelected, extract: detachAudio, 'range-start': () => markRange('start'), 'range-end': () => markRange('end'), 'range-around': rangeAround, 'range-clear': clearRange,
@@ -4995,7 +5206,6 @@ $('project-home').addEventListener('click', (event) => {
   if (button?.dataset.home === 'record') recordScreen();
   else if (button) projectAction(button.dataset.home, button.dataset.id);
 });
-$('record-screen').addEventListener('click', recordScreen);
 $('retry-save').addEventListener('click', () => projectAction('save'));
 $('recover-save').addEventListener('click', () => projectAction('save-as'));
 $('import').addEventListener('click', () => performImport(() => bridge.import(audioLibrary)));
@@ -5041,7 +5251,10 @@ document.addEventListener('drop', (event) => event.preventDefault());
 $('undo').addEventListener('click', () => history(undo, redo));
 $('redo').addEventListener('click', () => history(redo, undo));
 $('split').addEventListener('click', split);
-$('freeze').addEventListener('click', freezeFrame);
+$('crop').addEventListener('click', () => {
+  if (pictureControls.cropping) setCropMode(false);
+  else openCrop();
+});
 $('reverse').addEventListener('click', reverseSelected);
 $('work-cancel').addEventListener('click', () => { stopSpeech = clipWork?.id === 'speech'; bridge.cancelWork(); });
 for (const [id, key, label] of [['steady', 'steady', 'Stabilizing'], ['noise', 'noise', 'Less noise'], ['flicker', 'flicker', 'Less flicker']])
@@ -5672,8 +5885,10 @@ const commandSearch = createCommandSearch({
     cards.querySelectorAll('.motion-parts button')[['in', 'out', 'loop'].indexOf(part)].click();
     const card = cards.querySelector(`[data-kind="${CSS.escape(choices[kind])}"]`);
     card.click();
-    card.scrollIntoView({ block: 'nearest' });
+    card.scrollIntoView({ block: 'center' });
+    pulse(card);
   },
+  point: pointOut,
   async setting({ kind, tab, part, mode, opener, section }, find, press) {
     if (kind) {
       const entry = holderOf(kind);

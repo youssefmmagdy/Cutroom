@@ -76,9 +76,9 @@ export function whyNotMenu(entry, now) {
 export function toolEntries() {
   const menu = menuEntries();
   const called = Map.groupBy(menu.filter(({ command }) => command), ({ command }) => command);
-  const list = Object.entries(commands).map(([id, [group, name]]) => ({ id: `command:${id}`, kind: 'command', sort: 'tool', action: id, command: id, name, where: group, others: [...new Set((called.get(id) ?? []).map((entry) => entry.name))].filter((other) => other !== name && other !== 'All of them') }));
+  const list = Object.entries(commands).map(([id, [group, name]]) => ({ id: `command:${id}`, kind: 'command', sort: 'tool', action: id, command: id, name, where: group, inMenu: called.has(id), others: [...new Set((called.get(id) ?? []).map((entry) => entry.name))].filter((other) => other !== name && other !== 'All of them') }));
   const own = menu.filter(({ command }) => !command).flatMap(({ id, name, around, kinds, needs: need, list: many }) => {
-    const entry = (action, label, path) => ({ id: `menu:${action}`, kind: 'menu', sort: 'tool', action, name: label, where: path.length ? path.join(' › ') : 'Right-click', kinds, needs: need, around: around.map((one) => one.id), free: action === 'speed-lines' });
+    const entry = (action, label, path) => ({ id: `menu:${action}`, kind: 'menu', sort: 'tool', action, name: label, where: path.length ? path.join(' › ') : 'Right-click', kinds, needs: need, around: around.map((one) => one.id), inMenu: true, free: action === 'speed-lines' });
     const path = around.map((one) => one.name);
     if (many === 'layouts') return [{ ...entry('layout:next', 'Next place for every picture', [name]), more: 'layout' }, entry('layout:all', 'All layouts…', [name])];
     if (many === 'restore') return [entry('restore:none', 'No LUT', [name]), ...Object.entries(logs).map(([key, label]) => entry(`restore:${key}`, `${name}: ${label.name ?? label}`, ['Color']))];

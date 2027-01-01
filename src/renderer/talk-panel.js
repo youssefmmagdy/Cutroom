@@ -1,8 +1,9 @@
-// The Speech tab: the words of the video as a text. Pieces are chosen in the text or found by themselves, and nothing goes
+// Speech tools: the words of the video as text. Pieces are chosen in the text or found by themselves, and nothing goes
 // before a person presses Cut.
 import { joined, pausesIn } from './cuts.js';
 import { speechOnTimeline } from './sound-mix.js';
 import { audible, fillersIn, groupsOf, loudnessOf, paragraphs, pieceAround, repeatsIn, talks as talksUsually, textOf, timelineWords, unheard, wordless } from './transcript.js';
+import { elapsedAt, sourceAfter } from './project-model.js';
 
 const $ = (id) => document.getElementById(id);
 const settingsKey = 'talk-settings';
@@ -39,10 +40,11 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
   const spans = new Map();
   let current;
 
-  const settings = { least: 0.7, keep: 0.35 };
+  const settings = { least: 0.7, keep: 0.35, relative: 20 };
   try { Object.assign(settings, JSON.parse(localStorage.getItem(settingsKey))); } catch { /* The usual ones. */ }
   $('talk-least').value = settings.least;
   $('talk-keep').value = settings.keep;
+  $('talk-relative').value = settings.relative;
 
   const sources = () => {
     const { allEntries, assets } = now();
@@ -51,6 +53,37 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
   const talking = (asset, list) => talks.get(asset.id) ?? talksUsually(asset, list);
 
   const nameOf = (token) => `${token.clip}:${token.sound ? `s${Math.round(token.at * 100)}` : token.index}`;
+
+  const median = (values) => {
+    if (!values.length) return 0;
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)];
+  };
+  const peakAt = (time) => {
+    const entry = entries.find((item) => time >= item.start - 0.01 && time < item.end);
+    if (!entry) return 0;
+    const peaks = peaksOf(entry.clip.assetId);
+    if (!peaks?.length) return 255;
+    const source = sourceAfter(entry.clip, time - entry.start);
+    return peaks[Math.max(0, Math.min(peaks.length - 1, Math.floor(source * 100)))] ?? 0;
+  };
+  const relativeToSpeech = (pause) => {
+    if (!settings.relative) return true;
+    const speaking = [];
+    for (const entry of entries) {
+      for (const run of runs.get(entry.clip.assetId) ?? []) {
+        const from = entry.start + elapsedAt(entry.clip, Math.max(run.start, entry.clip.in));
+        const to = entry.start + elapsedAt(entry.clip, Math.min(run.end, entry.clip.out));
+        for (let time = from; time <= to; time += 0.1) speaking.push(peakAt(time));
+      }
+    }
+    const speech = median(speaking);
+    if (!speech) return true;
+    let quiet = 0;
+    let count = 0;
+    for (let time = pause.start; time <= pause.end; time += 0.05) { quiet += peakAt(time); count++; }
+    return !count || quiet / count <= speech * settings.relative / 100;
+  };
 
   function read() {
     const { allEntries, assets } = now();
@@ -68,7 +101,8 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
     for (const token of tokens) token.name = nameOf(token);
     // Sound that was not read yet is no pause, and without a voice there is nothing to shorten.
     const read = joined(entries.filter(({ clip }) => runs.get(clip.assetId)), 0.05);
-    pauses = (speech.length ? pausesIn(speech, read, settings) : []).map((pause) => ({ ...pause, name: `pause:${pause.from.toFixed(2)}` }));
+    pauses = (speech.length ? pausesIn(speech, read, settings) : []).map((pause) => ({ ...pause, name: `pause:${pause.from.toFixed(2)}` }))
+      .filter(relativeToSpeech);
     // The searches only look at words.
     const names = (list) => list.flatMap(({ first, last }) => words.slice(first, last + 1).map(nameOf));
     const fillers = fillersIn(words);
@@ -428,7 +462,7 @@ export function createTalkPanel({ bridge, now, cut, seek, flash, message, peaksO
   $('talk-find').addEventListener('input', () => search());
   $('talk-find').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); search(true); } });
   $('talk-mark-hits').addEventListener('click', () => toggle(hits.flatMap(({ first, last }) => tokens.slice(first, last + 1).map(({ name }) => name))));
-  for (const [id, key, low, high] of [['talk-least', 'least', 0.3, 10], ['talk-keep', 'keep', 0.1, 2]]) $(id).addEventListener('change', ({ target }) => {
+  for (const [id, key, low, high] of [['talk-least', 'least', 0.3, 10], ['talk-keep', 'keep', 0.1, 2], ['talk-relative', 'relative', 5, 100]]) $(id).addEventListener('change', ({ target }) => {
     const value = Math.max(low, Math.min(high, target.valueAsNumber || settings[key]));
     const all = found.pauses?.names.length && found.pauses.names.every((name) => marked.has(name));
     settings[key] = value;

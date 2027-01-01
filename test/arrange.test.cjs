@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { validatedProject } = require('../src/main/project-check.cjs');
-const { changeTogether, closeGap, freezeTogether, groupItems, inStep, keepTogether, moveTogether, rollCut, slipClip, splitTogether, ungroupItems, withGroups } = require('../src/renderer/arrange.js');
+const { changeTogether, closeAllGaps, closeGap, freezeTogether, groupItems, inStep, keepTogether, moveTogether, rollCut, slipClip, splitTogether, tidyRows, ungroupItems, withGroups } = require('../src/renderer/arrange.js');
 const { evaluate, frameEdge, onFrame, projectRate, sourceAt, trackEntries } = require('../src/renderer/project-model.js');
 
 const [v, w, m] = ['a', 'b', 'c'].map((letter) => letter.repeat(32));
@@ -11,6 +11,9 @@ const clip = (id, assetId, from, to, start, more) => ({ id, assetId, in: from, o
 const title = (id, start, length, more) => ({ id, start, in: 0, out: length, text: id, preset: 'hook', ...more });
 const row = (id, kind, clips) => ({ id, kind, name: id, clips, locked: false, hidden: false, muted: false });
 const make = (main, ...rows) => ({ name: 'P', canvas: { mode: 'source' }, items: [v, w, m], captions: [], transitions: [], tracks: [...rows, row('main', 'video', main)] });
+// A new line of rows with fewer clips on them.
+const lose = (project, ...ids) => ({ ...project, tracks: project.tracks.map((track) => ({ ...track, clips: track.clips.filter(({ id }) => !ids.includes(id)) })) });
+const rowsOf = ({ tracks }) => tracks.map(({ id }) => id).join(' ');
 // Where everything is: id → [start, end], and the source part it shows.
 const places = (project) => Object.fromEntries(project.tracks.flatMap(trackEntries).map(({ clip: { id }, start, end }) => [id, [start, end].map((time) => Math.round(time * 1000) / 1000)]));
 const get = (project, id) => project.tracks.flatMap(trackEntries).find((entry) => entry.clip.id === id);
@@ -132,6 +135,17 @@ test('slip, roll and closing a gap change only what they should', () => {
   assert.equal(closeGap(gaps, 't', 9), null);
 });
 
+test('all gaps close on editable rows', () => {
+  const project = make([clip('c1', v, 0, 10)],
+    row('a', 'audio', [clip('a1', m, 0, 2, 2), clip('a2', m, 5, 7, 7)]),
+    { ...row('b', 'audio', [clip('b1', m, 0, 1, 3), clip('b2', m, 4, 6, 8)]), locked: true });
+  const closed = closeAllGaps(project);
+  assert.deepEqual(places(closed).a1, [2, 4]);
+  assert.deepEqual(places(closed).a2, [4, 6]);
+  assert.deepEqual(places(closed).b1, [3, 4]);
+  assert.deepEqual(places(closed).b2, [8, 10]);
+});
+
 test('the project has one frame rate, and cuts land on whole frames', () => {
   const project = linked();
   assert.equal(projectRate(project, assets), 60);
@@ -161,4 +175,17 @@ test('the project has one frame rate, and cuts land on whole frames', () => {
   const saved = validatedProject({ ...make([]), fps: 50 }, assets);
   assert.equal(saved.fps, 50);
   assert.ok(!('fps' in validatedProject({ ...make([]), fps: 31 }, assets)));
+});
+
+test('a row goes away with its last clip, a new row waits for its first one', () => {
+  const project = linked();
+  const waiting = { ...project, tracks: [row('new', 'audio', []), ...project.tracks] };
+  assert.equal(rowsOf(tidyRows(waiting, lose(waiting, 'hello'))), 'new t s n main', 'another title is still there');
+  assert.equal(rowsOf(tidyRows(waiting, lose(waiting, 'hello', 'later'))), 'new s n main');
+  assert.equal(rowsOf(tidyRows(waiting, lose(waiting, 's2', 'song'))), 'new t main');
+  assert.equal(rowsOf(tidyRows(project, lose(project, 's2', 'song'))), 't main', 'the last row for sound goes too');
+  assert.equal(rowsOf(tidyRows(project, lose(project, 'c1', 'c2', 'c3'))), 't s n main', 'the main row always stays');
+  const same = { ...project, name: 'Other' };
+  assert.equal(tidyRows(project, same), same);
+  ok(tidyRows(project, lose(project, 'hello', 'later', 's2', 'song')));
 });

@@ -26,6 +26,9 @@ test('The right-click menus hold what their kind of item needs', () => {
   }
   assert.ok(names({ kind: 'gap' }).includes('close-gap'));
   assert.ok(names({ kind: 'caption', count: 1 }).includes('off'));
+  const edit = entry(video, 'edit');
+  assert.ok(edit.items.flat().some(({ id }) => id === 'freeze'), 'Freeze stays in the video Edit menu');
+  assert.ok(edit.items.flat().some(({ id }) => id === 'crop'), 'Crop is available in the video Edit menu');
 });
 
 test('An entry of the menu says why it cannot be used', () => {
@@ -53,6 +56,7 @@ test('The menu follows the state of the clip', () => {
   assert.equal(entry({ ...video, off: true }, 'off').name, 'Activate clip');
   assert.equal(entry({ ...video, speedLines: true }, 'speed-lines').checked, true);
   assert.ok(entry({ ...video, compound: true }, 'open-compound') && !entry({ ...video, compound: true }, 'compound'));
+  assert.ok(entry({ ...video, compound: true, count: 2 }, 'compound'), 'a selection of multiple clips can itself be compounded');
   assert.ok(entry({ ...video, cameras: true }, 'switch-cameras') && !entry({ ...video, cameras: true }, 'cameras'));
   const restore = entry(video, 'restore', { restore: [[{ id: 'none', name: 'None', checked: false }], [{ id: 'slog3', name: 'Sony S-Log3', checked: true }]] });
   assert.deepEqual(restore.items.flat().map(({ id, checked }) => [id, checked]), [['restore:none', false], ['restore:slog3', true]]);

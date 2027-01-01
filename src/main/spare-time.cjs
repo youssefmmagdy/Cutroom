@@ -1,5 +1,5 @@
 // What a talk can do without: pauses, filler words and earlier tries of a sentence. Each comes as a piece of time that can be cut
-// without touching the words beside it. The AI reads this list, the Speech tab shows people the same finds.
+// without touching the words beside it. The AI reads this list, and Speech tools shows the same finds.
 const { joined, pausesIn } = require('../renderer/cuts.js');
 const { evaluate } = require('../renderer/project-model.js');
 const { speechOnTimeline } = require('../renderer/sound-mix.js');

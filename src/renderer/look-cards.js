@@ -45,7 +45,7 @@ const wait = 0.5;
 const wipe = 0.9;
 
 // `busy` tells whether the preview plays, `frame()` is the size of the canvas and `spacing()` the gap and roundness of layouts.
-export function createLookCards({ apply, drag, sample, frame, spacing, busy = () => false }) {
+export function createLookCards({ apply, drag, preview, sample, frame, spacing, busy = () => false }) {
   const favorites = readFavorites();
   // Twice as many points as the card shows, so that fine dots and lines stay clear.
   const shared = canvas(2 * width, 2 * height);
@@ -319,11 +319,25 @@ export function createLookCards({ apply, drag, sample, frame, spacing, busy = ()
       both.className = 'card-frame';
       both.append(art, stage);
       button.append(holdsText ? both : art, label);
-      button.addEventListener('click', () => apply(type, id));
+      button.addEventListener('click', () => {
+        if (type === 'filters' || type === 'effects') preview?.(type, id);
+        else apply(type, id);
+      });
       button.draggable = !['templates', 'moves', 'layouts'].includes(type);
+      button.dataset.card = `${type}:${id}`;
       button.addEventListener('dragstart', (event) => drag(type, id, event.dataTransfer));
       if (type !== 'layouts') playWhile(button, () => play(art, type, id), () => rest(art, type, id));
       holder.append(button, star(type, id, holder, filter));
+      if (type === 'filters' || type === 'effects') {
+        const plus = document.createElement('button');
+        plus.type = 'button';
+        plus.className = 'look-plus';
+        plus.textContent = '+';
+        plus.title = `Add ${table[id].name}`;
+        plus.setAttribute('aria-label', `Add ${table[id].name}`);
+        plus.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); apply(type, id); });
+        holder.append(plus);
+      }
       return { holder, art, id, group, words: `${name} ${group} ${detail}${table[id].count ? ` ${table[id].count} pictures` : ''}`.toLowerCase() };
     });
 

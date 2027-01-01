@@ -342,14 +342,7 @@ export function createExportPanel({ bridge, message, flash, chime, ready, curren
     }, () => {});
     const opening = scene;
     touched = false;
-    // What the check finds comes a moment later. It never stands in the way of an export.
-    field('check').hidden = true;
-    const opened = scene;
-    opened.check().then(({ problems, tips }) => {
-      if (scene !== opened || !problems && !tips) return;
-      field('check').firstElementChild.textContent = `The check found ${[problems && `${problems} ${problems === 1 ? 'problem' : 'problems'}`, tips && `${tips} ${tips === 1 ? 'idea' : 'ideas'}`].filter(Boolean).join(' and ')}.`;
-      field('check').hidden = false;
-    }, () => {});
+    field('check').hidden = false;
   }
 
   function choose(event) {

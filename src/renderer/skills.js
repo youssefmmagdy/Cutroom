@@ -9,8 +9,8 @@ export const skills = [
     text: 'Make the first three seconds stronger. Find out what this video promises and show it at once: a short first line as text, movement in the picture and one sound that fits. Do not cut the footage. Give me three ideas for the line and put the best one in.' },
   { id: 'keep-watching', group: 'whole', name: 'Keep people watching', detail: 'Finds dull stretches and gives them a small change',
     text: 'Go through the video and find every stretch of more than five seconds in which nothing changes. Give each one a small change that fits what is said: a zoom, a text, a sticker or a sound. Leave calm moments calm, and tell me which ones you left and why.' },
-  { id: 'check', group: 'whole', name: 'Check everything', detail: 'Repairs what is broken and lists the rest',
-    text: 'Check the whole video and repair what you can: black pictures, jumps in loudness, text that is too fast, too small or covered by the buttons of the apps, sample words that were left in, and spelling. Then tell me in a short list what is left for me.' },
+  { id: 'check', group: 'whole', name: 'Check my video', detail: 'Measured issues and ideas, without edits',
+    text: 'Check my whole video with check_video. Separate measured problems from suggestions, explain what you found in plain language, and do not edit anything.' },
 
   { id: 'word-captions', group: 'words', name: 'Word by word captions', detail: 'Two or three big words, the spoken one in yellow',
     text: 'Write captions from what is said, in the ready look "punch": two or three words at a time, with the spoken word in yellow. Show me the words that you are not sure about.' },

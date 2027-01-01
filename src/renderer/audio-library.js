@@ -116,6 +116,7 @@ export function createAudioLibrary({ apply, drag, own, mix }) {
     art.setAttribute('aria-hidden', 'true');
     listen.append(art, element('strong', '', name), element('small', '', [detail, clock(Math.max(1, Math.round(length)))].filter(Boolean).join(' · ')));
     listen.addEventListener('click', () => toggle(sound));
+    listen.dataset.card = `sounds:${id}`;
     listen.addEventListener('dragstart', (event) => { player.pause(); drag('sounds', id, event.dataTransfer); });
 
     const star = element('button', 'sound-star');

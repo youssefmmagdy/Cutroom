@@ -5,6 +5,7 @@ const path = require('node:path');
 const { createRecordings, fullDisk } = require('./recordings.cjs');
 
 const stopKey = 'Control+F9';
+const barSizes = { full: [462, 62], small: [40, 40] };
 const pointsEvery = 100;
 
 function createRecorder({ window, handle, tell, folder, run, ffmpeg, importPaths, log }) {
@@ -50,10 +51,25 @@ function createRecorder({ window, handle, tell, folder, run, ffmpeg, importPaths
     for (const one of screen.getAllDisplays()) for (const box of [one.workArea, one.bounds]) if (near(box, one.scaleFactor)) return box;
   }
 
+  // The card shrinks to its right end and grows back from there, so the small button lies where the card was.
+  function sizeBar(size) {
+    if (!bar || bar.isDestroyed()) return;
+    const old = bar.getBounds();
+    const [width, height] = barSizes[size];
+    let [x, y] = [old.x + old.width - width, Math.round(old.y + (old.height - height) / 2)];
+    // After it was moved to an edge, the whole card stays on the screen.
+    const { workArea: area } = screen.getDisplayMatching(old);
+    if (old.x < area.x + area.width && old.x + old.width > area.x && old.y < area.y + area.height && old.y + old.height > area.y) {
+      x = Math.max(area.x, Math.min(x, area.x + area.width - width));
+      y = Math.max(area.y, Math.min(y, area.y + area.height - height));
+    }
+    bar.setBounds({ x, y, width, height });
+  }
+
   function showBar(display) {
     const { workArea } = display;
-    const [width, height] = [430, 62];
-    bar = new BrowserWindow({ width, height, x: Math.round(workArea.x + (workArea.width - width) / 2), y: workArea.y + workArea.height - height - 14, show: false, frame: false,
+    const [width, height] = barSizes.full;
+    bar = new BrowserWindow({ width, height, x: workArea.x + workArea.width - width - 14, y: workArea.y + workArea.height - height - 14, show: false, frame: false,
       transparent: true, resizable: false, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'Cutroom recorder',
       webPreferences: { preload: path.join(__dirname, 'record-bar-preload.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false } });
     // The bar is not in the recording.
@@ -62,8 +78,13 @@ function createRecorder({ window, handle, tell, folder, run, ffmpeg, importPaths
     const { webContents } = bar;
     webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     webContents.on('will-navigate', (event) => event.preventDefault());
-    webContents.ipc.on('recorder:bar', (_event, command) => { if (['pause', 'stop', 'discard'].includes(command)) tell('recorder:command', { command }); });
+    webContents.ipc.on('recorder:bar', (_event, command) => { if (['pause', 'stop', 'discard'].includes(command)) tell('recorder:command', { command }); else if (Object.hasOwn(barSizes, command)) sizeBar(command); });
     webContents.once('did-finish-load', () => { if (live?.state && bar && !bar.isDestroyed()) webContents.send('recorder:state', live.state); });
+    // The card never shrinks in the hand that moves it.
+    let moving = false;
+    const move = (now) => { if (moving !== now) webContents.send('recorder:moving', moving = now); };
+    bar.on('will-move', () => move(true));
+    bar.on('moved', () => move(false));
     const shown = bar;
     bar.once('ready-to-show', () => { if (!shown.isDestroyed()) shown.showInactive(); });
     // Without the bar nobody would see that a recording runs.

@@ -322,7 +322,7 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       return work;
     },
     analyze: (args) => soon(actions.measureAll(args)),
-    // The same list that the user sees in the Check tab.
+    // The local measurements used by the AI assistant's check_video tool.
     check_video: () => soon(actions.checkAll(), 'check_video'),
     async checkAll() {
       const { project: current, assets } = await project();
@@ -338,8 +338,8 @@ function createActions({ speak, voices, ask, project, media, importPaths, soundA
       }
       const findings = checkProject(current, assets, { rate: projectRate(current, assets), runs, sides, transcripts, peaksOf: (id) => waves.get(id) });
       const list = (level) => findings.filter((finding) => finding.level === level).map(({ title, detail, places, fix }) => ({ what: title, detail, at: places.slice(0, 40).map(({ time }) => round(time)),
-        ...(places.some(({ clip }) => clip) && { items: [...new Set(places.flatMap(({ clip }) => clip ?? []))].slice(0, 40) }), ...(fix && { button: fix.name }) }));
-      return { problems: list('problem'), ideas: list('tip'), next: findings.length ? 'Problems are measured, ideas are habits of good editors. button is what the user can press for it under Check. Repair what you made yourself, and ask before you change the user\'s own cut.' : 'Nothing was found. Still look at the frames yourself.' };
+        ...(places.some(({ clip }) => clip) && { items: [...new Set(places.flatMap(({ clip }) => clip ?? []))].slice(0, 40) }), ...(fix && { suggested_fix: fix.name }) }));
+      return { problems: list('problem'), ideas: list('tip'), next: findings.length ? 'Problems are measured, ideas are habits of good editors. Report findings in the chat. Repair only changes you made yourself, and ask before you change the user\'s own cut.' : 'Nothing was found. Still look at the frames yourself.' };
     },
     async measureAll({ asset: id, from = 0, to = 1e6 }) {
       const inside = (start, end = start) => end > from && start < to;

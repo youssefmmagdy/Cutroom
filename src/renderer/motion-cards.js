@@ -97,7 +97,10 @@ export function createMotionCards(holder, parts, pose, chosen) {
   tabs.className = 'segments motion-parts';
   tabs.setAttribute('role', 'group');
   tabs.setAttribute('aria-label', 'Which animation');
-  holder.append(tabs);
+  // The length stays in view while the cards scroll.
+  const head = Object.assign(document.createElement('div'), { className: 'motion-head' });
+  head.append(tabs, ...parts.flatMap(({ time }) => time ?? []));
+  holder.append(head);
   const choices = createChoiceCards(holder, { key: `stars-${holder.id}`, label: 'animations', draw: drawCard, choose });
   let open = parts[0];
   let skipped = false;
@@ -194,7 +197,10 @@ export function createMotionCards(holder, parts, pose, chosen) {
       button.setAttribute('aria-selected', String(part === open));
       button.setAttribute('aria-pressed', String(part === open));
       button.classList.toggle('is-set', Boolean(part.select.value) && part.select.value !== 'none');
-      if (part.time) part.time.hidden = part !== open || !button.classList.contains('is-set');
+      if (part.time) {
+        part.time.hidden = part !== open;
+        for (const input of part.time.querySelectorAll('input')) input.disabled = !button.classList.contains('is-set');
+      }
       if (part.more) part.more.hidden = part !== open || !button.classList.contains('is-set');
     });
     // Clips have a table with the group and a few words for each card, texts have headings in their list.

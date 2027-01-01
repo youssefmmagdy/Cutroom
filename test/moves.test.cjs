@@ -71,6 +71,17 @@ test('a held picture moves everything after it, and the music goes on', () => {
   assert.throws(() => place(make([]), 'crashZoom', 2), /Put a video/);
 });
 
+test('picture moves can target the selected image instead of the main video', () => {
+  const project = make([clip(talk, 5, 11)], row('1', 'video', [clip(photo, 0, 5, { start: 6 })]));
+  const imageRow = project.tracks.find(({ clips }) => clips.some(({ assetId }) => assetId === photo));
+  const image = imageRow.clips[0];
+  const result = place(project, 'snapshot', 7, { selected: new Set([image.id]) });
+  assert.ok(result.now.entries.some(({ clip, track }) => track.kind === 'effect' && clip.preset === 'polaroid'), 'snapshot applies its picture effect');
+  assert.deepEqual(result.now.entries.filter(({ track }) => track.id === mainTrackId).map(({ clip }) => clip.id), project.tracks.find(({ id }) => id === mainTrackId).clips.map(({ id }) => id));
+  const pan = place(project, 'photoPan', 7, { selected: new Set([image.id]) });
+  assert.ok(pan.now.entries.some(({ clip, track }) => clip.assetId === photo && track.id !== imageRow.id), 'photo pan copies the selected image');
+});
+
 test('silence before the hit keeps what was set for the music before', () => {
   const project = usual();
   const music = project.tracks.at(-1).clips[0];
@@ -100,6 +111,32 @@ test('the sound of a clip reaches past its cut', () => {
   assert.throws(() => place(make([clip(talk, 5, 11), clip(other, 0, 8)]), 'soundFirst', 5), /no sound before/);
   assert.throws(() => place(make([clip(talk, 50, 60), clip(other, 0, 8)]), 'soundStays', 9), /no sound after/);
   assert.throws(() => place(make([clip(talk, 5, 11)]), 'soundFirst', 5), /cut between two clips/);
+});
+
+test('whip with a whoosh is a ready-made move with a transition and sound', () => {
+  const { project } = place(usual(), 'whip', 5.5);
+  assert.ok(project.transitions.some(({ kind }) => kind === 'whip'));
+  assert.ok(evaluate(project).entries.some(({ clip }) => clip.assetId === 'sound-whoosh-fast'));
+});
+
+test('the cut move family offers distinct transitions and sounds', () => {
+  const cases = [
+    ['softSwipeCut', 'slideOver', 'sound-swipe-soft'],
+    ['sharpWhipCut', 'whip', 'sound-whoosh-sharp'],
+    ['risingWhipCut', 'whipUp', 'sound-whoosh-rise'],
+    ['airCut', 'dolly', 'sound-whoosh-air'],
+    ['tunnelCut', 'tunnel', 'sound-whoosh-tunnel'],
+    ['bubbleCut', 'bubbles', 'sound-bubble-one'],
+    ['crystalCut', 'prism', 'sound-glass-clink'],
+    ['inkCut', 'ink', 'sound-suck-in'],
+    ['lightLeakCut', 'lightLeak', 'sound-whoosh-rumble'],
+    ['thunderCut', 'lightning', 'sound-thunder']
+  ];
+  for (const [move, kind, sound] of cases) {
+    const { project } = place(usual(), move, 5.5);
+    assert.ok(project.transitions.some((transition) => transition.kind === kind), `${move}: ${kind}`);
+    assert.ok(evaluate(project).entries.some(({ clip }) => clip.assetId === sound), `${move}: ${sound}`);
+  }
 });
 
 test('jump cuts alternate, numbers count on, and the end of a loop leads to its start', () => {
