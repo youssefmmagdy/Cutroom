@@ -22,7 +22,7 @@ export function paintStrip(canvas, asset, art, [from, to]) {
   // Under the frames the sound is a low band, alone it fills the strip.
   const tall = pictures ? canvas.height * 0.36 : canvas.height;
   if (pictures) { context.fillStyle = '#10140fb8'; context.fillRect(0, canvas.height - tall, canvas.width, tall); }
-  const loudest = peaks.reduce((most, value) => Math.max(most, value), 8);
+  const loudest = Math.max(1, peaks.reduce((most, value) => Math.max(most, value), 0));
   const perSecond = peaks.length / asset.duration;
   const bar = Math.max(2, Math.round(2 * devicePixelRatio));
   context.fillStyle = pictures ? '#c6e59b' : '#7bc5d1';
@@ -30,7 +30,8 @@ export function paintStrip(canvas, asset, art, [from, to]) {
     const [first, last] = [x, x + bar].map((place) => (from + place / canvas.width * (to - from)) * perSecond);
     let value = 0;
     for (let index = Math.max(0, Math.floor(first)); index <= Math.min(peaks.length - 1, Math.floor(last)); index++) value = Math.max(value, peaks[index]);
-    const high = Math.max(devicePixelRatio, value / loudest * tall * 0.86);
+    const scaled = value / loudest * tall * 0.86;
+    const high = scaled > 0 ? Math.max(devicePixelRatio * 2, scaled) : devicePixelRatio;
     context.fillRect(x, canvas.height - tall / 2 - high / 2, bar - Math.max(1, devicePixelRatio / 2), high);
   }
 }

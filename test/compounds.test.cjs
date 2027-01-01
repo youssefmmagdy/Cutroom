@@ -121,6 +121,18 @@ test('Compound clips inside others are drawn first, and never draw each other fo
   assert.equal(nextStale(settled, assets), undefined);
 });
 
+test('Two filter clips can be compounded together', () => {
+  const start = base();
+  start.tracks.push({ id: 'filt1', kind: 'filter', name: 'Filter', locked: false, clips: [
+    { id: 'filter-a', preset: 'warm', start: 1, in: 0, out: 3, intensity: 1 },
+    { id: 'filter-b', preset: 'cool', start: 5, in: 0, out: 2, intensity: 1 }
+  ] });
+  const made = make(start, ['filter-a', 'filter-b'], [], first);
+  assert.equal(made.next.compounds.length, 1);
+  assert.equal(evaluate(made.next).entries.find(({ clip }) => clip.id === made.id) !== undefined, true);
+  assert.equal(made.next.compounds[0].project.tracks.some((track) => track.kind === 'filter'), true);
+});
+
 test('Compound clips come along when they are pasted into another project', () => {
   const { next, id } = make(base(), ['a2', 'a3'], [], first);
   const chosen = pickOut(next, assets, new Set([id]), new Set());

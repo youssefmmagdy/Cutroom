@@ -323,3 +323,26 @@ export function closeGap(project, trackId, time) {
   const by = Math.min(gap.to - gap.from, ...chosen.map(({ start }) => start));
   return place(without(project, ids), chosen.map(({ clip, track, start }) => ({ track, clip: { ...clip, start: roundTime(start - by) } })));
 }
+
+// Closes every gap on every editable non-main track. A gap is removed as a timeline edit,
+// so linked items move with their groups and locked tracks stay untouched.
+export function closeAllGaps(project) {
+  let next = project;
+  for (const track of project.tracks) {
+    if (track.id === mainTrackId || track.locked) continue;
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const current = next.tracks.find(({ id }) => id === track.id);
+      if (!current) break;
+      const list = trackEntries(current).sort((a, b) => a.start - b.start);
+      for (let index = 1; index < list.length; index++) {
+        if (list[index].start - list[index - 1].end > 0.002) {
+          const closed = closeGap(next, track.id, (list[index - 1].end + list[index].start) / 2);
+          if (closed) { next = closed; changed = true; break; }
+        }
+      }
+    }
+  }
+  return next;
+}

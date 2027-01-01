@@ -126,9 +126,9 @@ test('waves have a hundred values a second, and speech is found', async (t) => {
   const peaks = await waveform(asset, folder);
   assert.equal(peaks.length, 500);
   near(peaks[120], 128, 6);
-  assert.ok(peaks[98] < 4 && peaks[151] < 4 && peaks[101] > 100 && peaks[148] > 100);
+  assert.ok(peaks[98] > 0 && peaks[98] < 4 && peaks[151] > 0 && peaks[151] < 4 && peaks[101] > 100 && peaks[148] > 100);
   assert.deepEqual([...await waveform(asset, folder)], [...peaks], 'the stored copy is the same');
-  assert.ok((await fs.stat(path.join(folder, `${asset.fingerprint}-peaks.bin`))).size === 500);
+  assert.ok((await fs.stat(path.join(folder, `${asset.fingerprint}-peaks-v2.bin`))).size === 500);
   const runs = await findSpeech(asset);
   assert.equal(runs.length, 2);
   for (const [index, [from, to]] of [[1, 1.5], [3, 3.8]].entries()) { near(runs[index].start, from, 0.03); near(runs[index].end, to, 0.03); }

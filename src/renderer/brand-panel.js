@@ -102,7 +102,7 @@ export function createBrandPanel({ bridge, now, addAsset, apply, flash, message 
     if (!placed) return;
     apply(placed.next, placed.id);
     $('brand-dialog').close();
-    flash('The logo is on the whole video. You can move and resize it in the preview. If the video gets longer later, the Check tab makes the logo longer too.');
+    flash('The logo is on the whole video. You can move and resize it in the preview. If the video gets longer later, ask the AI assistant to check its timing.');
   });
   bridge.brand('get').then((saved) => { brand = cleanBrand(saved); offerColors(); }, () => {});
 

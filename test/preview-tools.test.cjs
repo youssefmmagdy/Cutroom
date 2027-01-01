@@ -7,10 +7,11 @@ const { guideLines, safeArea, snapBox, turned } = require('../src/renderer/guide
 const { clipPose, stillTime, titlePose } = require('../src/renderer/motion-cards.js');
 const { clipLoops, clipMotions } = require('../src/renderer/preset-library.js');
 const { pictureToGrab, spotInPicture } = require('../src/renderer/picture-preview.js');
+const { previewWheel } = require('../src/renderer/preview-zoom.js');
 const { cleanSizes } = require('../src/renderer/panel-sizes.js');
 const { colorPlace, colorScope, lightScope, rgbScope } = require('../src/renderer/scopes.js');
 const { chooseKey, cleanChoices, commands, keyName } = require('../src/renderer/shortcuts.js');
-const { timeFrom } = require('../src/renderer/timeline.js');
+const { snapToNearest, timeFrom, touchesEdge } = require('../src/renderer/timeline.js');
 
 test('SRT and VTT files are read as they come', () => {
   const cues = [{ id: 'a', start: 1, end: 2.5, text: 'أهلا\nبيكم' }, { id: 'b', start: 3.25, end: 4, text: 'two' }];
@@ -63,17 +64,26 @@ test('a press on the preview takes the picture that is seen there', () => {
   const empty = (item) => ({ ...item, solid: false });
   assert.equal(pictureToGrab([], 'main'), undefined);
   assert.equal(pictureToGrab([logo, main], null), 'logo');
-  assert.equal(pictureToGrab([logo, main], 'main'), 'logo');
-  assert.equal(pictureToGrab([empty(card), logo, main], 'card'), 'logo');
+  assert.equal(pictureToGrab([logo, main], 'main'), 'main');
+  assert.equal(pictureToGrab([empty(card), logo, main], 'card'), 'card');
   assert.equal(pictureToGrab([empty(card), main], 'main'), 'main');
-  assert.equal(pictureToGrab([empty(card), main], 'card'), 'main');
-  assert.equal(pictureToGrab([card, main], 'main'), 'card');
-  // The selected one stays in hand under something bigger, and in its own empty parts.
+  assert.equal(pictureToGrab([empty(card), main], 'card'), 'card');
+  assert.equal(pictureToGrab([card, main], 'main'), 'main');
+  // The selected one stays in hand under something bigger, even where it is transparent.
   assert.equal(pictureToGrab([card, logo, main], 'logo'), 'logo');
   assert.equal(pictureToGrab([empty(logo), main], 'logo'), 'logo');
   const g = { x: 50, y: 50, w: 40, h: 10, angle: Math.PI / 2 };
   assert.ok(spotInPicture(g, 50, 65));
   assert.equal(spotInPicture(g, 65, 50), undefined);
+});
+
+test('the preview zooms on Ctrl-wheel or pinch and pans sideways on Alt-wheel', () => {
+  assert.equal(previewWheel({ deltaY: 100 }, 500), undefined, 'plain scrolling is left alone');
+  assert.ok(previewWheel({ deltaY: 100, ctrlKey: true }, 500).factor < 1, 'Ctrl-wheel down zooms out');
+  assert.ok(previewWheel({ deltaY: -100, ctrlKey: true }, 500).factor > 1, 'Ctrl-wheel up or a pinch zooms in');
+  assert.equal(previewWheel({ deltaY: 60, altKey: true }, 500).pan, 60);
+  assert.equal(previewWheel({ deltaX: 20, deltaY: 60, altKey: true }, 500).pan, 20);
+  assert.equal(previewWheel({ deltaY: 2, deltaMode: 1, altKey: true }, 500).pan, 32);
 });
 
 test('kept section sizes are read safely', () => {
@@ -148,6 +158,14 @@ test('a typed time is read in seconds, minutes and frames, and counts on from th
   near('12.5', 12.5); near('12,5', 12.5); near('1:30', 90); near('1:30.25', 90.25); near('00:07:15', 7.5); near('1:00:00:00', 3600);
   near('+5', 15, 10); near('-1:00', 0, 10); near(' - 2 ', 8, 10);
   for (const text of ['', 'abc', '1:2:3:4:5', '--3', '1:']) assert.equal(timeFrom(text), undefined, text);
+});
+
+test('timeline edges attract nearby trims and keep adjacent drops on their row', () => {
+  assert.equal(snapToNearest(4.96, [3, 5, 8], 0.05), 5);
+  assert.equal(snapToNearest(4.94, [3, 5, 8], 0.05), 4.94);
+  assert.equal(touchesEdge(2, 4, 4.001, 6), true);
+  assert.equal(touchesEdge(4, 6, 2, 4.001), true);
+  assert.equal(touchesEdge(2, 3.997, 4, 6), false);
 });
 
 test('zoom has keys on every kind of keyboard, and no key does two things', () => {

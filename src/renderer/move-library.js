@@ -73,6 +73,16 @@ export function moreMoves({ camera, story, talk, ending, effect, filter, zoom, s
     warpCut: cut('Warp cut', 'Off at the speed of light into the next clip', 'warpSpeed', 0.6, 'whoosh-deep', -0.45),
     pageCut: cut('Turn the page', 'The clip is a page that is turned over', 'pageTurn', 0.8, 'swipe', -0.15),
     blinkCut: cut('Blink of an eye', 'The eye closes and opens on the next clip', 'eye', 0.5, 'whoosh-down', -0.3),
+    softSwipeCut: cut('Soft swipe', 'One quiet, soft swipe uncovers the next clip', 'slideOver', 0.5, 'swipe-soft', -0.35),
+    sharpWhipCut: cut('Sharp whip', 'A thin, fast whip snaps across the cut', 'whip', 0.35, 'whoosh-sharp', -0.25),
+    risingWhipCut: cut('Rising whip', 'The next clip sweeps up with a rising whoosh', 'whipUp', 0.55, 'whoosh-rise', -0.4),
+    airCut: cut('Air cut', 'A calm shot changes in a soft breath of air', 'dolly', 0.7, 'whoosh-air', -0.5),
+    tunnelCut: cut('Tunnel cut', 'The camera falls through a tunnel into the next shot', 'tunnel', 0.8, 'whoosh-tunnel', -0.55),
+    bubbleCut: cut('Bubble cut', 'Soft bubbles bring in the next clip', 'bubbles', 0.6, 'bubble-one', -0.35),
+    crystalCut: cut('Crystal cut', 'The shot breaks through glass and changes', 'prism', 0.6, 'glass-clink', -0.35),
+    inkCut: cut('Ink cut', 'Blue ink spreads across the cut', 'ink', 0.8, 'suck-in', -0.45),
+    lightLeakCut: cut('Light leak cut', 'Warm film light burns over the cut', 'lightLeak', 0.8, 'whoosh-rumble', -0.55),
+    thunderCut: cut('Thunder cut', 'A flash hides the cut, then thunder rolls', 'lightning', 0.7, 'thunder', -0.15),
 
     whereWhen: story('Where and when', 'Place and time are typed in the corner, as in a spy film', 3.2, (work) => {
       filter(work, 'cinema', 0, 3.2, { intensity: 0.6 });

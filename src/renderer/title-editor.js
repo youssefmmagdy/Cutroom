@@ -150,6 +150,7 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
   let drag;
   let shownAt = 0;
   let framed;
+  let textInputGroup;
   // The values a slider shows while it is still held.
   let sliding;
   // A text that is being dragged, sized or turned is drawn the way the pointer holds it.
@@ -316,8 +317,11 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     const appearance = normalizeCaptionAppearance(clip.appearance);
     if (event.target.id.startsWith('title-count')) { changeCount(event.target, clip); return; }
     if (event.target === text) {
-      if (text.value.trim() || clip.shape) update(clip, { text: text.value.trim() });
-      else { text.value = clip.text; invalid('Enter some text.'); }
+      const words = text.value.trim();
+      if (words || clip.shape) {
+        if (words !== clip.text) update(clip, { text: words }, undefined, textInputGroup);
+      } else { text.value = clip.text; invalid('Enter some text.'); }
+      textInputGroup = undefined;
     } else if (movable[event.target.id]) {
       const value = event.target.valueAsNumber;
       if (Number.isFinite(value)) edit({ [movable[event.target.id]]: value / (event.target === $('title-opacity') ? 100 : 1) });
@@ -403,6 +407,13 @@ export function createTitleEditor({ selection, update, edit, now, select, pause,
     update(entry.clip, { appearance: normalizeCaptionAppearance({ style: chosen, layout, underline, letters, align, line, curve, ...(!captionStyles[chosen].box && { bubble }) }) });
   });
   moves.addEventListener('change', change);
+  text.addEventListener('focus', () => { textInputGroup = { kind: 'title-text' }; });
+  text.addEventListener('input', () => {
+    const entry = editable();
+    const words = text.value.trim();
+    if (entry && (words || entry.clip.shape) && words !== entry.clip.text) update(entry.clip, { text: words }, undefined, textInputGroup);
+  });
+  text.addEventListener('blur', () => { textInputGroup = undefined; });
   text.addEventListener('keydown', (event) => {
     if (event.ctrlKey && event.key === 'Enter') { event.preventDefault(); text.blur(); }
   });

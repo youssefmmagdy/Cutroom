@@ -405,7 +405,7 @@ const peakRate = 100;
 const peakSamples = 80;
 async function waveform(asset, cache) {
   if (!asset.hasAudio) return new Uint8Array();
-  const file = path.join(cache, `${asset.fingerprint}-peaks.bin`);
+  const file = path.join(cache, `${asset.fingerprint}-peaks-v2.bin`);
   if (await cached(file)) return new Uint8Array(await fs.readFile(file));
   const peaks = new Uint8Array(Math.max(1, Math.ceil(asset.duration * peakRate)));
   let position = 0;
@@ -417,7 +417,7 @@ async function waveform(asset, cache) {
       const length = buffer.length - buffer.length % 2;
       for (let offset = 0; offset < length; offset += 2) {
         const bucket = Math.min(peaks.length - 1, Math.floor(position++ / peakSamples));
-        const value = Math.min(255, Math.abs(buffer.readInt16LE(offset)) >> 7);
+        const value = Math.min(255, Math.ceil(Math.abs(buffer.readInt16LE(offset)) / 128));
         if (value > peaks[bucket]) peaks[bucket] = value;
       }
       remainder = buffer.subarray(length);

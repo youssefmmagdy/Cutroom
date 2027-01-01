@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { validatedProject } = require('../src/main/project-check.cjs');
 const { encode, fixtures } = require('../scripts/test-fixtures.cjs');
-const { carryKeys, cleanEase, clipAt, dropKeys, easeAt, easeKeys, easeOf, editValues, fromKeyframes, keyTimes, moveKeys, putKeys, stillKeys, textAt, valueAt } = require('../src/renderer/keyframes.js');
+const { carryKeys, cleanEase, clipAt, dropKeys, easeAt, easeKeys, easeOf, editValues, fromKeyframes, keyTimes, moveKeys, putKeys, stillKeys, textAt, toggleKeysAt, valueAt } = require('../src/renderer/keyframes.js');
 const { audioStems, maskAt, layerLook, splitClip, transformAt } = require('../src/renderer/project-model.js');
 const { defaultTransform } = require('../src/renderer/project-model.js');
 const { applyEdits, describeProject } = require('../src/renderer/claude-edits.js');
@@ -83,6 +83,27 @@ test('each property has its own keyframes, and the rest stays as it is', () => {
   const blur = { clip: { id: 'b', start: 0, in: 0, out: 2, preset: 'blur', intensity: 1, keys: { intensity: [{ time: 0, value: 0 }, { time: 2, value: 1 }] } }, track: { kind: 'effect' }, start: 0, end: 2 };
   assert.equal(layerLook(blur, 0), null);
   near(layerLook(blur, 1).blur * 2, layerLook(blur, 2).blur);
+});
+
+test("keyframes toggle across selected clips at each clip's own source time", () => {
+  const video = { id: 'v', assetId: file, in: 0, out: 10, volume: 1, transform: { x: 0.3 } };
+  const song = { id: 's', assetId: 'song', in: 0, out: 10, volume: 0.4 };
+  const ready = putKeys(video, 2, { x: 0.3 });
+  const candidates = [{ clip: ready, track: { kind: 'video' }, source: 2 }, { clip: song, track: { kind: 'audio' }, source: 4 }];
+  const batch = toggleKeysAt(candidates);
+  assert.deepEqual(batch[0].next.keys.x, [{ time: 2, value: 0.3 }]);
+  assert.deepEqual(batch[1].next.keys, { volume: [{ time: 4, value: 0.4 }] });
+  const removed = toggleKeysAt(batch.map(({ next }, index) => ({ ...candidates[index], clip: next })));
+  assert.equal(removed[0].next.keys, undefined);
+  assert.equal(removed[1].next.keys, undefined);
+
+  const keyed = [
+    { clip: putKeys(video, 2, { x: 0.3, y: 0.2 }), track: { kind: 'video' }, source: 2, names: ['x'] },
+    { clip: putKeys(video, 4, { x: -0.1, opacity: 0.5 }), track: { kind: 'video' }, source: 4, names: ['x'] }
+  ];
+  const dots = toggleKeysAt(keyed);
+  assert.deepEqual(dots.map(({ next }) => Object.keys(next.keys).sort()), [['y'], ['opacity']]);
+  assert.deepEqual(toggleKeysAt(dots.map(({ next }, index) => ({ ...keyed[index], clip: next }))).map(({ next }) => Object.keys(next.keys).sort()), [['x', 'y'], ['opacity', 'x']].map((names) => names.sort()));
 });
 
 test('a cut clip goes on where it was, and a turned one runs back the same way', () => {

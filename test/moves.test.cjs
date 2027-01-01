@@ -102,6 +102,32 @@ test('the sound of a clip reaches past its cut', () => {
   assert.throws(() => place(make([clip(talk, 5, 11)]), 'soundFirst', 5), /cut between two clips/);
 });
 
+test('whip with a whoosh is a ready-made move with a transition and sound', () => {
+  const { project } = place(usual(), 'whip', 5.5);
+  assert.ok(project.transitions.some(({ kind }) => kind === 'whip'));
+  assert.ok(evaluate(project).entries.some(({ clip }) => clip.assetId === 'sound-whoosh-fast'));
+});
+
+test('the cut move family offers distinct transitions and sounds', () => {
+  const cases = [
+    ['softSwipeCut', 'slideOver', 'sound-swipe-soft'],
+    ['sharpWhipCut', 'whip', 'sound-whoosh-sharp'],
+    ['risingWhipCut', 'whipUp', 'sound-whoosh-rise'],
+    ['airCut', 'dolly', 'sound-whoosh-air'],
+    ['tunnelCut', 'tunnel', 'sound-whoosh-tunnel'],
+    ['bubbleCut', 'bubbles', 'sound-bubble-one'],
+    ['crystalCut', 'prism', 'sound-glass-clink'],
+    ['inkCut', 'ink', 'sound-suck-in'],
+    ['lightLeakCut', 'lightLeak', 'sound-whoosh-rumble'],
+    ['thunderCut', 'lightning', 'sound-thunder']
+  ];
+  for (const [move, kind, sound] of cases) {
+    const { project } = place(usual(), move, 5.5);
+    assert.ok(project.transitions.some((transition) => transition.kind === kind), `${move}: ${kind}`);
+    assert.ok(evaluate(project).entries.some(({ clip }) => clip.assetId === sound), `${move}: ${sound}`);
+  }
+});
+
 test('jump cuts alternate, numbers count on, and the end of a loop leads to its start', () => {
   const jumps = make([clip(talk, 0, 3), clip(talk, 4, 7), clip(talk, 8, 11), clip(talk, 12, 15), clip(other, 0, 4)]);
   const shots = place(jumps, 'secondCamera', 1);

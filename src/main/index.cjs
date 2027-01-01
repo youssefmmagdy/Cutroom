@@ -297,12 +297,12 @@ async function workMedia(id, from, to, work, controller = new AbortController(),
 
 const partFolder = () => path.join(app.getPath('userData'), 'graphics', 'compounds');
 // Draws the inside of a compound clip into a file of its own.
-async function makeCompound(name, wanted, size, controller, advance, reportProgress = true) {
+async function makeCompound(name, wanted, size, controller, advance, jobId) {
   const project = validatedProject({ ...wanted, name: 'Compound clip' }, assets);
   let shown = 0;
   const file = await drawPart({ name: String(name ?? ''), project, assets: evaluate(project).entries.length ? await checkedSources(project) : assets, fps: projectRate(project, assets),
     folder: partFolder(), signal: controller.signal, size,
-    advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); if (reportProgress) tell('media:work', part); } } });
+    advance(part) { if (part - shown >= 0.01) { shown = part; advance(part); tell('compound:progress', { jobId, part }); } } });
   const { imported: [asset], errors } = await importPaths([file]);
   if (!asset) throw new Error(errors[0]);
   return asset;
@@ -311,16 +311,16 @@ async function makeCompound(name, wanted, size, controller, advance, reportProgr
 async function drawCompound(name, wanted, controller = new AbortController(), advance = () => {}) {
   if (clipJob) throw new Error('Another clip is being worked on. Wait for it to finish.');
   clipJob = controller;
-  try { return await makeCompound(name, wanted, 'source', controller, advance); }
+  try { return await makeCompound(name, wanted, 'source', controller, advance, ''); }
   finally { clipJob = null; }
 }
 
-async function drawCompoundPreview(name, wanted) {
-  return makeCompound(name, wanted, 360, new AbortController(), () => {}, false);
+async function drawCompoundPreview(name, wanted, jobId) {
+  return makeCompound(name, wanted, 360, new AbortController(), () => {}, jobId);
 }
 
-async function drawCompoundBackground(name, wanted) {
-  return makeCompound(name, wanted, 'source', new AbortController(), () => {}, false);
+async function drawCompoundBackground(name, wanted, jobId) {
+  return makeCompound(name, wanted, 'source', new AbortController(), () => {}, jobId);
 }
 
 // Turns a text into a sound file of the project.
@@ -1455,8 +1455,8 @@ function connect() {
   });
   handle('captions:presets', captionPresets);
   handle('compound:draw', (name, project) => drawCompound(name, project));
-  handle('compound:preview', (name, project) => drawCompoundPreview(name, project));
-  handle('compound:draw-background', (name, project) => drawCompoundBackground(name, project));
+  handle('compound:preview', (name, project, jobId) => drawCompoundPreview(name, project, jobId));
+  handle('compound:draw-background', (name, project, jobId) => drawCompoundBackground(name, project, jobId));
   handle('presets:list', () => ownPresets().list());
   handle('presets:save', async (name, project) => { await ownPresets().save(name, validatedProject({ ...project, name: 'Preset' }, assets)); return ownPresets().list(); });
   handle('presets:rename', async (id, name) => { await ownPresets().rename(id, name); return ownPresets().list(); });

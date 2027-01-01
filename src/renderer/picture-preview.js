@@ -11,12 +11,10 @@ export function spotInPicture(g, x, y) {
 }
 
 // Which picture a press on the preview takes. `under` lists the pictures under the pointer, the top one first:
-// { id, area, solid }. The selected one stays under something bigger.
+// { id, solid }. The selected picture takes priority, even under another picture.
 export function pictureToGrab(under, selected) {
-  const seen = under.find(({ solid }) => solid);
   const held = under.find(({ id }) => id === selected);
-  if (!held || !seen) return held?.id ?? seen?.id;
-  return seen.area <= held.area ? seen.id : selected;
+  return held?.id ?? under.find(({ solid }) => solid)?.id;
 }
 
 // Moves and scales the selected picture on the preview, or its mask while the mask settings are open.

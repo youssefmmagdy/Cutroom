@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { validatedProject } = require('../src/main/project-check.cjs');
-const { changeTogether, closeGap, freezeTogether, groupItems, inStep, keepTogether, moveTogether, rollCut, slipClip, splitTogether, ungroupItems, withGroups } = require('../src/renderer/arrange.js');
+const { changeTogether, closeAllGaps, closeGap, freezeTogether, groupItems, inStep, keepTogether, moveTogether, rollCut, slipClip, splitTogether, ungroupItems, withGroups } = require('../src/renderer/arrange.js');
 const { evaluate, frameEdge, onFrame, projectRate, sourceAt, trackEntries } = require('../src/renderer/project-model.js');
 
 const [v, w, m] = ['a', 'b', 'c'].map((letter) => letter.repeat(32));
@@ -130,6 +130,17 @@ test('slip, roll and closing a gap change only what they should', () => {
   assert.deepEqual(places(ok(closeGap(gaps, 't', 3))), { c1: [0, 10], one: [1, 2], two: [2, 3], three: [4, 5], x: [4.5, 6.5] });
   assert.equal(closeGap(gaps, 't', 1.5), null);
   assert.equal(closeGap(gaps, 't', 9), null);
+});
+
+test('all gaps close on editable rows', () => {
+  const project = make([clip('c1', v, 0, 10)],
+    row('a', 'audio', [clip('a1', m, 0, 2, 2), clip('a2', m, 5, 7, 7)]),
+    { ...row('b', 'audio', [clip('b1', m, 0, 1, 3), clip('b2', m, 4, 6, 8)]), locked: true });
+  const closed = closeAllGaps(project);
+  assert.deepEqual(places(closed).a1, [2, 4]);
+  assert.deepEqual(places(closed).a2, [4, 6]);
+  assert.deepEqual(places(closed).b1, [3, 4]);
+  assert.deepEqual(places(closed).b2, [8, 10]);
 });
 
 test('the project has one frame rate, and cuts land on whole frames', () => {

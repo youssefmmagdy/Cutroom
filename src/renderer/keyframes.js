@@ -187,6 +187,20 @@ export function keyTimes(clip, names) {
 
 export const keysAt = (clip, source) => Object.keys(clip.keys ?? {}).filter((name) => clip.keys[name].some(({ time }) => sameMoment(time, source)));
 
+export function toggleKeysAt(entries) {
+  const remove = entries.length > 0 && entries.every(({ clip, source, names }) => keysAt(clip, source).some((name) => !names || names.includes(name)));
+  return entries.map(({ clip, track, source, names, ...rest }) => {
+    const here = keysAt(clip, source).filter((name) => !names || names.includes(name));
+    if (remove) return { ...rest, next: dropKeys(clip, source, here) };
+    const limits = keyLimits(clip, track.kind === 'audio');
+    const wanted = names
+      ? names.filter((name) => limits[name] && (name !== 'tall' || clip.keys?.tall || valueNow(clip, 'tall', source) !== 1))
+      : clip.keys ? Object.keys(clip.keys) : ['x', 'y', 'scale', 'angle', 'opacity', 'zoom.x', 'zoom.y', 'intensity'].filter((name) => limits[name]);
+    const wantedNames = names ? wanted : wanted.length ? wanted : ['volume'];
+    return { ...rest, next: putKeys(clip, source, Object.fromEntries(wantedNames.map((name) => [name, valueNow(clip, name, source)]))) };
+  });
+}
+
 export function moveKeys(clip, from, to, names) {
   return withKeys(clip, Object.fromEntries(Object.entries(clip.keys ?? {}).map(([name, points]) => {
     if (names && !names.includes(name) || !points.some(({ time }) => sameMoment(time, from))) return [name, points];

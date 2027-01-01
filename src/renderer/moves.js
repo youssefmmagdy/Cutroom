@@ -224,10 +224,10 @@ export const moves = Object.freeze({
       count++;
       changeClip(work, clip.id, (item) => { const place = { ...defaultTransform, ...item.transform }; return { ...item, transform: { ...place, scale: roundTime(Math.min(4, place.scale * 1.18)), y: roundTime(place.y * 1.18 + 0.12 * 0.18) } }; });
     }
-    if (!count) fail('This is for jump cuts: two clips in a row from the same video. The Speech tab makes them.');
+    if (!count) fail('This is for jump cuts: two clips in a row from the same video. The Speech tools tab makes them.');
     work.told = `${count} ${count === 1 ? 'shot comes' : 'shots come'} closer.`;
   }, { best: 0.6, card: { same: true, at: 2 } }),
-  whip: camera('Whip with a whoosh', 'The camera swings to the next clip. Goes on the nearest cut', 0.4, (work) => {
+  whip: camera('Whip with a whoosh', 'Swings across the nearest cut and adds a fast whoosh', 0.4, (work) => {
     joined(work, 'whip', 0.4);
     sound(work, 'whoosh-fast', -0.12);
   }, { sounds: ['whoosh-fast'], best: -0.02, card: { at: 2 } }),

@@ -1,6 +1,6 @@
 // The keyframe controls: a diamond beside every setting that can move, the panel with the ways between keyframes,
 // and the path of a movement on the preview.
-import { cleanEase, clipAt, dropKeys, easeAt, easeHandles, easeKeys, easeOf, eases, keyLimits, keyTimes, keysAt, putKeys, sameMoment, stillKeys, valueNow } from './keyframes.js';
+import { cleanEase, clipAt, easeAt, easeHandles, easeKeys, easeOf, eases, keyLimits, keyTimes, keysAt, sameMoment, stillKeys, toggleKeysAt, valueNow } from './keyframes.js';
 import { captionPlacement } from './caption-styles.js';
 import { elapsedAt } from './project-model.js';
 import { say } from './setting-rows.js';
@@ -23,7 +23,7 @@ function propertyOf({ id, dataset }) {
   return { volume: 'volume', 'layer-intensity': 'intensity', 'layer-opacity': 'opacity', 'title-size': 'scale', 'title-angle': 'angle', 'title-opacity': 'opacity', 'title-x': 'x', 'title-y': 'y' }[id];
 }
 
-export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek, show, flash }) {
+export function createKeyframePanel({ getEntry, getEntries, getTime, sourceOf, change, changeMany, seek, show, flash }) {
   const possible = { ...keyLimits({ assetId: '', mask: {} }), ...keyLimits({ preset: 'zoom' }) };
   const fields = [...document.querySelectorAll('[data-transform], [data-tall], [data-color], [data-mask], [data-form], [data-zoom], #volume, #layer-intensity, #layer-opacity, #title-size, #title-angle, #title-opacity, #title-x, #title-y')]
     .map((input) => ({ input, name: propertyOf(input) })).filter(({ name }) => possible[name]).map((field) => {
@@ -133,20 +133,25 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     paintDots(entry);
     paintPath(entry);
     const panel = $('keyframe-settings');
+    const selected = getEntries?.() ?? (entry ? [entry] : []);
+    const batch = selected.length > 1;
+    const active = selected.filter(reachable);
     // Every setting has its own way to add keyframes. This is for the ones that are there.
-    panel.hidden = !entry?.clip.keys;
+    panel.hidden = !entry || (!entry.clip.keys && !batch);
     if (!entry) return;
     const { clip } = entry;
-    panel.disabled = entry.track.locked;
+    panel.disabled = batch ? !active.length : entry.track.locked;
     const times = keyTimes(clip).filter((time) => time >= clip.in - 0.004 && time <= clip.out + 0.004);
     const source = sourceOf(entry);
     const inside = reachable(entry);
     const here = times.some((time) => sameMoment(time, source));
     $('keyframe-previous').disabled = !times.some((time) => time < source - 0.004);
     $('keyframe-next').disabled = !times.some((time) => time > source + 0.004);
-    $('keyframe-add').disabled = !inside;
-    say($('keyframe-add'), here && inside ? 'Remove' : 'Add');
-    $('keyframe-add').title = here && inside ? 'Removes every keyframe at the playhead' : clip.keys ? 'Adds a keyframe at the playhead for everything that moves' : 'Adds a keyframe at the playhead';
+    const allHere = active.length > 0 && active.every((item) => keysAt(item.clip, sourceOf(item)).length > 0);
+    $('keyframe-add').disabled = batch ? !active.length : !inside;
+    say($('keyframe-add'), batch ? allHere ? 'Remove from all' : 'Add to all' : here && inside ? 'Remove' : 'Add');
+    $('keyframe-add').title = batch ? allHere ? 'Removes keyframes at the playhead from all selected items' : 'Adds keyframes at the playhead to all selected items'
+      : here && inside ? 'Removes every keyframe at the playhead' : clip.keys ? 'Adds a keyframe at the playhead for everything that moves' : 'Adds a keyframe at the playhead';
     say($('keyframe-count'), times.length ? `${times.length} ${times.length === 1 ? 'moment' : 'moments'} with keyframes` : 'Press a diamond beside a setting, move the playhead and change the setting.');
     $('keyframe-more').hidden = !clip.keys;
     if (!clip.keys) { shownFor = undefined; return; }
@@ -203,6 +208,19 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
   });
 
   const go = (source) => { const entry = getEntry(); if (entry) seek(entry.start + elapsedAt(entry.clip, source)); };
+  function toggleSelected(entries, names) {
+    if (entries.length < 2) return false;
+    const active = entries.filter((entry) => reachable(entry) && (!names || names.some((name) => limitsOf(entry)[name])));
+    if (!active.length) { flash('No selected items can take this keyframe at the playhead.', true); return true; }
+    const changes = toggleKeysAt(active.map((entry) => ({ entry, clip: entry.clip, track: entry.track, source: sourceOf(entry), names })));
+    const applied = changeMany(changes.map(({ entry, next }) => ({ entry, next })));
+    if (entries.length > active.length || applied < active.length) {
+      const skipped = entries.length - Math.min(applied, active.length);
+      flash(`Keyframes updated on ${applied} selected ${applied === 1 ? 'item' : 'items'}; ${skipped} locked, unavailable or off-playhead ${skipped === 1 ? 'item was' : 'items were'} skipped.`);
+    }
+    return true;
+  }
+
   function save(make) {
     const entry = getEntry();
     if (!entry || entry.track.locked) return;
@@ -214,12 +232,10 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     if (!dot) return;
     event.preventDefault();
     const names = dot.dataset.key.split(' ');
+    const entries = getEntries?.() ?? [getEntry()].filter(Boolean);
+    if (toggleSelected(entries, names)) return;
     save((clip, source) => {
-      const here = keysAt(clip, source).filter((name) => names.includes(name));
-      if (here.length) return dropKeys(clip, source, here);
-      // The height only gets keyframes of its own when it differs from the width.
-      const wanted = names.filter((name) => name !== 'tall' || clip.keys?.tall || valueNow(clip, 'tall', source) !== 1);
-      return putKeys(clip, source, Object.fromEntries(wanted.map((name) => [name, valueNow(clip, name, source)])));
+      return toggleKeysAt([{ clip, source, track: getEntry().track, names }])[0].next;
     });
   });
   $('keyframe-previous').addEventListener('click', () => step(-1));
@@ -233,12 +249,11 @@ export function createKeyframePanel({ getEntry, getTime, sourceOf, change, seek,
     if (target !== undefined) go(target);
     return true;
   }
-  $('keyframe-add').addEventListener('click', () => save((clip, source, { track }) => {
-    if (keysAt(clip, source).length) return dropKeys(clip, source);
-    const limits = keyLimits(clip, track.kind === 'audio');
-    const wanted = clip.keys ? Object.keys(clip.keys) : ['x', 'y', 'scale', 'angle', 'opacity', 'zoom.x', 'zoom.y', 'intensity'].filter((name) => limits[name]);
-    return putKeys(clip, source, Object.fromEntries((wanted.length ? wanted : ['volume']).map((name) => [name, valueNow(clip, name, source)])));
-  }));
+  $('keyframe-add').addEventListener('click', () => {
+    const entries = getEntries?.() ?? [getEntry()].filter(Boolean);
+    if (toggleSelected(entries)) return;
+    save((clip, source, { track }) => toggleKeysAt([{ clip, source, track }])[0].next);
+  });
   $('keyframe-clear').addEventListener('click', () => save((clip, source) => stillKeys(clip, chosen(clip) ?? Object.keys(clip.keys ?? {}), source)));
   property.addEventListener('change', () => paint());
   choice.addEventListener('change', () => save((clip, source) => {

@@ -15,6 +15,21 @@ const fitZoom = 34;
 const tickSteps = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200];
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
+export function snapToNearest(time, points, tolerance) {
+  let nearest = time;
+  let distance = tolerance;
+  for (const point of points) {
+    if (Math.abs(point - time) <= distance) {
+      nearest = point;
+      distance = Math.abs(point - time);
+    }
+  }
+  return nearest;
+}
+
+export const touchesEdge = (start, end, otherStart, otherEnd, tolerance = 0.002) =>
+  Math.abs(end - otherStart) <= tolerance || Math.abs(otherEnd - start) <= tolerance;
+
 export function retimeClip(clip, edge, value, asset) {
   const minimum = Math.min(clipStep(asset), clip.out - clip.in);
   const first = clip.start === undefined ? 0 : Math.max(asset ? 0 : -Infinity, sourceAfter(clip, -clip.start));
@@ -137,6 +152,7 @@ export function createTimeline(callbacks) {
   let browsing = false;
   let wheelFrame;
   let wheelZoom = 0;
+  let zoomTimer = 0;
   let selectionFrame = 0;
   let lastPress;
   // What is in view. Asking the page for it would make it lay out everything again, in every picture while playing.
@@ -290,7 +306,7 @@ export function createTimeline(callbacks) {
     }));
   }
 
-  // The pieces that are marked in the Speech tab, over all rows.
+  // The pieces that are marked in Speech tools, over all rows.
   let shaded = [];
   function renderShades() {
     $('cut-shades').replaceChildren(...shaded.map(({ start, end }) => {
@@ -778,22 +794,29 @@ export function createTimeline(callbacks) {
     return snapped === time ? onFrame(time, state.rate) : snapped;
   }
 
-  function snapTime(time, excludeId) {
-    if (!$('snap').classList.contains('is-on')) return time;
+  function showAlignmentGuide(time) {
+    const guide = $('alignment-guide');
+    if (!guide) return;
+    if (time === undefined) guide.hidden = true;
+    else {
+      guide.hidden = false;
+      guide.style.left = `${xAt(time)}px`;
+    }
+  }
+
+  function snapTime(time, excludeId, guide = true) {
+    if (!$('snap').classList.contains('is-on')) {
+      if (guide) showAlignmentGuide();
+      return time;
+    }
     const skip = excludeId instanceof Set ? excludeId : new Set([excludeId]);
     const points = (held?.all ?? all).filter(({ clip }) => !skip.has(clip.id)).flatMap(({ start, end }) => [start, end]);
     if (dragging?.cue) points.push(...dragging.captions.filter(({ id }) => !skip.has(id)).flatMap(({ start, end }) => [start, end]));
     points.push(0);
     if (excludeId) points.push(state.time);
     points.push(...state.markers.map((mark) => mark.time));
-    let nearest = time;
-    let distance = 7 / pixels;
-    for (const point of points) {
-      if (Math.abs(point - time) <= distance) {
-        nearest = point;
-        distance = Math.abs(point - time);
-      }
-    }
+    const nearest = snapToNearest(time, points, 7 / pixels);
+    if (guide) showAlignmentGuide(nearest === time ? undefined : nearest);
     return nearest;
   }
 
@@ -866,19 +889,27 @@ export function createTimeline(callbacks) {
   function positionAt(clientX, clientY, { id, kind, length = 0 }, time = timeAt(clientX)) {
     if (kind === 'transition') return cutNear(clientY, time) ?? { time, row: rowAt(clientY) };
     const along = partners(id);
-    const start = snapTime(time, along);
-    const end = snapTime(time + length, along) - length;
+    const start = snapTime(time, along, false);
+    const end = snapTime(time + length, along, false) - length;
     const free = start === time && Math.abs(end - time) < 0.000001;
-    const at = Math.max(0, free ? onFrame(time, state.rate) : start === time || end !== time && Math.abs(end - time) < Math.abs(start - time) ? end : start);
+    const endWins = start === time || end !== time && Math.abs(end - time) < Math.abs(start - time);
+    const at = Math.max(0, free ? onFrame(time, state.rate) : endWins ? end : start);
+    showAlignmentGuide(free ? undefined : endWins ? end !== time ? end + length : undefined : start !== time ? start : undefined);
     const position = { time: at, index: dropIndex(timeAt(clientX)) };
     const y = clientY - content.getBoundingClientRect().top;
     const { tracks } = held ?? state;
+    const hovered = rowsNow().find(({ top, bottom }) => y >= top && y <= bottom);
+    const hoveredTrack = tracks.find(({ id: lane }) => lane === hovered?.id);
+    const hoveredEntries = (held?.all ?? all).filter(({ track, clip }) => track.id === hoveredTrack?.id && !along.has(clip.id));
+    const beside = Boolean(hoveredTrack && hoveredTrack.kind === kind && !hoveredTrack.locked &&
+      hoveredEntries.some(({ start, end }) => touchesEdge(at, at + length, start, end)));
     const place = rowsNow().findIndex(({ id: lane, top, bottom }) => {
       const height = bottom - top;
       const edge = Math.min(12, height * 0.16);
       // A new video dropped on the upper part of the main row goes on top of the main video.
-      const above = !id && kind === 'video' && lane === mainTrackId && tracks.some(({ id: row, clips }) => row === mainTrackId && clips.length);
-      return y >= top + (above ? height * 0.35 : edge) && y <= bottom - edge;
+      const above = !beside && !id && kind === 'video' && lane === mainTrackId && tracks.some(({ id: row, clips }) => row === mainTrackId && clips.length);
+      const inset = beside && lane === hovered?.id ? 0 : above ? height * 0.35 : edge;
+      return y >= top + inset && y <= bottom - (beside && lane === hovered?.id ? 0 : edge);
     });
     const track = tracks[place];
     if (track && track.kind === kind && !track.locked && (track.id === mainTrackId || roomFor(track.clips.filter((clip) => !along.has(clip.id)), { id, start: at, in: 0, out: length }))) {
@@ -1009,6 +1040,24 @@ export function createTimeline(callbacks) {
     if (!selectionFrame) selectionFrame = requestAnimationFrame(scrollSelection);
   }
 
+  function scrollDrag() {
+    selectionFrame = 0;
+    if (!dragging?.kind || !['move', 'trim', 'tool', 'roll', 'slip', 'caption-move', 'caption'].includes(dragging.kind)) return;
+    const rect = scroller.getBoundingClientRect();
+    const margin = 28;
+    let speed = 0;
+    if (dragging.x < rect.left + margin) speed = -Math.ceil(clamp((rect.left + margin - dragging.x) / 4, 0, 24));
+    else if (dragging.x > rect.right - margin) speed = Math.ceil(clamp((dragging.x - (rect.right - margin)) / 4, 0, 24));
+    if (!speed) return;
+    const before = scroller.scrollLeft;
+    scroller.scrollLeft += speed;
+    if (before !== scroller.scrollLeft) {
+      selectionFrame = 1;
+      movePointer({ pointerId: dragging.pointerId, clientX: dragging.x, clientY: dragging.y });
+    }
+    selectionFrame = requestAnimationFrame(scrollDrag);
+  }
+
   function finishRectangle(gesture, event) {
     if (selectionFrame) cancelAnimationFrame(selectionFrame);
     selectionFrame = 0;
@@ -1031,6 +1080,11 @@ export function createTimeline(callbacks) {
 
   function movePointer(event) {
     if (!dragging || event.pointerId !== dragging.pointerId) return;
+    if (['move', 'trim', 'tool', 'roll', 'slip', 'caption-move', 'caption'].includes(dragging.kind)) {
+      dragging.x = event.clientX;
+      dragging.y = event.clientY;
+      if (!selectionFrame) selectionFrame = requestAnimationFrame(scrollDrag);
+    }
     if (dragging.kind === 'rectangle') { moveRectangle(event); return; }
     const delta = event.clientX - dragging.clientX + scroller.scrollLeft - dragging.scrollLeft;
     if (dragging.kind === 'scrub') callbacks.seek(clamp(frameTime(timeAt(event.clientX)), 0, duration));
@@ -1052,12 +1106,12 @@ export function createTimeline(callbacks) {
     }
     if (dragging.kind === 'trim' && (dragging.moved || Math.abs(delta) > 2)) {
       dragging.moved = true;
-      const { clip, edge, start, end, asset, playhead } = dragging;
+      const { clip, edge, start, end, asset } = dragging;
       const boundary = (edge === 'in' ? start : end) + delta / pixels;
-      const aligned = $('snap').classList.contains('is-on') && Math.abs(boundary - playhead) * pixels <= 7 ? playhead : boundary;
+      const aligned = snapTime(boundary, partners(clip.id));
       const offset = aligned - (edge === 'in' ? start : end);
       const at = (edge === 'in' ? start : end) + offset;
-      const value = aligned === playhead ? sourceAfter(clip, at - start) : frameEdge(dragging, edge, at, state.rate);
+      const value = aligned !== boundary ? sourceAfter(clip, at - start) : frameEdge(dragging, edge, at, state.rate);
       const draft = retimeClip(clip, edge, trimRoom(dragging.track, clip, edge, value), asset);
       dragging.value = draft[edge];
       const together = partners(clip.id).size > 1 && callbacks.simulate(() => callbacks.trim(clip.id, edge, dragging.value));
@@ -1183,6 +1237,9 @@ export function createTimeline(callbacks) {
 
   function endPointer(event) {
     if (!dragging || event.pointerId !== dragging.pointerId) return;
+    if (selectionFrame) cancelAnimationFrame(selectionFrame);
+    selectionFrame = 0;
+    if ($('alignment-guide')) $('alignment-guide').hidden = true;
     const gesture = dragging;
     dragging = null;
     callbacks.tip('');
@@ -1320,7 +1377,7 @@ export function createTimeline(callbacks) {
         const asset = state.assets.get(entry.clip.assetId);
         if (asset && asset.kind !== 'image' && !isFrozen(entry.clip)) Object.assign(dragging, { kind: 'slip', ...entry, asset });
         else dragging = null;
-      } else if (edge) Object.assign(dragging, { kind: 'trim', ...entry, edge, asset: state.assets.get(entry.clip.assetId), playhead: callbacks.state().time });
+      } else if (edge) Object.assign(dragging, { kind: 'trim', ...entry, edge, asset: state.assets.get(entry.clip.assetId) });
       else Object.assign(dragging, { kind: 'move', ...entry });
     } else if (target.closest('#ruler') || event.pointerType === 'touch') {
       callbacks.seek(clamp(frameTime(timeAt(event.clientX)), 0, duration));
@@ -1412,7 +1469,12 @@ export function createTimeline(callbacks) {
     }
   });
 
-  function setZoom(value, fit = false) {
+  function setZoom(value, fit = false, queued = false) {
+    if (!queued) {
+      if (zoomTimer) cancelAnimationFrame(zoomTimer);
+      zoomTimer = requestAnimationFrame(() => { zoomTimer = 0; setZoom(value, fit, true); });
+      return;
+    }
     const next = Math.round(clamp(Number(value), 0, 100) * 10) / 10;
     if (!fit && next === zoom) return;
     zoom = next;
@@ -1474,6 +1536,7 @@ export function createTimeline(callbacks) {
 
   function stopPreview() {
     clearDrop();
+    showAlignmentGuide();
     timeline.classList.remove('previewing');
     if (!held || dragging) return;
     letGo();

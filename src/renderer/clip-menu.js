@@ -14,7 +14,7 @@ const looks = [item('copy-look', 'Copy attributes', { command: 'copy-look' }), i
 const lookChoice = [looks[0], item('paste-look', 'Paste attributes', { items: [[item('paste-look', 'All of them', { command: 'paste-look' })], Object.entries(lookParts).map(([part, name]) => item(`paste-look:${part}`, name))] })];
 const remove = item('delete', 'Delete', { command: 'delete' });
 const cutting = [item('split', 'Split at the playhead', { command: 'split' }), item('remove-left', 'Delete left of the playhead', { command: 'remove-left' }), item('remove-right', 'Delete right of the playhead', { command: 'remove-right' })];
-const together = [item('compound', 'Create compound clip', { command: 'compound' }), item('open-compound', 'Open compound clip'), item('undo-compound', 'Take compound clip apart', { command: 'undo-compound' }),
+const together = [item('compound', 'Create compound clip', { command: 'compound' }), item('open-compound', 'Open compound clip'), item('undo-compound', 'Uncompound', { command: 'undo-compound' }),
   item('cameras', 'Create multi-camera clip'), item('switch-cameras', 'Switch cameras…'), item('save-preset', 'Save preset…'),
   item('group', 'Group', { command: 'group' }), item('ungroup', 'Ungroup or unlink', { command: 'ungroup' })];
 const files = [item('show-source', 'Show in the source viewer', { command: 'show-source' }), item('find-card', 'Find in the library'), item('relink', 'Link to media…'), item('reveal', 'Open file location')];
@@ -61,7 +61,7 @@ const menus = {
     [range]
   ],
   gap: [
-    [item('paste', 'Paste', { command: 'paste' }), item('close-gap', 'Close this gap', { command: 'close-gap' })],
+    [item('paste', 'Paste', { command: 'paste' }), item('close-gap', 'Close this gap', { command: 'close-gap' }), item('close-all-gaps', 'Close all gaps', { command: 'close-all-gaps' })],
     [item('select-after', 'Select everything after the playhead', { command: 'select-after' }), item('marker', 'Add or remove a marker', { command: 'marker' })],
     [range, speedLines, markClip]
   ]
@@ -110,7 +110,8 @@ export function hindrance(id, facts) {
     reveal: () => facts.missing ? 'Its file is missing. Use “Link to media” first.' : facts.file ? '' : 'It comes with Cutroom and has no file of its own.',
     'range-around': () => count ? '' : 'Select something first.',
     'range-clear': () => facts.range ? '' : 'There is no range.',
-    'close-gap': () => facts.gap ? '' : 'There is no gap here.'
+    'close-gap': () => facts.gap ? '' : 'There is no gap here.',
+    'close-all-gaps': () => facts.gap ? '' : 'There is no gap here.'
   };
   return kind && Object.hasOwn(rules, name) ? rules[name]() : '';
 }

@@ -12,7 +12,7 @@ const loudest = new WeakMap();
 function drawWave({ canvas, peaks, clip, asset, width, selected, independent, grow = 0 }, from, to) {
   const pixels = Math.round((to - from) * devicePixelRatio);
   if (!peaks.length || width < 2 || pixels < 1) return;
-  if (!loudest.has(peaks)) loudest.set(peaks, peaks.reduce((max, value) => Math.max(max, value), 8));
+  if (!loudest.has(peaks)) loudest.set(peaks, Math.max(1, peaks.reduce((max, value) => Math.max(max, value), 0)));
   canvas.width = pixels;
   canvas.height = Math.round((independent ? 28 + Math.max(0, grow) : 19) * devicePixelRatio);
   const ctx = canvas.getContext('2d', plain);
@@ -28,7 +28,8 @@ function drawWave({ canvas, peaks, clip, asset, width, selected, independent, gr
     let value = 0;
     const last = Math.min(peaks.length - 1, Math.max(Math.floor(time * perSecond), Math.ceil(next * perSecond) - 1));
     for (let index = Math.max(0, Math.floor(time * perSecond)); index <= last; index++) value = Math.max(value, peaks[index]);
-    const amplitude = Math.max(devicePixelRatio, Math.min(height * 0.96, value / loudest.get(peaks) * height * 0.8 * Math.sqrt(valueNow(clip, 'volume', time))));
+    const scaled = value / loudest.get(peaks) * height * 0.8 * valueNow(clip, 'volume', time);
+    const amplitude = scaled > 0 ? Math.max(devicePixelRatio * 2, Math.min(height * 0.96, scaled)) : devicePixelRatio;
     ctx.fillRect(x, (height - amplitude) / 2, Math.max(1, step - Math.max(1, Math.round(devicePixelRatio / 2))), amplitude);
     time = next;
   }

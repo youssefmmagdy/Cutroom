@@ -51,6 +51,7 @@ test('the chat runs tools in order and only ever adds to the conversation', asyn
   assert.equal(first.headers['x-api-key'], 'sk-ant-api-test-test-test');
   assert.equal(first.body.stream, true);
   assert.ok(!first.body.tools.some(({ name }) => ['open_project', 'check_job'].includes(name)));
+  assert.ok(first.body.tools.some(({ name }) => name === 'check_video'), 'video checks are available in the prompt assistant');
   assert.deepEqual(second.body.messages.slice(0, 1), first.body.messages);
   assert.deepEqual([second.body.system, second.body.tools], [first.body.system, first.body.tools]);
   assert.deepEqual(second.body.messages[1].content[0], { type: 'thinking', thinking: 'Reading first.', signature: 'sig' });
